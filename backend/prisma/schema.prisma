@@ -78,6 +78,8 @@ model User {
   confirmedQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchConfirmer")
   createdQuestionSets QuestionSet[] @relation("QuestionSetCreator")
   createdQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionCreator")
+  learnerQuestionAttempts LearnerQuestionAttempt[] @relation("LearnerQuestionAttemptLearner")
+  learnerKnowledgePointSnapshots LearnerKnowledgePointSnapshot[] @relation("LearnerKnowledgePointSnapshotLearner")
   teacherTaskQuestionPreviewsAuthored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewTeacher")
   teacherTaskQuestionPreviewsAnchored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewAnchorLearner")
 
@@ -535,6 +537,9 @@ model KnowledgePoint {
   questions QuestionKnowledgePoint[]
   primaryQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchPrimaryKnowledgePoint")
   primaryQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionPrimaryKnowledgePoint")
+  learnerQuestionAttemptLinks LearnerQuestionAttemptKnowledgePoint[]
+  learnerKnowledgePointSnapshots LearnerKnowledgePointSnapshot[]
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[]
   lessonReassignments KnowledgePointLessonReassignment[]
 
   @@index([chapterId])
@@ -914,8 +919,10 @@ model DocumentVersionBlock {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[] @relation("QuestionSetVersionItemEvidenceBlock")
 
   @@unique([documentVersionId, blockIndex])
+  @@unique([documentVersionId, id])
   @@map("document_version_blocks")
 }
 
@@ -1010,6 +1017,7 @@ model CourseContentScopeBinding {
   supersedes      CourseContentScopeBinding? @relation("CourseContentBindingSupersedes", fields: [supersedesBindingId], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_supersedes_fkey")
   successors      CourseContentScopeBinding[] @relation("CourseContentBindingSupersedes")
   idempotencies   CourseContentScopeBindingIdempotency[]
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[]
 
   @@unique([scopeFingerprint, generation])
   @@index([lessonId, status])
@@ -1968,6 +1976,7 @@ model Question {
   subject      Subject?     @relation(fields: [subjectId], references: [id])
 
   knowledgePoints QuestionKnowledgePoint[]
+  learnerQuestionAttempts LearnerQuestionAttempt[]
   options         QuestionOption[]
   wrongQuestions  WrongQuestion[]
   reviewEvents    QuestionReviewEvent[]
@@ -2184,11 +2193,117 @@ model QuestionSetVersionItem {
 
   questionSetVersion QuestionSetVersion @relation(fields: [questionSetVersionId], references: [id], onDelete: Restrict)
   question           Question           @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  learnerAttempts    LearnerQuestionAttempt[]
+  ragEvidence        QuestionSetVersionItemRagEvidence[]
 
   @@unique([questionSetVersionId, questionId], map: "question_set_version_items_version_question_key")
   @@unique([questionSetVersionId, ordinal])
   @@index([questionId])
   @@map("question_set_version_items")
+}
+
+/// 一次已判分作答的不可变事实。题目仍只在公共题库中存一份；本表保留当时的题目版本、答案、用时和结果。
+model LearnerQuestionAttempt {
+  id                       Int      @id @default(autoincrement())
+  attemptRef               String   @unique @map("attempt_ref") @db.VarChar(120)
+  learnerId                Int      @map("learner_id")
+  questionId               Int      @map("question_id")
+  questionSetVersionItemId Int?     @map("question_set_version_item_id")
+  sourceType               String   @map("source_type") @db.VarChar(30)
+  sourceRef                String   @map("source_ref") @db.VarChar(160)
+  attemptNumber            Int      @default(1) @map("attempt_number")
+  questionContentVersion   Int      @map("question_content_version")
+  questionContentHash      String   @map("question_content_hash") @db.Char(64)
+  submittedAnswer          Json     @map("submitted_answer")
+  outcome                  String   @db.VarChar(20)
+  earnedScore              Decimal  @map("earned_score") @db.Decimal(8, 2)
+  maxScore                 Decimal  @map("max_score") @db.Decimal(8, 2)
+  durationSeconds          Int?     @map("duration_seconds")
+  knowledgePointCount      Int      @map("knowledge_point_count")
+  submittedAt              DateTime @map("submitted_at")
+  gradedAt                 DateTime @map("graded_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  learner               User                    @relation("LearnerQuestionAttemptLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  question              Question                @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  questionSetVersionItem QuestionSetVersionItem? @relation(fields: [questionSetVersionItemId], references: [id], onDelete: Restrict)
+  knowledgePoints       LearnerQuestionAttemptKnowledgePoint[]
+  masterySnapshots      LearnerKnowledgePointSnapshot[]
+
+  @@unique([learnerId, sourceRef, questionId, attemptNumber], map: "learner_question_attempts_source_question_attempt_key")
+  @@index([learnerId, questionId, submittedAt])
+  @@index([learnerId, submittedAt])
+  @@index([questionSetVersionItemId])
+  @@map("learner_question_attempts")
+}
+
+/// 作答时冻结题目所测知识点及权重；后续调整题目标签不改写历史画像输入。
+model LearnerQuestionAttemptKnowledgePoint {
+  id               Int      @id @default(autoincrement())
+  attemptId        Int      @map("attempt_id")
+  knowledgePointId Int      @map("knowledge_point_id")
+  weight           Decimal  @db.Decimal(5, 4)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  attempt        LearnerQuestionAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  knowledgePoint KnowledgePoint         @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, knowledgePointId])
+  @@index([knowledgePointId, attemptId])
+  @@map("learner_question_attempt_knowledge_points")
+}
+
+/// 从不可变作答事实计算出的知识点画像快照。画像可因新作答或遗忘而变化，旧快照始终保留。
+model LearnerKnowledgePointSnapshot {
+  id               Int      @id @default(autoincrement())
+  snapshotRef      String   @unique @map("snapshot_ref") @db.VarChar(120)
+  learnerId        Int      @map("learner_id")
+  knowledgePointId Int      @map("knowledge_point_id")
+  throughAttemptId Int      @map("through_attempt_id")
+  calculationVersion String @map("calculation_version") @db.VarChar(40)
+  attemptCount     Int      @map("attempt_count")
+  correctCount     Int      @map("correct_count")
+  incorrectCount   Int      @map("incorrect_count")
+  partialCount     Int      @map("partial_count")
+  totalEarnedScore Decimal  @map("total_earned_score") @db.Decimal(12, 2)
+  totalMaxScore    Decimal  @map("total_max_score") @db.Decimal(12, 2)
+  masteryScoreBps  Int      @map("mastery_score_bps")
+  lastAttemptAt    DateTime @map("last_attempt_at")
+  lastIncorrectAt  DateTime? @map("last_incorrect_at")
+  calculatedAt     DateTime @map("calculated_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  learner        User                    @relation("LearnerKnowledgePointSnapshotLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  knowledgePoint KnowledgePoint          @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+  throughAttempt LearnerQuestionAttempt  @relation(fields: [throughAttemptId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, knowledgePointId, throughAttemptId, calculationVersion], map: "learner_knowledge_point_snapshots_through_attempt_key")
+  @@index([learnerId, knowledgePointId, calculatedAt])
+  @@index([knowledgePointId, calculatedAt])
+  @@map("learner_knowledge_point_snapshots")
+}
+
+/// 发布测试中某道题所引用的教材证据。它固定到文档版本和文本块，供后续 RAG 只读取当时的教材依据。
+model QuestionSetVersionItemRagEvidence {
+  id                       Int      @id @default(autoincrement())
+  evidenceRef              String   @unique @map("evidence_ref") @db.VarChar(120)
+  questionSetVersionItemId Int      @map("question_set_version_item_id")
+  knowledgePointId         Int      @map("knowledge_point_id")
+  courseContentScopeBindingId Int   @map("course_content_scope_binding_id")
+  documentVersionId        Int      @map("document_version_id")
+  documentVersionBlockId   Int      @map("document_version_block_id")
+  evidenceRole             String   @map("evidence_role") @db.VarChar(30)
+  blockContentHash         String   @map("block_content_hash") @db.Char(64)
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  questionSetVersionItem QuestionSetVersionItem @relation(fields: [questionSetVersionItemId], references: [id], onDelete: Restrict)
+  knowledgePoint         KnowledgePoint         @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+  courseContentScopeBinding CourseContentScopeBinding @relation(fields: [courseContentScopeBindingId], references: [id], onDelete: Restrict)
+  documentVersionBlock   DocumentVersionBlock   @relation("QuestionSetVersionItemEvidenceBlock", fields: [documentVersionId, documentVersionBlockId], references: [documentVersionId, id], onDelete: Restrict)
+
+  @@unique([questionSetVersionItemId, documentVersionBlockId], map: "question_set_version_item_rag_evidence_item_block_key")
+  @@index([knowledgePointId, documentVersionId])
+  @@map("question_set_version_item_rag_evidence")
 }
 
 // ═════════════════════════════════════════════════════════════════════
