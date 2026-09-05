@@ -127,7 +127,15 @@ export class StudentWrongQuestionAiAnalysisService {
     const content = alias
       ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
       : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature)
-    return uploadCard(parseJson(content))
+    const parsed = parseJson(content)
+    try {
+      return uploadCard(parsed)
+    } catch (error) {
+      if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
+      const base = uploadCardBase(parsed)
+      const card: UploadedWrongQuestionCard = { ...base, variants: [] }
+      return { ...card, variants: await this.generateUploadedVariants(card, []) }
+    }
   }
 
   async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
@@ -259,10 +267,16 @@ function uploadCard(value: unknown): UploadedWrongQuestionCard {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡格式不正确')
   const item = value as Record<string, unknown>
   if (!Array.isArray(item.variants) || item.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请重新识别')
-  const base = uploadVariant(item)
+  const base = uploadCardBase(item)
   const variants = item.variants.map(uploadVariant)
   if (!hasRequiredVariantMix(variants)) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成 2 道基础、2 道中档和 1 道拔高变式题，请重新识别')
-  return { ...base, subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls), variants }
+  return { ...base, variants }
+}
+function uploadCardBase(value: unknown): Omit<UploadedWrongQuestionCard, 'variants'> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡格式不正确')
+  const item = value as Record<string, unknown>
+  const base = uploadVariant(item)
+  return { ...base, subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
 }
 function uploadVariant(value: unknown): UploadedWrongQuestionVariant {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的变式题格式不正确')
