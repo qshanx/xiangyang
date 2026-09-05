@@ -6,7 +6,15 @@ import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 
 const { descriptor } = parse(readFileSync(new URL('../src/views/student/WrongBook.vue', import.meta.url), 'utf8'))
-const detail = descriptor.template.content.match(/<article\b[\s\S]*?<\/article>/)[0]
+// Use the parsed element boundary: uploaded training also contains nested articles.
+function findDetail(node) {
+  if (node.type === 1 && node.tag === 'article' && node.props.some(prop => prop.name === 'class' && prop.value?.content === 'question-detail')) return node
+  for (const child of node.children || []) {
+    const found = findDetail(child)
+    if (found) return found
+  }
+}
+const detail = findDetail(descriptor.template.ast).loc.source
 const render = compile(detail)
 const question = {
   id: 7, questionId: 9, title: '独立作答题面', subject: '数学', questionType: 'single_choice',
@@ -17,7 +25,7 @@ const question = {
 const outcome = { isCorrect: false, resolved: false, correctAnswer: '正确答案标记', analysis: '解析标记' }
 async function html(overrides = {}) {
   const state = {
-    selected: question, reviewState: 'idle', reviewQuestion: null, reviewResult: null,
+    selected: question, uploadedTraining: null, reviewState: 'idle', reviewQuestion: null, reviewResult: null,
     submitting: false, showAnalysis: true, aiState: 'idle', aiAnalysis: 'AI分析标记',
     chosenAnswers: [], singleAnswer: '', textAnswer: '', answer: '本次作答标记',
     multiAnswer: { unsupported: false }, submitError: '', nextInFilter: null, mobileDetail: true,

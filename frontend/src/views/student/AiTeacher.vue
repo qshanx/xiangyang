@@ -3223,7 +3223,12 @@ onUnmounted(() => {
 .conv-select .conv-title, .conv-select .conv-time { display: block; }
 .conversation-item:focus-within .conv-actions { opacity: 1; }
 .conv-btn { min-width: 32px; min-height: 32px; }
-.conv-time, .no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); }
+.conv-time, .no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.conv-title { font-size: 14px; line-height: 1.5; }
+.coach-scope-copy strong { font-size: 16px; }
+.coach-scope-card { min-height: 44px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.coach-scope-empty button { min-height: 44px; font-size: 14px; }
+.welcome-message p { color: var(--color-text-secondary); font-size: 14px; line-height: 1.7; }
 .coach-scope-panel { max-height: min(38dvh, 360px); overflow-y: auto; flex-shrink: 1; }
 .coach-material-search { width: min(100%, 360px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 9px; background: #fff; color: var(--color-text-primary); font: inherit; font-size: 14px; }
 .coach-material-search::placeholder { color: var(--color-text-placeholder); }
@@ -3267,7 +3272,7 @@ onUnmounted(() => {
 .kb-tag { max-width: min(44vw, 28rem); min-height: 2rem; padding-left: .625rem; font-size: .8125rem; }
 .upload-btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; width: auto; min-width: 6rem; padding: 0 .75rem; font-size: .875rem; font-weight: 700; white-space: nowrap; }
 .upload-btn-label { line-height: 1; }
-.chat-input-hint { color: var(--color-text-secondary); font-size: .6875rem; }
+.chat-input-hint { color: var(--color-text-secondary); font-size: .8125rem; }
 .send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
 @media (max-width: 768px) {
   .messages-area { gap: 1.25rem; padding-top: 1.375rem; }

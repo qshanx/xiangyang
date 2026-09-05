@@ -20,18 +20,8 @@
           <button type="button" class="hero-btn-primary" :disabled="heroPrimaryDisabled" @click="startHeroAction">{{ heroPrimaryLabel }}</button>
           <router-link to="/student/learn" class="hero-btn-ghost">去自主学习</router-link>
         </div>
-        <p v-if="!hasLearningIndex" class="score-empty" role="status">学习指数待生成 · 完成练习后查看</p>
       </div>
-      <div v-if="hasLearningIndex" class="score-card">
-        <div class="score-ring" :style="{ background: `conic-gradient(var(--color-secondary) 0 ${ringPct}%, var(--color-bg-secondary) ${ringPct}% 100%)` }">
-          <i>{{ data.summary.learningIndex }}</i>
-        </div>
-        <div class="score-info">
-          <span class="score-label">学习指数</span>
-          <h4>{{ data.summary.learningIndexText }}</h4>
-          <p>累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
-        </div>
-      </div>
+
     </div>
 
     <!-- ═══ 今日学习（LearningPlan 唯一入口：一个主行动 + 次行动列表） ═══ -->
@@ -68,7 +58,7 @@
           </div>
         </div>
         <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(todayPlan.mainItem)">
-          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '确认计划并开始') }}
+          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '开始今日学习') }}
         </button>
       </div>
       <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
@@ -91,7 +81,7 @@
             <div class="plan-meta">{{ item.priorityReason }}</div>
           </div>
           <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(item)">
-            {{ startingItemRef === item.itemRef ? '提交中…' : (item.taskRef ? '进入学习' : '承诺计划') }}
+            {{ startingItemRef === item.itemRef ? '提交中…' : (item.taskRef ? '进入学习' : '开始这项学习') }}
           </button>
           <button v-if="item.sourceType !== 'student_choice'" class="plan-choice-btn" @click.stop="choosePlanItem(item)">自主选择</button>
         </div>
@@ -126,12 +116,25 @@
       <article class="teachback-card">
         <div class="task-dot teachback-dot">🗣️</div>
         <div class="teachback-body">
-          <div class="plan-title"><span class="tag tag-sun">讲一讲</span>有 {{ teachbackCount }} 个知识点等你阐述思路</div>
-          <p>用费曼技巧把解题思路讲给 AI 老师听。</p>
+          <div class="plan-title"><span class="tag tag-sun">讲一讲</span>有 {{ teachbackCount }} 个知识点，试着讲讲你的理解</div>
+          <p>用自己的话，把解题思路讲给 AI 学习教练听。</p>
         </div>
-        <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
+        <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher')">讲讲我的思路</button>
       </article>
     </template>
+
+    <div class="section-header"><h3 class="section-title">学习概况</h3></div>
+    <p v-if="!hasLearningIndex" class="score-empty" role="status">学习活跃度待生成 · 完成练习后查看</p>
+      <div v-if="hasLearningIndex" class="score-card">
+        <div class="score-ring" :style="{ background: `conic-gradient(var(--color-secondary) 0 ${ringPct}%, var(--color-bg-secondary) ${ringPct}% 100%)` }">
+          <i>{{ data.summary.learningIndex }}</i>
+        </div>
+        <div class="score-info">
+          <span class="score-label">学习活跃度</span>
+          <h4>{{ data.summary.learningIndexText }}</h4>
+          <p>累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
+        </div>
+      </div>
 
     <!-- ═══ 四个统计卡片：标签 + 大数字 + 渐变进度条 ═══ -->
     <div class="stats-row">
@@ -174,7 +177,7 @@
       </router-link>
       <router-link to="/student/ai-teacher" class="quick-card">
         <span class="quick-icon quick-icon-ai"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a4 4 0 014 4c0 2-2 3-2 3H8s-2-1-2-3a4 4 0 016-4z"/><ellipse cx="12" cy="14" rx="6" ry="3"/><circle cx="12" cy="17" r="4"/></svg></span>
-        <span class="quick-label">老师对话</span>
+        <span class="quick-label">AI 学习教练</span>
         <span class="quick-badge">{{ data.quickEntries.teacherChat.count > 0 ? data.quickEntries.teacherChat.badge : '随时提问' }}</span>
       </router-link>
       <router-link to="/student/wrong-book" class="quick-card">
@@ -266,7 +269,7 @@ const heroPrimaryLabel = computed(() => {
   if (todayPlanState.value.status === 'failed') return '重试加载今日学习'
   if (!todayPlan.value?.mainItem) return '去自主学习'
   if (startingItemRef.value) return '进入学习中…'
-  return todayPlan.value.mainItem.action.kind === 'commit_plan_item' ? '确认计划并开始' : '继续今日学习'
+  return todayPlan.value.mainItem.action.kind === 'commit_plan_item' ? '开始今日学习' : '继续今日学习'
 })
 
 /** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
@@ -423,15 +426,15 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .student-dashboard { max-width: 1200px; min-width: 0; }
 
 /* ═══ 晨光田野 HERO（对齐 style-meadow 原型 .hero） ═══ */
-.hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 38px; margin-bottom: 20px; padding: 38px 42px; border-radius: 22px; border: 1px solid var(--color-border); background: linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%); overflow: hidden; flex-wrap: wrap; }
+.hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 20px; padding: 24px 28px; border-radius: 22px; border: 1px solid var(--color-border); background: linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%); overflow: hidden; flex-wrap: wrap; }
 .hero-sun { position: absolute; top: -60px; right: 230px; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFD76E, #FFB400 55%, #FF8A00); opacity: .32; pointer-events: none; }
 .hero-field { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; background: radial-gradient(60% 130% at 30% 130%, rgba(124,181,24,.35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(140,198,63,.4), transparent 70%); pointer-events: none; }
 .hero-text { position: relative; z-index: 1; flex: 1; min-width: 0; }
-.hero-date { font-size: 12px; letter-spacing: .22em; color: var(--color-primary-dark); font-weight: 700; margin: 0; }
-.greeting { font-size: var(--font-size-4xl); font-weight: var(--font-weight-black); color: var(--color-brand-ink); margin: 12px 0 14px; line-height: 1.25; }
+.hero-date { font-size: 13px; letter-spacing: .04em; color: var(--color-text-secondary); font-weight: 700; margin: 0; }
+.greeting { font-size: var(--font-size-3xl); font-weight: var(--font-weight-bold); color: var(--color-brand-ink); margin: 8px 0; line-height: 1.25; }
 .greeting em { font-style: normal; color: var(--color-secondary-dark); }
-.greeting-sub { font-size: 14px; color: var(--color-text-regular); line-height: 1.9; max-width: 460px; margin: 0; }
-.hero-cta { display: flex; gap: 12px; margin-top: 24px; }
+.greeting-sub { font-size: 14px; color: var(--color-text-regular); line-height: 1.9; max-width: 680px; margin: 0; }
+.hero-cta { display: flex; gap: 12px; margin-top: 16px; }
 .hero-btn-primary { display: inline-flex; align-items: center; padding: 11px 22px; border: 0; border-radius: 12px; background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); color: var(--color-text-on-bright); font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(255,138,0,.3); cursor: pointer; transition: all var(--transition-normal); }
 .hero-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(255,138,0,.4); }
 .hero-btn-primary:disabled { cursor: wait; opacity: .68; transform: none; box-shadow: none; }
@@ -439,21 +442,21 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .hero-btn-ghost:hover { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
 
 /* 学习指数卡：锥形渐变圆环（对齐原型 .score-card / .ring） */
-.score-card { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; background: rgba(255,255,255,.92); border: 1px solid var(--color-border); border-radius: 18px; padding: 18px 26px; flex-shrink: 0; box-shadow: 0 14px 34px rgba(124,181,24,.18); }
-.score-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; }
-.score-ring i { width: 64px; height: 64px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-style: normal; font-size: 23px; font-weight: 800; color: var(--color-secondary-dark); }
-.score-label { font-size: 10px; color: var(--color-text-placeholder); }
+.score-card { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; background: rgba(255,255,255,.92); border: 1px solid var(--color-border); border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; flex-shrink: 0; }
+.score-ring { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; }
+.score-ring i { width: 46px; height: 46px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-style: normal; font-size: 23px; font-weight: 800; color: var(--color-secondary-dark); }
+.score-label { font-size: 13px; color: var(--color-text-placeholder); }
 .score-info h4 { font-size: 15px; margin: 4px 0 6px; color: var(--color-brand-ink); }
 .score-info p { font-size: 12px; color: var(--color-text-regular); line-height: 1.7; margin: 0; }
 .score-info p b { color: var(--color-secondary-dark); }
 
 /* ═══ 统计卡：标签 + 大数字 + 渐变进度条（对齐原型 .stat） ═══ */
 .score-empty { margin: 16px 0 0; color: var(--color-text-secondary); font-size: 13px; }
-.stats-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 8px; }
-.stat-card { display: block; min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 20px 22px; color: inherit; text-decoration: none; cursor: pointer; transition: all var(--transition-normal); }
+.stats-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+.stat-card { display: block; min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 12px; padding: 14px 18px; color: inherit; text-decoration: none; cursor: pointer; transition: all var(--transition-normal); }
 .stat-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
 .stat-k { font-size: 12px; color: var(--color-text-regular); }
-.stat-v { font-size: 32px; font-weight: var(--font-weight-extrabold); margin-top: 8px; font-variant-numeric: tabular-nums; color: var(--color-brand-ink); line-height: 1.15; }
+.stat-v { font-size: 26px; font-weight: var(--font-weight-extrabold); margin-top: 8px; font-variant-numeric: tabular-nums; color: var(--color-brand-ink); line-height: 1.15; }
 .stat-v small { font-size: 13px; font-weight: 500; color: var(--color-text-placeholder); margin-left: 2px; }
 .stat-bar { height: 6px; border-radius: 99px; background: var(--color-bg-secondary); margin-top: 12px; overflow: hidden; }
 .stat-bar i { display: block; height: 100%; border-radius: 99px; transition: width var(--transition-normal); }
@@ -462,7 +465,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .section-header { display: flex; align-items: baseline; gap: 12px; margin: 26px 0 16px; }
 .section-title { font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); color: var(--color-brand-ink); margin: 0; display: flex; align-items: center; }
 .section-title::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
-.section-note { font-size: 12px; color: var(--color-text-placeholder); }
+.section-note { font-size: 13px; color: var(--color-text-placeholder); }
 .section-more { margin-left: auto; font-size: 13px; color: var(--color-secondary-dark); text-decoration: none; font-weight: 600; }
 .section-more:hover { color: var(--color-secondary); }
 
@@ -484,16 +487,16 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-icon-review { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); box-shadow: 0 8px 20px rgba(30,155,224,.3); }
 .plan-icon-practice { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
 .plan-body { flex: 1; min-width: 0; }
-.plan-title { font-size: 14px; font-weight: 700; color: var(--color-brand-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plan-meta { font-size: 12px; color: var(--color-text-placeholder); margin-top: 2px; }
-.plan-btn { padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
+.plan-title { font-size: 15px; font-weight: 700; color: var(--color-brand-ink); white-space: normal; overflow-wrap: anywhere; }
+.plan-meta { font-size: 14px; line-height: 1.6; color: var(--color-text-placeholder); margin-top: 2px; }
+.plan-btn { min-height: 44px; padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
 .plan-btn-primary { color: var(--color-text-on-bright); background: var(--gradient-sun); box-shadow: var(--shadow-primary); }
-.plan-choice-btn { border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+.plan-choice-btn { min-height: 44px; border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
 .coach-action-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 16px; padding: 18px 20px; border: 1px solid rgba(255,149,0,.35); border-radius: 16px; background: #fffaf0; }.coach-action-copy { min-width: 0; }.coach-action-copy h4 { margin: 6px 0 4px; color: var(--color-brand-ink); font-size: 15px; }.coach-action-copy p { margin: 0; color: var(--color-text-regular); font-size: 13px; line-height: 1.6; }.coach-action-copy .coach-action-date { margin-top: 4px; color: var(--color-text-placeholder); font-size: 12px; }.coach-action-copy .coach-action-reminder { margin-top: 6px; color: var(--color-danger); font-weight: 700; }
 .teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
 .teachback-body { flex: 1; min-width: 0; }
-.teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 12px; }
+.teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 14px; line-height: 1.6; }
 
 /* 快捷入口：白卡描边语言 */
 .quick-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
@@ -554,4 +557,8 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
   outline-offset: 3px;
 }
 
+@container (max-width: 560px) {
+  .teachback-card { flex-wrap: wrap; }
+  .teachback-card .plan-btn { width: 100%; }
+}
 </style>
