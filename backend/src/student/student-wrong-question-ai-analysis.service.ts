@@ -11,6 +11,7 @@ import {
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import {
   CHAT_COMPLETION_PORT,
+  ChatCompletionError,
   type ChatCompletionMessage,
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
@@ -238,22 +239,39 @@ export class StudentWrongQuestionAiAnalysisService {
     const traceId = randomUUID()
     for (const [index, model] of (await this.uploadedCoachModels()).entries()) {
       try {
-        return await this.measureAttempt('guidance', traceId, index + 1, model, async () => {
-        const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-        const maxTokens = uploadedCoachMaxTokens(model, instruction)
-        const content = alias ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
-        const result = parseJson(content) as any
-        if (typeof result?.reply !== 'string' || !result.reply.trim() || result.reply.length > 6000 || !['guide', 'explain', 'practice'].includes(result.nextStep)) throw new WrongQuestionAnalysisUnavailableError('AI 辅导回复格式不完整')
-        const assessment = result.teachBack
-        const teachBack: WrongQuestionTeachBack | undefined = assessment && ['ready', 'incomplete', 'incorrect'].includes(assessment.verdict)
-          && ['stepsQuote', 'reasonQuote', 'correctionQuote', 'gap'].every(key => typeof assessment[key] === 'string' && assessment[key].length <= 1000)
-          ? { verdict: assessment.verdict, stepsQuote: assessment.stepsQuote.trim(), reasonQuote: assessment.reasonQuote.trim(), correctionQuote: assessment.correctionQuote.trim(), gap: assessment.gap.trim() }
-          : undefined
-        return { reply: result.reply.trim(), nextStep: result.nextStep, ...(teachBack ? { teachBack } : {}) }
+        const response = await this.measureAttempt('guidance', traceId, index + 1, model, async () => {
+          const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+          const maxTokens = uploadedCoachMaxTokens(model, instruction)
+          const content = alias ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+          return this.guidanceResponse(content, input.phase)
         })
-      } catch (error) { if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error }
+        return { reply: response.reply, nextStep: response.nextStep, ...(response.teachBack ? { teachBack: response.teachBack } : {}) }
+      } catch (error) {
+        if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
+      }
     }
     throw new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')
+  }
+
+  private guidanceResponse(content: string, phase: string): { reply: string; nextStep: 'guide' | 'explain' | 'practice'; teachBack?: WrongQuestionTeachBack; responseFormatFallback?: true } {
+    try {
+      const result = parseJson(content) as any
+      if (typeof result?.reply !== 'string' || !result.reply.trim() || result.reply.length > 6000 || !['guide', 'explain', 'practice'].includes(result.nextStep)) {
+        throw new WrongQuestionAnalysisUnavailableError('AI 辅导回复格式不完整')
+      }
+      const assessment = result.teachBack
+      const teachBack: WrongQuestionTeachBack | undefined = assessment && ['ready', 'incomplete', 'incorrect'].includes(assessment.verdict)
+        && ['stepsQuote', 'reasonQuote', 'correctionQuote', 'gap'].every(key => typeof assessment[key] === 'string' && assessment[key].length <= 1000)
+        ? { verdict: assessment.verdict, stepsQuote: assessment.stepsQuote.trim(), reasonQuote: assessment.reasonQuote.trim(), correctionQuote: assessment.correctionQuote.trim(), gap: assessment.gap.trim() }
+        : undefined
+      return { reply: result.reply.trim(), nextStep: result.nextStep, ...(teachBack ? { teachBack } : {}) }
+    } catch (error) {
+      if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
+      const reply = readableGuidanceReply(content)
+      if (!reply) throw error
+      // A non-JSON response may be useful teaching text, but never earns a phase advance.
+      return { reply, nextStep: phase === 'explain' ? 'explain' : 'guide', responseFormatFallback: true }
+    }
   }
 
   private async generateVariantsWithModel(model: any, instruction: UploadedCoachInstruction, card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
@@ -277,10 +295,22 @@ export class StudentWrongQuestionAiAnalysisService {
   private async measureAttempt<T>(operation: string, traceId: string, attempt: number, model: any, work: () => Promise<T>): Promise<T> {
     const started = performance.now()
     let outcome = 'success', upstreamStatus: number | undefined
-    try { return await work() }
+    try {
+      const result = await work()
+      if ((result as any)?.responseFormatFallback === true) outcome = 'success_text_fallback'
+      return result
+    }
     catch (error) {
-      outcome = error instanceof WrongQuestionAnalysisUnavailableError ? error.failure : 'gateway_or_internal_failure'
-      upstreamStatus = error instanceof WrongQuestionAnalysisUnavailableError ? error.upstreamStatus : undefined
+      outcome = error instanceof WrongQuestionAnalysisUnavailableError
+        ? error.failure
+        : error instanceof ChatCompletionError
+          ? error.code
+          : 'gateway_or_internal_failure'
+      upstreamStatus = error instanceof WrongQuestionAnalysisUnavailableError
+        ? error.upstreamStatus
+        : error instanceof ChatCompletionError
+          ? error.status
+          : undefined
       throw error
     } finally {
       // No image, question, answer, credential, endpoint URL or raw provider error.
@@ -289,18 +319,29 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
+    return this.findUploadedCoachModels({ isActive: 1 })
+  }
+
+  private async uploadedCoachVisionModels(): Promise<any[]> {
+    return this.findUploadedCoachModels({ isActive: 1, provider: { in: ['openai', 'moonshot'] } })
+  }
+
+  private async findUploadedCoachModels(where: Record<string, unknown>): Promise<any[]> {
     const query = {
-      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
+      where: { ...where, ...(this.gatewayRouting.enabled ? {} : { connectionStatus: 1 }) },
       orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
     }
     const client = this.prisma.aiModel as any
-    if (typeof client.findMany === 'function') return client.findMany(query)
+    if (typeof client.findMany === 'function') {
+      const models = await client.findMany(query)
+      return models.filter((model: any) => this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode }) || model.connectionStatus === 1 || model.connectionStatus === undefined)
+    }
     const model = await client.findFirst(query)
-    return model ? [model] : []
+    return model && (this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode }) || model.connectionStatus === 1 || model.connectionStatus === undefined) ? [model] : []
   }
 
   private async uploadedCoachRecognitionModel(): Promise<any | null> {
-    const models = await this.uploadedCoachModels()
+    const models = await this.uploadedCoachVisionModels()
     return models.find(model => String(model.provider || '').toLowerCase() === 'moonshot') || models[0] || null
   }
 
@@ -453,6 +494,15 @@ function parseJson(content: string): unknown {
   }
   if (parsed.length > 0) return parsed.sort((left, right) => jsonResultScore(right) - jsonResultScore(left))[0]
   throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词')
+}
+function readableGuidanceReply(content: string): string | null {
+  const reply = content
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think>\s*/gi, '')
+    .replace(/^\s*```(?:text|markdown)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim()
+  if (!reply || reply.length > 6000 || /^[{[]/.test(reply)) return null
+  return reply
 }
 function jsonResultScore(value: unknown): number {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 0

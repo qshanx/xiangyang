@@ -6,6 +6,7 @@ import { Logger } from '@nestjs/common'
 import { encrypt } from '../src/common/crypto.util'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { ChatCompletionError } from '../src/learning-core/ports/chat-completion.port'
 
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 
@@ -100,6 +101,67 @@ test('wrong-question analysis rejects another learner record before calling AI',
 
   await assert.rejects(() => service.analyze(17, 8, {}), /错题记录不存在/)
   assert.equal(called, false)
+})
+
+test('互动辅导可使用已启用的 DeepSeek 文本模型，并安全降级可读但非 JSON 的回复', async () => {
+  const requests: any[] = []
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      aiModel: {
+        findMany: async (query: any) => query.where?.provider
+          ? []
+          : [{ id: 9, provider: 'deepseek', modelCode: 'deepseek-chat', connectionStatus: 1 }],
+      },
+    } as any,
+    {} as any,
+    {
+      complete: async (request: any) => {
+        requests.push(request)
+        return { content: '很好，∠AEF 和 ∠CED 是由 AF∥BC 得到的一对内错角。接下来比较哪两条边？' }
+      },
+    } as any,
+    { resolve: ({ provider }: any) => provider === 'deepseek' ? 'coach-deepseek' : null } as any,
+  )
+
+  const result = await service.guideWrongQuestion({
+    question: { title: '几何证明题' }, phase: 'guide', messages: [{ role: 'user', content: '能 ∠AEF=∠CED' }],
+  })
+
+  assert.deepEqual(result, {
+    reply: '很好，∠AEF 和 ∠CED 是由 AF∥BC 得到的一对内错角。接下来比较哪两条边？',
+    nextStep: 'guide',
+  })
+  assert.equal(requests[0].modelAlias, 'coach-deepseek')
+})
+
+test('互动辅导的网关首选模型失败时，会继续尝试下一个已启用模型', async () => {
+  const aliases: string[] = []
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      aiModel: {
+        findMany: async () => [
+          { id: 1, provider: 'openai', modelCode: 'primary', connectionStatus: 1 },
+          { id: 2, provider: 'moonshot', modelCode: 'fallback', connectionStatus: 1 },
+        ],
+      },
+    } as any,
+    {} as any,
+    {
+      complete: async ({ modelAlias }: any) => {
+        aliases.push(modelAlias)
+        if (modelAlias === 'coach-primary') throw new ChatCompletionError('upstream_timeout', 'timed out', 504)
+        return { content: JSON.stringify({ reply: '先比较由中点得到的两条线段。', nextStep: 'guide' }) }
+      },
+    } as any,
+    { resolve: ({ modelCode }: any) => modelCode === 'primary' ? 'coach-primary' : 'coach-fallback' } as any,
+  )
+
+  const result = await service.guideWrongQuestion({
+    question: { title: '几何证明题' }, phase: 'guide', messages: [{ role: 'user', content: '我不会' }],
+  })
+
+  assert.deepEqual(result, { reply: '先比较由中点得到的两条线段。', nextStep: 'guide' })
+  assert.deepEqual(aliases, ['coach-primary', 'coach-fallback'])
 })
 
 test('Student V1 HTTP adapter delegates wrong-question analysis to the dedicated deep module', () => {
