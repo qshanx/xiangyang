@@ -104,19 +104,23 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
   async selectForTeacherTask(request: Parameters<TeacherTaskQuestionSelectionOwner['selectForTeacherTask']>[0]) {
     if (!/^student:[1-9]\d*$/.test(request?.anchorLearnerRef || '') || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '')
       || !/^knowledge-point:[1-9]\d*$/.test(request?.knowledgePointRef || '') || !Number.isSafeInteger(request?.count)
-      || request.count < 1 || request.count > 8 || !this.bounded(request.selectionBusinessKey, 160)) {
+      || request.count < 1 || request.count > 8 || !this.bounded(request.selectionBusinessKey, 160)
+      || (request.questionRefs !== undefined && (request.questionRefs.length !== request.count || new Set(request.questionRefs).size !== request.questionRefs.length
+        || request.questionRefs.some(ref => !/^question:[1-9]\d*$/.test(ref))))) {
       throw new LearningCoreError('invalid_command', '教师任务选题请求格式错误')
     }
     const candidates = this.questions
       .filter(question => this.isUsable(question)
         && this.id(question.chapterRef) === this.id(request.lessonRef)
-        && question.primaryKnowledgePointRef === request.knowledgePointRef)
+        && question.primaryKnowledgePointRef === request.knowledgePointRef
+        && (request.questionRefs === undefined || request.questionRefs.includes(question.questionRef)))
       .sort((left, right) => Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2)
         || this.id(left.questionRef) - this.id(right.questionRef))
     if (candidates.length < request.count) {
       return { status: 'insufficient' as const, required: request.count, available: candidates.length }
     }
-    const selected = candidates.slice(0, request.count)
+    const selected = request.questionRefs === undefined ? candidates.slice(0, request.count)
+      : request.questionRefs.map(ref => candidates.find(question => question.questionRef === ref)).filter((question): question is typeof candidates[number] => question !== undefined)
     return {
       status: 'ready' as const,
       selectionRef: `question-selection:${this.hash({ anchorLearnerRef: request.anchorLearnerRef, selectionBusinessKey: request.selectionBusinessKey }).slice(0, 40)}`,
