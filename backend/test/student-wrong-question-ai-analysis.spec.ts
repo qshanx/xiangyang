@@ -2,11 +2,27 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { Logger } from '@nestjs/common'
 import { encrypt } from '../src/common/crypto.util'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
+
+test('模型耗时日志将重试关联起来且不记录题目、凭据或上游错误正文', async t => {
+  const logs: any[] = []
+  t.mock.method(Logger.prototype, 'log', value => logs.push(JSON.parse(String(value))))
+  let calls = 0
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [1, 2].map(id => ({ id, provider: 'openai', modelCode: 'test-model', encryptedApiKey: encrypt('private-test-credential'), apiEndpoint: 'https://transit.example/v1/chat/completions' })) } } as any,
+    { get: () => ({ buildChatRequest: () => ({ url: 'https://transit.example', method: 'POST', headers: { Authorization: 'private-test-credential' }, body: {} }), parseChatResponse: (data: any) => data.content }) } as any,
+    {} as any, ChatGatewayRouting.disabled(), async () => ++calls === 1 ? new Response('private-upstream-error', { status: 429 }) : new Response(JSON.stringify({ content: JSON.stringify({ ...recognizedCard, title: 'private-test-question' }) })))
+  await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('private-test-image') })
+  assert.equal(logs.length, 2)
+  assert.equal(logs[0].traceId, logs[1].traceId)
+  assert.deepEqual(logs.map(log => [log.attempt, log.outcome, log.upstreamStatus]), [[1, 'upstream_http', 429], [2, 'success', undefined]])
+  assert.ok(logs.every(log => log.elapsedMs >= 0 && log.operation === 'recognition'))
+  assert.doesNotMatch(JSON.stringify(logs), /private-|transit\.example|Authorization/)
+})
 
 test('wrong-question analysis uses the configured Gateway alias and scopes the record to its learner', async () => {
   let wrongQuestionQuery: any = null
@@ -241,10 +257,10 @@ test('uploaded image recognition accepts a valid JSON card wrapped in model pros
   const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
 
   assert.equal(card.title, recognizedCard.title)
-  assert.equal(card.variants.length, 5)
+  assert.equal(card.variants.length, 0)
 })
 
-test('uploaded image recognition generates variants in a second AI call when the recognized card omits them', async () => {
+test('uploaded image recognition returns the reviewable card without waiting for variant generation', async () => {
   const responses = [
     JSON.stringify({ ...recognizedCard, variants: undefined }),
     JSON.stringify({ variants: recognizedCard.variants }),
@@ -268,9 +284,9 @@ test('uploaded image recognition generates variants in a second AI call when the
 
   const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
 
-  assert.equal(calls, 2)
+  assert.equal(calls, 1)
   assert.equal(card.title, recognizedCard.title)
-  assert.equal(card.variants.length, 5)
+  assert.equal(card.variants.length, 0)
 })
 
 test('uploaded image recognition prefers the complete card over an earlier reasoning JSON object', async () => {

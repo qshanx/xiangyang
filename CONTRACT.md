@@ -844,13 +844,17 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 ## 学生上传错题（2026-09-05）
 
 - `POST /api/student/wrong-question-uploads`：当前学生以 `multipart/form-data` 上传字段 `file`，仅 JPEG/PNG/WebP 且最大 10MB；返回私有 `{ draftId, recognized, warnings }`，`recognized` 为可编辑结构化识别卡，服务端草稿 30 分钟后失效。文件不进入公开题库，处理完成即删除。
-- `POST /api/student/wrong-question-uploads/confirm`：仅接收 `{ draftId, title?, userAnswer? }`。服务端原子消费有效草稿，创建一题原题与恰好五题（2 basic、2 intermediate、1 advanced）公共题库题目；公开归因仅为“学生上传”，学生作答、错因、教练卡与训练记录不公开。
+- `POST /api/student/wrong-question-uploads/confirm`：仅接收 `{ draftId, title?, userAnswer? }`。服务端原子消费有效草稿；新识别卡 `variants=[]` 时只创建原题，返回 `trainingAttempt:null`，不创建空训练组；学生通过复述后由既有 `/coaching/practice` 生成恰好五题（2 basic、2 intermediate、1 advanced）。仍兼容有效期内旧版五题卡，确认时保存其五题并返回 `trainingAttempt:1`。公开归因仅为“学生上传”，学生作答、错因、教练卡与训练记录不公开。
 - `GET /api/student/wrong-questions/:id/upload-training` 返回当前学生当前轮次的五道无答案训练题；`POST` 同路径只接收五个唯一题目 ID 的答案。五题全对才 resolved；否则创建下一组五题。非本人、过期草稿、题目集合不完整或旧订正绕过均失败关闭。所有响应为 `Cache-Control: private, no-store`。
 - 图片识别和变式生成复用已配置且测试可用的 GPT/Kimi 模型：有 alias 时走现有 Chat Gateway，否则复用现有模型兼容 Adapter 及管理员设置的中转端点，传 OpenAI 兼容 `text + image_url`；不新建网关契约、不调用 OCR、不另建提供商直连或降级文本识别路径。
 
 ## 变更规则
 
 ### 单题错题辅导（2026-09-05，本地验收版）
+
+本地性能增量（未部署）：上传只等待原题识别与备课解析，不等待变式生成；公开路径和鉴权不变，`recognized.variants` 可为空，准备/提交训练仍必须恰好五题。无 Schema 迁移；前后端需配套发布和回滚。回滚旧后端后，尚未确认的新空变式草稿需重新上传，已确认原题可用旧版已有的 `/coaching/practice` 准备训练。模型尝试日志只记录随机 traceId、操作、模型数值 ID、尝试序号、耗时、安全失败类别及可获得的 HTTP 状态，不记录内容或凭据。页面计时是客户端整次请求耗时，不是模型首字时间或服务 SLA。
+
+2026-09-05 本地费曼增量（未发布）：`explain` 展示为“费曼复述”。原模型回复增加私有评估供服务端核对，缺失/引文不支持时不接受 practice 建议；错误返回 guide，学生可在同次复述分轮补充。公开命令不变，快照可附带私有范围标记 `teachBackStartIndex`；旧客户端忽略即可，不将其解释为掌握事实。该门禁不替代真实模型教学质量验收。
 
 前缀 `/api/student/wrong-questions/:id/coaching`，均仅当前学生本人，`private, no-store`；复用现有 Student Controller/Service 与 GPT/Kimi 模型配置，不新建网关契约。
 

@@ -33,10 +33,10 @@ test('upload recognition reads the original picture into the GPT/Kimi coach with
   }
 })
 
-test('confirmation stores one private wrong-question record and six anonymously attributed public questions', async () => {
+for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} prepared variants without creating an empty training set`, async () => {
   const created: any[] = []; const trainingSets: any[] = []; const pointQueries: any[] = []; let bankTotalIncrement = 0
   const tx: any = {
-    studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: card }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
+    studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: { ...card, variants: card.variants.slice(0, variantCount) } }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
     subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async (query: any) => { pointQueries.push(query); return [{ id: 7, name: '因式分解', chapterId: 10 }, { id: 8, name: '因式分解', chapterId: 11 }, { id: 9, name: '完全平方公式', chapterId: 12 }] } },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
     question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
@@ -45,8 +45,8 @@ test('confirmation stores one private wrong-question record and six anonymously 
   const prisma: any = { $transaction: async (work: any) => work(tx) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
   const result = await service.confirm(8, { draftId: 101, title: card.title, userAnswer: 'B' })
-  assert.deepEqual(result, { wrongQuestionId: 77, trainingAttempt: 1 })
-  assert.equal(created.length, 6)
+  assert.deepEqual(result, { wrongQuestionId: 77, trainingAttempt: variantCount ? 1 : null })
+  assert.equal(created.length, variantCount + 1)
   assert.equal(created[0].sourceLabel, '学生上传')
   assert.equal(created[0].createdById, 8)
   assert.equal(created[0].content.publicAttribution, '学生上传')
@@ -54,8 +54,9 @@ test('confirmation stores one private wrong-question record and six anonymously 
   assert.equal(created[0].knowledgePointId, 9)
   assert.deepEqual(pointQueries[0].where.name.in, ['因式分解', '完全平方公式'])
   assert.equal('uploadCoachCard' in created[0].content, false)
-  assert.equal(trainingSets[0].questionIds.length, 5)
-  assert.equal(bankTotalIncrement, 6)
+  assert.equal(trainingSets.length, variantCount ? 1 : 0)
+  if (variantCount) assert.equal(trainingSets[0].questionIds.length, 5)
+  assert.equal(bankTotalIncrement, variantCount + 1)
 })
 
 test('only a complete five-question submission can mark the uploaded wrong question mastered', async () => {

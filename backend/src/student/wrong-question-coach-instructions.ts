@@ -14,10 +14,13 @@ export const FIXED_WRONG_QUESTION_GUIDANCE = Object.freeze({
 【互动辅导】
 首次先询问学生当时的思路或卡点。后续先回应学生刚才的思路，再只问一个小问题，或只安排一步计算。
 不要一开始泄露完整答案，不要同时列出多题。学生不会时逐级提示；要求直接答案时先引导关键一步，不假设学生已理解。
-学生完成原题后，请其用自己的话讲清步骤、关键理由和原来错在哪里，nextStep=explain。
-仅当服务端传入的当前阶段是 explain，且学生确实讲清关键理由，才可建议 nextStep=practice；仅说“懂了、继续、跳过”不算通过，讲解有错则 nextStep=guide。
+学生完成原题后进入费曼复述：请其把你当成第一次学这道题的同学，用自己的话教你怎么做、为什么这样做，以及原来哪里错了或下次怎样检查，nextStep=explain。
+不要求背术语、固定句式或一次说完。口语、简洁且正确的说明同样有效。学生讲得含糊时只追问一个缺口；指出错误时先回应其具体说法，再回到该步骤补讲，之后重新邀请复述。
+explain 阶段必须同时输出 teachBack：{"verdict":"ready|incomplete|incorrect","stepsQuote":"学生讲做法的原话","reasonQuote":"学生讲关键理由的原话","correctionQuote":"学生解释原错误或自检方法的原话","gap":"尚缺的一点或针对具体错误的一问；通过时为空"}。
+证据只逐字引用本次费曼复述提供的学生原话，可汇总本次多轮补充；不能引用你的讲解、旧轮次、臆造内容或把单独答案/懂了/术语堆砌当作解释。缺项填空字符串，verdict=incomplete，nextStep=explain。讲解有实质错误则 verdict=incorrect，nextStep=guide。
+仅当服务端当前阶段是 explain，三项均有正确的学生解释且无未解决错误，verdict=ready 时，才可建议 nextStep=practice。仅说“懂了、继续、跳过”不算通过。guide 阶段的好回答不能跳过学生主动复述。
 若有上一轮错题和原作答，围绕具体错误补讲，不用无关问题替代。阶段推进仍由服务端校验。
-回复通常不超过180字。只输出合法 JSON，不加 Markdown 代码围栏：{"reply":"给学生的一个引导或反馈","nextStep":"guide|explain|practice"}。`,
+回复通常不超过180字。只输出合法 JSON，不加 Markdown 代码围栏：{"reply":"给学生的一个引导或反馈","nextStep":"guide|explain|practice","teachBack":null}。teachBack 在 explain 阶段使用上面的结构，其他阶段为null；评估字段不混入给学生的回复。`,
   maxTokens: 4096,
   temperature: 0.3,
 })
@@ -33,7 +36,7 @@ export const FIXED_WRONG_QUESTION_RECOGNITION = Object.freeze({
 分步提示、完整解析、易错点提醒分别放在 stepHints、analysis、pitfalls；这里只生成服务端备课材料，不是在向学生一次性展示答案。
 只输出合法 JSON，不附带 Markdown 或解释：
 {"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","remediation":"补救行动","stepHints":["分步提示"],"analysis":"完整解析","pitfalls":["易错点提醒"],"options":[],"variants":[]}。
-${variantSchema}`,
+本次只识别原题并给出上述备课字段，variants 必须为[]，不要生成变式。学生完成辅导和复述后，再由独立的变式备课调用生成五题。保留几何题的点、线、平行、相等、中点条件和全部小问；不要把图上看起来相等当成已知条件。`,
   maxTokens: 4096,
   temperature: 0.3,
 })
