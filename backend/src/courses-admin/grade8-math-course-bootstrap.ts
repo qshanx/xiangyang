@@ -65,7 +65,7 @@ export class Grade8MathCourseBootstrap {
           data: {
             name: input.courseName, templateType: 'whole_book', gradeId: knowledgeBase.gradeId, subjectId: knowledgeBase.subjectId,
             textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: 0,
-            description: '八年级数学教材 RAG 学习教练验证课程；知识点目录待审核后单独接入。',
+            description: '教材 RAG 学习课程；章节和内容范围均由已验收教材版本生成。',
           },
         })
       }

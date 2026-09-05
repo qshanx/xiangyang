@@ -36,6 +36,13 @@ test('grade 8 course bootstrap derives its audit actor from the authenticated re
   assert.deepEqual(calls, [[80, '【教材】八年级上册数学鲁教版', 9]])
 })
 
+test('verified textbook bootstrap derives its audit actor from the authenticated request', async () => {
+  const calls: any[] = []
+  const controller = new CoursesAdminController({} as any, {} as any, {} as any, { run: async (...value: any[]) => { calls.push(value); return { courseId: 13 } } } as any)
+  assert.deepEqual(await controller.bootstrapVerifiedTextbookCourse({ knowledgeBaseId: 81, courseName: '【教材】七年级上册英语鲁教版（五·四学制）' }, req), { courseId: 13 })
+  assert.deepEqual(calls, [[81, '【教材】七年级上册英语鲁教版（五·四学制）', 9]])
+})
+
 test('controller is transport-only and preserves static list routing before :id', () => {
   const source = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/courses-admin/courses-admin.controller.ts'), 'utf8')
   assert.doesNotMatch(source, /PrismaClient|@Inject\(['"]PRISMA['"]\)/)
