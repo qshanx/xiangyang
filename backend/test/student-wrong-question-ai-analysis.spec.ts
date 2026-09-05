@@ -85,3 +85,57 @@ test('Student V1 HTTP adapter delegates wrong-question analysis to the dedicated
   assert.doesNotMatch(legacyService, /async aiAnalysis\(/)
   assert.doesNotMatch(legacyService, /decrypt\(model\.encryptedApiKey\)/)
 })
+
+const recognizedCard = {
+  title: '分解因式：x²-6x+9 =（ ）',
+  type: 'single_choice',
+  subject: '数学',
+  knowledgePoints: ['完全平方公式'],
+  difficulty: 2,
+  userAnswer: 'B',
+  correctAnswer: 'A',
+  errorReason: '公式符号看错',
+  remediation: '先识别完全平方结构。',
+  stepHints: ['观察二次项'],
+  analysis: 'x²-6x+9=(x-3)²',
+  pitfalls: ['中间项符号'],
+  options: [{ label: 'A', content: '(x-3)²' }, { label: 'B', content: '(x+3)²' }],
+  variants: Array.from({ length: 5 }, (_, index) => ({
+    title: `变式题 ${index + 1}`,
+    type: 'single_choice',
+    difficulty: 2,
+    level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced',
+    correctAnswer: 'A',
+    analysis: '解析',
+    options: [{ label: 'A', content: '正确' }, { label: 'B', content: '错误' }],
+  })),
+}
+
+test('uploaded image recognition selects a tested GPT/Kimi model instead of the first unrelated active model', async () => {
+  const queries: any[] = []
+  const prisma = {
+    knowledgePrompt: {
+      findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+    },
+    aiModel: {
+      findFirst: async (query: any) => {
+        queries.push(query)
+        return query.where?.provider?.in
+          ? { provider: 'openai', modelCode: 'gpt-5.6-sol' }
+          : { provider: 'deepseek', modelCode: 'deepseek-v4-pro' }
+      },
+    },
+  }
+  const service = new StudentWrongQuestionAiAnalysisService(
+    prisma as any,
+    {} as any,
+    { complete: async () => ({ content: JSON.stringify(recognizedCard) }) } as any,
+    { resolve: ({ provider }: any) => provider === 'openai' ? 'vision-model' : null } as any,
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.deepEqual(queries[0].where.provider.in, ['openai', 'moonshot'])
+  assert.equal(queries[0].where.connectionStatus, 1)
+})

@@ -103,7 +103,10 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
     if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
-    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
+    const model = await this.prisma.aiModel.findFirst({
+      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
+    })
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
@@ -127,7 +130,10 @@ export class StudentWrongQuestionAiAnalysisService {
   async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
     const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
     if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
-    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
+    const model = await this.prisma.aiModel.findFirst({
+      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
+    })
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
     const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
