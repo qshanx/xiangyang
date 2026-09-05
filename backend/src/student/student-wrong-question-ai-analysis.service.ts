@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
+import { Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
 import { decrypt } from '../common/crypto.util'
@@ -17,7 +17,11 @@ type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
 
-class WrongQuestionAnalysisUnavailableError extends Error {}
+class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
+  constructor(message: string) {
+    super({ code: 'wrong_question_ai_unavailable', message })
+  }
+}
 
 type WrongQuestionAnalysisInput = {
   questionType?: string

@@ -184,3 +184,37 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
   assert.equal(providerRequest.messages[1].content[1].type, 'image_url')
   assert.match(providerRequest.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
 })
+
+test('uploaded image recognition exposes a safe 503 diagnostic when the model endpoint rejects the request', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findFirst: async () => ({
+          provider: 'openai',
+          modelCode: 'gpt-5.6-sol',
+          encryptedApiKey: encrypt('sk-test-wrong-question-vision'),
+          apiEndpoint: 'https://domestic-transit.example/v1/chat/completions',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        buildChatRequest: (_apiKey: string, request: any) => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: request }),
+        parseChatResponse: () => '',
+      }),
+    } as any,
+    {} as any,
+    ChatGatewayRouting.disabled(),
+    async () => new Response(JSON.stringify({ error: { message: 'provider detail must not leak' } }), { status: 400 }),
+  )
+
+  await assert.rejects(
+    () => service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') }),
+    (error: any) => error.getStatus() === 503
+      && error.getResponse().code === 'wrong_question_ai_unavailable'
+      && error.getResponse().message === 'AI 分析暂时不可用（API错误）',
+  )
+})
