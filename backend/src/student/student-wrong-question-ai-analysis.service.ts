@@ -18,6 +18,7 @@ import {
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
+const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
   constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
@@ -120,18 +121,10 @@ export class StudentWrongQuestionAiAnalysisService {
       throw new WrongQuestionAnalysisUnavailableError('请上传一张不超过 10MB 的 JPEG、PNG 或 WebP 题图')
     }
     const instruction = FIXED_WRONG_QUESTION_RECOGNITION
-    const models = await this.uploadedCoachModels()
-    if (models.length === 0) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
-    let lastError: WrongQuestionAnalysisUnavailableError | null = null
+    const model = await this.uploadedCoachRecognitionModel()
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     const traceId = randomUUID()
-    for (const [index, model] of models.entries()) {
-      try { return await this.measureAttempt('recognition', traceId, index + 1, model, () => this.recognizeWithModel(model, instruction, image)) }
-      catch (error) {
-        if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
-        lastError = error
-      }
-    }
-    throw lastError || new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    return this.measureAttempt('recognition', traceId, 1, model, () => this.recognizeWithModel(model, instruction, image))
   }
 
   private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
@@ -143,7 +136,7 @@ export class StudentWrongQuestionAiAnalysisService {
         { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
       ] },
     ]
-    const maxTokens = uploadedCoachMaxTokens(model, instruction)
+    const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
       ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
@@ -238,6 +231,11 @@ export class StudentWrongQuestionAiAnalysisService {
     if (typeof client.findMany === 'function') return client.findMany(query)
     const model = await client.findFirst(query)
     return model ? [model] : []
+  }
+
+  private async uploadedCoachRecognitionModel(): Promise<any | null> {
+    const models = await this.uploadedCoachModels()
+    return models.find(model => String(model.provider || '').toLowerCase() === 'moonshot') || models[0] || null
   }
 
   private buildPrompt(studentName: string, input: WrongQuestionAnalysisInput): string {
