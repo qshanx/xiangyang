@@ -15,8 +15,8 @@
     </section>
     <section v-else-if="classOptions.length === 0" class="card state-card">
       <h2>暂无授权班级</h2>
-      <p>请使用管理员账号配置班级、添加学生，并将当前教师账号分配为任课老师；完成后重新登录教师账号即可发布任务。</p>
-      <button class="btn btn-plain" @click="openAdminLogin">前往管理员登录</button>
+      <p>新建自己的班级，再搜索并加入已有学生；完成后即可发布任务。</p>
+      <button class="btn btn-plain" @click="goTo('/teacher/my-classes')">新建班级并加入学生</button>
     </section>
     <template v-else-if="selectedClass">
       <nav v-if="classOptions.length > 1" class="class-tabs" aria-label="选择授权班级">
@@ -72,7 +72,6 @@ function selectClass(classId: number) {
   void router.replace({ query: { ...route.query, classId: String(classId) } })
 }
 function goTo(path: string) { void router.push(path) }
-function openAdminLogin() { void router.push({ path: '/admin/login', query: { redirect: '/teacher/classes' } }) }
 function queryClassId(): number | null {
   const value = Array.isArray(route.query.classId) ? route.query.classId[0] : route.query.classId
   return typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : null
