@@ -3,10 +3,10 @@ import { LearningCoreError } from '../../public/v1/errors'
 export type TeacherInterventionV2Mode = 'off' | 'shadow' | 'enabled'
 
 export function teacherInterventionV2Mode(value = process.env.TEACHER_INTERVENTION_V2_MODE): TeacherInterventionV2Mode {
-  return value === 'shadow' || value === 'enabled' ? value : 'off'
+  return value === 'off' || value === 'shadow' ? value : 'enabled'
 }
 
-/** New #23 surfaces fail closed until enabled or explicitly allowlisted in shadow. */
+/** The teacher/class authorization fence is mandatory; deployment defaults to the enabled product path. */
 export function requireTeacherInterventionV2Mode(actorRef?: string): TeacherInterventionV2Mode {
   const mode = teacherInterventionV2Mode()
   const shadowAllowed = mode === 'shadow'
@@ -20,7 +20,7 @@ export function requireTeacherInterventionV2Mode(actorRef?: string): TeacherInte
 
 /** #43 的班级批次读模型与 #23 命令链独立切流，缺失或非法配置一律不暴露 V2。 */
 export function requireTeacherTaskBatchWorklistV2Mode(value = process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE): void {
-  if (value !== 'enabled') {
+  if (value === 'off' || value === 'shadow') {
     throw new LearningCoreError('dependency_unavailable', '教师任务批次清单尚未启用')
   }
 }
