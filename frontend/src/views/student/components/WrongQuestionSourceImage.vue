@@ -1,6 +1,7 @@
 <template>
   <section class="original-image" aria-label="错题原图">
     <div class="heading"><strong>原题图片</strong><span>仅自己可见</span></div>
+    <WrongQuestionGeometryDiagram v-if="diagram" :diagram="diagram" />
     <template v-if="hasImage">
       <p v-if="loading" role="status">正在读取原图…</p>
       <button v-else-if="imageUrl" class="preview" type="button" aria-label="放大查看原图" @click="viewer?.showModal()"><img :src="imageUrl" alt="上传的错题原图，含题目图形" /><span>点击放大查看</span></button>
@@ -22,7 +23,9 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
-const props = defineProps<{ wrongQuestionId: number; hasSourceImage?: boolean }>()
+import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
+import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
+const props = defineProps<{ wrongQuestionId: number; hasSourceImage?: boolean; diagram?: GeometryDiagram }>()
 const supplemented = ref(false)
 const hasImage = computed(() => props.hasSourceImage || supplemented.value)
 const imageUrl = ref(''), candidateUrl = ref(''), error = ref(''), loading = ref(false), saving = ref(false)

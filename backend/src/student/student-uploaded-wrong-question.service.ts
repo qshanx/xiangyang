@@ -113,7 +113,7 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
   }
@@ -187,6 +187,7 @@ export class StudentUploadedWrongQuestionService {
     if (Array.isArray(savedCard?.pitfalls)) card.pitfalls = savedCard.pitfalls.filter(item => typeof item === 'string')
     if (typeof savedCard?.remediation === 'string') card.remediation = savedCard.remediation
     if (typeof savedCard?.diagramDescription === 'string') card.diagramDescription = savedCard.diagramDescription
+    if (savedCard?.diagram) card.diagram = savedCard.diagram
     card.variants = await this.coach.generateUploadedVariants(card, [])
     try {
       await this.prisma.$transaction(async tx => {
@@ -244,40 +245,13 @@ export class StudentUploadedWrongQuestionService {
       const resultData = mastered ? { wrongCount: 0, isMastered: 1, masteredAt: new Date(), correctionStatus: 'resolved', resolvedAt: new Date() } : { wrongCount: 1, isMastered: 0, masteredAt: null, correctionStatus: 'pending', resolvedAt: null }
       if (wrong.coachingState) {
         const state = readCoaching(wrong.coachingState)
-        const firstWrong = results.findIndex(item => !item.correct)
-        const missed = results[firstWrong]
-        const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮仍有错题，我们先看第 ${firstWrong + 1} 题：\n\n${missed.title}\n\n${missed.options.map((option: any) => `${option.label}. ${option.content}`).join('\n\n')}\n\n你的答案：${missed.answer}\n\n你当时是怎样判断的？先讲讲这一步的思路。`
-        const updated = await tx.wrongQuestion.updateMany({ where: { id: wrongQuestionId, userId, coachingState: { equals: wrong.coachingState } }, data: { ...resultData, coachingState: { ...state, version: state.version + 1, phase: mastered ? 'review' : 'guide', messages: [...state.messages, { role: 'assistant', content: feedback }] } } })
+        const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮5题已完成，有 ${results.filter(item => !item.correct).length} 题需要继续巩固。请先查看答案与解析，写下这次的卡点和下次检查方法；这道错题会保持待巩固状态。`
+        const updated = await tx.wrongQuestion.updateMany({ where: { id: wrongQuestionId, userId, coachingState: { equals: wrong.coachingState } }, data: { ...resultData, coachingState: { ...state, version: state.version + 1, phase: 'review', messages: [...state.messages, { role: 'assistant', content: feedback }] } } })
         if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后重试')
       } else await tx.wrongQuestion.update({ where: { id: wrongQuestionId, userId }, data: resultData })
       return { mastered, results, attempt: set.attempt, setId: set.id }
     })
-    if (outcome.mastered) return { ...outcome, retryRequired: false }
-    let nextAttempt: number
-    try {
-      nextAttempt = await this.createRetryTraining(userId, wrongQuestionId, outcome.attempt, outcome.results)
-    } catch {
-      return { ...outcome, retryRequired: true }
-    }
-    return { ...outcome, retryRequired: true, nextAttempt }
-  }
-
-  private async createRetryTraining(userId: number, wrongQuestionId: number, attempt: number, results: Array<{ questionId: number; correct: boolean }>) {
-    const wrong = await (this.prisma as any).wrongQuestion.findFirst({ where: { id: wrongQuestionId, userId }, include: { question: true } })
-    if (!wrong) throw new NotFoundException('错题不存在')
-    const card = validCard(wrong.uploadCoachCard)
-    const variants = await this.coach.generateUploadedVariants(card, results)
-    return (this.prisma as any).$transaction(async (tx: any) => {
-      const existing = await tx.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { wrongQuestionId, userId, attempt: attempt + 1 }, select: { attempt: true } })
-      if (existing) return existing.attempt
-      const original = await tx.question.findUnique({ where: { id: wrong.questionId }, select: { questionBankId: true, subjectId: true, knowledgePointId: true, chapterId: true } })
-      if (!original) throw new BadRequestException('原错题数据不完整')
-      const bank = original.questionBankId ? { id: original.questionBankId } : await publicBank(tx, userId, original.subjectId)
-      const created = await Promise.all(variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrongQuestionId}`, subjectId: original.subjectId, knowledgePointId: original.knowledgePointId, chapterId: original.chapterId, knowledgePointLabels: card.knowledgePoints })))
-      await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId, userId, attempt: attempt + 1, questionIds: created.map(item => item.id), status: 'active' } })
-      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 5 } } })
-      return attempt + 1
-    })
+    return { ...outcome, retryRequired: !outcome.mastered }
   }
 
   private async questions(value: unknown) {

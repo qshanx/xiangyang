@@ -34,10 +34,11 @@ export const FIXED_WRONG_QUESTION_RECOGNITION = Object.freeze({
 【图像识别与结构化备课】
 直接阅读原题图及学生作答，不使用 OCR 转写稿。保留题干与选项，学生作答不可读或未提供时写“未填写”，不能把标准答案当成原作答。
 有图形时额外输出 diagramDescription 字符串（不超过200字）：只记录清晰的点线连接、标注与已知关系，不推断未标注的相等或垂直；无图形则为空字符串。不重复题干已有条件。
+有可确认的平面几何图时，额外输出 diagram；它仅用于本地绘制标准示意图，不能添加题干或原图没有明确给出的关系。无图形、图形不清晰或不能安全确定点线关系时 diagram=null。格式：{"type":"geometry","points":[{"id":"A","label":"A","x":70,"y":14,"labelPosition":"ne"}],"segments":[{"from":"A","to":"B","style":"solid|dashed"}],"parallelGroups":[[{"from":"A","to":"F"},{"from":"B","to":"C"}]],"equalGroups":[[{"from":"A","to":"F"},{"from":"B","to":"D"}]],"midpoints":[{"point":"E","on":{"from":"A","to":"D"}}]}。x、y 是0到100的布局坐标，不是长度或数量；points 3到12个、segments 2到30条。关系中的线段端点必须来自 points；如 D 是 BC 上一点，可用 BD 表示该子线段，即使底边只在 segments 中画作 BC。只填原题可确认的平行、等长、中点关系；没有则用空数组。\n
 无法确认的学科填null、知识点填["待确认"]；错因有证据才下结论，否则标注待确认，给出可询问的补救方向。
 本阶段只生成学生可核对的精简识别卡，不生成完整解析、易错点长文、补救计划或变式题；这些内容在学生进入 AI 教练、说出自己的思路后再按需生成。stepHints 只保留 1 至 3 条极短的解题起点，每条不超过 24 个汉字。
 只输出合法 JSON，不附带 Markdown 或解释：
-{"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","stepHints":["解题起点"],"options":[],"variants":[]}。
+{"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","stepHints":["解题起点"],"diagramDescription":"图形说明或空字符串","diagram":null,"options":[],"variants":[]}。
 本次只识别原题并给出上述核对字段，variants 必须为[]。学生完成辅导和复述后，再由独立的变式备课调用生成五题。保留几何题的点、线、平行、相等、中点条件和全部小问；不要把图上看起来相等当成已知条件。`,
   maxTokens: 4096,
   temperature: 0.3,
