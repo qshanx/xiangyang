@@ -1,6 +1,6 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
-import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto } from './dto/class.dto'
+import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto, BindClassTeacherDto } from './dto/class.dto'
 
 @Injectable()
 export class ClassesService {
@@ -171,6 +171,84 @@ export class ClassesService {
       data: { status: 0 },
     })
     return { message: '学生已从班级移除' }
+  }
+
+  // ─── Teachers ───
+
+  async getBoundTeachers(classId: number) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId }, select: { id: true } })
+    if (!cls) throw new NotFoundException('班级不存在')
+    const teachers = await this.prisma.classTeacher.findMany({
+      where: { classId },
+      select: {
+        teacherId: true,
+        role: true,
+        subjectId: true,
+        createdAt: true,
+        teacher: { select: { name: true, username: true } },
+        subject: { select: { name: true } },
+      },
+      orderBy: [{ role: 'asc' }, { teacherId: 'asc' }],
+    })
+    return teachers.map(item => ({
+      teacherId: item.teacherId,
+      displayName: item.teacher.name?.trim() || item.teacher.username,
+      username: item.teacher.username,
+      role: item.role,
+      subjectId: item.subjectId,
+      subjectName: item.subject?.name || null,
+      assignedAt: item.createdAt,
+    }))
+  }
+
+  async getTeacherCandidates(classId: number) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId }, select: { id: true } })
+    if (!cls) throw new NotFoundException('班级不存在')
+    const teachers = await this.prisma.user.findMany({
+      where: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
+      select: { id: true, name: true, username: true },
+      orderBy: { id: 'asc' },
+    })
+    const subjects = await this.prisma.subject.findMany({
+      where: { isActive: 1 },
+      select: { id: true, name: true },
+      orderBy: { id: 'asc' },
+    })
+    return {
+      teachers: teachers.map(item => ({ id: item.id, displayName: item.name?.trim() || item.username, username: item.username })),
+      subjects,
+    }
+  }
+
+  async bindTeacher(classId: number, dto: BindClassTeacherDto) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId }, select: { id: true, status: true } })
+    if (!cls) throw new NotFoundException('班级不存在')
+    if (cls.status !== 1) throw new BadRequestException('班级已禁用，不能分配教师')
+    const teacher = await this.prisma.user.findFirst({
+      where: { id: dto.teacherId, status: 1, roles: { some: { role: { name: 'teacher' } } } },
+      select: { id: true },
+    })
+    if (!teacher) throw new BadRequestException('请选择启用的教师账号')
+    const subjectId = dto.role === 'subject' ? dto.subjectId : undefined
+    if (dto.role === 'subject' && !Number.isSafeInteger(subjectId)) throw new BadRequestException('任课老师必须选择学科')
+    if (subjectId !== undefined) {
+      const subject = await this.prisma.subject.findFirst({ where: { id: subjectId, isActive: 1 }, select: { id: true } })
+      if (!subject) throw new BadRequestException('学科不存在或已停用')
+    }
+    const assigned = await this.prisma.classTeacher.upsert({
+      where: { classId_teacherId: { classId, teacherId: teacher.id } },
+      update: { role: dto.role, subjectId: subjectId ?? null },
+      create: { classId, teacherId: teacher.id, role: dto.role, subjectId: subjectId ?? null },
+      select: { teacherId: true, role: true, subjectId: true },
+    })
+    return { message: '教师已分配', ...assigned }
+  }
+
+  async unbindTeacher(classId: number, teacherId: number) {
+    const entry = await this.prisma.classTeacher.findUnique({ where: { classId_teacherId: { classId, teacherId } }, select: { id: true } })
+    if (!entry) throw new NotFoundException('该教师未分配到此班级')
+    await this.prisma.classTeacher.delete({ where: { id: entry.id } })
+    return { message: '教师已移除' }
   }
 
   // ─── Project Binding (教学方案) ───

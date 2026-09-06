@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
 import { ClassesService } from './classes.service'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto } from './dto/class.dto'
+import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto, BindClassTeacherDto } from './dto/class.dto'
 
 @Controller('classes')
 export class ClassesController {
@@ -54,6 +54,28 @@ export class ClassesController {
   @Delete(':id/students/:studentId') @Permission('class:edit')
   removeStudent(@Param('id', ParseIntPipe) id: number, @Param('studentId', ParseIntPipe) studentId: number) {
     return this.service.removeStudent(id, studentId)
+  }
+
+  // ─── Teacher assignment (the source of truth for teacher workspace access) ───
+
+  @Get(':id/teachers') @Permission('class:view')
+  getBoundTeachers(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getBoundTeachers(id)
+  }
+
+  @Get(':id/teacher-candidates') @Permission('class:view')
+  getTeacherCandidates(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getTeacherCandidates(id)
+  }
+
+  @Post(':id/teachers') @Permission('class:edit')
+  bindTeacher(@Param('id', ParseIntPipe) id: number, @Body() dto: BindClassTeacherDto) {
+    return this.service.bindTeacher(id, dto)
+  }
+
+  @Delete(':id/teachers/:teacherId') @Permission('class:edit')
+  unbindTeacher(@Param('id', ParseIntPipe) id: number, @Param('teacherId', ParseIntPipe) teacherId: number) {
+    return this.service.unbindTeacher(id, teacherId)
   }
 
   // ─── Project Binding (教学方案) ───

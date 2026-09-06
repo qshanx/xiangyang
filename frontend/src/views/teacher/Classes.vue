@@ -82,6 +82,23 @@
             <p>暂无学生，点击上方按钮添加</p>
           </div>
         </div>
+
+        <div class="teacher-section">
+          <div class="student-toolbar">
+            <h3>👩‍🏫 任课老师（{{ boundTeachers.length }}）</h3>
+            <el-button size="small" type="primary" @click="openTeacherDialog">+ 分配老师</el-button>
+          </div>
+          <el-card v-if="boundTeachers.length" class="student-table-card">
+            <el-table :data="boundTeachers" border stripe style="width:100%">
+              <el-table-column prop="displayName" label="姓名" min-width="140" />
+              <el-table-column prop="username" label="账号" min-width="140" />
+              <el-table-column label="身份" width="120"><template #default="{ row }">{{ row.role === 'head_teacher' ? '班主任' : `任课老师${row.subjectName ? ` · ${row.subjectName}` : ''}` }}</template></el-table-column>
+              <el-table-column label="分配时间" width="180"><template #default="{ row }">{{ formatDate(row.assignedAt) }}</template></el-table-column>
+              <el-table-column label="操作" width="100" align="center"><template #default="{ row }"><el-button type="danger" link size="small" @click="removeTeacher(row)">移除</el-button></template></el-table-column>
+            </el-table>
+          </el-card>
+          <div v-else class="empty-students"><p>尚未分配任课老师。分配后，老师才会在教师端看到这个班级并能发布任务。</p></div>
+        </div>
       </div>
     </template>
 
@@ -97,6 +114,15 @@
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSubmit" :loading="submitting">确认</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="teacherDialogVisible" title="分配任课老师" width="500px" :close-on-click-modal="false">
+      <el-form label-width="90px">
+        <el-form-item label="教师"><el-select v-model="teacherForm.teacherId" filterable placeholder="选择教师账号" style="width:100%"><el-option v-for="teacher in teacherCandidates" :key="teacher.id" :label="`${teacher.displayName}（${teacher.username}）`" :value="teacher.id" /></el-select></el-form-item>
+        <el-form-item label="身份"><el-radio-group v-model="teacherForm.role"><el-radio-button label="head_teacher">班主任</el-radio-button><el-radio-button label="subject">任课老师</el-radio-button></el-radio-group></el-form-item>
+        <el-form-item v-if="teacherForm.role === 'subject'" label="学科"><el-select v-model="teacherForm.subjectId" placeholder="选择学科" style="width:100%"><el-option v-for="subject in subjectCandidates" :key="subject.id" :label="subject.name" :value="subject.id" /></el-select></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="teacherDialogVisible=false">取消</el-button><el-button type="primary" :loading="teacherSaving" @click="saveTeacher">确认分配</el-button></template>
     </el-dialog>
 
     <!-- ─── Add Student Dialog ─── -->
@@ -156,6 +182,12 @@ const showAddStudent = ref(false)
 const studentSearch = reactive({ keyword: '' })
 const searchResults = ref<any[]>([])
 const searching = ref(false)
+const boundTeachers = ref<any[]>([])
+const teacherCandidates = ref<any[]>([])
+const subjectCandidates = ref<any[]>([])
+const teacherDialogVisible = ref(false)
+const teacherSaving = ref(false)
+const teacherForm = reactive({ teacherId: null as number | null, role: 'head_teacher' as 'head_teacher' | 'subject', subjectId: null as number | null })
 
 // ─── Helpers ───
 function formatDate(d: string | Date) {
@@ -187,11 +219,20 @@ async function openDetail(row: any) {
   try {
     const res: any = await request.get('/classes/' + row.id)
     detailClass.value = res.data || res
+    await loadBoundTeachers(row.id)
   } catch { ElMessage.error('加载班级详情失败') }
+}
+
+async function loadBoundTeachers(classId: number) {
+  try {
+    const res: any = await request.get(`/classes/${classId}/teachers`)
+    boundTeachers.value = res.data || res || []
+  } catch { boundTeachers.value = [] }
 }
 
 function closeDetail() {
   detailClass.value = null
+  boundTeachers.value = []
   fetchData()
 }
 
@@ -296,6 +337,47 @@ async function handleRemoveStudent(student: any) {
   } catch { ElMessage.error('移除失败') }
 }
 
+async function openTeacherDialog() {
+  if (!detailClass.value) return
+  teacherForm.teacherId = null
+  teacherForm.role = 'head_teacher'
+  teacherForm.subjectId = null
+  try {
+    const res: any = await request.get(`/classes/${detailClass.value.id}/teacher-candidates`)
+    const data = res.data || res
+    teacherCandidates.value = data.teachers || []
+    subjectCandidates.value = data.subjects || []
+    teacherDialogVisible.value = true
+  } catch { ElMessage.error('教师列表暂时无法加载') }
+}
+
+async function saveTeacher() {
+  if (!detailClass.value || !teacherForm.teacherId) { ElMessage.warning('请选择教师'); return }
+  if (teacherForm.role === 'subject' && !teacherForm.subjectId) { ElMessage.warning('请选择学科'); return }
+  teacherSaving.value = true
+  try {
+    await request.post(`/classes/${detailClass.value.id}/teachers`, {
+      teacherId: teacherForm.teacherId,
+      role: teacherForm.role,
+      ...(teacherForm.role === 'subject' ? { subjectId: teacherForm.subjectId } : {}),
+    })
+    teacherDialogVisible.value = false
+    ElMessage.success('教师已分配')
+    await loadBoundTeachers(detailClass.value.id)
+  } catch (e: any) { ElMessage.error(e?.response?.data?.message || '分配失败') }
+  teacherSaving.value = false
+}
+
+async function removeTeacher(teacher: any) {
+  if (!detailClass.value) return
+  try {
+    await ElMessageBox.confirm(`确定移除教师「${teacher.displayName}」？该教师将立即无法查看此班级任务。`, '确认移除', { type: 'warning' })
+    await request.delete(`/classes/${detailClass.value.id}/teachers/${teacher.teacherId}`)
+    ElMessage.success('教师已移除')
+    await loadBoundTeachers(detailClass.value.id)
+  } catch {}
+}
+
 // ─── Init ───
 onMounted(async () => {
   await fetchLookups()
@@ -323,7 +405,7 @@ onMounted(async () => {
 .dh-body p { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
 .dh-desc { margin-top: 4px !important; font-size: 12px !important; color: var(--color-text-placeholder) !important; }
 
-.student-section { margin-bottom: var(--space-lg); }
+.student-section, .teacher-section { margin-bottom: var(--space-lg); }
 .student-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); }
 .student-toolbar h3 { margin: 0; font-size: 16px; }
 .student-table-card { margin-bottom: var(--space-md); }

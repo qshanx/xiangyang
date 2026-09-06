@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsInt, MinLength, MaxLength } from 'class-validator'
+import { IsString, IsOptional, IsInt, IsIn, MinLength, MaxLength } from 'class-validator'
 
 export class CreateClassDto {
   @IsString() @MinLength(1) @MaxLength(100)
@@ -39,4 +39,15 @@ export class AddStudentsDto {
 export class BindProjectDto {
   @IsInt()
   projectId!: number
+}
+
+export class BindClassTeacherDto {
+  @IsInt()
+  teacherId!: number
+
+  @IsIn(['head_teacher', 'subject'])
+  role!: 'head_teacher' | 'subject'
+
+  @IsOptional() @IsInt()
+  subjectId?: number
 }

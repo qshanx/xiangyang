@@ -37,6 +37,13 @@ function routeId(value: unknown): number | null {
   return Number.isSafeInteger(id) ? id : null
 }
 
+function isNoAuthorizedClassError(error: unknown) {
+  return typeof error === 'object'
+    && error !== null
+    && 'response' in error
+    && (error as { response?: { status?: unknown } }).response?.status === 403
+}
+
 export function createTeacherWorkspaceContextResource(loaders: TeacherWorkspaceContextLoaders) {
   const state = ref<TeacherWorkspaceContextState>({ status: 'loading' })
   let controller: AbortController | undefined
@@ -100,7 +107,18 @@ export function createTeacherWorkspaceContextResource(loaders: TeacherWorkspaceC
       Promise.resolve().then(() => loaders.loadAuthorizedLearners(currentController.signal)),
     ]).then(([classResult, learnerResult]) => {
       if (current !== run || currentController.signal.aborted || !isSessionEpochCurrent(epoch)) return
-      if (classResult.status !== 'fulfilled') { clear(); return }
+      if (classResult.status !== 'fulfilled') {
+        if (isNoAuthorizedClassError(classResult.reason)) {
+          classes = []
+          learners = null
+          selectedClassId = null
+          query = ''
+          state.value = { status: 'empty' }
+          return
+        }
+        clear()
+        return
+      }
       const classIds = new Set<number>()
       classes = classResult.value.classes.flatMap(item => {
         const id = refId(item.classRef, 'class')

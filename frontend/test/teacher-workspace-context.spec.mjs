@@ -36,6 +36,16 @@ test('班级 accessScope 不允许时失败关闭', async () => {
   resource.dispose()
 })
 
+test('没有任课班级时显示空状态，运行故障仍不暴露此前数据', async () => {
+  const resource = createTeacherWorkspaceContextResource({
+    loadAuthorizedClasses: async () => { throw { response: { status: 403 } } },
+    loadAuthorizedLearners: async () => learners,
+  })
+  resource.refresh('2'); await tick()
+  assert.deepEqual(resource.state.value, { status: 'empty' })
+  resource.dispose()
+})
+
 test('学生清单失败时只保留班级上下文并标记部分结果', async () => {
   const resource = createTeacherWorkspaceContextResource({
     loadAuthorizedClasses: async () => classes,
