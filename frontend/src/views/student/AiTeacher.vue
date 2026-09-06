@@ -2315,7 +2315,7 @@ async function sendMessage(skipUserPush?: boolean) {
 
   const assistantMessage = reactive<Record<string, unknown>>({
     role: 'assistant',
-    content: '正在检索教材并生成回答…',
+    content: sendingKbIds.length ? '正在检索教材并生成回答…' : '正在生成回答…',
     streaming: true,
   })
   sendingMessages.push(assistantMessage)

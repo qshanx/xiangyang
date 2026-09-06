@@ -26,6 +26,8 @@ export interface AnswerResult {
 }
 
 export interface AnswerOptions {
+  /** 未选择教材时，直接传递对话历史与用户消息，不加载系统提示词。 */
+  rawConversation?: boolean
   instructionPrompts?: string[]
   instructionNames?: string[]
   instructionPromptSource?: string
@@ -504,12 +506,11 @@ export class LlmService {
   ) {}
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.
-   * Format: [system, ...historyMessages (cleaned), currentUser]
+   * Format: [system?, ...historyMessages (cleaned), currentUser]
    */
-  private buildLlmMessages(systemPrompt: string, question: string, historyMessages?: Array<{role: string; content: string}>): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
-    const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = [
-      { role: 'system', content: systemPrompt },
-    ];
+  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: Array<{role: string; content: string}>): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
+    const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
+    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
 
     if (historyMessages && historyMessages.length > 0) {
       // Filter out empty content, ensure valid roles
@@ -553,13 +554,13 @@ export class LlmService {
     }
 
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
 
-    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation' : 'full'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     // ═══ Phase24-G.2B: FINAL_PROMPT_DEBUG ═══
-    const containsOldStrictRule = systemPrompt.includes('只使用参考资料中的内容来回答问题')
-    const containsOldNotFoundRule = systemPrompt.includes('知识库中未找到相关内容')
+    const containsOldStrictRule = systemPrompt?.includes('只使用参考资料中的内容来回答问题') || false
+    const containsOldNotFoundRule = systemPrompt?.includes('知识库中未找到相关内容') || false
     const containsBoundInstruction = (options?.instructionPrompts?.length ?? 0) > 0
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldStrictRule=${containsOldStrictRule}`)
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldNotFoundRule=${containsOldNotFoundRule}`)
@@ -570,8 +571,9 @@ export class LlmService {
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesCount=${llmMessages.length}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesRoles=${JSON.stringify(llmMessages.map(m => m.role))}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] lastUserMessage=${question.substring(0, 100)}`)
-    if (llmMessages.length > 2) {
-      this.logger.log(`[LLM_MESSAGES_DEBUG] firstHistoryMessage前300字: ${llmMessages[1].content.substring(0, 300)}`)
+    const firstHistoryIndex = systemPrompt ? 1 : 0
+    if (llmMessages.length - firstHistoryIndex > 1) {
+      this.logger.log(`[LLM_MESSAGES_DEBUG] firstHistoryMessage前300字: ${llmMessages[firstHistoryIndex].content.substring(0, 300)}`)
       this.logger.log(`[LLM_MESSAGES_DEBUG] lastHistoryMessage前300字: ${llmMessages[llmMessages.length - 2].content.substring(0, 300)}`)
     }
 
@@ -624,7 +626,7 @@ export class LlmService {
   ): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
     const startedAt = Date.now()
     this.logger.log(`[AI_GATEWAY_CALL_START] modelAlias=${modelAlias}`)
 
@@ -659,7 +661,7 @@ export class LlmService {
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
       messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
@@ -1082,7 +1084,7 @@ ${context}`)
    */
   private async *callAdapterStream(
     question: string,
-    systemPrompt: string,
+    systemPrompt: string | undefined,
     model: { provider: string; modelCode: string; apiEndpoint?: string | null },
     apiKey: string,
     effectiveMaxTokens: number,
@@ -1096,7 +1098,7 @@ ${context}`)
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
       messages,
-      system: systemPrompt,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature: 0.3,
       topP: 1,
@@ -1199,9 +1201,9 @@ ${context}`)
     }))
 
     const context = this.buildContext(chunks)
-    const systemPrompt = this.buildSystemPrompt(context, options)
+    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
 
-    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full-stream systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation-stream' : 'full-stream'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
@@ -1235,7 +1237,7 @@ ${context}`)
 
   private async callAdapterChat(
     question: string,
-    systemPrompt: string,
+    systemPrompt: string | undefined,
     model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
@@ -1248,7 +1250,7 @@ ${context}`)
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
       messages: this.buildLlmMessages(systemPrompt, question, historyMessages),
-      system: systemPrompt,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature,
       topP: 1,

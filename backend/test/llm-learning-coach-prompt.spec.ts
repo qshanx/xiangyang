@@ -103,3 +103,59 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
   assert.equal(requestParams.messages[0].role, 'system')
   assert.equal(requestParams.messages[0].content, requestParams.system)
 })
+
+test('普通对话的网关流式请求不附加系统提示词', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ 'plain-chat': '普通回答' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const result = await service.answerWithGatewayModelStream('谓语动词是什么？', [], 'plain-chat', 256, {
+    rawConversation: true,
+    historyMessages: [{ role: 'assistant', content: '请继续提问。' }],
+  })
+  for await (const _chunk of result.stream) {}
+  assert.deepEqual(adapter.requests[0].messages, [
+    { role: 'assistant', content: '请继续提问。' },
+    { role: 'user', content: '谓语动词是什么？' },
+  ])
+})
+
+test('普通对话的直连模型请求不附加系统提示词', async () => {
+  let requestParams: any
+  const service = new LlmService(
+    {
+      aiModel: {
+        findUnique: async () => ({
+          id: 7,
+          name: '本地模型',
+          provider: 'ollama',
+          modelCode: 'test-model',
+          maxTokensLimit: 256,
+          encryptedApiKey: '',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        displayName: 'Test provider',
+        buildChatRequest: (_apiKey: string, params: any) => {
+          requestParams = params
+          throw new Error('request_captured')
+        },
+      }),
+    } as any,
+    {} as any,
+  )
+  await assert.rejects(
+    async () => {
+    await service.answerWithModel('谓语动词是什么？', [], 7, {
+      rawConversation: true,
+      historyMessages: [{ role: 'assistant', content: '请继续提问。' }],
+    })
+    },
+    /request_captured/,
+  )
+  assert.equal('system' in requestParams, false)
+  assert.deepEqual(requestParams.messages, [
+    { role: 'assistant', content: '请继续提问。' },
+    { role: 'user', content: '谓语动词是什么？' },
+  ])
+})
