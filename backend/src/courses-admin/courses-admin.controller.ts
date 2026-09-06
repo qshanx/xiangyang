@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Headers, BadRequestException } from '@nestjs/common'
 import { CoursesAdminService } from './courses-admin.service'
 import { CourseContentBindingService } from './course-content-binding.service'
-import { Grade8MathCourseBootstrapService } from './grade8-math-course-bootstrap.service'
+import { Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService } from './grade8-math-course-bootstrap.service'
 import { VerifiedTextbookCourseBootstrapService } from './verified-textbook-course-bootstrap.service'
 import { Grade3MathCourseBootstrapService } from './grade3-math-course-bootstrap.service'
 import { CurriculumQuestionBankImportService } from './curriculum-question-bank-import.service'
@@ -10,7 +10,7 @@ import { BootstrapGrade3MathCourseDto, BootstrapGrade8MathCourseDto, BootstrapVe
 
 @Controller('courses-admin')
 export class CoursesAdminController {
-  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService, private readonly grade3Bootstrap: Grade3MathCourseBootstrapService, private readonly questionBankImport: CurriculumQuestionBankImportService) {}
+  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly studentTextbookBootstrap: StudentTextbookCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService, private readonly grade3Bootstrap: Grade3MathCourseBootstrapService, private readonly questionBankImport: CurriculumQuestionBankImportService) {}
 
   private idempotencyKey(value?: string) {
     if (!value?.trim()) throw new BadRequestException('必须提供 Idempotency-Key')
@@ -77,6 +77,11 @@ export class CoursesAdminController {
   @Post('grade8-math-bootstrap') @Permission('course:edit', 'knowledge_base:view')
   bootstrapGrade8MathCourse(@Body() dto: BootstrapGrade8MathCourseDto, @Req() req: any) {
     return this.grade8Bootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
+  }
+
+  @Post('textbook-bootstrap') @Permission('course:edit', 'knowledge_base:view')
+  bootstrapStudentTextbookCourse(@Body() dto: BootstrapGrade8MathCourseDto, @Req() req: any) {
+    return this.studentTextbookBootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
   }
 
   @Post('grade3-math-upper-bootstrap') @Permission('course:edit', 'knowledge_base:view')

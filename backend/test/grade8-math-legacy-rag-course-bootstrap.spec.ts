@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Grade8MathLegacyRagCourseBootstrap, grade8MathLegacyRagSource } from '../src/courses-admin/grade8-math-legacy-rag-course-bootstrap'
+import { Grade8MathLegacyRagCourseBootstrap, grade8MathLegacyRagSource, studentTextbookLegacyRagSource } from '../src/courses-admin/grade8-math-legacy-rag-course-bootstrap'
 
 function harness() {
   let nextId = 1
@@ -51,6 +51,12 @@ test('publishes a Grade 8 math course from existing legacy RAG outlines without 
   assert.deepEqual(f.chapters.filter(row => row.type === 'lesson').map(row => row.title), ['提公因式法', '公式法', '第二章 分式'])
   assert.ok(f.chapters.filter(row => row.type === 'lesson').every(row => row.content.includes('课前小测')))
   assert.deepEqual(f.knowledgePoints.map(row => row.name), ['提公因式法', '公式法', '第二章 分式'])
+})
+
+test('accepts an existing Grade 7 English legacy RAG source without rewriting it', () => {
+  const f = harness()
+  const source = studentTextbookLegacyRagSource({ ...f.knowledgeBase, grade: { name: '七年级' }, subject: { name: '英语' } })
+  assert.equal(source.id, 467)
 })
 
 test('reuses the matching course tree and rejects ambiguous or drifting legacy sources', async () => {

@@ -21,6 +21,7 @@ type LegacyDocument = {
 
 type LegacyKnowledgeBase = {
   id: number
+  name?: string | null
   gradeId: number | null
   subjectId: number | null
   textbookId: number | null
@@ -59,7 +60,7 @@ export class Grade8MathLegacyRagCourseBootstrap {
       const knowledgeBase = await tx.knowledgeBase.findUnique({
         where: { id: knowledgeBaseId },
         select: {
-          id: true, gradeId: true, subjectId: true, textbookId: true,
+          id: true, name: true, gradeId: true, subjectId: true, textbookId: true,
           grade: { select: { name: true } }, subject: { select: { name: true } },
           documents: {
             select: {
@@ -75,7 +76,7 @@ export class Grade8MathLegacyRagCourseBootstrap {
           },
         },
       }) as LegacyKnowledgeBase | null
-      const source = grade8MathLegacyRagSource(knowledgeBase)
+      const source = studentTextbookLegacyRagSource(knowledgeBase)
       if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) throw new Error('GRADE8_LEGACY_RAG_COURSE_KNOWLEDGE_BASE_INVALID')
       const plans = legacyCoursePlans(source.outlines)
 
@@ -92,7 +93,7 @@ export class Grade8MathLegacyRagCourseBootstrap {
             name: courseName.trim(), templateType: 'whole_book', gradeId: knowledgeBase.gradeId,
             subjectId: knowledgeBase.subjectId, textbookId: knowledgeBase.textbookId,
             defaultKnowledgeBaseId: knowledgeBase.id, status: 0,
-            description: '八年级数学教材学习课程；目录与问答只读现有知识库 RAG 内容。',
+            description: `${knowledgeBase.grade?.name || ''}${knowledgeBase.subject?.name || ''}教材学习课程；目录与问答只读现有知识库 RAG 内容。`,
           },
         })
       }
@@ -150,8 +151,21 @@ export function grade8MathLegacyRagSource(knowledgeBase: LegacyKnowledgeBase | n
   if (knowledgeBase?.grade?.name !== '八年级' || knowledgeBase.subject?.name !== '数学' || !knowledgeBase.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) {
     throw new Error('GRADE8_LEGACY_RAG_COURSE_KNOWLEDGE_BASE_INVALID')
   }
+  try {
+    return studentTextbookLegacyRagSource(knowledgeBase)
+  } catch (error) {
+    if ((error as Error).message === 'STUDENT_TEXTBOOK_COURSE_LEGACY_SOURCE_SET_INVALID') throw new Error('GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID')
+    throw error
+  }
+}
+
+export function studentTextbookLegacyRagSource(knowledgeBase: LegacyKnowledgeBase | null): LegacyDocument {
+  if (knowledgeBase?.grade?.name === '八年级' && knowledgeBase.subject?.name === '数学' && String(knowledgeBase.name || '').includes('八年级上册数学')) throw new Error('STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY')
+  if (!['七年级', '八年级'].includes(String(knowledgeBase?.grade?.name)) || !['数学', '英语'].includes(String(knowledgeBase?.subject?.name)) || !knowledgeBase?.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) {
+    throw new Error('STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
+  }
   const sources = knowledgeBase.documents.filter(document => document.currentReadyVersionId === null && document.totalChunks > 0 && document.outlines.length > 0)
-  if (sources.length !== 1) throw new Error('GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID')
+  if (sources.length !== 1) throw new Error('STUDENT_TEXTBOOK_COURSE_LEGACY_SOURCE_SET_INVALID')
   return sources[0]
 }
 

@@ -91,7 +91,7 @@
               <div class="meta-item" style="grid-column:1/-1"><label>描述</label><span>{{ detail.description || '暂无描述' }}</span></div>
             </div>
             <div v-if="isCourseBootstrapTextbook" class="course-bootstrap-row">
-              <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪且已提取目录的教材版本绑定为正式课程；已存在时安全复用。</el-alert>
+              <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪教材版本或已解析的历史 RAG 目录绑定为正式课程；已存在时安全复用。</el-alert>
               <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapTextbookCourse">建立教材课程</el-button>
             </div>
             <div v-if="isGrade3MathUpperTextbook" class="source-bundle-row">
@@ -590,9 +590,10 @@ const currentActiveInstruction = computed(() => {
   return def || detail.value.instructions[0] || null
 })
 const currentActiveInstructionId = computed(() => currentActiveInstruction.value?.id || null)
-const isGrade8MathTextbook = computed(() => detail.value?.grade?.name === '八年级' && detail.value?.subject?.name === '数学')
+const isGrade8MathUpperReference = computed(() => detail.value?.grade?.name === '八年级' && detail.value?.subject?.name === '数学' && String(detail.value?.name || '').includes('八年级上册数学'))
+const isStudentTextbook = computed(() => !isGrade8MathUpperReference.value && ['七年级', '八年级'].includes(detail.value?.grade?.name) && ['数学', '英语'].includes(detail.value?.subject?.name))
 const isGrade3MathUpperTextbook = computed(() => detail.value?.grade?.name === '三年级' && detail.value?.subject?.name === '数学' && detail.value?.textbook?.name?.includes('人教'))
-const isCourseBootstrapTextbook = computed(() => isGrade8MathTextbook.value || isGrade3MathUpperTextbook.value)
+const isCourseBootstrapTextbook = computed(() => isStudentTextbook.value || isGrade3MathUpperTextbook.value)
 
 const outlineDocuments = computed<any[]>(() => detail.value?.documents || [])
 function preferredOutlineDocument(documents: any[]): any | null {
@@ -915,7 +916,7 @@ async function bootstrapTextbookCourse() {
     )
     bootstrappingCourse.value = true
     const courseName = `【教材】${detail.value.name.replace(/^【教材】/, '')}`
-    const endpoint = isGrade3MathUpperTextbook.value ? '/courses-admin/grade3-math-upper-bootstrap' : '/courses-admin/grade8-math-bootstrap'
+    const endpoint = isGrade3MathUpperTextbook.value ? '/courses-admin/grade3-math-upper-bootstrap' : '/courses-admin/textbook-bootstrap'
     const response: any = await request.post(endpoint, { knowledgeBaseId: detail.value.id, courseName })
     const result = response?.data || response
     grade3CourseId.value = isGrade3MathUpperTextbook.value ? result?.courseId || null : grade3CourseId.value
