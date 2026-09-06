@@ -90,9 +90,23 @@
               <div class="meta-item"><label>更新时间</label><span>{{ formatTime(detail.updatedAt) }}</span></div>
               <div class="meta-item" style="grid-column:1/-1"><label>描述</label><span>{{ detail.description || '暂无描述' }}</span></div>
             </div>
-            <div v-if="isGrade8MathTextbook" class="course-bootstrap-row">
+            <div v-if="isCourseBootstrapTextbook" class="course-bootstrap-row">
               <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪且已提取目录的教材版本绑定为正式课程；已存在时安全复用。</el-alert>
-              <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapGrade8MathCourse">建立八年级数学课程</el-button>
+              <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapTextbookCourse">建立教材课程</el-button>
+            </div>
+            <div v-if="isGrade3MathUpperTextbook" class="source-bundle-row">
+              <el-alert title="原始资料归档" type="info" :closable="false" show-icon>将已购买的资料整包归档为 ZIP；系统会保存原目录、文件哈希和总数，重复上传同一内容会安全复用。</el-alert>
+              <div class="source-bundle-actions">
+                <input ref="sourceBundleInput" type="file" accept=".zip,application/zip" style="display:none" @change="onSourceBundleSelected" />
+                <el-button type="primary" :loading="sourceBundleUploading" @click="sourceBundleInput?.click()">归档资料包</el-button>
+                <span v-if="sourceBundles.length" class="source-bundle-summary">已归档 {{ sourceBundles.length }} 包，共 {{ sourceBundles.reduce((total, item) => total + Number(item.fileCount || 0), 0) }} 个文件</span>
+              </div>
+              <el-table v-if="sourceBundles.length" :data="sourceBundles" size="small" class="source-bundle-table">
+                <el-table-column prop="archiveFileName" label="资料包" min-width="220" show-overflow-tooltip />
+                <el-table-column prop="fileCount" label="文件数" width="84" align="center" />
+                <el-table-column label="大小" width="100" align="center"><template #default="{row}">{{ formatSize(Number(row.totalSizeBytes)) }}</template></el-table-column>
+                <el-table-column label="归档时间" width="160"><template #default="{row}">{{ formatTime(row.createdAt) }}</template></el-table-column>
+              </el-table>
             </div>
           </el-card>
         </el-tab-pane>
@@ -507,6 +521,9 @@ const readerDocumentId = ref<number | null>(null)
 const readerPage = ref(1)
 const readerLoading = ref(false)
 const bootstrappingCourse = ref(false)
+const sourceBundleInput = ref<HTMLInputElement | null>(null)
+const sourceBundleUploading = ref(false)
+const sourceBundles = ref<any[]>([])
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
 const rawText = ref('')
 const previewBlocks = ref<any[]>([])
@@ -558,6 +575,8 @@ const currentActiveInstruction = computed(() => {
 })
 const currentActiveInstructionId = computed(() => currentActiveInstruction.value?.id || null)
 const isGrade8MathTextbook = computed(() => detail.value?.grade?.name === '八年级' && detail.value?.subject?.name === '数学')
+const isGrade3MathUpperTextbook = computed(() => detail.value?.grade?.name === '三年级' && detail.value?.subject?.name === '数学' && detail.value?.textbook?.name?.includes('人教'))
+const isCourseBootstrapTextbook = computed(() => isGrade8MathTextbook.value || isGrade3MathUpperTextbook.value)
 
 const outlineDocuments = computed<any[]>(() => detail.value?.documents || [])
 function preferredOutlineDocument(documents: any[]): any | null {
@@ -715,7 +734,7 @@ async function openDetail(id: number) {
     selectedOutlineDocId.value = preferredOutlineDocument(data.documents || [])?.id || null
     const defaultInst = data.instructions?.find((i: any) => i.isDefault) || data.instructions?.[0]
     selectedPromptId.value = defaultInst?.id || null
-    await refreshProcessing(data.documents || [])
+    await Promise.all([refreshProcessing(data.documents || []), refreshSourceBundles(id)])
   } catch (e: any) {
     detail.value = null; view.value = 'list'
     ElMessage.error(e?.response?.data?.message || '加载失败')
@@ -723,17 +742,51 @@ async function openDetail(id: number) {
   loading.value = false
 }
 
-async function bootstrapGrade8MathCourse() {
+async function refreshSourceBundles(knowledgeBaseId = detail.value?.id) {
+  if (!knowledgeBaseId) return
+  try {
+    const response: any = await request.get(`/knowledge-admin/${knowledgeBaseId}/source-bundles`)
+    sourceBundles.value = response?.data || response || []
+  } catch {
+    sourceBundles.value = []
+  }
+}
+
+async function onSourceBundleSelected(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (sourceBundleInput.value) sourceBundleInput.value.value = ''
+  if (!file || !detail.value || sourceBundleUploading.value) return
+  if (!file.name.toLowerCase().endsWith('.zip')) {
+    ElMessage.error('请选择 ZIP 格式的资料包')
+    return
+  }
+  sourceBundleUploading.value = true
+  try {
+    const formData = new FormData()
+    formData.append('archive', file)
+    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/source-bundles`, formData)
+    const result = response?.data || response
+    ElMessage.success(result?.reused ? '相同资料包已归档，已复用原记录' : `资料包已归档：${result?.fileCount || 0} 个文件`)
+    await refreshSourceBundles()
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '资料包归档失败')
+  } finally {
+    sourceBundleUploading.value = false
+  }
+}
+
+async function bootstrapTextbookCourse() {
   if (!detail.value || bootstrappingCourse.value) return
   try {
     await ElMessageBox.confirm(
       `将“${detail.value.name}”中已就绪、已有目录的教材版本建立为学生可见的正式课程。重复执行只会复用同一课程和内容绑定。`,
-      '建立八年级数学课程',
+      '建立教材课程',
       { type: 'warning', confirmButtonText: '建立课程', cancelButtonText: '取消' },
     )
     bootstrappingCourse.value = true
     const courseName = `【教材】${detail.value.name.replace(/^【教材】/, '')}`
-    const response: any = await request.post('/courses-admin/grade8-math-bootstrap', { knowledgeBaseId: detail.value.id, courseName })
+    const endpoint = isGrade3MathUpperTextbook.value ? '/courses-admin/grade3-math-upper-bootstrap' : '/courses-admin/grade8-math-bootstrap'
+    const response: any = await request.post(endpoint, { knowledgeBaseId: detail.value.id, courseName })
     const result = response?.data || response
     ElMessage.success(`课程已发布：${result.units} 个单元，${result.lessons} 节课`)
   } catch (error: any) {
@@ -1501,4 +1554,8 @@ async function copyPreviewText() {
 .upload-selected { margin-top: 12px; padding: 8px 12px; background: #F0F7E4; border-radius: 6px; font-size: 13px; color: #7CB518; display: flex; align-items: center; }
 .course-bootstrap-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .course-bootstrap-row :deep(.el-alert) { flex: 1; }
+.source-bundle-row { margin-top: 16px; }
+.source-bundle-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.source-bundle-summary { color: var(--el-text-color-secondary); font-size: 13px; }
+.source-bundle-table { width: 100%; margin-top: 12px; }
 </style>

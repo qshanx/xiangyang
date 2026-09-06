@@ -1169,7 +1169,8 @@ export class RetrievalService {
     const keywords: string[] = [cleaned]
     if (cleaned.length >= 4) { for (let i = 0; i <= cleaned.length - 4; i++) keywords.push(cleaned.substring(i, i + 4)) }
     if (cleaned.length >= 2) { for (let i = 0; i <= cleaned.length - 2; i++) keywords.push(cleaned.substring(i, i + 2)) }
-    return [...new Set(keywords)]
+    const genericBigrams = new Set(['本教', '教材', '课本', '本书', '本册', '是否', '介绍', '什么', '怎样', '如何', '怎么', '请问', '一下', '有关', '内容', '知识', '问题', '里面', '关于', '这个', '那个'])
+    return [...new Set(keywords)].filter(keyword => keyword.length !== 2 || !genericBigrams.has(keyword))
   }
 
   private keywordMatchScore(content: string, keywords: string[]): number {

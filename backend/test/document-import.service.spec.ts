@@ -154,7 +154,7 @@ test('private versioned candidate path compiles before begin then binds every ar
     documentKind: 'generic',
     source: { filePath: '/trusted/staging/math.pdf', storageObjectRef: `sha256/aa/${'a'.repeat(64)}`, fileName: 'math.pdf', mediaType: 'application/pdf', sizeBytes: 12, sha256: 'a'.repeat(64) },
   })
-  assert.equal(harness.calls[2].input.idempotencyKey, `document-version-import:v1:9:${'a'.repeat(64)}:${harness.calls[2].input.policyFingerprint}`)
+  assert.match(harness.calls[2].input.idempotencyKey, /^document-version-import:v2:9:[a-f0-9]{64}$/)
   assert.equal(harness.calls[2].input.parserVersion, 'pure-parser/v1')
   assert.equal(harness.calls[2].input.source.storageObjectRef, 'staging/math.pdf')
   assert.equal(harness.calls[3].input.contents[0].contentRef, 'document-content-version:document-version:9:1:0')

@@ -31,6 +31,8 @@ export type OnlineWriteInput = {
   normalizedName?: string
   /** Verified imports must match this hash before any root/reservation write. */
   expectedSourceHash?: string
+  /** A reviewed textbook manifest revision permits a new immutable version for the same source PDF. */
+  reviewFingerprint?: string
 }
 
 /** The sole online owner of source reservations, command receipts and workers. */
@@ -51,7 +53,7 @@ export class DocumentVersionWriteCutover {
     return this.accept({ ...input, entryKind: 'archive' })
   }
 
-  async acceptVerifiedTextbook(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string }): Promise<AcceptedWriteCommand> {
+  async acceptVerifiedTextbook(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string; reviewFingerprint: string }): Promise<AcceptedWriteCommand> {
     return this.accept({ ...input, entryKind: 'verified_import' })
   }
 
@@ -122,7 +124,7 @@ export class DocumentVersionWriteCutover {
         })
         return this.summary({ ...receipt, sourceSha256: staged.sha256, document }, duplicate)
       })
-      cleanupRequired = result.duplicate
+      cleanupRequired = result.duplicate && input.entryKind !== 'verified_import'
       if (cleanupRequired) await this.cleanupAcceptedStaging(staged.storageObjectRef)
       cleanupRequired = false
       return result
@@ -202,13 +204,14 @@ export class DocumentVersionWriteCutover {
     if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1 || !input.fileName || !input.fileType) throw new ConflictException('版本化创建命令输入不合法')
     if (input.entryKind === 'confirm' && !input.previewReceipt) throw new ConflictException('确认命令缺少 preview receipt')
     if (input.expectedSourceHash !== undefined && !/^[a-f0-9]{64}$/.test(input.expectedSourceHash)) throw new ConflictException('教材哈希不合法')
-    if (input.entryKind === 'verified_import' && !input.expectedSourceHash) throw new ConflictException('已审核教材缺少原文件哈希')
+    if (input.entryKind === 'verified_import' && (!input.expectedSourceHash || !/^[a-f0-9]{64}$/.test(input.reviewFingerprint || ''))) throw new ConflictException('已审核教材缺少复核版本指纹')
     if (input.entryKind === 'zip_member' && (!input.archiveCommandRef || !Number.isSafeInteger(input.archiveMemberPosition) || input.archiveMemberPosition! < 0 || !input.normalizedName)) throw new ConflictException('ZIP member 命令缺少 archive identity')
   }
 
   private async canonicalIdentity(input: OnlineWriteInput, sha256: string, db: any = this.prisma) {
     const prefix = `${input.entryKind}:v1:${input.knowledgeBaseId}`
     if (input.entryKind === 'confirm') return `${prefix}:${input.previewReceipt}:${sha256}`
+    if (input.entryKind === 'verified_import') return `${prefix}:${sha256}:${input.reviewFingerprint}`
     if (input.entryKind !== 'zip_member') return `${prefix}:${sha256}`
     const archive = await db.documentVersionWriteReceipt.findUnique({ where: { commandRef: input.archiveCommandRef! } })
     if (!archive || archive.entryKind !== 'archive' || archive.knowledgeBaseId !== input.knowledgeBaseId || archive.actorId !== input.actorId) throw new ConflictException('ZIP archive receipt 不可用')
@@ -240,6 +243,7 @@ export class DocumentVersionWriteCutover {
       knowledgeBaseId: input.knowledgeBaseId, normalizedName: input.normalizedName ? this.normalizedName(input.normalizedName) : null, previewReceipt: input.previewReceipt ?? null, sha256, sizeBytes,
     }
     if (input.expectedSourceHash !== undefined) value.expectedSourceHash = input.expectedSourceHash
+    if (input.reviewFingerprint !== undefined) value.reviewFingerprint = input.reviewFingerprint
     return createHash('sha256').update(JSON.stringify(value)).digest('hex')
   }
 

@@ -3,12 +3,14 @@ import { CoursesAdminService } from './courses-admin.service'
 import { CourseContentBindingService } from './course-content-binding.service'
 import { Grade8MathCourseBootstrapService } from './grade8-math-course-bootstrap.service'
 import { VerifiedTextbookCourseBootstrapService } from './verified-textbook-course-bootstrap.service'
+import { Grade3MathCourseBootstrapService } from './grade3-math-course-bootstrap.service'
+import { CurriculumQuestionBankImportService } from './curriculum-question-bank-import.service'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { BootstrapGrade8MathCourseDto, BootstrapVerifiedTextbookCourseDto, CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
+import { BootstrapGrade3MathCourseDto, BootstrapGrade8MathCourseDto, BootstrapVerifiedTextbookCourseDto, CreateCourseDto, ImportCurriculumQuestionBankDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
 
 @Controller('courses-admin')
 export class CoursesAdminController {
-  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService) {}
+  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService, private readonly grade3Bootstrap: Grade3MathCourseBootstrapService, private readonly questionBankImport: CurriculumQuestionBankImportService) {}
 
   private idempotencyKey(value?: string) {
     if (!value?.trim()) throw new BadRequestException('必须提供 Idempotency-Key')
@@ -75,6 +77,16 @@ export class CoursesAdminController {
   @Post('grade8-math-bootstrap') @Permission('course:edit', 'knowledge_base:view')
   bootstrapGrade8MathCourse(@Body() dto: BootstrapGrade8MathCourseDto, @Req() req: any) {
     return this.grade8Bootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
+  }
+
+  @Post('grade3-math-upper-bootstrap') @Permission('course:edit', 'knowledge_base:view')
+  bootstrapGrade3MathCourse(@Body() dto: BootstrapGrade3MathCourseDto, @Req() req: any) {
+    return this.grade3Bootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
+  }
+
+  @Post(':courseId/curriculum-question-bank-import') @Permission('course:edit')
+  importCurriculumQuestionBank(@Param('courseId', ParseIntPipe) courseId: number, @Body() dto: ImportCurriculumQuestionBankDto, @Req() req: any) {
+    return this.questionBankImport.import(courseId, req.user.id, dto)
   }
 
   @Post('verified-textbook-bootstrap') @Permission('course:create', 'course:edit', 'knowledge_base:view')

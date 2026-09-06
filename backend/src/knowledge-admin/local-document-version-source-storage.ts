@@ -30,7 +30,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async copyLegacyToStaging(input: { legacyPath: string; receiptScope: string; sha256: string; sizeBytes: number }) {
-    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9_:-]{1,120}$/.test(input.receiptScope)) {
       throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_INVALID')
     }
     if (!HASH.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0 || input.sizeBytes > this.maxBytes) {
@@ -58,7 +58,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async acceptStaging(input: { incomingPath: string; receiptScope: string }) {
-    if (typeof input.incomingPath !== 'string' || !input.incomingPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+    if (typeof input.incomingPath !== 'string' || !input.incomingPath || !/^[a-z0-9_:-]{1,120}$/.test(input.receiptScope)) {
       throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_INVALID')
     }
     const incomingRoot = await this.realRoot(this.incomingRoot, 'DOCUMENT_VERSION_SOURCE_INCOMING_ROOT_REQUIRED')
@@ -105,7 +105,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async acceptBackfillSource(input: { legacyPath: string; receiptScope: string }) {
-    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9_:-]{1,120}$/.test(input.receiptScope)) {
       throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_INVALID')
     }
     const legacyRoot = await this.realRoot(process.env.DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT || '', 'DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT_REQUIRED')

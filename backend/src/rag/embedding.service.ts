@@ -67,8 +67,20 @@ export class EmbeddingService {
     const uniqueIds = [...new Set(kbIds)]
     if (uniqueIds.length === 0) return false
     if (this.isLexicalMode()) {
-      return (await this.prisma.knowledgeChunk.count({
+      const legacyChunkCount = await this.prisma.knowledgeChunk.count({
         where: { document: { knowledgeBaseId: { in: uniqueIds }, qualityStatus: { not: 3 } } },
+      })
+      if (legacyChunkCount > 0) return true
+      if (String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() !== 'enabled') return false
+      const documents = await (this.prisma as any).knowledgeDocument.findMany({
+        where: { knowledgeBaseId: { in: uniqueIds }, qualityStatus: { not: 3 }, currentReadyVersionId: { not: null } },
+        select: { currentReadyVersionId: true },
+      })
+      const versionIds = documents.map((document: { currentReadyVersionId: number | null }) => document.currentReadyVersionId)
+        .filter((id: number | null): id is number => Number.isSafeInteger(id))
+      if (versionIds.length === 0) return false
+      return (await (this.prisma as any).documentVersionChunk.count({
+        where: { documentVersionId: { in: versionIds } },
       })) > 0
     }
     const [readyKbCount, chunkCount, embeddingCount] = await Promise.all([

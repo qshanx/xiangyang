@@ -48,6 +48,7 @@ model User {
   createdDocumentVersionSourceReservations DocumentVersionSourceReservation[]
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
   processingJobs KnowledgeDocumentProcessingJob[]
+  importedCurriculumSourceBundles CurriculumSourceBundle[]
   createdCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingCreator")
   retiredCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingRetirer")
   courseContentScopeBindingIdempotencies CourseContentScopeBindingIdempotency[]
@@ -641,6 +642,7 @@ model KnowledgeBase {
   documents   KnowledgeDocument[]
   documentVersionSourceReservations DocumentVersionSourceReservation[]
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  curriculumSourceBundles CurriculumSourceBundle[]
   permissions KnowledgeBasePermission[]
   projectKbs  ProjectKnowledgeBase[]
 
@@ -653,6 +655,31 @@ model KnowledgeBase {
   @@index([isActive])
   @@index([gradeId, subjectId])
   @@map("knowledge_bases")
+}
+
+/// Immutable archive of a purchased curriculum package. The archive is kept
+/// separately from searchable documents so unsupported teacher materials are
+/// retained without being mistaken for RAG sources.
+model CurriculumSourceBundle {
+  id                 Int      @id @default(autoincrement())
+  bundleRef          String   @unique @map("bundle_ref") @db.VarChar(120)
+  knowledgeBaseId    Int      @map("knowledge_base_id")
+  archiveFileName    String   @map("archive_file_name") @db.VarChar(500)
+  archivePath        String   @map("archive_path") @db.VarChar(1000)
+  archiveSha256      String   @map("archive_sha256") @db.Char(64)
+  contentFingerprint String   @map("content_fingerprint") @db.Char(64)
+  fileCount          Int      @map("file_count")
+  totalSizeBytes     BigInt   @map("total_size_bytes")
+  manifest           Json
+  createdById        Int      @map("created_by_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Restrict)
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([knowledgeBaseId, contentFingerprint])
+  @@index([knowledgeBaseId, createdAt])
+  @@map("curriculum_source_bundles")
 }
 
 /// 知识库文档（上传的原始文件）

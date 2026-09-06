@@ -20,6 +20,19 @@ test('verified textbook import rejects a failed physical page', () => {
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [2] })), BadRequestException)
 })
 
+test('grade 3 math textbook requires a reviewed outline and preserves it for compilation', () => {
+  const service = new VerifiedTextbookImportService()
+  const grade3Source = { ...source, grade: 3 as const }
+  const outline = [{
+    chapterNo: 1, chapterLabel: '第一单元', chapterTitle: '观察物体', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+    sections: [{ sectionNo: '1.1', sectionTitle: '观察物体', pageNumber: 1 }],
+  }]
+  const manifest = { schemaVersion: 1, source: grade3Source, review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }, pages, outline }
+
+  assert.deepEqual((service as any).normalizeManifest(manifest).outline, outline)
+  assert.throws(() => (service as any).normalizeManifest({ ...manifest, outline: undefined }), BadRequestException)
+})
+
 test('candidate textbook accepts a pending manifest only in candidate mode', () => {
   const service = new VerifiedTextbookImportService()
   assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), true))

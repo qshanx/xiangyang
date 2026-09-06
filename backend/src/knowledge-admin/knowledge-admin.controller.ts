@@ -14,13 +14,16 @@ import { requiredLearningCoreCommandHttpContext, learningCoreHttpContext, throwL
 import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
 import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
+import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
 const previewTempDir = join(uploadDir, 'preview_temp')
+const curriculumSourceTempDir = join(uploadDir, 'curriculum_source_bundle_temp')
 if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true })
 if (!existsSync(zipTempDir)) mkdirSync(zipTempDir, { recursive: true })
 if (!existsSync(previewTempDir)) mkdirSync(previewTempDir, { recursive: true })
+if (!existsSync(curriculumSourceTempDir)) mkdirSync(curriculumSourceTempDir, { recursive: true })
 
 const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
 
@@ -28,6 +31,11 @@ function verifiedTextbookFileFilter(_req: any, file: Express.Multer.File, cb: (e
   const ext = extname(file.originalname).toLowerCase()
   if ((file.fieldname === 'source' && ext === '.pdf') || (file.fieldname === 'manifest' && ext === '.json')) cb(null, true)
   else cb(new BadRequestException('已审核教材导入仅接受 source PDF 与 manifest JSON'), false)
+}
+
+function curriculumSourceArchiveFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
+  if (extname(file.originalname).toLowerCase() === '.zip') cb(null, true)
+  else cb(new BadRequestException('原始资料归档仅接受 ZIP 文件'), false)
 }
 
 function fileFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
@@ -56,6 +64,7 @@ export class KnowledgeAdminController {
     @Optional() private readonly processing?: KnowledgeDocumentProcessingService,
     @Optional() private readonly versionedPilot?: DocumentVersionPilotService,
     @Optional() private readonly verifiedTextbookImport?: VerifiedTextbookImportService,
+    @Optional() private readonly curriculumSourceBundles?: CurriculumSourceBundleService,
   ) {}
 
   @Get() @Permission('knowledge_base:view')
@@ -197,6 +206,24 @@ export class KnowledgeAdminController {
   uploadDocuments(@Param('id', ParseIntPipe) id: number, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
     if (!files || files.length === 0) throw new BadRequestException('请上传文件')
     return this.service.uploadDocuments(id, files, req.user.id)
+  }
+
+  @Get(':id/source-bundles') @Permission('knowledge_base:view')
+  listCurriculumSourceBundles(@Param('id', ParseIntPipe) id: number) {
+    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '原始资料归档 capability 未装配' }, 503)
+    return this.curriculumSourceBundles.list(id)
+  }
+
+  @Post(':id/source-bundles') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('archive', {
+    storage: fileStorage('curriculum_source_bundle_temp'),
+    fileFilter: curriculumSourceArchiveFilter,
+    limits: { fileSize: 2_000 * 1024 * 1024 },
+  }))
+  retainCurriculumSourceBundle(@Param('id', ParseIntPipe) id: number, @UploadedFile() archive: Express.Multer.File, @Req() req: any) {
+    if (!archive) throw new BadRequestException('请上传原始资料 ZIP 压缩包')
+    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '原始资料归档 capability 未装配' }, 503)
+    return this.curriculumSourceBundles.retain({ knowledgeBaseId: id, actorId: req.user.id, archive })
   }
 
   @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')

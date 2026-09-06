@@ -234,7 +234,7 @@ export class DocumentImportService {
     const beginInput = {
       documentId: input.documentId,
       createdById: document.uploadedById,
-      idempotencyKey: `document-version-import:v1:${input.documentId}:${source.sha256}:${policyFingerprint}`,
+      idempotencyKey: this.versionedImportIdempotencyKey(input.documentId, source.sha256, policyFingerprint, compiled.candidate),
       documentKind,
       retrievalMode: retrieval.mode,
       ...(retrieval.mode === 'vector' ? { retrievalModelAlias: retrieval.model, retrievalDimension: retrieval.dimension } : {}),
@@ -397,6 +397,20 @@ export class DocumentImportService {
     return typeof candidate.manifest.parserVersion === 'string'
       ? candidate.manifest.parserVersion
       : undefined
+  }
+
+  private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate): string {
+    const artifactFingerprint = createHash('sha256').update(JSON.stringify({
+      parserVersion: this.parserVersion(candidate) || null,
+      structureContentHash: candidate.structureContentHash,
+      contents: candidate.contents.map(item => ({ sortOrder: item.sortOrder, contentHash: item.contentHash, metadata: item.metadata })),
+      blocks: candidate.blocks.map(item => ({ blockIndex: item.blockIndex, contentHash: item.contentHash, source: item.source })),
+      chunks: candidate.chunks.map(item => ({ chunkIndex: item.chunkIndex, contentHash: item.contentHash, blockIdRange: item.blockIdRange, metadata: item.metadata })),
+      outlines: candidate.outlines.map(item => ({ chapterNo: item.chapterNo, contentHash: item.contentHash, pageStart: item.pageStart, pageEnd: item.pageEnd })),
+      sections: candidate.sections.map(item => ({ outlineKey: item.outlineKey, sectionNo: item.sectionNo, contentHash: item.contentHash, pageNumber: item.pageNumber })),
+    })).digest('hex')
+    const keyFingerprint = createHash('sha256').update(JSON.stringify({ sourceHash, policyFingerprint, artifactFingerprint })).digest('hex')
+    return `document-version-import:v2:${documentId}:${keyFingerprint}`
   }
 
   private bindCandidate(

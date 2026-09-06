@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { BlockifyService } from '../blockify/blockify.service'
-import { OutlineService } from '../outline/outline.service'
+import { OutlineService, type OutlineEntry } from '../outline/outline.service'
 import { OcrService } from '../ocr/ocr.service'
 
 export type DocumentVersionArtifactDocumentKind = 'textbook' | 'generic'
@@ -26,6 +26,7 @@ export type ParsedDocumentCandidate = {
   rowCount?: number
   documentType?: string
   parserVersion?: string
+  reviewedOutline?: OutlineEntry[]
 }
 
 export type DocumentVersionArtifactCompileInput = {
@@ -166,7 +167,7 @@ export class DocumentVersionArtifactCompiler {
       if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
 
       const outlines = input.documentKind === 'textbook'
-        ? this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))
+        ? parsed.candidate.reviewedOutline || this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))
         : []
       if (input.documentKind === 'textbook' && (outlines.length === 0 || outlines.some(outline => outline.sections.length === 0))) return { ok: false, failureCode: 'OUTLINE_INCOMPLETE' }
 
@@ -204,7 +205,8 @@ export class DocumentVersionArtifactCompiler {
       charCount: content.content.length, sortOrder, metadata: content.metadata, contentHash: hash(content.content),
     }))
     const versionBlocks = blocks.map(block => ({ ...block, blockKey: `block:${block.blockIndex}`, contentHash: hash(block.normalizedContent) }))
-    const versionChunks = chunks.map((chunk, chunkIndex) => ({
+    const structuredChunks = this.withChunkStructure(chunks, versionBlocks, outlines)
+    const versionChunks = structuredChunks.map((chunk, chunkIndex) => ({
       chunkKey: `chunk:${chunkIndex}`, chunkIndex, content: chunk.content, contentHash: hash(chunk.content),
       tokenCount: Math.ceil(chunk.content.length / 1.5), blockIdRange: chunk.blockIdRange, metadata: chunk.metadata,
     }))
@@ -242,6 +244,33 @@ export class DocumentVersionArtifactCompiler {
       return typeof page === 'number' && page >= (pageStart ?? page) && page <= (pageEnd ?? page)
     }))
     return matched.length ? { chunkStartIndex: matched[0].chunkIndex, chunkEndIndex: matched[matched.length - 1].chunkIndex } : {}
+  }
+
+  private withChunkStructure(chunks: ChunkCandidate[], blocks: Array<{ blockIndex: number; source: Record<string, unknown> }>, outlines: OutlineCandidate[]) {
+    const blocksByIndex = new Map(blocks.map(block => [block.blockIndex, block]))
+    return chunks.map(chunk => {
+      const pages = chunk.blockIdRange.blockIndices
+        .map(index => blocksByIndex.get(index)?.source.pageNumber)
+        .filter((page: unknown): page is number => typeof page === 'number' && Number.isInteger(page) && page > 0)
+      if (pages.length === 0) return chunk
+      const pageStart = Math.min(...pages)
+      const pageEnd = Math.max(...pages)
+      const outline = outlines.find(item => item.pageStart !== undefined && item.pageEnd !== undefined
+        && pageStart <= item.pageEnd && pageEnd >= item.pageStart)
+      const section = outline?.sections
+        .filter(item => item.pageNumber === undefined || item.pageNumber <= pageEnd)
+        .sort((left, right) => (right.pageNumber || 0) - (left.pageNumber || 0))[0]
+      return {
+        ...chunk,
+        metadata: {
+          ...chunk.metadata,
+          pageStart,
+          pageEnd,
+          ...(outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
+          ...(section ? { sectionPath: section.sectionTitle, sectionCode: section.sectionNo } : {}),
+        },
+      }
+    })
   }
 
   private structureContentHash(contents: Array<{ sortOrder: number; contentHash: string }>, blocks: Array<{ blockIndex: number; contentHash: string }>, chunks: Array<{ chunkIndex: number; contentHash: string }>, outlines: Array<{ chapterNo: number; contentHash: string }>, sections: Array<{ outlineKey: string; sectionNo: string; sortOrder: number; contentHash: string }>) {

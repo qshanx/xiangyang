@@ -26,6 +26,7 @@ import { KnowledgeDocumentProcessingService } from './knowledge-document-process
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
+import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
 
 @Module({
   imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
@@ -38,6 +39,7 @@ import { VerifiedTextbookImportService } from './verified-textbook-import.servic
     DocumentVersionQualityReviewService,
     DocumentVersionPilotService,
     VerifiedTextbookImportService,
+    CurriculumSourceBundleService,
     DocumentVersionReaderService,
     DocumentVersioningService,
     DocumentVersionWriteCutover,

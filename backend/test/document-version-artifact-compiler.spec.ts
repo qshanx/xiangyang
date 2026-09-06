@@ -73,7 +73,9 @@ test('compiler produces lossless private artifact candidates, manifest, stable s
   })
   assert.deepEqual(candidate.chunks[0], {
     chunkKey: 'chunk:0', chunkIndex: 0, content: '正文内容。', contentHash: hash('正文内容。'),
-    tokenCount: 4, blockIdRange: { blockIndices: [0] }, metadata: { contentType: 'body' },
+    tokenCount: 4, blockIdRange: { blockIndices: [0] }, metadata: {
+      contentType: 'body', pageStart: 2, pageEnd: 2, chapterPath: '第一章 有理数', sectionPath: '正数和负数', sectionCode: '1',
+    },
   })
   assert.deepEqual(candidate.outlines[0], {
     outlineKey: 'outline:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '有理数',

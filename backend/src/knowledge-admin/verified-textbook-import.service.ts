@@ -1,15 +1,19 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common'
+import { createHash } from 'node:crypto'
 import { readFile, unlink } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
+import type { OutlineEntry } from '../outline/outline.service'
 import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
+type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
 type VerifiedTextbookManifest = {
   schemaVersion: 1
-  source: { sha256: string; pageCount: number; grade: 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
+  source: { sha256: string; pageCount: number; grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
   review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
   pages: VerifiedPage[]
+  outline?: VerifiedOutline[]
 }
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
@@ -39,7 +43,7 @@ export class VerifiedTextbookImportService {
     let accepted = false
     try {
       const parsed = await this.readCandidate(input.manifest.path, candidate)
-      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash })
+      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint })
       accepted = true
       if (receipt.duplicate && receipt.status === 'ready') return { ...receipt, reused: true }
       return { ...(await this.cutover.compileVerifiedTextbook(receipt.commandRef, parsed.candidate)), reused: receipt.duplicate }
@@ -49,13 +53,14 @@ export class VerifiedTextbookImportService {
     }
   }
 
-  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; candidate: ParsedDocumentCandidate }> {
+  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
     let value: unknown
     try { value = JSON.parse(await readFile(path, 'utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, candidate)
-    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v1'
+    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
     const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, parser } }))
-    return { sourceHash: manifest.source.sha256, candidate: { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser } }
+    const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(!candidate && manifest.outline ? { reviewedOutline: manifest.outline } : {}) }
+    return { sourceHash: manifest.source.sha256, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
 
   private normalizeManifest(value: unknown, candidate = false): VerifiedTextbookManifest {
@@ -64,7 +69,9 @@ export class VerifiedTextbookImportService {
     const expectedReviewStatus = candidate ? 'pending' : 'approved'
     if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(candidate ? '候选教材识别清单必须为待复核的 schemaVersion=1' : '教材识别清单必须为已审核的 schemaVersion=1')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
-    if (![7, 8].includes(source.grade as number) || !['math', 'english'].includes(source.subject || '') || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
+    const supported = (source.grade === 3 && source.subject === 'math')
+      || ([7, 8].includes(source.grade as number) && ['math', 'english'].includes(source.subject || ''))
+    if (!supported || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
     if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
     const review = manifest.review as Partial<VerifiedTextbookManifest['review']>
     if (!Array.isArray(review.checkedPageNumbers) || !Array.isArray(review.failedPageNumbers)
@@ -83,6 +90,38 @@ export class VerifiedTextbookImportService {
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages }
+    const outline = candidate || manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
+    if (!candidate && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages, ...(outline ? { outline } : {}) }
+  }
+
+  private normalizeOutline(value: unknown, pageCount: number): VerifiedOutline[] {
+    if (!Array.isArray(value) || value.length === 0) throw new BadRequestException('教材章节目录不能为空')
+    const seenChapters = new Set<number>()
+    let previousEnd = 0
+    return value.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new BadRequestException('教材章节目录字段不合法')
+      const entry = item as Partial<VerifiedOutline>
+      if (!Number.isSafeInteger(entry.chapterNo) || entry.chapterNo! < 1 || seenChapters.has(entry.chapterNo!)
+        || typeof entry.chapterLabel !== 'string' || !entry.chapterLabel.trim() || entry.chapterLabel.length > 200
+        || typeof entry.chapterTitle !== 'string' || !entry.chapterTitle.trim() || entry.chapterTitle.length > 200
+        || !Number.isSafeInteger(entry.pageStart) || !Number.isSafeInteger(entry.pageEnd)
+        || entry.pageStart! < 1 || entry.pageEnd! < entry.pageStart! || entry.pageEnd! > pageCount
+        || entry.pageStart! <= previousEnd || !['high', 'medium', 'low'].includes(entry.confidence || '')
+        || !Array.isArray(entry.sections) || entry.sections.length === 0) throw new BadRequestException('教材章节目录不连续或字段不完整')
+      seenChapters.add(entry.chapterNo!)
+      previousEnd = entry.pageEnd!
+      const seenSections = new Set<string>()
+      const sections = entry.sections.map(section => {
+        if (!section || typeof section !== 'object' || Array.isArray(section)) throw new BadRequestException('教材小节字段不合法')
+        const value = section as Partial<OutlineEntry['sections'][number]>
+        if (typeof value.sectionNo !== 'string' || !value.sectionNo.trim() || seenSections.has(value.sectionNo)
+          || typeof value.sectionTitle !== 'string' || !value.sectionTitle.trim() || value.sectionTitle.length > 200
+          || (value.pageNumber !== undefined && (!Number.isSafeInteger(value.pageNumber) || value.pageNumber < entry.pageStart! || value.pageNumber > entry.pageEnd!))) throw new BadRequestException('教材小节目录字段不合法')
+        seenSections.add(value.sectionNo)
+        return { sectionNo: value.sectionNo.trim(), sectionTitle: value.sectionTitle.trim(), ...(value.pageNumber === undefined ? {} : { pageNumber: value.pageNumber }), ...(value.sectionCode ? { sectionCode: value.sectionCode } : {}) }
+      })
+      return { chapterNo: entry.chapterNo!, chapterLabel: entry.chapterLabel.trim(), chapterTitle: entry.chapterTitle.trim(), pageStart: entry.pageStart!, pageEnd: entry.pageEnd!, confidence: entry.confidence!, sections, ...(typeof entry.sourceText === 'string' && entry.sourceText.trim() ? { sourceText: entry.sourceText.trim() } : {}) }
+    })
   }
 }
