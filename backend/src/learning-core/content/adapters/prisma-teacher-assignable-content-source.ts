@@ -11,7 +11,17 @@ export class PrismaTeacherAssignableContentSource implements TeacherAssignableCo
       where: { course: { status: 1 }, project: { status: 1, classes: { some: { classId, status: 1 } }, knowledgeBases: { some: { knowledgeBase: { isActive: 1 } } } } },
       select: { courseId: true, project: { select: { knowledgeBases: { where: { knowledgeBase: { isActive: 1 } }, select: { knowledgeBaseId: true } } } } },
     })
-    const pairs = projects.flatMap((row: any) => row.project.knowledgeBases.map((kb: any) => ({ courseId: row.courseId, knowledgeBaseId: kb.knowledgeBaseId })))
+    let pairs = projects.flatMap((row: any) => row.project.knowledgeBases.map((kb: any) => ({ courseId: row.courseId, knowledgeBaseId: kb.knowledgeBaseId })))
+    if (!pairs.length) {
+      const classroom = await this.store.class.findFirst({ where: { id: classId, status: 1 }, select: { gradeId: true } })
+      if (classroom?.gradeId) {
+        const courses = await this.store.course.findMany({
+          where: { status: 1, gradeId: classroom.gradeId, defaultKnowledgeBaseId: { not: null } },
+          select: { id: true, defaultKnowledgeBaseId: true },
+        })
+        pairs = courses.map((course: any) => ({ courseId: course.id, knowledgeBaseId: course.defaultKnowledgeBaseId }))
+      }
+    }
     if (!pairs.length) return []
     const after = query.after ? { courseId: this.id(query.after.courseRef, 'course'), lessonId: this.id(query.after.lessonRef, 'lesson'), bindingRef: query.after.bindingRef } : undefined
     if (after && (!after.courseId || !after.lessonId || typeof after.bindingRef !== 'string')) throw new TeacherAssignableContentInvalidStateError()

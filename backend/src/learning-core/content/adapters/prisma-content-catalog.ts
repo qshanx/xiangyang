@@ -121,7 +121,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     private readonly teacherTaskScopeResolver?: TeacherTaskScopeResolver,
     private readonly sourceFiles = new PrivateSourceFileReader(),
   ) {
-    this.teacherMode = teacherConfig.mode === 'enabled' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'off'
+    this.teacherMode = teacherConfig.mode === 'off' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'enabled'
     const raw = teacherConfig.shadowAllowlist
     if (!raw?.trim()) this.shadowAllowlist = []
     else {

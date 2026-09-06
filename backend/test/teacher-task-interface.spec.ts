@@ -763,7 +763,7 @@ test('idempotency key cannot be reused for a different teacher task', async () =
   ))
 })
 
-test('V2 worklist reads fixed targets for every authorized class publication and stays closed by default', async () => {
+test('V2 worklist reads fixed targets for every authorized class publication by default and honors explicit off', async () => {
   const store = new InMemoryTeacherTaskStore()
   const access = {
     listAuthorizedClasses: async () => ({
@@ -792,8 +792,6 @@ test('V2 worklist reads fixed targets for every authorized class publication and
   const previous = process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE
   const previousKeys = process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS
   delete process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE
-  await assert.rejects(() => handler.progress(query), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
-  process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = 'enabled'
   process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS = `active:${Buffer.alloc(32, 7).toString('base64')}`
   const result: any = await handler.progress(query)
   assert.equal(result.contractVersion, 2)
@@ -802,6 +800,9 @@ test('V2 worklist reads fixed targets for every authorized class publication and
   assert.equal(result.publications[0].targetSummary.kind, 'learners')
   assert.equal(result.publications[0].publisher.displayName, '王老师')
   assert.equal('effectEvidenceRefs' in result.publications[0], false)
+  process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = 'off'
+  await assert.rejects(() => handler.progress(query), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+  process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = 'enabled'
   await assert.rejects(
     () => handler.progress({ ...query, cursor: `${result.nextCursor}.unexpected` }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
