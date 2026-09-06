@@ -157,17 +157,8 @@ fi
   fi
 )
 
-backfill_request="$PROJECT_DIR/deploy/requests/grade8-math-legacy-backfill.json"
-if [[ -f "$backfill_request" ]]; then
-  (
-    cd "$release_dir/backend"
-    # The approved course bootstrap reads existing RAG chunks/outlines only.
-    # Raw-file version migration remains a separate explicit operation.
-    DOTENV_CONFIG_PATH="$backend_dir/.env" \
-      node -r dotenv/config -r ts-node/register scripts/ensure-grade8-math-course.ts \
-        --request-file="$backfill_request"
-  )
-fi
+# 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
+# 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
 
 (
   cd "$release_dir/backend"
