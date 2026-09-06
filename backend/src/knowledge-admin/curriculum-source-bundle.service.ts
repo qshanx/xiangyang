@@ -1,8 +1,12 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, copyFile, mkdir, rename, unlink } from 'node:fs/promises'
-import { createReadStream } from 'node:fs'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { basename, extname, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { Transform } from 'node:stream'
+import { KnowledgeAdminService } from './knowledge-admin.service'
+import { DocumentImportService } from './document-import.service'
 
 // yauzl is already used by the legacy ZIP importer. This ingress only reads an
 // archive manifest and retains the immutable archive; it never extracts the
@@ -13,6 +17,7 @@ const yauzl = require('yauzl')
 type SourceArchive = Pick<Express.Multer.File, 'path' | 'originalname' | 'size'>
 
 type SourceFileRecord = { path: string; sha256: string; sizeBytes: number }
+type LessonPlanRecord = SourceFileRecord & { chapterNo: number }
 
 const MAX_FILES = 5_000
 const MAX_UNCOMPRESSED_BYTES = 3 * 1024 * 1024 * 1024
@@ -53,9 +58,52 @@ function stableFingerprint(files: SourceFileRecord[]): string {
   return createHash('sha256').update(canonical).digest('hex')
 }
 
+/** The approved lesson-plan folders use these chapter names; unmatched files
+ * remain immutable source material and are never made searchable by this flow. */
+export function grade3MathUpperLessonPlanChapterNo(path: string): number | undefined {
+  const maps: Array<[RegExp, number]> = [
+    [/一单元\s*观察物体/, 1], [/二单元\s*混合运算/, 2], [/三单元\s*毫米、分米与千米/, 3],
+    [/曹冲称象的故事/, 4], [/四单元\s*多位数乘一位数/, 5], [/数字编码/, 6],
+    [/五单元\s*线与角/, 7], [/六单元\s*分数的初步认识/, 8], [/七单元\s*复习与关联/, 9],
+  ]
+  return maps.find(([pattern]) => pattern.test(path))?.[1]
+}
+
+export function grade3MathUpperLessonPlanRecords(value: unknown): LessonPlanRecord[] {
+  if (!value || typeof value !== 'object' || !Array.isArray((value as any).files)) return []
+  return (value as any).files.flatMap((file: any) => {
+    const path = typeof file?.path === 'string' ? file.path : ''
+    const chapterNo = grade3MathUpperLessonPlanChapterNo(path)
+    if (!chapterNo || extname(path).toLowerCase() !== '.docx' || !/(教案|教学设计)/.test(path)) return []
+    if (!/^[a-f0-9]{64}$/.test(file?.sha256) || !Number.isSafeInteger(file?.sizeBytes) || file.sizeBytes < 1) return []
+    return [{ path, sha256: file.sha256, sizeBytes: file.sizeBytes, chapterNo }]
+  }).sort((left: LessonPlanRecord, right: LessonPlanRecord) => left.chapterNo - right.chapterNo || left.path.localeCompare(right.path, 'zh-Hans-CN'))
+}
+
+async function copyZipMember(stream: NodeJS.ReadableStream, destination: string, expected: SourceFileRecord) {
+  const hash = createHash('sha256')
+  let received = 0
+  const verifier = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length
+      hash.update(chunk)
+      callback(null, chunk)
+    },
+  })
+  await pipeline(stream as any, verifier, createWriteStream(destination, { flags: 'wx' }))
+  if (received !== expected.sizeBytes || hash.digest('hex') !== expected.sha256) {
+    await unlink(destination).catch(() => undefined)
+    throw new BadRequestException('原始资料教案成员校验失败')
+  }
+}
+
 @Injectable()
 export class CurriculumSourceBundleService {
-  constructor(@Inject('PRISMA') private readonly prisma: any) {}
+  constructor(
+    @Inject('PRISMA') private readonly prisma: any,
+    private readonly knowledgeAdmin?: KnowledgeAdminService,
+    private readonly documentImport?: DocumentImportService,
+  ) {}
 
   async retain(input: { knowledgeBaseId: number; actorId: number; archive: SourceArchive }) {
     if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1) {
@@ -157,8 +205,113 @@ export class CurriculumSourceBundleService {
     }))
   }
 
+  /**
+   * Imports only the chapter-matched DOCX lesson plans from an immutable
+   * retained archive. The archive never gets extracted by path name.
+   */
+  async importGrade3MathUpperLessonPlans(input: { knowledgeBaseId: number; bundleRef: string; actorId: number }) {
+    if (!this.knowledgeAdmin || !this.documentImport) throw new ConflictException('教案导入 capability 未装配')
+    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1) {
+      throw new BadRequestException('教案导入参数不合法')
+    }
+    if (!/^curriculum-source-bundle:[0-9a-f-]{36}$/.test(input.bundleRef)) throw new BadRequestException('原始资料包引用不合法')
+
+    const bundle = await this.prisma.curriculumSourceBundle.findFirst({
+      where: { knowledgeBaseId: input.knowledgeBaseId, bundleRef: input.bundleRef },
+      select: { id: true, archivePath: true, contentFingerprint: true, manifest: true },
+    })
+    if (!bundle) throw new NotFoundException('原始资料包不存在或不属于当前知识库')
+    const records = grade3MathUpperLessonPlanRecords(bundle.manifest)
+    if (records.length === 0) throw new BadRequestException('资料包中没有可按三年级上册章节归类的 DOCX 教案')
+
+    const files = await this.extractLessonPlans(bundle.archivePath, bundle.contentFingerprint, records)
+    const accepted = await this.knowledgeAdmin.uploadDocuments(input.knowledgeBaseId, files, input.actorId)
+    const documents = Array.isArray(accepted?.docs) ? accepted.docs : []
+    const chapters = new Map<number, number>()
+    let processed = 0
+    let failed = 0
+    for (const document of documents) {
+      const chapterNo = Number(String(document.fileName || '').match(/^【第(\d+)章】/)?.[1])
+      try {
+        const result = await this.documentImport.run(document.id, 'automatic')
+        if (result.chunkStatus === 2) {
+          processed += 1
+          if (Number.isInteger(chapterNo)) chapters.set(chapterNo, (chapters.get(chapterNo) || 0) + 1)
+        } else {
+          failed += 1
+        }
+      } catch {
+        failed += 1
+      }
+    }
+    return {
+      accepted: documents.length,
+      duplicates: Array.isArray(accepted?.duplicates) ? accepted.duplicates.length : 0,
+      processed,
+      failed,
+      chapters: Object.fromEntries([...chapters.entries()].sort((left, right) => left[0] - right[0])),
+    }
+  }
+
   private publicBundle(row: { bundleRef: string; fileCount: number; totalSizeBytes: bigint; archiveSha256: string }, reused: boolean) {
     return { bundleRef: row.bundleRef, fileCount: row.fileCount, totalSizeBytes: String(row.totalSizeBytes), archiveSha256: row.archiveSha256, reused }
+  }
+
+  private async extractLessonPlans(archivePath: string, contentFingerprint: string, records: LessonPlanRecord[]): Promise<Express.Multer.File[]> {
+    const destinationDir = join(process.cwd(), 'uploads', 'curriculum_lesson_plans', contentFingerprint)
+    await mkdir(destinationDir, { recursive: true })
+    const recordsByPath = new Map(records.map(record => [record.path, record]))
+    const files: Express.Multer.File[] = []
+    await new Promise<void>((resolve, reject) => {
+      yauzl.open(archivePath, { lazyEntries: true, decodeStrings: false, validateEntrySizes: true }, (openError: Error | null, zip: any) => {
+        if (openError || !zip) return reject(new BadRequestException('原始资料压缩包无法读取'))
+        let done = false
+        const closeWith = (error?: Error) => {
+          if (done) return
+          done = true
+          zip.close()
+          error ? reject(error) : resolve()
+        }
+        zip.on('error', () => closeWith(new BadRequestException('原始资料压缩包读取失败')))
+        zip.on('entry', (entry: any) => {
+          if (done) return
+          let record: LessonPlanRecord | undefined
+          try {
+            record = recordsByPath.get(safeArchivePath(archiveEntryName(entry.fileName)))
+          } catch (error: any) {
+            return closeWith(error instanceof Error ? error : new BadRequestException('原始资料压缩包不合法'))
+          }
+          if (!record) return zip.readEntry()
+          const storagePath = join(destinationDir, `${record.sha256}.docx`)
+          const continueWith = async () => {
+            try {
+              const existing = await access(storagePath).then(() => true).catch(() => false)
+              if (existing) {
+                if (await hashFile(storagePath) !== record!.sha256) throw new BadRequestException('教案持久化文件校验失败')
+              } else {
+                await new Promise<void>((streamResolve, streamReject) => {
+                  zip.openReadStream(entry, (streamError: Error | null, stream: NodeJS.ReadableStream) => {
+                    if (streamError || !stream) return streamReject(new BadRequestException('原始资料教案成员无法读取'))
+                    copyZipMember(stream, storagePath, record!).then(streamResolve, streamReject)
+                  })
+                })
+              }
+              files.push({ path: storagePath, originalname: `【第${record!.chapterNo}章】${basename(record!.path)}`, size: record!.sizeBytes } as Express.Multer.File)
+              zip.readEntry()
+            } catch (error: any) {
+              closeWith(error instanceof Error ? error : new BadRequestException('教案提取失败'))
+            }
+          }
+          void continueWith()
+        })
+        zip.on('end', () => {
+          if (files.length !== records.length) return closeWith(new BadRequestException('原始资料包缺少待导入教案'))
+          closeWith()
+        })
+        zip.readEntry()
+      })
+    })
+    return files
   }
 
   private scan(path: string): Promise<{ archiveSha256: string; contentFingerprint: string; totalSizeBytes: number; files: SourceFileRecord[] }> {

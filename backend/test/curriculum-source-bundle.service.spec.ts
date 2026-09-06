@@ -1,9 +1,9 @@
 import * as assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { CurriculumSourceBundleService } from '../src/knowledge-admin/curriculum-source-bundle.service'
+import { CurriculumSourceBundleService, grade3MathUpperLessonPlanRecords } from '../src/knowledge-admin/curriculum-source-bundle.service'
 
 test('purchased curriculum bundle scanner records each non-directory member with its own hash', async () => {
   const root = await mkdtemp(join(tmpdir(), 'curriculum-source-bundle-'))
@@ -50,4 +50,39 @@ test('curriculum question manifest rejects a missing answer analysis before it c
       source: { relativePath: '资料/练习.pdf', sha256: 'a'.repeat(64), pageStart: 1, pageEnd: 1, paperName: '课时练习', originalQuestionNo: '1', originalOrder: 1 },
     }],
   }))
+})
+
+test('lesson plan selection imports only chapter-matched teaching DOCX files', () => {
+  const files = grade3MathUpperLessonPlanRecords({ files: [
+    { path: '核心素养教案/一单元 观察物体/教案.docx', sha256: 'a'.repeat(64), sizeBytes: 32 },
+    { path: '核心素养教案/六单元 分数的初步认识/教学设计.docx', sha256: 'b'.repeat(64), sizeBytes: 33 },
+    { path: '同步练习/一单元 观察物体/练习.docx', sha256: 'c'.repeat(64), sizeBytes: 34 },
+    { path: '核心素养教案/第一单元.pdf', sha256: 'd'.repeat(64), sizeBytes: 35 },
+  ] })
+  assert.deepEqual(files.map(file => [file.chapterNo, file.path]), [
+    [1, '核心素养教案/一单元 观察物体/教案.docx'],
+    [8, '核心素养教案/六单元 分数的初步认识/教学设计.docx'],
+  ])
+})
+
+test('lesson plan importer extracts only manifest-verified DOCX source members into durable storage', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'curriculum-source-bundle-'))
+  const archivePath = join(root, 'source.zip')
+  const content = Buffer.from('lesson-plan')
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const zip = new (require('adm-zip'))()
+  zip.addFile('核心素养教案/一单元 观察物体/教案.docx', content)
+  zip.addFile('同步练习/一单元 观察物体/练习.docx', Buffer.from('exercise'))
+  zip.writeZip(archivePath)
+  const service = new CurriculumSourceBundleService({}) as any
+  const fingerprint = 'f'.repeat(64)
+  const [file] = await service.extractLessonPlans(archivePath, fingerprint, [{
+    path: '核心素养教案/一单元 观察物体/教案.docx',
+    sha256: require('node:crypto').createHash('sha256').update(content).digest('hex'),
+    sizeBytes: content.length,
+    chapterNo: 1,
+  }])
+  assert.equal(file.originalname, '【第1章】教案.docx')
+  assert.deepEqual(await readFile(file.path), content)
+  await rm(join(process.cwd(), 'uploads', 'curriculum_lesson_plans', fingerprint), { recursive: true, force: true })
 })

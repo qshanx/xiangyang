@@ -106,6 +106,11 @@
                 <el-table-column prop="fileCount" label="文件数" width="84" align="center" />
                 <el-table-column label="大小" width="100" align="center"><template #default="{row}">{{ formatSize(Number(row.totalSizeBytes)) }}</template></el-table-column>
                 <el-table-column label="归档时间" width="160"><template #default="{row}">{{ formatTime(row.createdAt) }}</template></el-table-column>
+                <el-table-column label="操作" width="150" fixed="right">
+                  <template #default="{row}">
+                    <el-button link type="success" size="small" :loading="sourceBundleImporting === row.bundleRef" @click="importLessonPlans(row)">按章节导入教案</el-button>
+                  </template>
+                </el-table-column>
               </el-table>
             </div>
           </el-card>
@@ -523,6 +528,7 @@ const readerLoading = ref(false)
 const bootstrappingCourse = ref(false)
 const sourceBundleInput = ref<HTMLInputElement | null>(null)
 const sourceBundleUploading = ref(false)
+const sourceBundleImporting = ref<string | null>(null)
 const sourceBundles = ref<any[]>([])
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
 const rawText = ref('')
@@ -772,6 +778,27 @@ async function onSourceBundleSelected(event: Event) {
     ElMessage.error(error?.response?.data?.message || '资料包归档失败')
   } finally {
     sourceBundleUploading.value = false
+  }
+}
+
+async function importLessonPlans(bundle: any) {
+  if (!detail.value || sourceBundleImporting.value) return
+  try {
+    await ElMessageBox.confirm(
+      '系统只会提取能匹配三年级上册章节的 DOCX 教案，并逐份解析到当前知识库。重复执行会跳过已存在的原件。',
+      '按章节导入教案',
+      { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
+    )
+    sourceBundleImporting.value = bundle.bundleRef
+    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/source-bundles/${encodeURIComponent(bundle.bundleRef)}/lesson-plans/import`)
+    const result = response?.data || response || {}
+    const chapterCount = Object.keys(result.chapters || {}).length
+    ElMessage.success(`教案导入完成：已解析 ${result.processed || 0} 份，重复 ${result.duplicates || 0} 份，覆盖 ${chapterCount} 个章节`)
+    await openDetail(detail.value.id)
+  } catch (error: any) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.response?.data?.message || '教案导入失败')
+  } finally {
+    sourceBundleImporting.value = null
   }
 }
 

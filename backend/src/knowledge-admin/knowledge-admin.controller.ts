@@ -226,6 +226,12 @@ export class KnowledgeAdminController {
     return this.curriculumSourceBundles.retain({ knowledgeBaseId: id, actorId: req.user.id, archive })
   }
 
+  @Post(':id/source-bundles/:bundleRef/lesson-plans/import') @Permission('knowledge_base:edit')
+  importGrade3MathUpperLessonPlans(@Param('id', ParseIntPipe) id: number, @Param('bundleRef') bundleRef: string, @Req() req: any) {
+    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '教案导入 capability 未装配' }, 503)
+    return this.curriculumSourceBundles.importGrade3MathUpperLessonPlans({ knowledgeBaseId: id, bundleRef, actorId: req.user.id })
+  }
+
   @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },
