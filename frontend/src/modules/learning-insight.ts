@@ -121,6 +121,7 @@ export type AuthorizedLearningLearnerListResource = {
 export type AuthorizedTeachingClassListViewState =
   | { status: 'loading' }
   | { status: 'loaded'; result: AuthorizedTeachingClassList }
+  | { status: 'empty' }
   | { status: 'failed' }
 
 export type AuthorizedTeachingClassListResource = {
@@ -334,9 +335,14 @@ export function createAuthorizedTeachingClassListResource(
           if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', result }
         })
-        .catch(() => {
+        .catch(error => {
           if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
-          state.value = { status: 'failed' }
+          state.value = typeof error === 'object'
+            && error !== null
+            && 'response' in error
+            && (error as { response?: { status?: unknown } }).response?.status === 403
+            ? { status: 'empty' }
+            : { status: 'failed' }
         })
     } catch {
       if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return

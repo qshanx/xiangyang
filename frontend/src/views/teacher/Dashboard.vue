@@ -15,7 +15,7 @@
     </section>
     <section v-else-if="classOptions.length === 0" class="card state-card">
       <h2>暂无授权班级</h2>
-      <p>服务端尚未为当前教师返回可用班级。</p>
+      <p>请由管理员在“班级管理 → 任课老师”中为当前教师绑定班级。</p>
     </section>
     <template v-else-if="selectedClass">
       <nav v-if="classOptions.length > 1" class="class-tabs" aria-label="选择授权班级">
