@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -38,6 +38,62 @@ test('purchased curriculum bundle scanner preserves UTF-8 paths when a ZIP omits
 
   const result = await (new CurriculumSourceBundleService({}) as any).scan(archivePath)
   assert.deepEqual(result.files.map((item: any) => item.path), ['资料/高清教材.pdf'])
+})
+
+test('source bundle chunks are reassembled before the existing immutable retain path runs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'curriculum-source-chunks-'))
+  const firstPath = join(root, 'first.part')
+  const secondPath = join(root, 'second.part')
+  await writeFile(firstPath, 'hello ')
+  await writeFile(secondPath, 'world')
+  const service = new CurriculumSourceBundleService({}) as any
+  service.chunkRoot = root
+  let retained: any
+  service.retain = async (input: any) => {
+    retained = { ...input.archive, content: (await readFile(input.archive.path, 'utf8')) }
+    return { bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', fileCount: 1, totalSizeBytes: '11', archiveSha256: 'a'.repeat(64), reused: false }
+  }
+  try {
+    const first = await service.retainChunk({
+      knowledgeBaseId: 58, actorId: 1, archiveFileName: 'grade3.zip', totalChunks: 2, chunkIndex: 0, totalSizeBytes: 11,
+      chunk: { path: firstPath, originalname: 'grade3.zip', size: 6 },
+    })
+    assert.equal(first.complete, false)
+    const second = await service.retainChunk({
+      knowledgeBaseId: 58, actorId: 1, uploadRef: first.uploadRef, archiveFileName: 'grade3.zip', totalChunks: 2, chunkIndex: 1, totalSizeBytes: 11,
+      chunk: { path: secondPath, originalname: 'grade3.zip', size: 5 },
+    })
+    assert.equal(second.complete, true)
+    assert.equal(retained.content, 'hello world')
+    await assert.rejects(stat(join(root, first.uploadRef)))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('verified textbook source is extracted only when the reviewed manifest hash matches the immutable bundle member', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'curriculum-textbook-source-'))
+  const archivePath = join(root, 'source.zip')
+  const manifestPath = join(root, 'manifest.json')
+  const content = Buffer.from('reviewed textbook bytes')
+  const sha256 = require('node:crypto').createHash('sha256').update(content).digest('hex')
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const zip = new (require('adm-zip'))()
+  zip.addFile('高清教材.pdf', content)
+  zip.writeZip(archivePath)
+  await writeFile(manifestPath, JSON.stringify({ source: { sha256 } }))
+  const fingerprint = 'e'.repeat(64)
+  const service = new CurriculumSourceBundleService({ curriculumSourceBundle: {
+    findFirst: async () => ({ archivePath, contentFingerprint: fingerprint, manifest: { files: [{ path: '高清教材.pdf', sha256, sizeBytes: content.length }] } }),
+  } }) as any
+  try {
+    const source = await service.extractVerifiedTextbookSource({ knowledgeBaseId: 58, bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath })
+    assert.equal(source.originalname, '高清教材.pdf')
+    assert.deepEqual(await readFile(source.path), content)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(join(process.cwd(), 'uploads', 'curriculum_textbook_sources', fingerprint), { recursive: true, force: true })
+  }
 })
 
 test('curriculum question manifest rejects a missing answer analysis before it can write a question', async () => {

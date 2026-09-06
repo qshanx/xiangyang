@@ -20,10 +20,12 @@ const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
 const previewTempDir = join(uploadDir, 'preview_temp')
 const curriculumSourceTempDir = join(uploadDir, 'curriculum_source_bundle_temp')
+const curriculumSourceChunkTempDir = join(uploadDir, 'curriculum_source_bundle_chunk_temp')
 if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true })
 if (!existsSync(zipTempDir)) mkdirSync(zipTempDir, { recursive: true })
 if (!existsSync(previewTempDir)) mkdirSync(previewTempDir, { recursive: true })
 if (!existsSync(curriculumSourceTempDir)) mkdirSync(curriculumSourceTempDir, { recursive: true })
+if (!existsSync(curriculumSourceChunkTempDir)) mkdirSync(curriculumSourceChunkTempDir, { recursive: true })
 
 const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
 
@@ -224,6 +226,50 @@ export class KnowledgeAdminController {
     if (!archive) throw new BadRequestException('请上传原始资料 ZIP 压缩包')
     if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '原始资料归档 capability 未装配' }, 503)
     return this.curriculumSourceBundles.retain({ knowledgeBaseId: id, actorId: req.user.id, archive })
+  }
+
+  @Post(':id/source-bundles/chunks') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('chunk', {
+    storage: fileStorage('curriculum_source_bundle_chunk_temp'),
+    fileFilter: curriculumSourceArchiveFilter,
+    limits: { fileSize: 8 * 1024 * 1024 },
+  }))
+  retainCurriculumSourceBundleChunk(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() chunk: Express.Multer.File,
+    @Body() body: { uploadRef?: string; archiveFileName?: string; totalChunks?: string | number; chunkIndex?: string | number; totalSizeBytes?: string | number },
+    @Req() req: any,
+  ) {
+    if (!chunk) throw new BadRequestException('请上传资料包分片')
+    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '原始资料归档 capability 未装配' }, 503)
+    return this.curriculumSourceBundles.retainChunk({
+      knowledgeBaseId: id,
+      actorId: req.user.id,
+      uploadRef: body.uploadRef,
+      archiveFileName: body.archiveFileName,
+      totalChunks: body.totalChunks,
+      chunkIndex: body.chunkIndex,
+      totalSizeBytes: body.totalSizeBytes,
+      chunk,
+    })
+  }
+
+  @Post(':id/source-bundles/:bundleRef/verified-textbook-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('manifest', {
+    storage: fileStorage(),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024 },
+  }))
+  async importVerifiedTextbookFromSourceBundle(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('bundleRef') bundleRef: string,
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
+    if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
+    const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({ knowledgeBaseId: id, bundleRef, manifestPath: manifest.path })
+    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest })
   }
 
   @Post(':id/source-bundles/:bundleRef/lesson-plans/import') @Permission('knowledge_base:edit')

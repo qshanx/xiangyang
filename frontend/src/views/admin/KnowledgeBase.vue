@@ -98,7 +98,11 @@
               <el-alert title="原始资料归档" type="info" :closable="false" show-icon>将已购买的资料整包归档为 ZIP；系统会保存原目录、文件哈希和总数，重复上传同一内容会安全复用。</el-alert>
               <div class="source-bundle-actions">
                 <input ref="sourceBundleInput" type="file" accept=".zip,application/zip" style="display:none" @change="onSourceBundleSelected" />
-                <el-button type="primary" :loading="sourceBundleUploading" @click="sourceBundleInput?.click()">归档资料包</el-button>
+                <input ref="verifiedTextbookManifestInput" type="file" accept=".json,application/json" style="display:none" @change="onVerifiedTextbookManifestSelected" />
+                <input ref="questionBankManifestInput" type="file" accept=".json,application/json" style="display:none" @change="onQuestionBankManifestSelected" />
+                <el-button type="primary" :loading="sourceBundleUploading" @click="sourceBundleInput?.click()">{{ sourceBundleUploading ? sourceBundleProgress || '归档资料包中…' : '归档资料包' }}</el-button>
+                <el-button type="success" :disabled="!sourceBundles.length" :loading="verifiedTextbookImporting" @click="verifiedTextbookManifestInput?.click()">导入教材 RAG</el-button>
+                <el-button :disabled="!sourceBundles.length || !grade3CourseId" :loading="questionBankImporting" @click="questionBankManifestInput?.click()">导入章节题库</el-button>
                 <span v-if="sourceBundles.length" class="source-bundle-summary">已归档 {{ sourceBundles.length }} 包，共 {{ sourceBundles.reduce((total, item) => total + Number(item.fileCount || 0), 0) }} 个文件</span>
               </div>
               <el-table v-if="sourceBundles.length" :data="sourceBundles" size="small" class="source-bundle-table">
@@ -528,6 +532,12 @@ const readerLoading = ref(false)
 const bootstrappingCourse = ref(false)
 const sourceBundleInput = ref<HTMLInputElement | null>(null)
 const sourceBundleUploading = ref(false)
+const sourceBundleProgress = ref('')
+const verifiedTextbookManifestInput = ref<HTMLInputElement | null>(null)
+const verifiedTextbookImporting = ref(false)
+const questionBankManifestInput = ref<HTMLInputElement | null>(null)
+const questionBankImporting = ref(false)
+const grade3CourseId = ref<number | null>(null)
 const sourceBundleImporting = ref<string | null>(null)
 const sourceBundles = ref<any[]>([])
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
@@ -767,17 +777,93 @@ async function onSourceBundleSelected(event: Event) {
     return
   }
   sourceBundleUploading.value = true
+  sourceBundleProgress.value = ''
   try {
-    const formData = new FormData()
-    formData.append('archive', file)
-    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/source-bundles`, formData)
-    const result = response?.data || response
+    const result = await uploadSourceBundleInChunks(detail.value.id, file)
     ElMessage.success(result?.reused ? '相同资料包已归档，已复用原记录' : `资料包已归档：${result?.fileCount || 0} 个文件`)
     await refreshSourceBundles()
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || '资料包归档失败')
   } finally {
     sourceBundleUploading.value = false
+    sourceBundleProgress.value = ''
+  }
+}
+
+async function uploadSourceBundleInChunks(knowledgeBaseId: number, file: File) {
+  // Keep each multipart request below conservative public-gateway defaults.
+  const chunkSize = 512 * 1024
+  const totalChunks = Math.ceil(file.size / chunkSize)
+  let uploadRef: string | undefined
+  let result: any
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+    sourceBundleProgress.value = `上传 ${chunkIndex + 1}/${totalChunks}`
+    const formData = new FormData()
+    formData.append('chunk', file.slice(chunkIndex * chunkSize, Math.min(file.size, (chunkIndex + 1) * chunkSize)), file.name)
+    formData.append('archiveFileName', file.name)
+    formData.append('totalChunks', String(totalChunks))
+    formData.append('chunkIndex', String(chunkIndex))
+    formData.append('totalSizeBytes', String(file.size))
+    if (uploadRef) formData.append('uploadRef', uploadRef)
+    const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/source-bundles/chunks`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    })
+    const payload = response?.data || response || {}
+    uploadRef = payload.uploadRef || uploadRef
+    if (payload.complete) result = payload.bundle
+  }
+  if (!result) throw new Error('资料包分片未完成')
+  return result
+}
+
+async function onVerifiedTextbookManifestSelected(event: Event) {
+  const manifest = (event.target as HTMLInputElement).files?.[0]
+  if (verifiedTextbookManifestInput.value) verifiedTextbookManifestInput.value.value = ''
+  const bundle = sourceBundles.value[0]
+  if (!manifest || !detail.value || !bundle || verifiedTextbookImporting.value) return
+  if (!manifest.name.toLowerCase().endsWith('.json')) {
+    ElMessage.error('请选择教材识别清单 JSON')
+    return
+  }
+  verifiedTextbookImporting.value = true
+  try {
+    const formData = new FormData()
+    formData.append('manifest', manifest)
+    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/source-bundles/${encodeURIComponent(bundle.bundleRef)}/verified-textbook-import`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 600000,
+    })
+    const result = response?.data || response || {}
+    ElMessage.success(result?.reused ? '教材 RAG 已复用已审核版本' : '教材 RAG 已导入，正在建立检索索引')
+    await openDetail(detail.value.id)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '教材 RAG 导入失败')
+  } finally {
+    verifiedTextbookImporting.value = false
+  }
+}
+
+async function onQuestionBankManifestSelected(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (questionBankManifestInput.value) questionBankManifestInput.value.value = ''
+  const bundle = sourceBundles.value[0]
+  if (!file || !bundle || !grade3CourseId.value || questionBankImporting.value) return
+  if (!file.name.toLowerCase().endsWith('.json')) {
+    ElMessage.error('请选择章节题库清单 JSON')
+    return
+  }
+  questionBankImporting.value = true
+  try {
+    const manifest = JSON.parse(await file.text())
+    const response: any = await request.post(`/courses-admin/${grade3CourseId.value}/curriculum-question-bank-import`, {
+      ...manifest, sourceBundleRef: bundle.bundleRef,
+    })
+    const result = response?.data || response || {}
+    ElMessage.success(`章节题库导入完成：新增 ${result.imported || 0} 题，复用 ${result.replayed || 0} 题`)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || error?.message || '章节题库导入失败')
+  } finally {
+    questionBankImporting.value = false
   }
 }
 
@@ -815,6 +901,7 @@ async function bootstrapTextbookCourse() {
     const endpoint = isGrade3MathUpperTextbook.value ? '/courses-admin/grade3-math-upper-bootstrap' : '/courses-admin/grade8-math-bootstrap'
     const response: any = await request.post(endpoint, { knowledgeBaseId: detail.value.id, courseName })
     const result = response?.data || response
+    grade3CourseId.value = isGrade3MathUpperTextbook.value ? result?.courseId || null : grade3CourseId.value
     ElMessage.success(`课程已发布：${result.units} 个单元，${result.lessons} 节课`)
   } catch (error: any) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.response?.data?.message || '建课失败')

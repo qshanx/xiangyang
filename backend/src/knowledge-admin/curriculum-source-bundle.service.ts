@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
-import { access, copyFile, mkdir, rename, unlink } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -21,6 +21,19 @@ type LessonPlanRecord = SourceFileRecord & { chapterNo: number }
 
 const MAX_FILES = 5_000
 const MAX_UNCOMPRESSED_BYTES = 3 * 1024 * 1024 * 1024
+const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
+const MAX_CHUNK_BYTES = 8 * 1024 * 1024
+const MAX_CHUNKS = 4096
+
+type ChunkUploadState = {
+  schemaVersion: 1
+  knowledgeBaseId: number
+  actorId: number
+  archiveFileName: string
+  totalChunks: number
+  totalSizeBytes: number
+  chunks: Array<{ index: number; sizeBytes: number; sha256: string }>
+}
 
 function hashFile(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -56,6 +69,25 @@ function stableFingerprint(files: SourceFileRecord[]): string {
     .map(file => `${file.path}\u0000${file.sha256}\u0000${file.sizeBytes}`)
     .join('\n')
   return createHash('sha256').update(canonical).digest('hex')
+}
+
+function chunkUploadRef(value: unknown): string | undefined {
+  return typeof value === 'string' && /^curriculum-source-upload:[0-9a-f-]{36}$/.test(value) ? value : undefined
+}
+
+function chunkInteger(value: unknown, field: string, minimum: number, maximum: number): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) throw new BadRequestException(`资料包分片字段不合法：${field}`)
+  return parsed
+}
+
+function chunkArchiveName(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 255 || value.includes('/') || value.includes('\\')) {
+    throw new BadRequestException('资料包分片文件名不合法')
+  }
+  const normalized = value.trim().normalize('NFC')
+  if (extname(normalized).toLowerCase() !== '.zip') throw new BadRequestException('资料包分片仅接受 ZIP 文件')
+  return normalized
 }
 
 /** The approved lesson-plan folders use these chapter names; unmatched files
@@ -99,11 +131,103 @@ async function copyZipMember(stream: NodeJS.ReadableStream, destination: string,
 
 @Injectable()
 export class CurriculumSourceBundleService {
+  private chunkRoot = join(process.cwd(), 'uploads', 'curriculum_source_bundle_chunks')
+
   constructor(
     @Inject('PRISMA') private readonly prisma: any,
     private readonly knowledgeAdmin?: KnowledgeAdminService,
     private readonly documentImport?: DocumentImportService,
   ) {}
+
+  /**
+   * Receives a bounded HTTPS multipart chunk. Only after every byte is present
+   * do we reassemble it and pass the archive through the normal immutable
+   * source-bundle scanner. The scanner remains the sole persistence path.
+   */
+  async retainChunk(input: {
+    knowledgeBaseId: number
+    actorId: number
+    uploadRef?: unknown
+    archiveFileName: unknown
+    totalChunks: unknown
+    chunkIndex: unknown
+    totalSizeBytes: unknown
+    chunk: SourceArchive
+  }) {
+    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1) {
+      throw new BadRequestException('资料包分片参数不合法')
+    }
+    const archiveFileName = chunkArchiveName(input.archiveFileName)
+    const totalChunks = chunkInteger(input.totalChunks, 'totalChunks', 1, MAX_CHUNKS)
+    const chunkIndex = chunkInteger(input.chunkIndex, 'chunkIndex', 0, totalChunks - 1)
+    const totalSizeBytes = chunkInteger(input.totalSizeBytes, 'totalSizeBytes', 1, MAX_ARCHIVE_BYTES)
+    if (!input.chunk || !Number.isSafeInteger(input.chunk.size) || input.chunk.size < 1 || input.chunk.size > MAX_CHUNK_BYTES) {
+      throw new BadRequestException('资料包分片大小不合法')
+    }
+    if (totalChunks * MAX_CHUNK_BYTES < totalSizeBytes) throw new BadRequestException('资料包分片数量不合法')
+
+    const uploadRef = chunkUploadRef(input.uploadRef) || `curriculum-source-upload:${randomUUID()}`
+    const uploadDir = join(this.chunkRoot, uploadRef)
+    const statePath = join(uploadDir, 'state.json')
+    await mkdir(uploadDir, { recursive: true })
+    try {
+      const state = await this.readChunkState(statePath, {
+        knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, archiveFileName, totalChunks, totalSizeBytes,
+      })
+      const chunkPath = join(uploadDir, `chunk-${String(chunkIndex).padStart(6, '0')}`)
+      const digest = await hashFile(input.chunk.path)
+      const existing = state.chunks.find(chunk => chunk.index === chunkIndex)
+      if (existing) {
+        if (existing.sizeBytes !== input.chunk.size || existing.sha256 !== digest) throw new ConflictException('资料包分片内容与已有上传不一致')
+        await unlink(input.chunk.path).catch(() => undefined)
+      } else {
+        await rename(input.chunk.path, chunkPath)
+        state.chunks.push({ index: chunkIndex, sizeBytes: input.chunk.size, sha256: digest })
+        state.chunks.sort((left, right) => left.index - right.index)
+        await writeFile(statePath, JSON.stringify(state), 'utf8')
+      }
+      if (state.chunks.length !== totalChunks) return { uploadRef, complete: false, receivedChunks: state.chunks.length, totalChunks }
+      const aggregateBytes = state.chunks.reduce((total, chunk) => total + chunk.sizeBytes, 0)
+      if (aggregateBytes !== totalSizeBytes || state.chunks.some((chunk, index) => chunk.index !== index)) {
+        throw new BadRequestException('资料包分片不完整或总大小不一致')
+      }
+      const archivePath = join(uploadDir, 'archive.zip')
+      await unlink(archivePath).catch(() => undefined)
+      for (const chunk of state.chunks) {
+        await pipeline(createReadStream(join(uploadDir, `chunk-${String(chunk.index).padStart(6, '0')}`)), createWriteStream(archivePath, { flags: chunk.index === 0 ? 'wx' : 'a' }))
+      }
+      if ((await stat(archivePath)).size !== totalSizeBytes) throw new BadRequestException('资料包合并后的大小不一致')
+      const bundle = await this.retain({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, archive: { path: archivePath, originalname: archiveFileName, size: totalSizeBytes } })
+      await rm(uploadDir, { recursive: true, force: true })
+      return { uploadRef, complete: true, bundle }
+    } catch (error) {
+      await unlink(input.chunk.path).catch(() => undefined)
+      throw error
+    }
+  }
+
+  private async readChunkState(
+    statePath: string,
+    expected: Omit<ChunkUploadState, 'schemaVersion' | 'chunks'>,
+  ): Promise<ChunkUploadState> {
+    let existing: ChunkUploadState | undefined
+    try {
+      existing = JSON.parse(await readFile(statePath, 'utf8')) as ChunkUploadState
+    } catch (error: any) {
+      if (error?.code !== 'ENOENT') throw new ConflictException('资料包分片状态无法读取')
+    }
+    if (!existing) return { schemaVersion: 1, ...expected, chunks: [] }
+    if (existing.schemaVersion !== 1
+      || existing.knowledgeBaseId !== expected.knowledgeBaseId
+      || existing.actorId !== expected.actorId
+      || existing.archiveFileName !== expected.archiveFileName
+      || existing.totalChunks !== expected.totalChunks
+      || existing.totalSizeBytes !== expected.totalSizeBytes
+      || !Array.isArray(existing.chunks)) {
+      throw new ConflictException('资料包分片上传参数与已有任务不一致')
+    }
+    return existing
+  }
 
   async retain(input: { knowledgeBaseId: number; actorId: number; archive: SourceArchive }) {
     if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1) {
@@ -203,6 +327,42 @@ export class CurriculumSourceBundleService {
       totalSizeBytes: String(row.totalSizeBytes),
       createdAt: row.createdAt,
     }))
+  }
+
+  /** Extracts only the hash-pinned textbook member from an immutable source bundle. */
+  async extractVerifiedTextbookSource(input: { knowledgeBaseId: number; bundleRef: string; manifestPath: string }) {
+    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^curriculum-source-bundle:[0-9a-f-]{36}$/.test(input.bundleRef)) {
+      throw new BadRequestException('教材资料包引用不合法')
+    }
+    let expectedHash = ''
+    try {
+      expectedHash = JSON.parse(await readFile(input.manifestPath, 'utf8'))?.source?.sha256 || ''
+    } catch {
+      throw new BadRequestException('教材识别清单不是有效 JSON')
+    }
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new BadRequestException('教材识别清单缺少有效原文件哈希')
+    const bundle = await this.prisma.curriculumSourceBundle.findFirst({
+      where: { knowledgeBaseId: input.knowledgeBaseId, bundleRef: input.bundleRef },
+      select: { archivePath: true, contentFingerprint: true, manifest: true },
+    })
+    if (!bundle || !bundle.manifest || typeof bundle.manifest !== 'object' || !Array.isArray((bundle.manifest as any).files)) {
+      throw new NotFoundException('原始资料包不存在或不属于当前知识库')
+    }
+    const record = (bundle.manifest as any).files.find((file: any) => file?.path === '高清教材.pdf' && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord | undefined
+    if (!record) throw new BadRequestException('资料包中没有与教材识别清单一致的高清教材.pdf')
+    const destinationDir = join(process.cwd(), 'uploads', 'curriculum_textbook_sources', bundle.contentFingerprint)
+    await mkdir(destinationDir, { recursive: true })
+    const destination = join(destinationDir, `${record.sha256}.pdf`)
+    const existing = await access(destination).then(() => true).catch(() => false)
+    if (existing) {
+      if (await hashFile(destination) !== record.sha256 || (await stat(destination)).size !== record.sizeBytes) {
+        await unlink(destination).catch(() => undefined)
+        throw new BadRequestException('已提取教材源文件校验失败')
+      }
+    } else {
+      await this.extractSourceMember(bundle.archivePath, record, destination)
+    }
+    return { path: destination, originalname: basename(record.path), size: record.sizeBytes } as SourceArchive
   }
 
   /**
@@ -312,6 +472,34 @@ export class CurriculumSourceBundleService {
       })
     })
     return files
+  }
+
+  private async extractSourceMember(archivePath: string, record: SourceFileRecord, destination: string) {
+    await new Promise<void>((resolve, reject) => {
+      yauzl.open(archivePath, { lazyEntries: true, decodeStrings: false, validateEntrySizes: true }, (openError: Error | null, zip: any) => {
+        if (openError || !zip) return reject(new BadRequestException('原始资料压缩包无法读取'))
+        let done = false
+        const closeWith = (error?: Error) => {
+          if (done) return
+          done = true
+          zip.close()
+          error ? reject(error) : resolve()
+        }
+        zip.on('error', () => closeWith(new BadRequestException('原始资料压缩包读取失败')))
+        zip.on('entry', (entry: any) => {
+          if (done) return
+          let entryPath = ''
+          try { entryPath = safeArchivePath(archiveEntryName(entry.fileName)) } catch (error: any) { return closeWith(error instanceof Error ? error : new BadRequestException('原始资料压缩包不合法')) }
+          if (entryPath !== record.path) return zip.readEntry()
+          zip.openReadStream(entry, (streamError: Error | null, stream: NodeJS.ReadableStream) => {
+            if (streamError || !stream) return closeWith(new BadRequestException('教材源文件无法读取'))
+            copyZipMember(stream, destination, record).then(() => closeWith(), error => closeWith(error instanceof Error ? error : new BadRequestException('教材源文件提取失败')))
+          })
+        })
+        zip.on('end', () => closeWith(new BadRequestException('原始资料包缺少高清教材.pdf')))
+        zip.readEntry()
+      })
+    })
   }
 
   private scan(path: string): Promise<{ archiveSha256: string; contentFingerprint: string; totalSizeBytes: number; files: SourceFileRecord[] }> {
