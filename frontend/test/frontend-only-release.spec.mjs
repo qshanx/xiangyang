@@ -40,3 +40,16 @@ test('domestic frontend release is a fixed static-only target', () => {
   assert.match(workflow, /非法 Git SHA/)
   assert.doesNotMatch(workflow, /xiangyang-release domestic '\$DEPLOY_SHA'/)
 })
+
+test('domestic releases retain cached Vite chunks while replacing the entry', () => {
+  const scripts = [
+    source('../../deploy/scripts/deploy-domestic.sh'),
+    source('../../deploy/scripts/deploy-domestic-frontend.sh'),
+  ]
+
+  for (const script of scripts) {
+    assert.match(script, /stage_frontend_dist\(\)/)
+    assert.match(script, /cp -a "\$current" "\$next"/)
+    assert.match(script, /cp -a "\$release_dir\/frontend\/dist\/\." "\$next\/"/)
+  }
+})

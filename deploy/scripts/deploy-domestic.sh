@@ -36,6 +36,20 @@ restore_path() {
   cp -a "$backup" "$target"
 }
 
+# Vite's entry script can remain in a student's HTTP cache during a release.
+# Keep its immutable hashed chunks while replacing index.html and the new build.
+stage_frontend_dist() {
+  local current="$1"
+  local next="$2"
+  rm -rf "$next"
+  if [[ -d "$current" ]]; then
+    cp -a "$current" "$next"
+  else
+    mkdir -p "$next"
+  fi
+  cp -a "$release_dir/frontend/dist/." "$next/"
+}
+
 rollback() {
   local exit_code=$?
   trap - ERR
@@ -182,13 +196,13 @@ fi
   exit 1
 )
 
-rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next" "$public_frontend_dir/dist.next"
+rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
-cp -a "$release_dir/frontend/dist" "$frontend_dir/dist.next"
+stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
-  cp -a "$release_dir/frontend/dist" "$public_frontend_dir/dist.next"
+  stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
 fi
 
 switched=1
