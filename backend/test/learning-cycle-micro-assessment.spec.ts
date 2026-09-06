@@ -116,3 +116,28 @@ test('2/3 micro-assessment exposes the created wrong question through LearningUn
   assert.equal(outcome.nextAction, 'correction')
   assert.deepEqual(outcome.wrongQuestionRefs, ['wrong-question:9'])
 })
+
+test('5/5 micro-assessment enters Feynman teachback', async () => {
+  const fiveQuestionCommand: SubmitMicroAssessmentCommand = {
+    ...command,
+    context: { ...command.context, idempotencyKey: 'micro-five' },
+    responses: [
+      { questionRef: 'question:1', answer: 'A' },
+      { questionRef: 'question:2', answer: 'B' },
+      { questionRef: 'question:3', answer: 'C' },
+      { questionRef: 'question:4', answer: 'D' },
+      { questionRef: 'question:5', answer: 'E' },
+    ],
+  }
+  const learningUnit = new InMemoryLearningUnit(
+    { content: '测试回答' },
+    { microAssessmentGrader: { grade: async input => ({ items: input.responses.map(item => ({ questionRef: item.questionRef, correct: true })) }) } },
+  )
+
+  const outcome = await learningUnit.execute(fiveQuestionCommand)
+
+  assert.equal(outcome.assessment.total, 5)
+  assert.equal(outcome.assessment.correct, 5)
+  assert.equal(outcome.mastery, 'awaiting_teachback')
+  assert.equal(outcome.nextAction, 'explain_reasoning')
+})

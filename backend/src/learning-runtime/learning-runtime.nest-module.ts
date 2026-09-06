@@ -12,6 +12,7 @@ import { PrismaMicroAssessmentGrader } from '../learning-core/adapters/prisma/pr
 import { PrismaMicroAssessmentRecorder } from '../learning-core/adapters/prisma/prisma-micro-assessment-recorder'
 import { InterventionLearningTaskScheduler } from '../learning-core/intervention/adapters/learning-task-scheduler-to-intervention'
 import { LlmTeachbackEvaluator } from '../learning-core/adapters/llm/llm-teachback-evaluator'
+import { LlmTeacherTaskGrader } from '../learning-core/adapters/llm/llm-teacher-task-grader'
 import {
   TEACHBACK_CHAT_GATEWAY_ROUTING,
   type ChatGatewayRouting,
@@ -173,6 +174,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
             new PrismaReinforcementCycleRecoverySource(prisma as any, evidence, questionSelectionSnapshots)),
           new TutorConversationHandler(prisma as any, streamParticipant, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any)),
           new GoalTopicMatcher(lessonSource, goalCatalog),
+          new LlmTeacherTaskGrader(prisma, llm, chatCompletion, teachbackGatewayRouting),
         )
       },
       inject: [

@@ -97,6 +97,18 @@ type AskUnit = {
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 
+type TeacherTaskAiGrader = {
+  grade(input: {
+    learnerRef: string
+    unitRef: string
+    assessmentRef: string
+    knowledgePointRefs: string[]
+    responses: Array<{ questionRef: string; answer: string }>
+    questions: Array<{ questionRef: string; type: string; stem: string; options: Array<{ label: string; content: string }> }>
+    gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }>
+  }): Promise<import('../public/v1').MicroAssessmentGrade>
+}
+
 export class RoutedLearningUnit implements LearningUnit {
   constructor(
     private readonly askUnit: AskUnit,
@@ -149,6 +161,7 @@ export class RoutedLearningUnit implements LearningUnit {
       listMessages(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
     },
     private readonly goalTopicMatcher?: GoalTopicMatcher,
+    private readonly teacherTaskAiGrader?: TeacherTaskAiGrader,
   ) {}
 
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
@@ -295,9 +308,20 @@ export class RoutedLearningUnit implements LearningUnit {
         return outcome
       }
       if (execution.replay) return execution.replay
+      const grade = execution.source === 'teacher_task' && this.teacherTaskAiGrader
+        ? await this.teacherTaskAiGrader.grade({
+            learnerRef: execution.command.actor.actorId,
+            unitRef: execution.command.unitRef,
+            assessmentRef: execution.command.assessmentRef,
+            knowledgePointRefs: execution.command.knowledgePointRefs,
+            responses: execution.command.responses,
+            questions: execution.questions,
+            gradingSnapshot: execution.gradingSnapshot,
+          })
+        : execution.grade
       const outcome = await this.microAssessment.executeWithGrader(
         execution.command,
-        { grade: async () => execution.grade },
+        { grade: async () => grade },
         { trustedGradingSnapshot: () => execution.gradingSnapshot },
       )
       await this.learningRound.completeMicroAssessment(command, outcome)

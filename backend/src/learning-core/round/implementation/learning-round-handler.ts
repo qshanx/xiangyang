@@ -144,8 +144,15 @@ type RoundTaskSource = Awaited<ReturnType<InterventionLearningRoundTaskSource['r
 
 export type LearningRoundMicroAssessmentExecution = {
   kind: 'micro_assessment'
+  source: StoredLearningRound['source']
   command: SubmitMicroAssessmentCommand
   gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }>
+  questions: Array<{
+    questionRef: string
+    type: string
+    stem: string
+    options: Array<{ label: string; content: string }>
+  }>
   grade: MicroAssessmentGrade
   replay?: MicroAssessmentOutcome
 }
@@ -1575,6 +1582,7 @@ export class LearningRoundHandler {
     })
     return {
       kind: 'micro_assessment',
+      source: round.source,
       command: {
         type: 'submit_micro_assessment',
         actor: command.actor,
@@ -1594,6 +1602,7 @@ export class LearningRoundHandler {
         responses,
       },
       gradingSnapshot: snapshot.grades.map(item => ({ ...item })),
+      questions: snapshot.items.map(item => ({ ...item, options: item.options.map(option => ({ ...option })) })),
       grade: { items, knowledgePointRefs: [round.knowledgePointRef!] },
     }
   }

@@ -56,25 +56,25 @@ export class MicroAssessmentHandler {
     const knowledgePointRefs = grade.knowledgePointRefs?.length
       ? grade.knowledgePointRefs
       : command.knowledgePointRefs
-    const decision = correct === 3
+    const decision = correct === total
       ? {
           state: 'checking' as const,
           mastery: 'awaiting_teachback' as const,
           nextAction: 'explain_reasoning' as const,
-          summary: '微测 3/3，进入费曼阐述',
+          summary: `微测 ${correct}/${total}，进入费曼阐述`,
         }
-      : correct === 2
+      : correct === total - 1
         ? {
             state: 'correcting' as const,
             mastery: 'reinforcing' as const,
             nextAction: 'correction' as const,
-            summary: '微测 2/3，订正错题后完成 1 道变式题',
+            summary: `微测 ${correct}/${total}，订正错题后完成 1 道变式题`,
           }
         : {
             state: 'learning' as const,
             mastery: 'not_mastered' as const,
             nextAction: 'reteach' as const,
-            summary: `微测 ${correct}/3，返回知识点重新学习`,
+            summary: `微测 ${correct}/${total}，返回知识点重新学习`,
           }
 
     const inputHash = this.inputHash(command)
