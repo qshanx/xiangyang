@@ -7,8 +7,9 @@ import { Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService
 import { VerifiedTextbookCourseBootstrapService } from './verified-textbook-course-bootstrap.service'
 import { Grade3MathCourseBootstrapService } from './grade3-math-course-bootstrap.service'
 import { CurriculumQuestionBankImportService } from './curriculum-question-bank-import.service'
+import { LessonFixedQuestionBankService } from './lesson-fixed-question-bank.service'
 import { RagModule } from '../rag/rag.module'
 import { CourseGenPromptsModule } from '../course-gen-prompts/course-gen-prompts.module'
 
-@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService] })
+@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService, LessonFixedQuestionBankService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, LessonFixedQuestionBankService] })
 export class CoursesAdminModule {}
