@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
-import { access, copyFile, mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { access, copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { createReadStream, createWriteStream, type Dirent } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
@@ -166,7 +166,13 @@ export class CurriculumSourceBundleService {
     }
     if (totalChunks * MAX_CHUNK_BYTES < totalSizeBytes) throw new BadRequestException('资料包分片数量不合法')
 
-    const uploadRef = chunkUploadRef(input.uploadRef) || `curriculum-source-upload:${randomUUID()}`
+    const requestedUploadRef = chunkUploadRef(input.uploadRef)
+    if (!requestedUploadRef) {
+      await this.removeRestartedChunkUploads({
+        knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, archiveFileName, totalChunks, totalSizeBytes,
+      })
+    }
+    const uploadRef = requestedUploadRef || `curriculum-source-upload:${randomUUID()}`
     const uploadDir = join(this.chunkRoot, uploadRef)
     const statePath = join(uploadDir, 'state.json')
     await mkdir(uploadDir, { recursive: true })
@@ -227,6 +233,31 @@ export class CurriculumSourceBundleService {
       throw new ConflictException('资料包分片上传参数与已有任务不一致')
     }
     return existing
+  }
+
+  /** A request without uploadRef starts a new browser upload. Clear only
+   * incomplete sessions for that same actor and exact archive so a cancelled
+   * attempt cannot accumulate inaccessible temporary fragments. */
+  private async removeRestartedChunkUploads(expected: Omit<ChunkUploadState, 'schemaVersion' | 'chunks'>) {
+    const entries: Dirent[] = await readdir(this.chunkRoot, { withFileTypes: true }).catch(() => [] as Dirent[])
+    await Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => {
+      const directory = join(this.chunkRoot, entry.name)
+      try {
+        const state = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')) as ChunkUploadState
+        if (state.schemaVersion === 1
+          && state.knowledgeBaseId === expected.knowledgeBaseId
+          && state.actorId === expected.actorId
+          && state.archiveFileName === expected.archiveFileName
+          && state.totalChunks === expected.totalChunks
+          && state.totalSizeBytes === expected.totalSizeBytes
+          && Array.isArray(state.chunks)
+          && state.chunks.length < state.totalChunks) {
+          await rm(directory, { recursive: true, force: true })
+        }
+      } catch {
+        // Ignore unrelated or concurrently removed temporary directories.
+      }
+    }))
   }
 
   async retain(input: { knowledgeBaseId: number; actorId: number; archive: SourceArchive }) {

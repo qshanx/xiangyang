@@ -794,24 +794,41 @@ async function uploadSourceBundleInChunks(knowledgeBaseId: number, file: File) {
   // Keep each multipart request below conservative public-gateway defaults.
   const chunkSize = 512 * 1024
   const totalChunks = Math.ceil(file.size / chunkSize)
+  const pause = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds))
   let uploadRef: string | undefined
   let result: any
   for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
-    sourceBundleProgress.value = `上传 ${chunkIndex + 1}/${totalChunks}`
-    const formData = new FormData()
-    formData.append('chunk', file.slice(chunkIndex * chunkSize, Math.min(file.size, (chunkIndex + 1) * chunkSize)), file.name)
-    formData.append('archiveFileName', file.name)
-    formData.append('totalChunks', String(totalChunks))
-    formData.append('chunkIndex', String(chunkIndex))
-    formData.append('totalSizeBytes', String(file.size))
-    if (uploadRef) formData.append('uploadRef', uploadRef)
-    const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/source-bundles/chunks`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 120000,
-    })
-    const payload = response?.data || response || {}
+    let payload: any
+    for (let attempt = 0; ; attempt += 1) {
+      sourceBundleProgress.value = attempt ? `上传 ${chunkIndex + 1}/${totalChunks}（连接重试）` : `上传 ${chunkIndex + 1}/${totalChunks}`
+      const formData = new FormData()
+      formData.append('chunk', file.slice(chunkIndex * chunkSize, Math.min(file.size, (chunkIndex + 1) * chunkSize)), file.name)
+      formData.append('archiveFileName', file.name)
+      formData.append('totalChunks', String(totalChunks))
+      formData.append('chunkIndex', String(chunkIndex))
+      formData.append('totalSizeBytes', String(file.size))
+      if (uploadRef) formData.append('uploadRef', uploadRef)
+      try {
+        const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/source-bundles/chunks`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 120000,
+        })
+        payload = response?.data || response || {}
+        break
+      } catch (error: any) {
+        const status = Number(error?.response?.status || 0)
+        if (attempt >= 4 || (status !== 429 && (status < 500 || status > 599))) throw error
+        await pause(5_000 * (attempt + 1))
+      }
+    }
     uploadRef = payload.uploadRef || uploadRef
     if (payload.complete) result = payload.bundle
+    // The public entry point applies request-rate protection. Give it room
+    // between batches while retaining a bounded retry for transient failures.
+    if ((chunkIndex + 1) % 80 === 0 && chunkIndex + 1 < totalChunks) {
+      sourceBundleProgress.value = `上传 ${chunkIndex + 1}/${totalChunks}（稍候继续）`
+      await pause(15_000)
+    }
   }
   if (!result) throw new Error('资料包分片未完成')
   return result
