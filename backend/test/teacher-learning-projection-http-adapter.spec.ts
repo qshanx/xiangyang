@@ -489,6 +489,54 @@ test('teacher task V2 body uses the current-teacher content scope while V1 field
   )
 })
 
+test('teacher lists only usable fixed-five question sets from an authorized task scope', async () => {
+  const calls: any[] = []
+  const catalog = {
+    listTeacherAssignableScopes: async () => ({
+      items: [{
+        bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', courseRef: 'course:3', lessonRef: 'lesson:7',
+        documentVersionRef: 'document-version:382:1', knowledgePoints: [{ knowledgePointRef: 'knowledge-point:8' }],
+      }],
+    }),
+  } as unknown as ContentCatalog
+  const rows = (count: number) => Array.from({ length: count }, (_, index) => ({
+    ordinal: index + 1, questionContentVersion: 1, questionContentHash: `hash-${index + 1}`,
+    question: { contentVersion: 1, contentHash: `hash-${index + 1}` },
+  }))
+  const prisma = {
+    questionImportBatch: {
+      findMany: async (input: any) => {
+        calls.push(input)
+        return [
+          { batchRef: 'question-import-batch:11111111-1111-1111-1111-111111111111', title: '分数单元测试', kind: 'unit_test', createdAt: new Date('2026-09-06T00:00:00.000Z'), items: rows(5), questionSetVersions: [{ questionSet: { setRef: 'question-set:11111111-1111-1111-1111-111111111111' } }] },
+          { batchRef: 'question-import-batch:22222222-2222-2222-2222-222222222222', title: '不完整题组', kind: 'custom', createdAt: new Date('2026-09-05T00:00:00.000Z'), items: rows(4), questionSetVersions: [{ questionSet: { setRef: 'question-set:22222222-2222-2222-2222-222222222222' } }] },
+        ]
+      },
+    },
+  }
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } } as LearningProjection,
+    UNUSED_ACCESS,
+    UNUSED_INTERVENTION,
+    undefined,
+    catalog,
+    undefined,
+    prisma as never,
+  )
+  const result = await controller.listTeacherTaskQuestionSets(4, {
+    bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', knowledgePointRef: 'knowledge-point:8',
+  }, {
+    user: { id: 21, roles: ['teacher'], activeRole: 'teacher' },
+    headers: { 'x-request-id': 'request-question-sets', 'x-correlation-id': 'correlation-question-sets' },
+    res: { setHeader: () => undefined },
+  })
+  assert.deepEqual(result, { items: [{
+    importBatchRef: 'question-import-batch:11111111-1111-1111-1111-111111111111', questionSetRef: 'question-set:11111111-1111-1111-1111-111111111111',
+    title: '分数单元测试', kind: 'unit_test', questionCount: 5, createdAt: '2026-09-06T00:00:00.000Z',
+  }] })
+  assert.deepEqual(calls[0].where, { courseId: 3, lessonId: 7, primaryKnowledgePointId: 8, classificationStatus: 'confirmed', questionSetVersions: { some: { status: 'published' } } })
+})
+
 test('teacher task feedback route delegates one student-visible feedback command to Intervention', async () => {
   const dispatched: any[] = []
   const intervention = {

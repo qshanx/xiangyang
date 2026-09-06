@@ -25,6 +25,7 @@ import { PublishTeacherTaskDto, PreviewTeacherTaskQuestionsDto, SendTeacherTaskF
 import { PrismaTeacherTaskQuestionPreviewStore } from '../learning-core/teacher-task/adapters/prisma-teacher-task-question-preview-store'
 import { PrismaQuestionImportBatchPreviewReader } from '../learning-core/content/adapters/prisma-question-import-batch-preview-reader'
 import type { TeacherTaskQuestionSelectionOwner } from '../learning-core/content/implementation/teacher-task-question-selection-owner'
+import { readCanonicalNumericLearningRef } from '../learning-core/implementation/canonical-learning-ref'
 import type { PrismaClient } from '@prisma/client'
 
 @Controller('teacher')
@@ -39,10 +40,10 @@ export class TeacherLearningProjectionController {
     @Inject(CLASS_TEACHING_REVIEW) private readonly classTeachingReview?: ClassTeachingReviewReader,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
     @Inject(QUESTION_SUPPLY) private readonly questionSupply?: QuestionSupply & TeacherTaskQuestionSelectionOwner,
-    @Inject('PRISMA') prisma?: PrismaClient,
+    @Inject('PRISMA') private readonly prisma?: PrismaClient,
   ) {
-    this.questionPreviews = new PrismaTeacherTaskQuestionPreviewStore(prisma as never)
-    this.importBatchPreviews = new PrismaQuestionImportBatchPreviewReader(prisma as never)
+    this.questionPreviews = new PrismaTeacherTaskQuestionPreviewStore(this.prisma as never)
+    this.importBatchPreviews = new PrismaQuestionImportBatchPreviewReader(this.prisma as never)
   }
 
   @Get('learning-students')
@@ -226,6 +227,46 @@ export class TeacherLearningProjectionController {
     }
   }
 
+  @Get('classes/:classId/question-import-batches')
+  async listTeacherTaskQuestionSets(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Query() query: unknown,
+    @Req() req: any,
+  ) {
+    try {
+      const input = this.questionSetListQuery(query)
+      const actor = this.teacherActor(req)
+      const context = learningCoreHttpContext(req)
+      const scope = await this.resolveAssignableScope({
+        actor, classRef: `class:${classId}`, bindingRef: input.bindingRef, knowledgePointRef: input.knowledgePointRef, context,
+      })
+      const courseId = readCanonicalNumericLearningRef(scope.courseRef, 'course')
+      const lessonId = readCanonicalNumericLearningRef(scope.lessonRef, 'lesson')
+      const knowledgePointId = readCanonicalNumericLearningRef(input.knowledgePointRef, 'knowledge-point')
+      if (courseId === null || lessonId === null || knowledgePointId === null || !this.prisma) {
+        throw new LearningCoreError('dependency_unavailable', '教师题组库暂时不可用')
+      }
+      const batches = await this.prisma.questionImportBatch.findMany({
+        where: { courseId, lessonId, primaryKnowledgePointId: knowledgePointId, classificationStatus: 'confirmed', questionSetVersions: { some: { status: 'published' } } },
+        orderBy: { createdAt: 'desc' }, take: 100,
+        select: {
+          batchRef: true, title: true, kind: true, createdAt: true,
+          items: { select: { ordinal: true, questionContentVersion: true, questionContentHash: true, question: { select: { contentVersion: true, contentHash: true } } }, orderBy: { ordinal: 'asc' } },
+          questionSetVersions: { where: { status: 'published' }, orderBy: { version: 'desc' }, take: 1, select: { questionSet: { select: { setRef: true } } } },
+        },
+      })
+      req.res?.setHeader?.('Cache-Control', 'private, no-store')
+      return { items: batches.flatMap(batch => {
+        const questionSetRef = batch.questionSetVersions[0]?.questionSet.setRef
+        const fixedFive = batch.items.length === 5 && batch.items.every((item, index) => item.ordinal === index + 1
+          && item.question.contentVersion === item.questionContentVersion && item.question.contentHash === item.questionContentHash)
+        return questionSetRef && fixedFive ? [{ importBatchRef: batch.batchRef, questionSetRef, title: batch.title, kind: batch.kind, questionCount: 5, createdAt: batch.createdAt.toISOString() }] : []
+      }) }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Post('classes/:classId/learning-task-question-previews')
   async previewTeacherTaskQuestions(
     @Param('classId', ParseIntPipe) classId: number,
@@ -335,6 +376,17 @@ export class TeacherLearningProjectionController {
     if (!req.user?.roles?.includes('teacher')) {
       throw new LearningCoreError('forbidden', '仅教师可管理班级学习任务')
     }
+  }
+
+  private questionSetListQuery(query: unknown): { bindingRef: string; knowledgePointRef: string } {
+    const value = query as Record<string, unknown> | null
+    const bindingRef = value?.bindingRef
+    const knowledgePointRef = value?.knowledgePointRef
+    if (typeof bindingRef !== 'string' || !/^course-content-binding:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(bindingRef)
+      || typeof knowledgePointRef !== 'string' || !/^knowledge-point:[1-9]\d*$/.test(knowledgePointRef)) {
+      throw new LearningCoreError('invalid_command', '教师题组库查询参数无效')
+    }
+    return { bindingRef, knowledgePointRef }
   }
 
   private teacherActor(req: any): { actorId: `teacher:${number}`; role: 'teacher' } {

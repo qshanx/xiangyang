@@ -23,6 +23,15 @@ export type TeacherTaskQuestionPreviewInput = {
   learnerIds?: number[]
 }
 
+export type TeacherTaskQuestionSet = {
+  importBatchRef: string
+  questionSetRef: string
+  title: string
+  kind: string
+  questionCount: number
+  createdAt: string
+}
+
 export function getTeacherAssignableLearningScopes(classId: number, cursor?: string, signal?: AbortSignal) {
   return request.get<unknown, { data: unknown }>(`/teacher/classes/${classId}/assignable-learning-scopes`, {
     params: { limit: 100, ...(cursor !== undefined ? { cursor } : {}) }, signal,
@@ -39,6 +48,10 @@ export function previewTeacherTaskQuestions(classId: number, body: TeacherTaskQu
   return request.post<unknown, { data: unknown }>(`/teacher/classes/${classId}/learning-task-question-previews`, body, {
     headers: { 'Idempotency-Key': idempotencyKey, 'X-Request-Id': idempotencyKey, 'X-Correlation-Id': idempotencyKey }, signal,
   }).then(response => response.data)
+}
+
+export function getTeacherTaskQuestionSets(classId: number, input: { bindingRef: string; knowledgePointRef: string }, signal?: AbortSignal) {
+  return request.get<unknown, { data: unknown }>(`/teacher/classes/${classId}/question-import-batches`, { params: input, signal }).then(response => response.data)
 }
 
 export function getTeacherTaskWorklist(classId: number, bucket: 'active' | 'needs_action' | 'ended', signal?: AbortSignal) {
