@@ -62,7 +62,17 @@ export type UploadedWrongQuestionVariant = {
   level?: 'basic' | 'intermediate' | 'advanced'
 }
 
+export type UploadedWrongQuestionGeometryDiagram = {
+  type: 'geometry'
+  points: Array<{ id: string; label: string; x: number; y: number; labelPosition?: 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw' }>
+  segments: Array<{ from: string; to: string; style?: 'solid' | 'dashed' }>
+  parallelGroups?: Array<Array<{ from: string; to: string }>>
+  equalGroups?: Array<Array<{ from: string; to: string }>>
+  midpoints?: Array<{ point: string; on: { from: string; to: string } }>
+}
+
 export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
+  diagram?: UploadedWrongQuestionGeometryDiagram
   diagramDescription?: string
   subject: string | null
   knowledgePoints: string[]
@@ -596,8 +606,57 @@ function uploadCardBase(value: unknown): Omit<UploadedWrongQuestionCard, 'varian
   const item = value as Record<string, unknown>
   const base = uploadVariant(item)
   if (item.diagramDescription !== undefined && (typeof item.diagramDescription !== 'string' || item.diagramDescription.length > 2000)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的图形说明格式不正确')
-  return { ...base, ...(item.diagramDescription ? { diagramDescription: item.diagramDescription as string } : {}), subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
+  const diagram = geometryDiagram(item.diagram)
+  return { ...base, ...(diagram ? { diagram } : {}), ...(item.diagramDescription ? { diagramDescription: item.diagramDescription as string } : {}), subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
 }
+function geometryDiagram(value: unknown): UploadedWrongQuestionGeometryDiagram | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const item = value as Record<string, unknown>
+  if (item.type !== 'geometry' || !Array.isArray(item.points) || !Array.isArray(item.segments) || item.points.length < 3 || item.points.length > 12 || item.segments.length < 2 || item.segments.length > 30) return undefined
+  const positions = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
+  const points = item.points.map(point => {
+    if (!point || typeof point !== 'object' || Array.isArray(point)) return null
+    const record = point as Record<string, unknown>, id = textOrNull(record.id), label = textOrNull(record.label)
+    const x = Number(record.x), y = Number(record.y)
+    const labelPosition = record.labelPosition
+    if (!id || !/^[A-Za-z][A-Za-z0-9_-]{0,15}$/.test(id) || !label || label.length > 12 || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100 || (labelPosition !== undefined && !positions.includes(labelPosition as typeof positions[number]))) return null
+    return { id, label, x, y, ...(labelPosition ? { labelPosition: labelPosition as typeof positions[number] } : {}) }
+  })
+  if (points.some(point => !point) || new Set(points.map(point => point!.id)).size !== points.length) return undefined
+  const pointIds = new Set(points.map(point => point!.id))
+  const segment = (value: unknown, allowStyle: boolean): { from: string; to: string; style?: 'solid' | 'dashed' } | null => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    const record = value as Record<string, unknown>, from = textOrNull(record.from), to = textOrNull(record.to)
+    if (!from || !to || from === to || !pointIds.has(from) || !pointIds.has(to) || (record.style !== undefined && (!allowStyle || !['solid', 'dashed'].includes(String(record.style))))) return null
+    return { from, to, ...(allowStyle && record.style ? { style: record.style as 'solid' | 'dashed' } : {}) }
+  }
+  const segments = item.segments.map(value => segment(value, true))
+  if (segments.some(value => !value)) return undefined
+  const confirmedSegments = segments.filter((value): value is NonNullable<typeof value> => !!value)
+  const segmentIds = new Set(confirmedSegments.map(value => segmentId(value.from, value.to)))
+  const groups = (value: unknown): Array<Array<{ from: string; to: string }>> | null => {
+    if (value === undefined) return []
+    if (!Array.isArray(value) || value.length > 4) return null
+    const parsed: Array<Array<{ from: string; to: string }>> = []
+    for (const group of value) {
+      if (!Array.isArray(group) || group.length < 2 || group.length > 4) return null
+      const groupSegments = group.map(item => segment(item, false))
+      if (groupSegments.some(item => !item)) return null
+      parsed.push(groupSegments.map(item => ({ from: item!.from, to: item!.to })))
+    }
+    return parsed
+  }
+  const parallelGroups = groups(item.parallelGroups), equalGroups = groups(item.equalGroups)
+  if (!parallelGroups || !equalGroups) return undefined
+  const midpoints = item.midpoints === undefined ? undefined : Array.isArray(item.midpoints) && item.midpoints.length <= 8 ? item.midpoints.map(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    const item = value as Record<string, unknown>, point = textOrNull(item.point), on = segment(item.on, false)
+    return point && on && pointIds.has(point) && point !== on.from && point !== on.to && segmentIds.has(segmentId(on.from, on.to)) ? { point, on } : null
+  }) : undefined
+  if (item.midpoints !== undefined && (!midpoints || midpoints.some(value => !value))) return undefined
+  return { type: 'geometry', points: points as UploadedWrongQuestionGeometryDiagram['points'], segments: confirmedSegments, ...(parallelGroups.length ? { parallelGroups } : {}), ...(equalGroups.length ? { equalGroups } : {}), ...(midpoints?.length ? { midpoints: midpoints as NonNullable<UploadedWrongQuestionGeometryDiagram['midpoints']> } : {}) }
+}
+function segmentId(from: string, to: string) { return [from, to].sort().join(':') }
 function uploadVariant(value: unknown): UploadedWrongQuestionVariant {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的变式题格式不正确')
   const item = value as Record<string, unknown>

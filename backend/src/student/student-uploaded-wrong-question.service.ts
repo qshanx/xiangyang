@@ -113,7 +113,7 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
   }
@@ -187,6 +187,7 @@ export class StudentUploadedWrongQuestionService {
     if (Array.isArray(savedCard?.pitfalls)) card.pitfalls = savedCard.pitfalls.filter(item => typeof item === 'string')
     if (typeof savedCard?.remediation === 'string') card.remediation = savedCard.remediation
     if (typeof savedCard?.diagramDescription === 'string') card.diagramDescription = savedCard.diagramDescription
+    if (savedCard?.diagram) card.diagram = savedCard.diagram
     card.variants = await this.coach.generateUploadedVariants(card, [])
     try {
       await this.prisma.$transaction(async tx => {

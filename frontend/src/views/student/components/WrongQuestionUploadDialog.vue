@@ -28,6 +28,8 @@
         <div class="field-heading"><strong>题目</strong><button type="button" class="text-button" :disabled="loading" :aria-expanded="editingTitle" @click="editingTitle = !editingTitle">{{ editingTitle ? '完成修改' : '修改题目' }}</button></div>
         <label v-if="editingTitle">题目内容<textarea v-model="recognized.title" rows="3" :disabled="loading" /></label>
         <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />
+        <WrongQuestionGeometryDiagram v-if="recognized.diagram" :diagram="recognized.diagram" />
+        <p v-if="recognized.diagram" class="hint">示意图只用于核对点线关系；与原图不一致时，请重新识别，以原图和题干为准。</p>
         <div class="recognized-options"><div v-for="option in recognized.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
         <label>我的答案<input v-model="recognized.userAnswer" :disabled="loading" /></label>
         <label>图形说明（可补充或修改，无图可留空）<textarea v-model="recognized.diagramDescription" rows="2" maxlength="2000" placeholder="对照原图核对点、线和标注关系" :disabled="loading" /></label>
@@ -47,6 +49,7 @@ import request from '@/api/request'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { wrongQuestionTypeLabel } from '@/modules/wrong-question-correction'
+import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; confirmed: [value: any] }>()
 const file = ref<File | null>(null); const loading = ref(false); const error = ref(''); const recognized = ref<any>(null); const draftId = ref('')

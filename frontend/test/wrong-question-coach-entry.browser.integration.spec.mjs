@@ -21,7 +21,7 @@ const question = {
 const coachSnapshot = {
   wrongQuestionId: 12, version: 1, phase: 'guide',
   messages: [{ role: 'assistant', content: '先说说你卡在哪一步。' }],
-  question: { title: '识别后的错题', type: 'short_answer', subject: '数学', options: [], knowledgePoints: ['全等三角形'], userAnswer: 'BD=CD' },
+  question: { title: '识别后的错题', type: 'short_answer', subject: '数学', options: [], knowledgePoints: ['全等三角形'], userAnswer: 'BD=CD', diagram: { type: 'geometry', points: [{ id: 'A', label: 'A', x: 70, y: 14, labelPosition: 'ne' }, { id: 'B', label: 'B', x: 22, y: 82, labelPosition: 'sw' }, { id: 'C', label: 'C', x: 88, y: 82, labelPosition: 'se' }, { id: 'D', label: 'D', x: 58, y: 82, labelPosition: 's' }, { id: 'E', label: 'E', x: 64, y: 48, labelPosition: 'e' }, { id: 'F', label: 'F', x: 18, y: 14, labelPosition: 'nw' }], segments: [{ from: 'A', to: 'B' }, { from: 'A', to: 'C' }, { from: 'B', to: 'C' }, { from: 'A', to: 'D' }, { from: 'C', to: 'E' }, { from: 'E', to: 'F', style: 'dashed' }, { from: 'A', to: 'F' }, { from: 'B', to: 'F' }], parallelGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'C' }]], equalGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'D' }]], midpoints: [{ point: 'E', on: { from: 'A', to: 'D' } }] } },
   training: null,
 }
 
@@ -49,6 +49,8 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
 
     await page.waitForFunction(() => window.location.pathname === '/student/ai-teacher/wrong-question/12')
     await page.waitForFunction(() => document.body.innerText.includes('错题辅导'))
+    await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
+    assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
     assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/wrong-question/12')
   } finally {
     await browser.close()
@@ -177,6 +179,8 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
     await (await page.waitForSelector('#coach-message')).type('这段思路还没有发送')
+    await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
+    assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
     if (!initiallyStored) {
       await (await page.waitForSelector('input[aria-label="补传错题原图"]')).uploadFile(fixturePath)
       assert.equal(writes, 0, '选图不会未经确认直接存储')
