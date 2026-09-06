@@ -170,6 +170,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'teaching' } },
       // 教学管理
+      { path: 'my-classes', name: 'TeacherMyClasses', component: () => import('@/views/teacher/MyClasses.vue'), meta: { title: '我的班级', workspace: 'teaching' } },
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },
       { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), meta: { title: '班级任务', workspace: 'teaching' } },
       { path: 'paper-assessments', name: 'TeacherPaperAssessments', component: () => import('@/views/teacher/PaperAssessments.vue'), meta: { title: '试卷代收', workspace: 'teaching' } },

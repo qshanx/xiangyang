@@ -13,6 +13,8 @@ import { TeacherClassCourseProgressController } from './teacher-class-course-pro
 import { TeacherPreparationWorkspaceController } from './teacher-preparation-workspace.controller'
 import { TeacherClassTeachingReviewNotificationController } from './teacher-class-teaching-review-notification.controller'
 import { TeacherQuestionAuthoringController } from './teacher-question-authoring.controller'
+import { TeacherClassSetupController } from './teacher-class-setup.controller'
+import { TeacherClassSetupService } from './teacher-class-setup.service'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -28,7 +30,8 @@ import { TeacherQuestionAuthoringController } from './teacher-question-authoring
     TeacherPreparationWorkspaceController,
     TeacherClassTeachingReviewNotificationController,
     TeacherQuestionAuthoringController,
+    TeacherClassSetupController,
   ],
-  providers: [TeacherPaperUploadGuard, TeacherWholePaperBatchUploadGuard],
+  providers: [TeacherPaperUploadGuard, TeacherWholePaperBatchUploadGuard, TeacherClassSetupService],
 })
 export class TeacherLearningProjectionNestModule {}

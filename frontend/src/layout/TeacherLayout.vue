@@ -7,6 +7,9 @@
           <a class="nav-item" :href="router.resolve('/teacher/dashboard').href" :class="{ 'router-link-active': isActive('/teacher/dashboard') }" :aria-current="isActive('/teacher/dashboard') ? 'page' : undefined" @click="goTo($event, '/teacher/dashboard')">
             <span class="nav-icon" aria-hidden="true">🏠</span><span class="nav-label">教师工作台</span>
           </a>
+          <a class="nav-item" :href="router.resolve('/teacher/my-classes').href" :class="{ 'router-link-active': isActive('/teacher/my-classes') }" :aria-current="isActive('/teacher/my-classes') ? 'page' : undefined" @click="goTo($event, '/teacher/my-classes')">
+            <span class="nav-icon" aria-hidden="true">🏫</span><span class="nav-label">我的班级</span>
+          </a>
           <a class="nav-item" :href="router.resolve('/teacher/students').href" :class="{ 'router-link-active': isActive('/teacher/students') }" :aria-current="isActive('/teacher/students') ? 'page' : undefined" @click="goTo($event, '/teacher/students')">
             <span class="nav-icon" aria-hidden="true">👥</span><span class="nav-label">学生名册</span>
           </a>
