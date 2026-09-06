@@ -91,6 +91,28 @@ type BatchPublicationRow = PublicationRow & {
 type WorklistFence = { publicationCount: number; targetCount: number; followUpProjectionCount: number; feedbackCount: number; correctionRoundCount: number; maxPublicationStateVersion: number; updatedAt: Date | null }
 type WorklistPage = { asOf: Date; sourceFence: WorklistFence; summary: { batches: { active: number; needsAction: number; ended: number }; targetDenominator: number | null; targets: TeacherTaskWorklistProgressV2['summary']['targets']; completeness: ProjectionCompleteness; updatedAt: Date | null }; rows: BatchPublicationRow[]; hasMore: boolean }
 
+export function resolveTeacherTaskWorklistCursorKeys(
+  configuredValue = process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS,
+  jwtSecret = process.env.JWT_SECRET,
+): { kid: string; key: Buffer }[] {
+  const value = configuredValue?.trim() || ''
+  if (!value) {
+    const secret = jwtSecret?.trim()
+    if (!secret) throw new LearningCoreError('dependency_unavailable', '教师任务批次游标密钥不可用')
+    return [{ kid: 'derived', key: createHash('sha256').update(`teacher-task-worklist:v2:${secret}`).digest() }]
+  }
+  const entries = value.split(',').map(item => item.trim()).filter(Boolean).map(item => {
+    const parts = item.split(':')
+    const [kid, encoded] = parts
+    const key = parts.length === 2 && encoded ? Buffer.from(encoded, 'base64') : Buffer.alloc(0)
+    return { kid, key, valid: parts.length === 2 && /^[A-Za-z0-9_-]{1,64}$/.test(kid) && key.length >= 32 }
+  })
+  if (entries.length > 2 || entries.some(item => !item.valid) || new Set(entries.map(item => item.kid)).size !== entries.length) {
+    throw new LearningCoreError('dependency_unavailable', '教师任务批次游标密钥不可用')
+  }
+  return entries
+}
+
 export type TeacherTaskStore = {
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
   findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
@@ -484,16 +506,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
   }
 
   private worklistCursorKeys(): { kid: string; key: Buffer }[] {
-    const entries = (process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS || '').split(',').map(item => item.trim()).filter(Boolean).map(item => {
-      const parts = item.split(':')
-      const [kid, encoded] = parts
-      const key = parts.length === 2 && encoded ? Buffer.from(encoded, 'base64') : Buffer.alloc(0)
-      return { kid, key, valid: parts.length === 2 && /^[A-Za-z0-9_-]{1,64}$/.test(kid) && key.length >= 32 }
-    })
-    if (entries.length === 0 || entries.length > 2 || entries.some(item => !item.valid) || new Set(entries.map(item => item.kid)).size !== entries.length) {
-      throw new LearningCoreError('dependency_unavailable', '教师任务批次游标密钥不可用')
-    }
-    return entries
+    return resolveTeacherTaskWorklistCursorKeys()
   }
 
   private writeWorklistCursor(input: { classRef: string; bucket?: string; fence: WorklistFence; viewRevision: string; scheduledFor: string; id: number }): string {

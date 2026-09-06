@@ -4,6 +4,7 @@ import { PrismaTeacherAssignableContentSource } from '../src/learning-core/conte
 import { PrismaContentCatalog } from '../src/learning-core/content/adapters/prisma-content-catalog'
 import { TeacherAssignableCursorCodec } from '../src/learning-core/content/implementation/teacher-assignable-cursor'
 import { requireTeacherInterventionV2Mode, requireTeacherTaskBatchWorklistV2Mode } from '../src/learning-core/teacher-task/implementation/teacher-intervention-v2-mode'
+import { resolveTeacherTaskWorklistCursorKeys } from '../src/learning-core/teacher-task/implementation/teacher-task-assignment-handler'
 
 test('教师自建班级在没有旧项目配置时按年级读取已发布课程教材范围', async () => {
   const calls: Array<{ name: string; input: any }> = []
@@ -62,4 +63,11 @@ test('教材范围在没有遗留开关配置时可供已授权教师读取', as
     context: { requestId: 'self-service-scope', correlationId: 'self-service-scope', occurredAt: '2026-09-06T00:00:00.000Z' },
   })
   assert.equal(result.items.length, 1)
+})
+
+test('任务列表没有专用游标密钥时使用服务端 JWT 密钥派生签名密钥', () => {
+  const keys = resolveTeacherTaskWorklistCursorKeys('', 'test-jwt-secret')
+  assert.equal(keys.length, 1)
+  assert.equal(keys[0]?.kid, 'derived')
+  assert.ok((keys[0]?.key.length || 0) >= 32)
 })
