@@ -303,7 +303,7 @@ export class KnowledgeAdminController {
       assertGrade3MathUpperProductionImport({ token: req.header('x-grade3-import-token'), manifestSha256 })
       const bundle = await this.curriculumSourceBundles.findGrade3MathUpperProductionBundle({
         knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
-        archiveSha256: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.archiveSha256,
+        sourceContentFingerprint: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.sourceContentFingerprint,
       })
       const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({
         knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,

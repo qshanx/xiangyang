@@ -5,7 +5,7 @@ import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin
 
 const config = {
   knowledgeBaseId: 58,
-  archiveSha256: 'a'.repeat(64),
+  sourceContentFingerprint: 'a'.repeat(64),
   manifestSha256: 'b'.repeat(64),
   tokenSha256: '24ae0760ace9e72e621d86a4acaabeb9605e357da50c8ce942f9f4bbac8f2295',
   expiresAt: '2026-09-08T03:30:00.000Z',

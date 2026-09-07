@@ -361,12 +361,12 @@ export class CurriculumSourceBundleService {
   }
 
   /** Finds the immutable Grade 3 source bundle and preserves its original uploader for audit attribution. */
-  async findGrade3MathUpperProductionBundle(input: { knowledgeBaseId: number; archiveSha256: string }) {
-    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^[a-f0-9]{64}$/.test(input.archiveSha256)) {
+  async findGrade3MathUpperProductionBundle(input: { knowledgeBaseId: number; sourceContentFingerprint: string }) {
+    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^[a-f0-9]{64}$/.test(input.sourceContentFingerprint)) {
       throw new BadRequestException('生产教材资料包参数不合法')
     }
     const bundle = await this.prisma.curriculumSourceBundle.findFirst({
-      where: { knowledgeBaseId: input.knowledgeBaseId, archiveSha256: input.archiveSha256 },
+      where: { knowledgeBaseId: input.knowledgeBaseId, contentFingerprint: input.sourceContentFingerprint },
       select: { bundleRef: true, createdById: true },
     })
     if (!bundle || !Number.isSafeInteger(bundle.createdById) || bundle.createdById < 1) {
