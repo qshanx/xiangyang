@@ -102,6 +102,10 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   coachMessage(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any) { return this.uploads.coachMessage(req.user.id, id, body) }
 
+  @Post('wrong-questions/:id/coaching/advance')
+  @Header('Cache-Control', 'private, no-store')
+  advanceCoaching(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any) { return this.uploads.advanceCoaching(req.user.id, id, body) }
+
   @Post('wrong-questions/:id/coaching/practice')
   @Header('Cache-Control', 'private, no-store')
   preparePractice(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareCoachingPractice(req.user.id, id) }

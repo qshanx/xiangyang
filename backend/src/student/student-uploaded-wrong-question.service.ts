@@ -14,7 +14,7 @@ export type UploadedWrongQuestionUploadStreamEvent =
 type CoachingEvaluation = {
   version: number; requestId: string; recordedAt: string; protocolVersion: string
   phaseBefore: CoachingState['phase']; phaseAfter: CoachingState['phase']; teachBackStartIndex?: number
-  verdict: WrongQuestionTeachBack['verdict'] | 'guided'; gap: string
+  verdict: WrongQuestionTeachBack['verdict'] | 'guided' | 'manual'; gap: string
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
 type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
@@ -122,7 +122,8 @@ export class StudentUploadedWrongQuestionService {
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
     const { evaluations: _evaluations, ...publicState } = state
-    return { wrongQuestionId: id, ...publicState, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    const last = state.evaluations?.at(-1)
+    return { wrongQuestionId: id, ...publicState, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
   }
@@ -197,6 +198,32 @@ export class StudentUploadedWrongQuestionService {
     }
     const evaluation: CoachingEvaluation = { version: state.version + 1, requestId: body.requestId, recordedAt: new Date().toISOString(), protocolVersion: TEACH_BACK_PROTOCOL_VERSION, phaseBefore: state.phase, phaseAfter: next, ...(assessment ? { teachBackStartIndex: start } : {}), verdict: assessment?.verdict || 'guided', gap: assessment?.gap || '', evidence }
     await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, ...(next === 'explain' ? { teachBackStartIndex: state.phase === 'explain' ? start : messages.length } : { teachBackStartIndex: undefined }), evaluations: [...(state.evaluations || []), evaluation], messages: [...messages, { role: 'assistant', content: reply }] })
+    return this.coaching(userId, id)
+  }
+
+  async advanceCoaching(userId: number, id: number, body: any) {
+    if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId)
+      || (body.message !== undefined && (typeof body.message !== 'string' || body.message.length > 4000))) throw new BadRequestException('下一步请求格式不正确，请刷新后重试')
+    if (!['guide', 'explain'].includes(body.fromPhase)) throw new BadRequestException('只支持从引导或复述进入下一步，练习需要完成后提交')
+    const row = await this.ownedQuestion(userId, id)
+    const state = readCoaching(row.coachingState)
+    const message = body.message?.trim() || ''
+    const previous = state.evaluations?.find(item => item.requestId === body.requestId)
+    const savedMessage = state.messages.find(item => item.requestId === body.requestId)
+    if (previous) {
+      if (previous.verdict !== 'manual' || previous.phaseBefore !== body.fromPhase || previous.version !== body.version + 1 || (savedMessage?.content || '') !== message) throw new ConflictException('本次请求内容已变化，请重新操作')
+      return this.coaching(userId, id)
+    }
+    if (savedMessage) throw new ConflictException('本次请求已用于对话，请重新操作')
+    if (state.version !== body.version || state.phase !== body.fromPhase) throw new ConflictException('学习进度已更新，请同步后继续')
+    const next = state.phase === 'guide' ? 'explain' : 'practice'
+    const messages: CoachingState['messages'] = [...state.messages, ...(message ? [{ role: 'user' as const, content: message, requestId: body.requestId }] : [])]
+    const entry = next === 'explain'
+      ? '你选择自主进入费曼复述。可以用自己的话讲讲做法、理由，以及原来哪里错了或下次怎样检查；也可以自行进入变式练习。'
+      : '你选择自主进入变式练习。先独立做题检验理解，遇到卡点可以返回引导。本次切换不作为复述通过的判定。'
+    const evaluation: CoachingEvaluation = { version: state.version + 1, requestId: body.requestId, recordedAt: new Date().toISOString(), protocolVersion: 'wrong-question-manual-next.v1', phaseBefore: state.phase, phaseAfter: next, verdict: 'manual', gap: '', evidence: {} }
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, teachBackStartIndex: next === 'explain' ? messages.length : undefined,
+      messages: [...messages, { role: 'assistant', content: entry }], evaluations: [...(state.evaluations || []), evaluation] })
     return this.coaching(userId, id)
   }
 
