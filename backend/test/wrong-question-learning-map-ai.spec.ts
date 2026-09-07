@@ -35,5 +35,7 @@ test('原题高效引导不污染费曼阶段，地图仍一次完整呈现',asy
  const map=fixture({knowledge:'分组分解',solution:'关键变形与答案',pitfalls:'漏项',check:'展开'})
  await map.service.learningMap({grade:'七年级'})
  assert.match(map.calls[0].messages[0].content,/直接给出完整解析和最终答案/)
+ assert.match(map.calls[0].messages[0].content,/输出前核对每个等式、展开结果和错误示例/)
+ assert.match(map.calls[0].messages[0].content,/不能把合法的等价分组/)
  assert.equal(JSON.parse(map.calls[0].messages[1].content).grade,'七年级')
 })
