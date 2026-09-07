@@ -1,6 +1,6 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
-    <header class="book-header"><div><h1>错题本</h1><p>收好每道错题，学习时让 AI 教练陪你一步步解决。</p></div><button class="primary upload" type="button" @click="uploadOpen = true">＋ 上传错题</button></header>
+    <header class="book-header"><div><h1>错题本</h1><p>查看完整思路，独立检验，随时回看学习过程。</p></div><button class="primary upload" type="button" @click="uploadOpen = true">＋ 上传错题</button></header>
     <section class="book-toolbar" aria-label="筛选错题"><div class="subjects"><button v-for="subject in subjects" :key="subject" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" @click="filterSubject = subject">{{ subject || '全部学科' }}</button></div><div class="search-tools"><label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点" /></label><button class="quiet" :disabled="loading" @click="load">刷新</button></div></section>
     <p v-if="loading" class="page-message" role="status">正在读取错题…</p>
     <div v-else-if="error" class="page-message" role="alert"><p>{{ error }}</p><button class="secondary" @click="load">重新加载</button></div>
@@ -20,8 +20,8 @@
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title)" />
           <div class="question-options"><div v-for="option in selected.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
           <div class="original-answer"><span>我当时的答案</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
-          <section class="coaching-entry"><div><span class="entry-label">AI 学习教练</span><h3>{{ selected.isResolved ? '回顾解题思路，巩固薄弱点' : selected.coachingStarted ? '接着上次的思路，继续学' : '一起找到卡点，再一步步解开' }}</h3><p>说说怎么想的 → 跟着提示做 → 自己讲一遍 → 变式练习</p><p v-if="entryError" class="entry-error" role="alert">{{ entryError }}</p></div><button class="primary" @click="goCoach(selected.id)">{{ selected.isResolved ? '回顾这道题' : selected.coachingStarted ? '继续辅导' : '开始辅导' }} →</button></section>
-          <p class="save-note">学习对话会自动保存，随时可以回来继续。</p>
+          <section class="coaching-entry"><div><span class="entry-label">AI 学习教练</span><h3>{{ selected.isResolved ? '回顾解题思路，巩固薄弱点' : selected.coachingStarted ? '接着上次的思路，继续学' : '先看完整思路，哪里不懂再追问' }}</h3><p>完整学习地图 → 按需追问或解释 → 一道变式检验</p><p v-if="entryError" class="entry-error" role="alert">{{ entryError }}</p></div><button class="primary" @click="goCoach(selected.id)">{{ selected.isResolved ? '回顾这道题' : selected.coachingStarted ? '继续辅导' : '开始辅导' }} →</button></section>
+          <p class="save-note">学习对话会自动保存，随时可以回来继续。</p><WrongQuestionLearningHistory :key="selected.id" :wrong-question-id="selected.id" />
         </div>
       </article>
       <div v-else class="detail-placeholder">选择一道错题，查看记录或开始辅导。</div>
@@ -38,6 +38,7 @@ import { decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLa
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
+import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
 import 'katex/dist/katex.min.css'
 const route = useRoute(), router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([]), selectedId = ref<number | null>(null)
