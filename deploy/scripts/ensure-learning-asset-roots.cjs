@@ -57,7 +57,11 @@ for (const [key, root] of Object.entries(roots)) {
   if (!valueFor(key)) updated = upsert(updated, key, root);
 }
 if (!valueFor('DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT')) updated = upsert(updated, 'DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT', legacyRoot);
-if (!valueFor('DOCUMENT_VERSION_SOURCE_MAX_BYTES')) updated = upsert(updated, 'DOCUMENT_VERSION_SOURCE_MAX_BYTES', String(64 * 1024 * 1024));
+const minimumDocumentVersionSourceBytes = 256 * 1024 * 1024;
+const configuredDocumentVersionSourceBytes = Number(valueFor('DOCUMENT_VERSION_SOURCE_MAX_BYTES'));
+if (!Number.isSafeInteger(configuredDocumentVersionSourceBytes) || configuredDocumentVersionSourceBytes < minimumDocumentVersionSourceBytes) {
+  updated = upsert(updated, 'DOCUMENT_VERSION_SOURCE_MAX_BYTES', String(minimumDocumentVersionSourceBytes));
+}
 if (updated === source) process.exit(0);
 
 fs.copyFileSync(envPath, backupPath, fs.constants.COPYFILE_EXCL);
