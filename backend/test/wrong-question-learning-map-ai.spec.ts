@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { StudentWrongQuestionAiAnalysisService, learningDisplayText } from '../src/student/student-wrong-question-ai-analysis.service'
 function fixture(value: any) {
  const calls:any[]=[]
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
@@ -14,3 +14,5 @@ test('排版等价直接通过，语义等价使用完整题目评估',async()=>
 test('指数括号不能错误消除，不确定不能记学生错',async()=>{const f=fixture({verdict:'uncertain',feedback:'需核对'});await assert.rejects(()=>f.service.assessVariant({type:'fill_blank',correctAnswer:'x^{1+2}'},'x^1+2'));assert.equal(f.calls.length,1)})
 test('多选乱序一致，选择题不调用模型',async()=>{const f=fixture({});assert.equal((await f.service.assessVariant({type:'single_choice',correctAnswer:'A'},'B')).correct,false);assert.equal((await f.service.assessVariant({type:'multiple_choice',correctAnswer:'A,C'},'C,A')).correct,true);assert.equal(f.calls.length,0)})
 test('费曼使用已有原话，禁止重述三项',async()=>{const f=fixture({reply:'你已讲清理由，可以练习'});await f.service.discussLearning({messages:[{role:'user',content:'中间项应为负6x'}],mode:'explain'});assert.match(f.calls[0].messages[0].content,/禁止强制凑齐/);assert.match(f.calls[0].messages[1].content,/中间项应为负6x/)})
+
+test('显示修复双转义换行，不损坏LaTeX命令',()=>{assert.equal(learningDisplayText('步骤\\n\\n检查'), '步骤\n\n检查');assert.equal(learningDisplayText(String.raw`\neq \nabla \nu`),String.raw`\neq \nabla \nu`)})

@@ -34,7 +34,7 @@
         <label>我的答案<input v-model="recognized.userAnswer" :disabled="loading" /></label>
         <label>图形说明（可补充或修改，无图可留空）<textarea v-model="recognized.diagramDescription" rows="2" maxlength="2000" placeholder="对照原图核对点、线和标注关系" :disabled="loading" /></label>
         <dl><div><dt>题型</dt><dd>{{ wrongQuestionTypeLabel(recognized.type) }}</dd></div><div><dt>学科</dt><dd>{{ recognized.subject || '待确认' }}</dd></div><div><dt>知识点</dt><dd>{{ recognized.knowledgePoints?.join('、') || '待确认' }}</dd></div><div><dt>难度</dt><dd>{{ ['基础', '中档', '拔高'][recognized.difficulty - 1] || '待确认' }}</dd></div></dl>
-        <p class="hint">核对好后，AI 教练会先听你的思路，再带你一步步解题，最后独立练习。</p>
+        <p class="hint">核对好后，先查看完整学习地图；哪里不懂再追问，也可以直接做一道变式检验。</p>
         </div></div>
       </template>
       </div>
