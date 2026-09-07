@@ -98,6 +98,26 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   coaching(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.coaching(req.user.id, id) }
 
+  @Get('wrong-questions/:id/coaching/history')
+  @Header('Cache-Control', 'private, no-store')
+  history(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.learningHistory(req.user.id, id) }
+
+  @Post('wrong-questions/:id/coaching/map')
+  @Header('Cache-Control', 'private, no-store')
+  map(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareLearningMap(req.user.id, id) }
+
+  @Post('wrong-questions/:id/coaching/action')
+  @Header('Cache-Control', 'private, no-store')
+  action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }
+
+  @Post('wrong-questions/:id/coaching/single-practice')
+  @Header('Cache-Control', 'private, no-store')
+  singlePractice(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareSinglePractice(req.user.id, id) }
+
+  @Post('wrong-questions/:id/coaching/single-practice/answer')
+  @Header('Cache-Control', 'private, no-store')
+  singleAnswer(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.answerSinglePractice(req.user.id, id, body) }
+
   @Post('wrong-questions/:id/coaching/messages')
   @Header('Cache-Control', 'private, no-store')
   coachMessage(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any) { return this.uploads.coachMessage(req.user.id, id, body) }

@@ -885,3 +885,15 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 新增 `POST /api/student/wrong-questions/:id/coaching/advance`，沿用 student active role 和本人错题授权。请求 `{ version: 非负整数, fromPhase: "guide" | "explain", requestId: 8–80位字母数字连字符, message?: 最多4000字 }`；不接受客户端指定目标阶段。guide 仅进入 explain，explain 仅进入 practice；practice/review 不能通过该命令跳过提交。
 
 响应沿用 coaching 快照，新增 `manualAdvance: boolean` 表明当前阶段最近的进入决定来自学生手动操作，旧客户端可忽略。手动命令会保存 trim 后的未发送输入；不会判定复述通过或改掌握字段。相同命令重放不重复推进，改内容重用请求号/过期版本或阶段为409，非法格式/阶段为400，非本人错题为404。状态与私有审计沿用现有 JSON CAS，无 Schema 迁移。
+
+## #541 错题地图与单题练习（2026-09-07）
+
+学生本人 `/student/wrong-questions/:id/coaching` 新增 learningMap（content/recordedAt）；实践失败时 results 返回已提交题反馈，active 题目不含答案。新增命令均 private/no-store，沿用认证及错题 owner 校验：
+
+- POST `/map`：生成并保存地图，已有地图直接返回快照。
+- POST `/action`：{version, requestId, action:chat|guide|explain|practice, message}；非空 chat，输入最多4000字，响应为权威快照；同键同内容重放、异内容/旧版本409；review不重新开轮。
+- POST `/single-practice`：practice 阶段生成1道；当前 active 复用。旧5题组新页面只使用首题，原接口保留。
+- POST `/single-practice/answer`：{version, requestId, attempt, questionId, answer}；答案最多4000字。只提交当前首题；正确进入review，错误留practice并保存解析。相同请求重放不重复判分；不确定503且不保存结果。旧五题接口语义不变。
+- GET `/history`：只读 {wrongQuestionId, learningMap, messages, practices:[{attempt,results}],reflection}，仅已提交题含答案/解析；没有历史不伪造内容或时间。
+
+single-practice 新图形随 Question.content 保存，刷新从相同记录恢复；不提前泄露正确选项/解析。不以单题通过写长期掌握状态。旧客户端仍能使用旧接口，但旧发布二进制不支持新单题题组，回退需保留兼容读取能力。

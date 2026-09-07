@@ -426,3 +426,13 @@ flowchart LR
 - 未来方案不得提前画入当前依赖图；完成一阶段迁移后再把对应边改成事实。
 - 审计时抽查 `app.module.ts`、各 `*.module.ts`、构造器注入、Controller 路由、Prisma 写入和环境配置。
 - 发现业务代码绕过既定 Interface、多个 Module 同写同一状态或图中 Module 已不存在时，记入 `PROJECT_STATUS.md`；难回退选择同时写 ADR。
+
+## 2026-09-07 #541 错题学习地图与单题练习
+
+学生单题页使用既有 StudentUploadedWrongQuestionService 的 map/action/single-practice 命令：地图是 coachingState.learningMap 的持久内容，生成只执行一次；action 的原始输入、阶段与私有 learningRequests 幂等凭据同次 CAS 保存。按需费曼读取已有学生对话并针对关键理由反馈，不再由旧三项复述协议阻挡新页面导航。旧 messages/advance 和五题提交接口保留供旧客户端兼容，不把新规则扩展到课程学习。
+
+新题组每次仅含一个 Question ID，沿用训练表，每次错误和后续新题独立保存；生成前获取状态版本，事务内先 CAS 再创建题目，重复生成不能创建多个当前轮次。single-practice/answer 以版本、当前题及 attempt 校验，模型判断放在事务外，事务内再次 CAS 并认领 active 题组；重放按持久结果的 requestId/原请求内容验证。本轮正确写 resolved，但 isMastered=0，不宣称长期掌握。旧五题 active 题组在新页面只提交实际首题，未答四题不写结果；旧已交五题保留原记录。
+
+图形是变式 Question.content.diagram 的受限几何结构，读题只投影题干、选项和图形，不提前给答案；图形缺失/失效的依图题拒绝生成交付。单题判分先判断排版等价和客观题标签，其他答案经现有模型通道核对语义，uncertain/协议失败不写学生错误。history 是本人权限内只读投影，展示地图、原对话、历次已提交变式结果与反思，不触发模型、不更改学习状态。
+
+无 Schema/依赖变更。新增 JSON 字段可忽略，但发布前旧二进制仅支持五题题组：应用回退若涉及已生成的新单题记录，必须保留单题读取兼容修复，不能宣称旧二进制可完整恢复新学习流程；不回滚或改造已保存学生记录。

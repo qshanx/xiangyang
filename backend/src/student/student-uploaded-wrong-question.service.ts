@@ -17,7 +17,7 @@ type CoachingEvaluation = {
   verdict: WrongQuestionTeachBack['verdict'] | 'guided' | 'manual'; gap: string
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
-type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
+type CoachingState = { learningMap?: { content: string; recordedAt: string }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
@@ -121,11 +121,100 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    const { evaluations: _evaluations, ...publicState } = state
+    const { evaluations: _evaluations, learningRequests: _requests, ...publicState } = state
     const last = state.evaluations?.at(-1)
     return { wrongQuestionId: id, ...publicState, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
-      results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
+      results: state.phase === 'review' || lastSet?.status === 'retry_required' ? (Array.isArray(lastSet?.submittedAnswers) ? (lastSet!.submittedAnswers as any[]).map(({ requestId: _requestId, version: _version, ...result }) => result) : null) : null }
+  }
+
+  private learningReference(row: any) {
+    return { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }: any) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, subject: row.question.subject?.name, difficulty: row.difficulty, knowledgePoints: row.question.knowledgePoints.map((item: any) => item.knowledgePoint.name), savedCard: row.uploadCoachCard ? { stepHints: row.uploadCoachCard.stepHints, pitfalls: row.uploadCoachCard.pitfalls, knowledgePoints: row.uploadCoachCard.knowledgePoints, diagramDescription: row.uploadCoachCard.diagramDescription, diagram: row.uploadCoachCard.diagram } : null }
+  }
+
+  async prepareLearningMap(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    if (state.learningMap) return this.coaching(userId, id)
+    const content = await this.coach.learningMap(this.learningReference(row))
+    await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { content, recordedAt: new Date().toISOString() } })
+    return this.coaching(userId, id)
+  }
+
+  async learningHistory(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    const sets = await this.prisma.studentUploadedWrongQuestionTrainingSet.findMany({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'asc' } })
+    return { wrongQuestionId: id, learningMap: state.learningMap || null, messages: row.coachingState ? state.messages.map(({ role, content }) => ({ role, content })) : [], reflection: state.reflection || '',
+      practices: sets.filter(set => Array.isArray(set.submittedAnswers)).map(set => ({ attempt: set.attempt, results: (set.submittedAnswers as any[]).map(({ title, answer, correct, correctAnswer, analysis, diagram }) => ({ title, answer, correct, correctAnswer, analysis, diagram })) })) }
+  }
+
+  async learningAction(userId: number, id: number, body: any) {
+    learningCommand(body)
+    if (!['chat', 'guide', 'explain', 'practice'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    const fingerprint = JSON.stringify([body.version, body.action, body.message.trim()])
+    const old = state.learningRequests?.find(item => item.requestId === body.requestId)
+    if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('请求内容已变化'); return this.coaching(userId, id) }
+    if (state.version !== body.version) throw new ConflictException('学习进度已更新，请同步后继续')
+    if (state.phase === 'review') throw new BadRequestException('本轮已经结束，可以在错题本回看过程')
+    const messages = [...state.messages]
+    if (body.message.trim()) messages.push({ role: 'user', content: body.message.trim(), requestId: body.requestId })
+    let next: CoachingState['phase'] = body.action === 'chat' ? state.phase === 'practice' ? 'guide' : state.phase : body.action
+    let reply = ''
+    if (body.action === 'chat') {
+      const history = await this.learningHistory(userId, id)
+      reply = (await this.coach.discussLearning({ question: this.learningReference(row), learningMap: state.learningMap?.content, mode: next, messages: messages.slice(-60), previousPractice: history.practices.slice(-3) })).reply
+    } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
+      : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
+    messages.push({ role: 'assistant', content: reply })
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages, learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+    return this.coaching(userId, id)
+  }
+
+  async prepareSinglePractice(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    if (state.phase !== 'practice') throw new BadRequestException('请先进入变式练习')
+    const existing = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } })
+    if (existing?.status === 'active' || existing?.status === 'mastered') return this.coaching(userId, id)
+    const history = await this.learningHistory(userId, id)
+    const variant = await this.coach.generateSingleVariant({ question: this.learningReference(row), messages: state.messages.slice(-30), previousPractice: history.practices })
+    const priorTitles = history.practices.flatMap(set => set.results.map(item => item.title))
+    if ([row.question.title, ...priorTitles].some(title => title && normalized(title) === normalized(variant.title))) throw new ServiceUnavailableException('新题与已做题重复，请重新生成')
+    await this.prisma.$transaction(async tx => {
+      const claimed = await tx.wrongQuestion.updateMany({ where: { id, userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { coachingState: { ...state, version: state.version + 1 } as any } })
+      if (claimed.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
+      const bank = await publicBank(tx, userId, row.question.subjectId || undefined)
+      const question = await createQuestion(tx, bank.id, userId, variant, { sourceLabel: '错题辅导 · 单题变式', sourceRef: `wrong-question:${id}`, subjectId: row.question.subjectId, knowledgePointId: row.question.knowledgePointId, chapterId: row.question.chapterId, knowledgePointLabels: (row.uploadCoachCard as any)?.knowledgePoints || [] })
+      await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: id, userId, attempt: (existing?.attempt || 0) + 1, questionIds: [question.id], status: 'active' } })
+      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 1 } } })
+    })
+    return this.coaching(userId, id)
+  }
+
+  async answerSinglePractice(userId: number, id: number, body: any) {
+    learningCommand(body)
+    if (!Number.isSafeInteger(body.attempt) || body.attempt < 1 || !Number.isSafeInteger(body.questionId) || typeof body.answer !== 'string' || !body.answer.trim() || body.answer.length > 4000) throw new BadRequestException('请填写当前题的答案')
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    const set = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id, attempt: body.attempt } })
+    const result = Array.isArray(set?.submittedAnswers) ? (set!.submittedAnswers as any[])[0] : null
+    if (result?.requestId === body.requestId) {
+      if (result.answer !== body.answer.trim() || result.questionId !== body.questionId || result.version !== body.version) throw new ConflictException('请求内容已变化')
+      return this.coaching(userId, id)
+    }
+    if (state.version !== body.version) throw new ConflictException('学习进度已更新，请同步后继续')
+    if (state.phase !== 'practice' || set?.status !== 'active' || questionIds(set.questionIds)[0] !== body.questionId) throw new ConflictException('请提交当前变式题，不要重复提交旧题')
+    const question = await this.prisma.question.findFirst({ where: { id: body.questionId }, include: { options: true } })
+    if (!question) throw new NotFoundException('当前题目不存在')
+    const assessment = await this.coach.assessVariant({ title: question.title, type: question.type, correctAnswer: question.correctAnswer, analysis: question.analysis, options: question.options.map(({ label, content }) => ({ label, content })) }, body.answer.trim())
+    const diagram = (question.content as any)?.diagram
+    const saved = { questionId: question.id, title: question.title, options: question.options.map(({ label, content }) => ({ label, content })), answer: body.answer.trim(), correct: assessment.correct, correctAnswer: question.correctAnswer, analysis: `${assessment.feedback}\n\n${question.analysis || ''}`, ...(diagram ? { diagram } : {}), requestId: body.requestId, version: body.version }
+    await this.prisma.$transaction(async tx => {
+      const feedback = assessment.correct ? '这道变式答对了，本轮练习结束，不再要求后续题。之后还要复习验证。' : `这道题需要再检查：${assessment.feedback}。请对照解析，准备好后再做一道同类新题。`
+      const updated = await tx.wrongQuestion.updateMany({ where: { id, userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { wrongCount: assessment.correct ? 0 : 1, isMastered: 0, masteredAt: null, correctionStatus: assessment.correct ? 'resolved' : 'pending', resolvedAt: assessment.correct ? new Date() : null, coachingState: { ...state, version: state.version + 1, phase: assessment.correct ? 'review' : 'practice', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
+      if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
+      const claimed = await tx.studentUploadedWrongQuestionTrainingSet.updateMany({ where: { id: set.id, status: 'active' }, data: { status: assessment.correct ? 'mastered' : 'retry_required', submittedAnswers: [saved] as any } })
+      if (claimed.count !== 1) throw new ConflictException('本轮结果已更新，请同步后继续')
+    })
+    return this.coaching(userId, id)
   }
 
   async sourceImage(userId: number, id: number) {
@@ -314,10 +403,10 @@ export class StudentUploadedWrongQuestionService {
   private async questions(value: unknown) {
     const ids = questionIds(value)
     const found = await (this.prisma as any).question.findMany({ where: { id: { in: ids } }, include: { options: { orderBy: { sortOrder: 'asc' } } } })
-    if (found.length !== 5) throw new BadRequestException('训练题数据不完整，请重新生成')
+    if (found.length !== ids.length) throw new BadRequestException('训练题数据不完整，请重新生成')
     return ids.map(id => {
       const item = found.find((question: any) => question.id === id)!
-      return { id: item.id, title: item.title, type: item.type, options: item.options.map((option: any) => ({ label: option.label, content: option.content })) }
+      return { id: item.id, title: item.title, type: item.type, ...((item.content as any)?.diagram ? { diagram: (item.content as any).diagram } : {}), options: item.options.map((option: any) => ({ label: option.label, content: option.content })) }
     })
   }
 }
@@ -338,16 +427,18 @@ async function createQuestion(tx: any, bankId: number, userId: number, item: Pic
     questionBankId: bankId, type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis || null, difficulty: item.difficulty, status: 1,
     origin: 'student_uploaded', sourceRef: meta.sourceRef, sourceLabel: meta.sourceLabel, reviewStatus: 'approved', reviewVersion: 1, authoringState: 'published_ready', createdById: userId,
     subjectId: meta.subjectId || null, knowledgePointId: meta.knowledgePointId || null, chapterId: meta.chapterId || null,
-    content: { schemaVersion: 'student-uploaded-question.v1', publicAttribution: '学生上传', knowledgePoints: meta.knowledgePointLabels || [] }, contentHash: questionHash(item),
+    content: { schemaVersion: 'student-uploaded-question.v1', publicAttribution: '学生上传', knowledgePoints: meta.knowledgePointLabels || [], ...(('diagram' in item && item.diagram) ? { diagram: item.diagram } : {}) }, contentHash: questionHash(item),
     ...(meta.knowledgePointId ? { knowledgePoints: { create: [{ knowledgePointId: meta.knowledgePointId }] } } : {}), options: { create: optionRows },
   } })
 }
 function confirmation(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('错题确认信息不正确'); const body = value as Record<string, unknown>; if (!Number.isSafeInteger(body.draftId) || Number(body.draftId) < 1) throw new BadRequestException('错题识别卡已失效，请重新上传'); if (body.diagramDescription !== undefined && (typeof body.diagramDescription !== 'string' || body.diagramDescription.length > 2000)) throw new BadRequestException('图形说明不能超过2000字'); return { draftId: Number(body.draftId), title: boundedText(body.title, 20_000), userAnswer: boundedText(body.userAnswer, 20_000), diagramDescription: typeof body.diagramDescription === 'string' ? body.diagramDescription.trim() : undefined } }
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
 function boundedText(value: unknown, max: number) { return typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined }
-function questionIds(value: unknown): number[] { if (!Array.isArray(value) || value.length !== 5 || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
+function questionIds(value: unknown): number[] { if (!Array.isArray(value) || ![1, 5].includes(value.length) || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
 function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }
 function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || !value.correctAnswer || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
 function questionHash(item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'options'> | UploadedWrongQuestionVariant) { return createHash('sha256').update(JSON.stringify({ title: item.title, type: item.type, difficulty: item.difficulty, correctAnswer: item.correctAnswer, options: item.options })).digest('hex') }
+
+function learningCommand(body: any) { if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId)) throw new BadRequestException('学习请求格式不正确') }
