@@ -818,8 +818,8 @@ async function uploadSourceBundleInChunks(knowledgeBaseId: number, file: File) {
         break
       } catch (error: any) {
         const status = Number(error?.response?.status || 0)
-        if (attempt >= 4 || (status !== 429 && (status < 500 || status > 599))) throw error
-        await pause(5_000 * (attempt + 1))
+        if (status !== 0 && status !== 429 && (status < 500 || status > 599)) throw error
+        await pause(Math.min(30_000, 5_000 * (attempt + 1)))
       }
     }
     uploadRef = payload.uploadRef || uploadRef
@@ -852,7 +852,7 @@ async function onVerifiedTextbookManifestSelected(event: Event) {
       headers: { 'Content-Type': 'multipart/form-data' }, timeout: 600000,
     })
     const result = response?.data || response || {}
-    ElMessage.success(result?.reused ? '教材 RAG 已复用已审核版本' : '教材 RAG 已导入，正在建立检索索引')
+    ElMessage.success(result?.reused ? '教材 RAG 已复用已审核版本' : '教材 RAG 已开始从原始资料校验、解析并建立检索索引')
     await openDetail(detail.value.id)
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || '教材 RAG 导入失败')

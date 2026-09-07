@@ -236,8 +236,9 @@ export class CurriculumSourceBundleService {
   }
 
   /** A request without uploadRef starts a new browser upload. Clear only
-   * incomplete sessions for that same actor and exact archive so a cancelled
-   * attempt cannot accumulate inaccessible temporary fragments. */
+   * incomplete sessions for that same actor and exact archive bytes so a
+   * cancelled attempt with a different browser chunk size cannot accumulate
+   * inaccessible temporary fragments. */
   private async removeRestartedChunkUploads(expected: Omit<ChunkUploadState, 'schemaVersion' | 'chunks'>) {
     const entries: Dirent[] = await readdir(this.chunkRoot, { withFileTypes: true }).catch(() => [] as Dirent[])
     await Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => {
@@ -248,7 +249,6 @@ export class CurriculumSourceBundleService {
           && state.knowledgeBaseId === expected.knowledgeBaseId
           && state.actorId === expected.actorId
           && state.archiveFileName === expected.archiveFileName
-          && state.totalChunks === expected.totalChunks
           && state.totalSizeBytes === expected.totalSizeBytes
           && Array.isArray(state.chunks)
           && state.chunks.length < state.totalChunks) {
