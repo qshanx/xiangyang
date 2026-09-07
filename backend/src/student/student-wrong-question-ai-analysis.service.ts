@@ -25,7 +25,7 @@ const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
   constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
-    super({ code: 'wrong_question_ai_unavailable', message })
+    super({ code: 'wrong_question_ai_unavailable', message, errors: { failure } })
   }
 }
 

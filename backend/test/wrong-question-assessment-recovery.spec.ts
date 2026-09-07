@@ -78,7 +78,7 @@ test('补评估仍失败返回503，保留原状态和同请求重试能力，�
   const responses: unknown[] = [{ reply: '开始练习。', nextStep: 'practice' }]
   const f = fixture(responses)
   const before = structuredClone(f.row.coachingState)
-  await assert.rejects(() => f.service.coachMessage(8, 7, command), (error: any) => error.getStatus() === 503)
+  await assert.rejects(() => f.service.coachMessage(8, 7, command), (error: any) => error.getStatus() === 503 && error.getResponse().errors.failure === 'teach_back_assessment_missing')
   assert.equal(f.requests.length, 2)
   assert.deepEqual(f.row.coachingState, before)
   assert.doesNotMatch(JSON.stringify(f.row.coachingState), generic)
