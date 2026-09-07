@@ -7,6 +7,8 @@ import { ReviewTutorFeedbackDto } from './dto/tutor-feedback-review.dto'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
+import { readFile, unlink } from 'fs/promises'
+import { createHash } from 'crypto'
 import { Response } from 'express'
 import { DocumentVersionReaderService } from './document-version-reader.service'
 import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-core/public/v1'
@@ -15,6 +17,7 @@ import { KnowledgeDocumentProcessingService } from './knowledge-document-process
 import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
+import { assertGrade3MathUpperProductionImport, GRADE3_MATH_UPPER_PRODUCTION_IMPORT } from './grade3-math-upper-production-import'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -274,6 +277,56 @@ export class KnowledgeAdminController {
       this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`)
     })
     return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
+  }
+
+  /**
+   * One narrowly scoped production ingress for the already-retained Grade 3 archive.
+   * It accepts only the reviewed manifest digest and a one-time capability token;
+   * no user-selected KB, source file, or archive path reaches this route.
+   */
+  @Post('production-imports/grade3-math-upper')
+  @UseInterceptors(FileInterceptor('manifest', {
+    storage: fileStorage('verified_textbook'),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024 },
+  }))
+  async importGrade3MathUpperProduction(
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请提供教材识别清单 JSON')
+    if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
+    try {
+      const manifestSha256 = createHash('sha256').update(await readFile(manifest.path)).digest('hex')
+      assertGrade3MathUpperProductionImport({ token: req.header('x-grade3-import-token'), manifestSha256 })
+      const bundle = await this.curriculumSourceBundles.findGrade3MathUpperProductionBundle({
+        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
+        archiveSha256: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.archiveSha256,
+      })
+      const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({
+        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
+        bundleRef: bundle.bundleRef,
+        manifestPath: manifest.path,
+      })
+      const prepared = await this.verifiedTextbookImport.prepare({
+        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
+        actorId: bundle.createdById,
+        source: source as Express.Multer.File,
+        manifest,
+      }, false)
+      void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => {
+        this.logger.error(`三年级教材生产 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`)
+      })
+      return {
+        status: 'building',
+        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
+        bundleRef: bundle.bundleRef,
+        documentId: prepared.receipt.documentId,
+      }
+    } catch (error) {
+      await unlink(manifest.path).catch(() => undefined)
+      throw error
+    }
   }
 
   @Post(':id/source-bundles/:bundleRef/lesson-plans/import') @Permission('knowledge_base:edit')
