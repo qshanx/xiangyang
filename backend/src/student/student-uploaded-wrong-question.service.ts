@@ -3,7 +3,7 @@ import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
-import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
+import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
@@ -18,7 +18,7 @@ type CoachingEvaluation = {
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
 type CoachingState = { learningMap?: { content: string; recordedAt: string }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
-const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
+const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
 @Injectable()
@@ -414,7 +414,9 @@ export class StudentUploadedWrongQuestionService {
 function readCoaching(value: any): CoachingState {
   if (!value) return newCoaching()
   if (!Number.isSafeInteger(value.version) || !['guide', 'explain', 'practice', 'review'].includes(value.phase) || !Array.isArray(value.messages) || value.messages.some((message: any) => !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) throw new BadRequestException('学习记录格式不完整，请联系老师')
-  return structuredClone(value)
+  const state = structuredClone(value)
+  if (state.learningMap?.content) state.learningMap.content = learningDisplayText(state.learningMap.content)
+  return state
 }
 
 async function publicBank(tx: any, userId: number, subjectId?: number) {
