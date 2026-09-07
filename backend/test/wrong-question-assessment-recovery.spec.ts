@@ -143,3 +143,21 @@ test('并发冲突不能单独保存评估或推进', async () => {
   await assert.rejects(() => f.service.coachMessage(8, 7, command), /学习进度已更新/)
   assert.deepEqual(f.row.coachingState, before)
 })
+
+test('正常评估和协议修复的末尾都重新限定本轮证据，不能从历史或草稿补齐引文', async () => {
+  const f = fixture([
+    { ...complete, teachBack: { ...ready, correctionQuote: '这是旧轮次的错因' } },
+    complete,
+  ])
+  const view = await f.service.coachMessage(8, 7, command)
+  assert.equal(view.phase, 'practice')
+  const firstTail = f.requests[0].messages.at(-1).content
+  assert.match(firstTail, /本次费曼复述的学生原话/)
+  assert.ok(firstTail.includes(steps) && firstTail.includes(reason) && firstTail.includes(correction))
+  const repairTail = f.requests[1].messages.at(-1).content
+  assert.match(repairTail, /本次费曼复述的学生原话/)
+  const sourceList = repairTail.slice(repairTail.lastIndexOf('本次费曼复述的学生原话'))
+  assert.ok(sourceList.includes(steps) && sourceList.includes(reason) && sourceList.includes(correction))
+  assert.doesNotMatch(sourceList, /这是旧轮次的错因/)
+  assert.match(sourceList, /清单外|清单以外/)
+})
