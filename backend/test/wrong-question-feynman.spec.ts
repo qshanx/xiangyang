@@ -35,8 +35,8 @@ test('费曼复述只说懂了时，即使模型建议通过也不进入练习',
 
 test('费曼复述缺少可核对的理由证据时，模型的练习建议不能放行', async () => {
   const { service } = fixture({ reply: '开始练习吧。', nextStep: 'practice' })
-  const view = await service.coachMessage(8, 7, { version: 1, requestId: 'feynman-002', message: '答案选A，我已经算完。' })
-  assert.equal(view.phase, 'explain')
+  await assert.rejects(() => service.coachMessage(8, 7, { version: 1, requestId: 'feynman-002', message: '答案选A，我已经算完。' }), (error: any) => error.getStatus() === 503)
+  assert.equal((await service.coaching(8, 7)).phase, 'explain')
 })
 
 test('费曼复述有错误时返回补讲，并指出本次的具体错误', async () => {
@@ -61,8 +61,8 @@ test('正确的口语做法、理由和自检说明可通过，并在重新读�
 
 test('模型引用学生未说过的理由时不能通过', async () => {
   const { service } = fixture({ reply: '可以练习了。', nextStep: 'practice', teachBack: ready })
-  const view = await service.coachMessage(8, 7, { version: 1, requestId: 'feynman-005', message: '我先找出x和3的平方，下次展开检查中间项。' })
-  assert.equal(view.phase, 'explain')
+  await assert.rejects(() => service.coachMessage(8, 7, { version: 1, requestId: 'feynman-005', message: '我先找出x和3的平方，下次展开检查中间项。' }), (error: any) => error.getStatus() === 503)
+  assert.equal((await service.coaching(8, 7)).phase, 'explain')
 })
 
 test('同次费曼复述可分轮补充，不要求一次背完整段落', async () => {
