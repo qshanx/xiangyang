@@ -1,21 +1,29 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
+import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
 export type UploadedWrongQuestionUploadStreamEvent =
   | { type: 'first_content' }
   | { type: 'completed'; result: RecognizedUpload }
-type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number }
+type CoachingEvaluation = {
+  version: number; requestId: string; recordedAt: string; protocolVersion: string
+  phaseBefore: CoachingState['phase']; phaseAfter: CoachingState['phase']; teachBackStartIndex?: number
+  verdict: WrongQuestionTeachBack['verdict'] | 'guided'; gap: string
+  evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
+}
+type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
 @Injectable()
 export class StudentUploadedWrongQuestionService {
+  private readonly logger = new Logger(StudentUploadedWrongQuestionService.name)
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly coach: StudentWrongQuestionAiAnalysisService,
@@ -113,7 +121,8 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    const { evaluations: _evaluations, ...publicState } = state
+    return { wrongQuestionId: id, ...publicState, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
   }
@@ -152,21 +161,42 @@ export class StudentUploadedWrongQuestionService {
     const answerOnly = [row.correctAnswer, ...row.question.options.flatMap(option => [option.label, option.content])].some(answer => answer && normalized(answer) === compactAnswer)
     const acknowledgementOnly = /^(嗯|哦|好|好的|懂了|我懂了|明白了|我明白了|会了|我会了|知道了|我知道了|继续|开始|跳过|ok|yes)+$/i.test(body.message.replace(/[\s，。！？、,.!?！～~]/g, ''))
     if (state.phase === 'explain' && (acknowledgementOnly || answerOnly)) {
-      await this.saveCoaching(row, { ...state, version: state.version + 1, messages: [...messages, { role: 'assistant', content: '试着当一次小老师：先用自己的话讲一个关键步骤，以及为什么这样做。不用背术语，我们可以一句句补充。' }] })
+      const last = state.evaluations?.at(-1)
+      const gap = last?.verdict === 'incomplete' && last.teachBackStartIndex === state.teachBackStartIndex ? last.gap : ''
+      await this.saveCoaching(row, { ...state, version: state.version + 1, messages: [...messages, { role: 'assistant', content: gap || '试着当一次小老师：先用自己的话讲一个关键步骤，以及为什么这样做。不用背术语，我们可以一句句补充。' }] })
       return this.coaching(userId, id)
     }
     const lastRetry = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id, status: 'retry_required' }, orderBy: { attempt: 'desc' } })
     const start = Number.isSafeInteger(state.teachBackStartIndex) && state.teachBackStartIndex! >= 0 && state.teachBackStartIndex! < messages.length ? state.teachBackStartIndex! : messages.length - 1
     const teachBackResponses = state.phase === 'explain' ? messages.slice(start).filter(item => item.role === 'user').map(item => item.content) : []
-    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, diagramDescription: (row.uploadCoachCard as any)?.diagramDescription, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses })
-    // A practice recommendation is valid only after an explicit teach-back turn.
-    const assessment = response.teachBack
-    const supportedTeachBack = assessment?.verdict === 'ready' && [assessment.stepsQuote, assessment.reasonQuote, assessment.correctionQuote].every(quote => quote && teachBackResponses.some(text => text.includes(quote)))
-    const incorrect = state.phase === 'explain' && assessment?.verdict === 'incorrect'
-    const next = incorrect ? 'guide' : response.nextStep === 'practice' && (state.phase !== 'explain' || !supportedTeachBack) ? 'explain' : response.nextStep
-    const reply = incorrect ? assessment.gap || '这里还有一步需要核对。请回到刚才的计算，讲讲为什么能这样做？'
-      : next === 'explain' && response.nextStep === 'practice' ? assessment?.gap || '请像教同学一样，用自己的话讲讲：你怎么做、为什么这样做，以及原来哪里错了或下次怎样检查。可以分几次说，不用背术语。' : response.reply
-    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, ...(next === 'explain' ? { teachBackStartIndex: state.phase === 'explain' ? start : messages.length } : { teachBackStartIndex: undefined }), messages: [...messages, { role: 'assistant', content: reply }] })
+    let response: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['guideWrongQuestion']>>
+    try {
+      response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, diagramDescription: (row.uploadCoachCard as any)?.diagramDescription, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses, requestId: body.requestId })
+    } catch (error) {
+      this.logger.warn(JSON.stringify({ event: 'wrong_question_coaching_evaluation_failed', wrongQuestionId: id, requestId: body.requestId, version: state.version, phase: state.phase, protocolVersion: TEACH_BACK_PROTOCOL_VERSION }))
+      throw error
+    }
+    let assessment: WrongQuestionTeachBack | undefined
+    if (state.phase === 'explain') {
+      const checked = readTeachBack(response.teachBack, teachBackResponses)
+      if (!checked.ok) throw new ServiceUnavailableException({ code: 'wrong_question_ai_unavailable', message: '这次暂时没能完成判断，你的输入仍保留在输入框中，请重试。' })
+      assessment = checked.assessment
+    }
+    // The validated assessment owns both the student feedback and phase decision.
+    const next = assessment ? assessment.verdict === 'ready' ? 'practice' : assessment.verdict === 'incorrect' ? 'guide' : 'explain'
+      : response.nextStep === 'practice' ? 'explain' : response.nextStep
+    const reply = assessment ? assessment.verdict === 'ready' ? '你已讲清本题的关键步骤、理由，以及原来的卡点或检查方法。本次复述通过，现在进入变式练习。' : assessment.gap
+      : response.nextStep === 'practice' ? '接下来请把我当成第一次学这道题的同学，用自己的话讲讲关键步骤、理由，以及原来哪里错了或下次怎样检查。可以分几次说。' : response.reply
+    const evidence: CoachingEvaluation['evidence'] = {}
+    if (assessment) for (const key of TEACH_BACK_QUOTE_KEYS) {
+      const quote = assessment[key]
+      if (!quote) continue
+      const messageIndex = messages.findIndex((message, index) => index >= start && message.role === 'user' && message.content.includes(quote))
+      const offset = messages[messageIndex].content.indexOf(quote)
+      evidence[key] = { messageIndex, start: offset, end: offset + quote.length }
+    }
+    const evaluation: CoachingEvaluation = { version: state.version + 1, requestId: body.requestId, recordedAt: new Date().toISOString(), protocolVersion: TEACH_BACK_PROTOCOL_VERSION, phaseBefore: state.phase, phaseAfter: next, ...(assessment ? { teachBackStartIndex: start } : {}), verdict: assessment?.verdict || 'guided', gap: assessment?.gap || '', evidence }
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, ...(next === 'explain' ? { teachBackStartIndex: state.phase === 'explain' ? start : messages.length } : { teachBackStartIndex: undefined }), evaluations: [...(state.evaluations || []), evaluation], messages: [...messages, { role: 'assistant', content: reply }] })
     return this.coaching(userId, id)
   }
 
