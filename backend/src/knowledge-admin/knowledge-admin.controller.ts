@@ -18,6 +18,7 @@ import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
 import { assertGrade3MathUpperProductionImport, GRADE3_MATH_UPPER_PRODUCTION_IMPORT } from './grade3-math-upper-production-import'
+import { Public } from '../auth/decorators/public.decorator'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -282,9 +283,10 @@ export class KnowledgeAdminController {
   /**
    * One narrowly scoped production ingress for the already-retained Grade 3 archive.
    * It accepts only the reviewed manifest digest and a one-time capability token;
-   * no user-selected KB, source file, or archive path reaches this route.
-   */
+  * no user-selected KB, source file, or archive path reaches this route.
+  */
   @Post('production-imports/grade3-math-upper')
+  @Public()
   @UseInterceptors(FileInterceptor('manifest', {
     storage: fileStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
