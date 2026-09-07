@@ -523,6 +523,7 @@ export class CurriculumSourceBundleService {
   }
 
   private async extractSourceMember(archivePath: string, record: SourceFileRecord, destination: string) {
+    const requestedPath = safeArchivePath(record.path)
     await new Promise<void>((resolve, reject) => {
       yauzl.open(archivePath, { lazyEntries: true, decodeStrings: false, validateEntrySizes: true }, (openError: Error | null, zip: any) => {
         if (openError || !zip) return reject(new BadRequestException('原始资料压缩包无法读取'))
@@ -537,8 +538,8 @@ export class CurriculumSourceBundleService {
         zip.on('entry', (entry: any) => {
           if (done) return
           let entryPath = ''
-          try { entryPath = safeArchivePath(archiveEntryName(entry.fileName)) } catch (error: any) { return closeWith(error instanceof Error ? error : new BadRequestException('原始资料压缩包不合法')) }
-          if (entryPath !== record.path) return zip.readEntry()
+          try { entryPath = safeArchivePath(archiveEntryName(entry.fileName)) } catch { return zip.readEntry() }
+          if (entryPath !== requestedPath) return zip.readEntry()
           zip.openReadStream(entry, (streamError: Error | null, stream: NodeJS.ReadableStream) => {
             if (streamError || !stream) return closeWith(new BadRequestException('教材源文件无法读取'))
             copyZipMember(stream, destination, record).then(() => closeWith(), error => closeWith(error instanceof Error ? error : new BadRequestException('教材源文件提取失败')))
