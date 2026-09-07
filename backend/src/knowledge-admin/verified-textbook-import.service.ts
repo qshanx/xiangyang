@@ -4,7 +4,7 @@ import { readFile, unlink } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 import type { OutlineEntry } from '../outline/outline.service'
-import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
+import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './document-version-write-cutover.service'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
@@ -16,6 +16,8 @@ type VerifiedTextbookManifest = {
   outline?: VerifiedOutline[]
 }
 
+type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate }
+
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
 @Injectable()
 export class VerifiedTextbookImportService {
@@ -25,7 +27,7 @@ export class VerifiedTextbookImportService {
   ) {}
 
   async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
-    return this.importInternal(input, false)
+    return this.compilePrepared(await this.prepare(input, false))
   }
 
   /** Candidate imports are restricted to inactive knowledge bases and can never be student-visible. */
@@ -37,6 +39,10 @@ export class VerifiedTextbookImportService {
   }
 
   private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean) {
+    return this.compilePrepared(await this.prepare(input, candidate))
+  }
+
+  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
@@ -45,12 +51,17 @@ export class VerifiedTextbookImportService {
       const parsed = await this.readCandidate(input.manifest.path, candidate)
       const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint })
       accepted = true
-      if (receipt.duplicate && receipt.status === 'ready') return { ...receipt, reused: true }
-      return { ...(await this.cutover.compileVerifiedTextbook(receipt.commandRef, parsed.candidate)), reused: receipt.duplicate }
+      return { receipt, candidate: parsed.candidate }
     } finally {
       await unlink(input.manifest.path).catch(() => undefined)
       if (!accepted) await unlink(input.source.path).catch(() => undefined)
     }
+  }
+
+  async compilePrepared(prepared: PreparedVerifiedTextbook) {
+    if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
+    if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') return { ...prepared.receipt, reused: true }
+    return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate)), reused: prepared.receipt.duplicate }
   }
 
   private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
