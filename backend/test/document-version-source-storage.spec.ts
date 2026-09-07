@@ -8,6 +8,11 @@ import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-
 
 const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 
+test('default source storage limit accepts the reviewed grade 3 textbook size', () => {
+  const storage = new LocalDocumentVersionSourceStorage()
+  assert.ok((storage as any).maxBytes >= 157_520_466)
+})
+
 async function fixture() {
   const root = await fs.mkdtemp(join(tmpdir(), 'issue107-source-'))
   const legacy = join(root, 'legacy')

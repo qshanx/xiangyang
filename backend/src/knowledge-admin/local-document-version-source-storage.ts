@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { DocumentVersionSourceStorage } from './document-versioning.ports'
 
-const DEFAULT_MAX_BYTES = 128 * 1024 * 1024
+const DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 const HASH = /^[a-f0-9]{64}$/
 
 /**
