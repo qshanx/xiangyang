@@ -398,7 +398,8 @@ export class CurriculumSourceBundleService {
     }
     const record = (bundle.manifest as any).files.find((file: any) => basename(file?.path || '') === '高清教材.pdf' && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord | undefined
     if (!record) throw new BadRequestException('资料包中没有与教材识别清单一致的高清教材.pdf')
-    const destinationDir = join(process.cwd(), 'uploads', 'curriculum_textbook_sources', bundle.contentFingerprint)
+    const incomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || join(process.cwd(), 'uploads')
+    const destinationDir = join(incomingRoot, 'curriculum_textbook_sources', bundle.contentFingerprint)
     await mkdir(destinationDir, { recursive: true })
     const destination = join(destinationDir, `${record.sha256}.pdf`)
     const existing = await access(destination).then(() => true).catch(() => false)

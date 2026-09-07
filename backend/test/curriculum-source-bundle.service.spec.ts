@@ -73,6 +73,8 @@ test('source bundle chunks are reassembled before the existing immutable retain 
 
 test('verified textbook source is extracted only when the reviewed manifest hash matches the immutable bundle member', async () => {
   const root = await mkdtemp(join(tmpdir(), 'curriculum-textbook-source-'))
+  const incomingRoot = join(root, 'incoming')
+  const previousIncomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
   const archivePath = join(root, 'source.zip')
   const manifestPath = join(root, 'manifest.json')
   const content = Buffer.from('reviewed textbook bytes')
@@ -87,10 +89,14 @@ test('verified textbook source is extracted only when the reviewed manifest hash
     findFirst: async () => ({ archivePath, contentFingerprint: fingerprint, manifest: { files: [{ path: '三年级上册数学资料包/高清教材.pdf', sha256, sizeBytes: content.length }] } }),
   } }) as any
   try {
+    process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
     const source = await service.extractVerifiedTextbookSource({ knowledgeBaseId: 58, bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath })
     assert.equal(source.originalname, '高清教材.pdf')
+    assert.match(source.path, new RegExp(`^${incomingRoot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/curriculum_textbook_sources/`))
     assert.deepEqual(await readFile(source.path), content)
   } finally {
+    if (previousIncomingRoot === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = previousIncomingRoot
     await rm(root, { recursive: true, force: true })
     await rm(join(process.cwd(), 'uploads', 'curriculum_textbook_sources', fingerprint), { recursive: true, force: true })
   }
