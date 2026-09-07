@@ -108,7 +108,7 @@ export class StudentUploadedWrongQuestionService {
   }
 
   private async ownedQuestion(userId: number, id: number) {
-    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
     if (!row) throw new NotFoundException('错题不存在')
     return row
   }
@@ -129,7 +129,7 @@ export class StudentUploadedWrongQuestionService {
   }
 
   private learningReference(row: any) {
-    return { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }: any) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, subject: row.question.subject?.name, difficulty: row.difficulty, knowledgePoints: row.question.knowledgePoints.map((item: any) => item.knowledgePoint.name), savedCard: row.uploadCoachCard ? { stepHints: row.uploadCoachCard.stepHints, pitfalls: row.uploadCoachCard.pitfalls, knowledgePoints: row.uploadCoachCard.knowledgePoints, diagramDescription: row.uploadCoachCard.diagramDescription, diagram: row.uploadCoachCard.diagram } : null }
+    return { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }: any) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, subject: row.question.subject?.name, grade: row.user?.studentProfile?.grade?.name || null, difficulty: row.difficulty, knowledgePoints: row.question.knowledgePoints.map((item: any) => item.knowledgePoint.name), savedCard: row.uploadCoachCard ? { stepHints: row.uploadCoachCard.stepHints, pitfalls: row.uploadCoachCard.pitfalls, knowledgePoints: row.uploadCoachCard.knowledgePoints, diagramDescription: row.uploadCoachCard.diagramDescription, diagram: row.uploadCoachCard.diagram } : null }
   }
 
   async prepareLearningMap(userId: number, id: number) {
@@ -261,7 +261,7 @@ export class StudentUploadedWrongQuestionService {
     const teachBackResponses = state.phase === 'explain' ? messages.slice(start).filter(item => item.role === 'user').map(item => item.content) : []
     let response: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['guideWrongQuestion']>>
     try {
-      response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, diagramDescription: (row.uploadCoachCard as any)?.diagramDescription, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses, requestId: body.requestId })
+      response = await this.coach.guideWrongQuestion({ question: { grade: row.user?.studentProfile?.grade?.name || null, title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, diagramDescription: (row.uploadCoachCard as any)?.diagramDescription, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses, requestId: body.requestId })
     } catch (error) {
       this.logger.warn(JSON.stringify({ event: 'wrong_question_coaching_evaluation_failed', wrongQuestionId: id, requestId: body.requestId, version: state.version, phase: state.phase, protocolVersion: TEACH_BACK_PROTOCOL_VERSION }))
       throw error

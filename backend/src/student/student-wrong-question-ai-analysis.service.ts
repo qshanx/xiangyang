@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavail
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS } from './wrong-question-coach-instructions'
+import { EFFICIENT_WRONG_QUESTION_GUIDANCE, WRONG_QUESTION_LEARNING_MAP_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
@@ -259,7 +259,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async learningMap(question: unknown): Promise<string> {
-    return this.learningJson('一次讲完整道原题，不先向学生提问，不等待逐步作答。输出 {"knowledge":"关键知识与适用条件","solution":"完整解题步骤和最终答案，说明关键理由","pitfalls":"与本题相关的易错点；不能确认学生思路时用可能性表达","check":"可执行的自检方法"}。用简洁 Markdown。', question, value => {
+    return this.learningJson(WRONG_QUESTION_LEARNING_MAP_PROMPT, question, value => {
       const sections = [['knowledge', '关键知识'], ['solution', '完整解题'], ['pitfalls', '易错点'], ['check', '怎样检查']]
       if (sections.some(([key]) => typeof value?.[key] !== 'string' || !value[key].trim() || value[key].length > 6000)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
       return sections.map(([key, title]) => `## ${title}\n${learningDisplayText(value[key].trim())}`).join('\n\n')
@@ -267,7 +267,11 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async discussLearning(input: unknown): Promise<{ reply: string }> {
-    return this.learningJson('学习地图已经提供完整解题，学生可以按需追问或费曼解释。直接回应当前问题，不强制一步一答。结合全部已给学生原话，已经解释正确的理由不要重问。费曼模式只核对本题关键理由；讲清即可具体确认并提示可点进入变式，禁止强制凑齐步骤/错因/自检三项、背术语或重述整题。发现实质错误针对该处解释并邀请纠正。学生问怎么继续时说明可直接点进入变式。你不改变阶段、不声称系统已经通过。输出 {"reply":"面向学生的回复，通常80到400字"}。', input, value => {
+    const isGuide = input && typeof input === 'object' && 'mode' in input && input.mode === 'guide'
+    const instruction = isGuide
+      ? `${EFFICIENT_WRONG_QUESTION_GUIDANCE}\n学习地图已给出完整解析；直接回应当前疑问，学生可以随时点“进入变式练习”，也可以选择“我来讲一遍”。你不改变阶段、不声称系统已经通过。只输出 {"reply":"面向学生的回复，通常80到400字"}。`
+      : '学习地图已经提供完整解题，学生可以按需追问或费曼解释。直接回应当前问题，不强制一步一答。结合全部已给学生原话，已经解释正确的理由不要重问。费曼模式只核对本题关键理由；讲清即可具体确认并提示可点进入变式，禁止强制凑齐步骤/错因/自检三项、背术语或重述整题。发现实质错误针对该处解释并邀请纠正。学生问怎么继续时说明可直接点进入变式。你不改变阶段、不声称系统已经通过。输出 {"reply":"面向学生的回复，通常80到400字"}。'
+    return this.learningJson(instruction, input, value => {
       if (typeof value?.reply !== 'string' || !value.reply.trim() || value.reply.length > 6000) throw new WrongQuestionAnalysisUnavailableError('回复不完整')
       return { reply: learningDisplayText(value.reply.trim()) }
     })

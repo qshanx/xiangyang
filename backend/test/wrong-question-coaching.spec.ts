@@ -125,7 +125,7 @@ test('未配置指令库时互动辅导使用固定指令和现有模型，对�
   assert.equal(result.nextStep, 'guide'); assert.equal(requests[0].modelAlias, 'existing-alias')
   assert.equal(requests[0].messages[0].role, 'system')
   assert.match(requests[0].messages[0].content, /错题辅导固定指令 v1/)
-  assert.match(requests[0].messages[0].content, /只问一个小问题/)
+  assert.match(requests[0].messages[0].content, /一个问题对应一个关键思维节点/)
   assert.equal(requests[0].messages.at(-1).content, '我选B因为末项是加号')
 })
 
