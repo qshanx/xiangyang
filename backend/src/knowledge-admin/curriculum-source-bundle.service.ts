@@ -361,18 +361,20 @@ export class CurriculumSourceBundleService {
   }
 
   /** Finds the immutable Grade 3 source bundle and preserves its original uploader for audit attribution. */
-  async findGrade3MathUpperProductionBundle(input: { knowledgeBaseId: number; sourceContentFingerprint: string }) {
-    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^[a-f0-9]{64}$/.test(input.sourceContentFingerprint)) {
+  async findGrade3MathUpperProductionBundle(input: { knowledgeBaseId: number; sourceTextbookSha256: string }) {
+    if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^[a-f0-9]{64}$/.test(input.sourceTextbookSha256)) {
       throw new BadRequestException('生产教材资料包参数不合法')
     }
-    const bundle = await this.prisma.curriculumSourceBundle.findFirst({
-      where: { knowledgeBaseId: input.knowledgeBaseId, contentFingerprint: input.sourceContentFingerprint },
-      select: { bundleRef: true, createdById: true },
+    const bundles = await this.prisma.curriculumSourceBundle.findMany({
+      where: { knowledgeBaseId: input.knowledgeBaseId },
+      select: { bundleRef: true, createdById: true, manifest: true },
     })
-    if (!bundle || !Number.isSafeInteger(bundle.createdById) || bundle.createdById < 1) {
+    const matches = bundles.filter((bundle: any) => Array.isArray(bundle.manifest?.files)
+      && bundle.manifest.files.some((file: any) => basename(file?.path || '') === '高清教材.pdf' && file?.sha256 === input.sourceTextbookSha256))
+    if (matches.length !== 1 || !Number.isSafeInteger(matches[0]?.createdById) || matches[0].createdById < 1) {
       throw new NotFoundException('已归档的三年级教材资料包不存在')
     }
-    return bundle
+    return matches[0]
   }
 
   /** Extracts only the hash-pinned textbook member from an immutable source bundle. */

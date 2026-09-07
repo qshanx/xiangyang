@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 
 export const GRADE3_MATH_UPPER_PRODUCTION_IMPORT = {
   knowledgeBaseId: 58,
-  sourceContentFingerprint: 'd44d9c5ae498834542e5079556559373bf47ba4e0ef32dd44e250a5b4ebfa5f2',
+  sourceTextbookSha256: 'cad73211153fb987180e2ef597c09fe57d1b39eadc0e2450cd125e1c087bcff3',
   manifestSha256: 'e36cf63e62976201c84072524e9cca1eed2bf3935703a0e74bf45a68308b956b',
   tokenSha256: '8767ae4e642edf40c405f952a13b424092eaca3df5af39f9676e85fcfde4f99e',
   expiresAt: '2026-09-08T03:30:00.000Z',
@@ -11,7 +11,7 @@ export const GRADE3_MATH_UPPER_PRODUCTION_IMPORT = {
 
 type Grade3MathUpperProductionImportConfig = {
   knowledgeBaseId: number
-  sourceContentFingerprint: string
+  sourceTextbookSha256: string
   manifestSha256: string
   tokenSha256: string
   expiresAt: string
