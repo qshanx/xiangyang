@@ -79,12 +79,12 @@ test('verified textbook source is extracted only when the reviewed manifest hash
   const sha256 = require('node:crypto').createHash('sha256').update(content).digest('hex')
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const zip = new (require('adm-zip'))()
-  zip.addFile('高清教材.pdf', content)
+  zip.addFile('三年级上册数学资料包/高清教材.pdf', content)
   zip.writeZip(archivePath)
   await writeFile(manifestPath, JSON.stringify({ source: { sha256 } }))
   const fingerprint = 'e'.repeat(64)
   const service = new CurriculumSourceBundleService({ curriculumSourceBundle: {
-    findFirst: async () => ({ archivePath, contentFingerprint: fingerprint, manifest: { files: [{ path: '高清教材.pdf', sha256, sizeBytes: content.length }] } }),
+    findFirst: async () => ({ archivePath, contentFingerprint: fingerprint, manifest: { files: [{ path: '三年级上册数学资料包/高清教材.pdf', sha256, sizeBytes: content.length }] } }),
   } }) as any
   try {
     const source = await service.extractVerifiedTextbookSource({ knowledgeBaseId: 58, bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath })

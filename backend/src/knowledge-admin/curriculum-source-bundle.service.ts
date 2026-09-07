@@ -379,7 +379,7 @@ export class CurriculumSourceBundleService {
     if (!bundle || !bundle.manifest || typeof bundle.manifest !== 'object' || !Array.isArray((bundle.manifest as any).files)) {
       throw new NotFoundException('原始资料包不存在或不属于当前知识库')
     }
-    const record = (bundle.manifest as any).files.find((file: any) => file?.path === '高清教材.pdf' && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord | undefined
+    const record = (bundle.manifest as any).files.find((file: any) => basename(file?.path || '') === '高清教材.pdf' && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord | undefined
     if (!record) throw new BadRequestException('资料包中没有与教材识别清单一致的高清教材.pdf')
     const destinationDir = join(process.cwd(), 'uploads', 'curriculum_textbook_sources', bundle.contentFingerprint)
     await mkdir(destinationDir, { recursive: true })
