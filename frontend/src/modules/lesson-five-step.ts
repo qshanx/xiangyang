@@ -16,6 +16,7 @@ export type LessonFiveStepProgress = Readonly<{
   completedAt: string | null
   steps: ReadonlyArray<LessonFiveStep>
   preClassKnowledgePointRef: string | null
+  preClassConversationRef: string | null
   preClassReason: 'previous_learning_review_available' | 'first_learning'
   latestCompletedRoundRef: string | null
 }>
@@ -37,6 +38,7 @@ export function decodeLessonFiveStepProgress(value: unknown): LessonFiveStepProg
     return Object.freeze({ step: index + 1, title: TITLES[index], status: step.status as LessonFiveStepStatus })
   })
   if (row.preClassKnowledgePointRef !== null && !/^knowledge-point:[1-9]\d*$/.test(String(row.preClassKnowledgePointRef))) throw new Error('lesson_five_step_invalid')
+  if (row.preClassConversationRef !== null && !/^chat-session:[1-9]\d*$/.test(String(row.preClassConversationRef))) throw new Error('lesson_five_step_invalid')
   if (!['previous_learning_review_available', 'first_learning'].includes(String(row.preClassReason))) throw new Error('lesson_five_step_invalid')
   if (row.latestCompletedRoundRef !== null && !/^learning-round:[1-9]\d*$/.test(String(row.latestCompletedRoundRef))) throw new Error('lesson_five_step_invalid')
   return Object.freeze({
@@ -49,6 +51,7 @@ export function decodeLessonFiveStepProgress(value: unknown): LessonFiveStepProg
     completedAt: typeof row.completedAt === 'string' ? row.completedAt : null,
     steps: Object.freeze(steps),
     preClassKnowledgePointRef: row.preClassKnowledgePointRef as string | null,
+    preClassConversationRef: row.preClassConversationRef as string | null,
     preClassReason: row.preClassReason as LessonFiveStepProgress['preClassReason'],
     latestCompletedRoundRef: row.latestCompletedRoundRef as string | null,
   })

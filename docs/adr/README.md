@@ -22,3 +22,4 @@
 | [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
 | [0019](./0019-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
 | [0020](./0020-learner-attempt-facts-and-versioned-question-rag-evidence.md) | accepted | 学生画像由追加式作答事实重建，测试 RAG 证据固定到教材版本 |
+| [0021](./0021-lesson-five-step-learning-is-shared-progress.md) | accepted | 五步课时学习由单一进度脊柱与固定题库共同约束 |

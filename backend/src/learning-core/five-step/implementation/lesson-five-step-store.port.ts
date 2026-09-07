@@ -1,5 +1,3 @@
-import type { LearningCoreError } from '../../public/v1'
-
 export type FiveStepStepStatus = 'pending' | 'in_progress' | 'completed' | 'not_applicable'
 
 export type FiveStepStepView = {
@@ -19,6 +17,8 @@ export type FiveStepProgressView = {
   steps: FiveStepStepView[]
   /** The knowledge point the pre-class quiz should review; null on first learning. */
   preClassKnowledgePointRef: string | null
+  /** The previous actual AI study conversation of the same course; null on first learning. */
+  preClassConversationRef: string | null
   preClassReason: 'previous_learning_review_available' | 'first_learning'
   /** Latest completed learning round of this lesson; anchors post-class quiz and reflection. */
   latestCompletedRoundRef: string | null
@@ -67,11 +67,25 @@ export type CompletedAssessmentEvidence = {
   assessmentRef: string
   knowledgePointId: number | null
   learningRoundId: number | null
+  questionRefs: string[]
   outcome: {
     objectiveScore: string
     writtenReviewRequired: boolean
     items: Array<{ questionRef: string; status: string }>
   } | null
+}
+
+/**
+ * The previous actual AI study conversation of the same course (issue #530
+ * step-1 review scope). A round whose chat linkage cannot be read is a
+ * retryable read failure, never "first learning".
+ */
+export type PreviousLearningConversation = {
+  lessonId: number
+  knowledgePointId: number | null
+  chatSessionId: number
+  chatTotalMessages: number
+  updatedAt: Date
 }
 
 export type WrongQuestionResolution = { questionId: number; resolved: boolean }
@@ -93,14 +107,15 @@ export interface LessonFiveStepTransaction {
   createLearning(input: { learnerId: number; courseId: number; lessonId: number; attempt: number }): Promise<StoredFiveStepLearning>
   updateLearning(input: { id: number; currentStep: number; state: 'active' | 'completed'; revision: number; completedAt: Date | null }): Promise<void>
   findEvents(input: { learningId: number }): Promise<StoredFiveStepEvent[]>
-  insertEvent(input: { lessonFiveStepLearningId: number; revision: number; step: number; transition: 'entered' | 'completed' | 'not_applicable'; assessmentRef?: string | null; summary?: unknown }): Promise<StoredFiveStepEvent>
-  findPreviousCompletedSession(input: { learnerId: number; courseId: number }): Promise<{ lessonId: number; knowledgePointId: number | null; updatedAt: Date } | null>
+  insertEvent(input: { lessonFiveStepLearningId: number; revision: number; step: number; transition: string; assessmentRef?: string | null; summary?: unknown }): Promise<StoredFiveStepEvent>
+  findPreviousLearningConversation(input: { learnerId: number; courseId: number }): Promise<PreviousLearningConversation | null>
   findCompletedAssessment(input: { learnerId: number; lessonId: number; kind: 'pre_class' | 'post_class' }): Promise<CompletedAssessmentEvidence | null>
-  countCompletedLessonRounds(input: { learnerId: number; lessonId: number }): Promise<number>
   findLatestCompletedLessonRound(input: { learnerId: number; lessonId: number }): Promise<number | null>
   findUnresolvedWrongQuestions(input: { learnerId: number; questionIds: number[] }): Promise<WrongQuestionResolution[]>
   hasLessonReflection(input: { learnerId: number; lessonId: number }): Promise<boolean>
   questionTypeDistribution(input: { lessonId: number }): Promise<Record<string, number>>
 }
+
+import type { LearningCoreError } from '../../public/v1'
 
 export type { LearningCoreError }

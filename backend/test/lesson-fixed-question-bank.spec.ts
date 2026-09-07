@@ -95,6 +95,8 @@ class FakePrisma {
   }
 
   questionKnowledgePoint = { create: async ({ data }: any) => { this.kpLinks.push(data) } }
+  courseContentScopeBinding = { findMany: async () => [{ bindingRef: 'course-content-binding:9a5e01a8-2b8f-4b95-aabf-112233445566' }] }
+  class = { findMany: async () => [{ id: 5 }] }
   questionReviewEvent = { create: async ({ data }: any) => { this.reviewEvents.push(data) } }
   auditLog = { create: async ({ data }: any) => { this.auditLogs.push(data) } }
 
@@ -106,7 +108,8 @@ class FakePrisma {
 function makeService() {
   const prisma = new FakePrisma()
   const ai = new FakeAi()
-  const service = new LessonFixedQuestionBankService(prisma as never, ai as never)
+  const scopes = { authorizePlacementScope: async () => ({}) }
+  const service = new LessonFixedQuestionBankService(prisma as never, ai as never, scopes as never)
   return { prisma, ai, service }
 }
 

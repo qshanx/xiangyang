@@ -2,6 +2,22 @@
 
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
+## Issue #530：学生课时五步学习
+
+所有以下路由均要求 `activeRole=student`，`lessonRef` 为 canonical `lesson:<正整数>`；服务端从登录身份取得 learner，拒绝未来步骤和陈旧 `expectedRevision`，不接受客户端传递课程、题库或答案身份。
+
+| 方法 | 路径 | 请求 | 响应与约束 |
+|---|---|---|---|
+| GET | `/student/learning-lessons/:lessonRef/five-step` | 无 body | 返回当前轮次、五步状态、revision、首测复习范围安全引用和下一动作；不返回历史对话内容。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/steps/:step/enter` | `{ expectedRevision }` | 仅可进入当前或已完成步骤，不能跳步。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/steps/:step/complete` | `{ expectedRevision }` | 仅当前步骤；服务端验证对应评测、引导、订正和反思事实。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/pre-class/not-applicable` | `{ expectedRevision }` | 仅无可读同课程历史学习会话的首次学习；成功进入第 2 步。 |
+| GET | `/student/learning-lessons/:lessonRef/five-step/guided/relations` | 无 body | 仅第 2 步；创建/重读服务端关系快照，响应只含知识点、进度与 revision，不返回关系答案。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/guided/turn` | `{ knowledgePointId, relationIndex, message, expectedRevision }` | 仅当前知识点及当前关系序号；保存 AI 判定事实并返回下一提示和安全进度。 |
+| GET | `/student/learning-lessons/:lessonRef/five-step/question-type-summary` | 无 body | 仅第 3 步；读取本课已审核固定题库的题型、示例和解析。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/post-class` | 无 body | 仅第 4 步；固定整课 3—5 题并排除本轮课前题，题库未达下限失败关闭。 |
+| POST | `/student/learning-lessons/:lessonRef/five-step/reflection` | `{ stuckPoints, errorPatterns, nextAction }` | 仅第 5 步；持久化三项反思，随后由完成步骤命令结束本轮。 |
+
 ## 学生 AI 教练提示词入口
 
 - AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口优先以 `contentRef + knowledgePointRef + subject` 调用同一页面；既有课程入口的 `lessonRef + subject` 由客户端经 `GET /student/knowledge-bases/:id/learning-scope` 解析为已授权教材与正式知识点，再以知识点命名会话并自动发起学习，不信任路由传入名称。

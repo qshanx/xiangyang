@@ -1,5 +1,25 @@
 import request from '@/api/request'
 import { decodeLessonFiveStepProgress, type LessonFiveStepProgress } from '@/modules/lesson-five-step'
+import { decodeLearningAssessment, type LearningAssessment } from '@/modules/learning-assessment'
+
+export type GuidedLessonPoint = Readonly<{
+  knowledgePointId: number
+  name: string
+}>
+
+export type GuidedLessonProgress = Readonly<{ knowledgePointId: number; name: string; passed: boolean; nextRelationIndex: 0 | 1 }>
+
+export type GuidedLessonTurn = Readonly<{
+  correct: boolean
+  feedback: string
+  nextPrompt: string
+  revision: number
+  progress: ReadonlyArray<GuidedLessonProgress>
+}>
+
+export type LessonQuestionTypeSummary = Readonly<{
+  types: ReadonlyArray<Readonly<{ type: string; count: number; exampleStem: string | null; exampleAnalysis: string | null }>>
+}>
 
 async function unwrap(value: unknown): Promise<unknown> {
   const resolved = await value
@@ -35,5 +55,20 @@ export const lessonFiveStepApi = {
       `/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/pre-class/not-applicable`,
       { expectedRevision },
     )))
+  },
+  async guidedRelations(lessonRef: string): Promise<{ knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[] }> {
+    return await unwrap(request.get(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/guided/relations`)) as { knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[] }
+  },
+  async guidedTurn(lessonRef: string, input: { knowledgePointId: number; relationIndex: number; message: string; expectedRevision: number }): Promise<GuidedLessonTurn> {
+    return await unwrap(request.post(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/guided/turn`, input)) as GuidedLessonTurn
+  },
+  async questionTypeSummary(lessonRef: string): Promise<LessonQuestionTypeSummary> {
+    return await unwrap(request.get(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/question-type-summary`)) as LessonQuestionTypeSummary
+  },
+  async startLessonPostClass(lessonRef: string): Promise<LearningAssessment> {
+    return decodeLearningAssessment(await unwrap(request.post(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/post-class`)))
+  },
+  async saveReflection(lessonRef: string, input: { stuckPoints: string; errorPatterns: string; nextAction: string }): Promise<unknown> {
+    return await unwrap(request.post(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/reflection`, input))
   },
 }

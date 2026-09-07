@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { Prisma, PrismaClient } from '@prisma/client'
 import { canonicalReviewedQuestionContentHash, isCompleteReviewedQuestionContent } from '../learning-core/content/implementation/reviewed-question-content'
 import { isWrittenResponseContent } from '../learning-core/content/implementation/written-response-content'
+import { PrismaQuestionAuthoringScopeGuard } from '../learning-core/content/adapters/prisma-question-authoring-scope-guard'
 import { CourseGenerationAiService } from './course-generation-ai.service'
 
 export const FIXED_BANK_BASELINE: Readonly<Record<'choice' | 'fill_blank' | 'written_response', number>> = {
@@ -57,6 +58,7 @@ export class LessonFixedQuestionBankService {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly ai: CourseGenerationAiService,
+    private readonly scopes: PrismaQuestionAuthoringScopeGuard,
   ) {}
 
   async status(lessonId: number): Promise<{ lessonId: number; lessonTitle: string; ready: boolean; knowledgePoints: KnowledgePointBankStatus[] }> {
@@ -92,6 +94,11 @@ export class LessonFixedQuestionBankService {
     })
     if (!knowledgePoints.length) throw new BadRequestException('该课时没有知识点，无法生成固定题库')
 
+    // Issue #530 review item 7: writes only pass after the existing teacher
+    // authoring placement scope authorizes class + active textbook binding
+    // for this course/lesson/knowledge-point chain.
+    const scope = await this.authorizeGenerationScope(input.actorId, { id: lesson.id, courseId: course.id }, knowledgePoints[0].id)
+
     const idemHash = sha256(`${input.idempotencyKey}:lesson:${input.lessonId}`).slice(0, 48)
     const sourceLabel = clampLabel(`课时固定题库·${lesson.title}`)
     const bank = await this.ensureCourseBank(course.id, course.gradeId, course.subjectId, input.actorId)
@@ -105,6 +112,15 @@ export class LessonFixedQuestionBankService {
         continue
       }
       try {
+        await this.scopes.authorizePlacementScope({
+          actor: { actorId: `teacher:${input.actorId}`, role: 'teacher' },
+          classRef: scope.classRef,
+          bindingRef: scope.bindingRef,
+          courseRef: `course:${course.id}`,
+          lessonRef: `lesson:${lesson.id}`,
+          primaryKnowledgePointRef: `knowledge-point:${knowledgePoint.id}`,
+          permission: 'question:create',
+        })
         const questions = await this.generateForKnowledgePoint(lesson, course, knowledgePoint)
         const outcome = await this.prisma.$transaction(async tx => {
           let generated = 0
@@ -167,6 +183,38 @@ export class LessonFixedQuestionBankService {
       knowledgePoints: status.knowledgePoints,
       ready: status.ready,
     }
+  }
+
+  /** Resolves a class + active textbook binding the teacher may publish under, then returns the authorized refs. */
+  private async authorizeGenerationScope(actorId: number, lesson: { id: number; courseId: number }, firstKnowledgePointId: number) {
+    const bindings = await this.prisma.courseContentScopeBinding.findMany({
+      where: { lessonId: lesson.id, status: 'active' },
+      orderBy: { id: 'desc' },
+      select: { bindingRef: true },
+      take: 10,
+    })
+    const classes = await this.prisma.class.findMany({
+      where: { status: 1, teachers: { some: { teacherId: actorId, role: { in: ['head_teacher', 'subject'] } } } },
+      select: { id: true },
+      take: 20,
+    })
+    for (const binding of bindings) {
+      for (const classroom of classes) {
+        try {
+          await this.scopes.authorizePlacementScope({
+            actor: { actorId: `teacher:${actorId}`, role: 'teacher' },
+            classRef: `class:${classroom.id}`,
+            bindingRef: binding.bindingRef,
+            courseRef: `course:${lesson.courseId}`,
+            lessonRef: `lesson:${lesson.id}`,
+            primaryKnowledgePointRef: `knowledge-point:${firstKnowledgePointId}`,
+            permission: 'question:create',
+          })
+          return { classRef: `class:${classroom.id}`, bindingRef: binding.bindingRef }
+        } catch { /* try the next candidate scope */ }
+      }
+    }
+    throw new ConflictException('没有可发布本课题库的授权范围：需要教师所在班级与该课时的有效教材绑定')
   }
 
   private async ensureCourseBank(courseId: number, gradeId: number | null, subjectId: number | null, actorId: number) {

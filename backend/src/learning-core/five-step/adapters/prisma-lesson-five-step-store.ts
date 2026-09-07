@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { LearningCoreError } from '../../public/v1'
 import type {
   CompletedAssessmentEvidence,
   LessonFiveStepStore,
@@ -64,27 +65,50 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         return mapEvent(row)
       },
-      findPreviousCompletedSession: async ({ learnerId, courseId }) => {
-        const round = await prisma.learningRound.findFirst({
-          where: { learnerId, courseId, state: 'completed', lessonId: { not: null } },
+      findPreviousLearningConversation: async ({ learnerId, courseId }) => {
+        const rounds = await prisma.learningRound.findMany({
+          where: { learnerId, courseId, lessonId: { not: null } },
           orderBy: { updatedAt: 'desc' },
-          select: { lessonId: true, knowledgePointId: true, updatedAt: true },
+          select: { id: true, lessonId: true, knowledgePointId: true, updatedAt: true },
+          take: 10,
         })
-        return round && round.lessonId !== null ? { lessonId: round.lessonId, knowledgePointId: round.knowledgePointId, updatedAt: round.updatedAt } : null
+        for (const round of rounds) {
+          if (round.lessonId === null) continue
+          try {
+            const attempt = await prisma.learningRoundStreamAttempt.findFirst({
+              where: { roundId: round.id, chatSessionId: { not: null } },
+              orderBy: { id: 'desc' },
+              select: { chatSessionId: true },
+            })
+            if (!attempt?.chatSessionId) continue
+            const chatSession = await prisma.chatSession.findUnique({
+              where: { id: attempt.chatSessionId },
+              select: { totalMessages: true },
+            })
+            if (!chatSession || chatSession.totalMessages < 1) continue
+            return { lessonId: round.lessonId, knowledgePointId: round.knowledgePointId, chatSessionId: attempt.chatSessionId, chatTotalMessages: chatSession.totalMessages, updatedAt: round.updatedAt }
+          } catch {
+            // Round exists but its chat linkage cannot be read: surface a
+            // retryable failure instead of masquerading as first learning.
+            throw new LearningCoreError('dependency_unavailable', '上次学习会话读取失败，请稍后重试')
+          }
+        }
+        return null
       },
       findCompletedAssessment: async ({ learnerId, lessonId, kind }): Promise<CompletedAssessmentEvidence | null> => {
         const row = await prisma.learningAssessment.findFirst({
           where: { learnerId, lessonId, kind, state: 'completed' },
           orderBy: { completedAt: 'desc' },
-          select: { assessmentRef: true, knowledgePointId: true, learningRoundId: true, outcomeSnapshot: true },
+          select: { assessmentRef: true, knowledgePointId: true, learningRoundId: true, questionSnapshot: true, outcomeSnapshot: true },
         })
         if (!row) return null
+        const snapshot = row.questionSnapshot as { questions?: Array<{ questionRef?: unknown }> } | null
+        const questionRefs = Array.isArray(snapshot?.questions)
+          ? snapshot.questions.map(item => (typeof item?.questionRef === 'string' ? item.questionRef : null)).filter((ref): ref is string => ref !== null)
+          : []
         const outcome = row.outcomeSnapshot as CompletedAssessmentEvidence['outcome']
-        return { assessmentRef: row.assessmentRef, knowledgePointId: row.knowledgePointId, learningRoundId: row.learningRoundId, outcome }
+        return { assessmentRef: row.assessmentRef, knowledgePointId: row.knowledgePointId, learningRoundId: row.learningRoundId, questionRefs, outcome }
       },
-      countCompletedLessonRounds: async ({ learnerId, lessonId }) => prisma.learningRound.count({
-        where: { learnerId, lessonId, source: 'self_lesson', state: 'completed' },
-      }),
       findLatestCompletedLessonRound: async ({ learnerId, lessonId }) => {
         const round = await prisma.learningRound.findFirst({
           where: { learnerId, lessonId, state: 'completed' },
@@ -107,6 +131,11 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         }))
       },
       hasLessonReflection: async ({ learnerId, lessonId }) => {
+        const fiveStepCard = await prisma.reflectionCard.findFirst({
+          where: { userId: learnerId, status: 1, title: `课时五步反思·lesson:${lessonId}` },
+          select: { id: true },
+        })
+        if (fiveStepCard) return true
         const round = await prisma.learningRound.findFirst({
           where: { learnerId, lessonId, state: 'completed' },
           orderBy: { updatedAt: 'desc' },

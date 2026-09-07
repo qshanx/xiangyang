@@ -21,15 +21,17 @@ export const FIVE_STEP_NEXT_ACTIONS = [
   '本课学习已完成',
 ] as const
 
-type PreviousSession = { lessonId: number; knowledgePointId: number | null; updatedAt: Date }
+type PreviousConversation = { lessonId: number; knowledgePointId: number | null; chatSessionId: number; chatTotalMessages: number; updatedAt: Date }
 
 type LoadContext = {
   lesson: { id: number; title: string; courseId: number }
   learning: StoredFiveStepLearning
   events: StoredFiveStepEvent[]
-  previous: PreviousSession | null
+  previous: PreviousConversation | null
   latestCompletedRoundId: number | null
 }
+
+type RelationAttempt = { knowledgePointId: number; relationIndex: number; correct: boolean }
 
 function assertPositiveInt(value: number, message: string) {
   if (!Number.isSafeInteger(value) || value < 1) throw new LearningCoreError('invalid_command', message)
@@ -38,6 +40,36 @@ function assertPositiveInt(value: number, message: string) {
 function questionNumericId(questionRef: string): number | null {
   const match = /^question:([1-9]\d*)$/.exec(questionRef)
   return match ? Number(match[1]) : null
+}
+
+/** Decodes guided-learning relation attempts recorded as spine events. */
+export function decodeRelationAttempts(events: StoredFiveStepEvent[]): RelationAttempt[] {
+  const attempts: RelationAttempt[] = []
+  for (const event of events) {
+    if (event.transition !== 'relation_attempt' || event.step !== 2) continue
+    const summary = event.summary as Record<string, unknown> | null
+    if (!summary || typeof summary !== 'object') continue
+    const knowledgePointId = Number(summary.knowledgePointId)
+    const relationIndex = Number(summary.relationIndex)
+    if (!Number.isSafeInteger(knowledgePointId) || knowledgePointId < 1) continue
+    if (!Number.isSafeInteger(relationIndex) || relationIndex < 0 || relationIndex > 1) continue
+    attempts.push({ knowledgePointId, relationIndex, correct: summary.correct === true })
+  }
+  return attempts
+}
+
+/**
+ * A knowledge point passes guided learning when its ordered attempt sequence
+ * contains relation 0 answered correct immediately followed by relation 1
+ * answered correct — a wrong attempt in between resets the pair.
+ */
+export function knowledgePointPassed(attempts: RelationAttempt[], knowledgePointId: number): boolean {
+  const sequence = attempts.filter(attempt => attempt.knowledgePointId === knowledgePointId)
+  for (let index = 0; index + 1 < sequence.length; index += 1) {
+    if (sequence[index].relationIndex === 0 && sequence[index].correct
+      && sequence[index + 1].relationIndex === 1 && sequence[index + 1].correct) return true
+  }
+  return false
 }
 
 /**
@@ -90,8 +122,7 @@ export class LessonFiveStepProgressHandler {
 
   async enter(input: { learnerId: number; lessonId: number; step: number; expectedRevision: number }) {
     this.assertInput(input)
-    assertPositiveInt(input.step, '学习步骤必须是 1-5')
-    if (input.step > 5) throw new LearningCoreError('invalid_command', '学习步骤必须是 1-5')
+    if (!Number.isSafeInteger(input.step) || input.step < 1 || input.step > 5) throw new LearningCoreError('invalid_command', '学习步骤必须是 1-5')
     return this.store.transaction(async tx => {
       const context = await this.loadContext(tx, input)
       const { learning } = context
@@ -120,9 +151,9 @@ export class LessonFiveStepProgressHandler {
       if (input.step !== learning.currentStep) {
         throw new LearningCoreError('invalid_state', input.step > learning.currentStep ? '不能跳过未完成的学习步骤' : '该步骤已完成', { currentStep: learning.currentStep })
       }
-      const evidence = await this.collectEvidence(tx, input, learning)
+      const evidence = await this.collectEvidence(tx, input, context)
       if (input.step === 1) this.requireStep1Evidence(evidence)
-      if (input.step === 2) await this.requireStep2Evidence(tx, input, evidence)
+      if (input.step === 2) await this.requireStep2Evidence(tx, input, context)
       if (input.step === 4) await this.requireStep4Evidence(tx, input, evidence)
       if (input.step === 5) await this.requireStep5Evidence(tx, input)
 
@@ -157,7 +188,7 @@ export class LessonFiveStepProgressHandler {
         throw new LearningCoreError('invalid_state', '第一步已开始或完成，不能标记为不适用')
       }
       if (context.previous) {
-        throw new LearningCoreError('invalid_state', '同课程存在可复习的历史学习记录，课前小测不适用标记被拒绝')
+        throw new LearningCoreError('invalid_state', '同课程存在可复习的历史学习对话，课前小测不适用标记被拒绝')
       }
       const revision = learning.revision + 1
       await tx.insertEvent({ lessonFiveStepLearningId: learning.id, revision, step: 1, transition: 'not_applicable', summary: { reason: 'first_learning' } })
@@ -188,7 +219,7 @@ export class LessonFiveStepProgressHandler {
       await tx.insertEvent({ lessonFiveStepLearningId: learning.id, revision: learning.revision, step: 1, transition: 'entered', summary: { attempt } })
     }
     const events = await tx.findEvents({ learningId: learning.id })
-    const previous = await tx.findPreviousCompletedSession({ learnerId: input.learnerId, courseId: lesson.courseId })
+    const previous = await tx.findPreviousLearningConversation({ learnerId: input.learnerId, courseId: lesson.courseId })
     const latestCompletedRoundId = await tx.findLatestCompletedLessonRound({ learnerId: input.learnerId, lessonId: lesson.id })
     return { lesson, learning, events, previous, latestCompletedRoundId }
   }
@@ -216,12 +247,13 @@ export class LessonFiveStepProgressHandler {
       completedAt: learning.completedAt ? new Date(learning.completedAt).toISOString() : null,
       steps,
       preClassKnowledgePointRef: context.previous?.knowledgePointId ? `knowledge-point:${context.previous.knowledgePointId}` : null,
+      preClassConversationRef: context.previous ? `chat-session:${context.previous.chatSessionId}` : null,
       preClassReason: context.previous ? 'previous_learning_review_available' : 'first_learning',
       latestCompletedRoundRef: context.latestCompletedRoundId ? `learning-round:${context.latestCompletedRoundId}` : null,
     }
   }
 
-  private async collectEvidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number; step?: number }, learning: StoredFiveStepLearning): Promise<{ assessment: CompletedAssessmentEvidence | null; summary: Record<string, unknown> | null }> {
+  private async collectEvidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number; step?: number }, context: LoadContext): Promise<{ assessment: CompletedAssessmentEvidence | null; summary: Record<string, unknown> | null }> {
     if (input.step === 1) {
       const assessment = await tx.findCompletedAssessment({ learnerId: input.learnerId, lessonId: input.lessonId, kind: 'pre_class' })
       return { assessment, summary: assessment?.outcome ? { objectiveScore: assessment.outcome.objectiveScore } : null }
@@ -231,11 +263,13 @@ export class LessonFiveStepProgressHandler {
       return { assessment, summary: assessment?.outcome ? { objectiveScore: assessment.outcome.objectiveScore } : null }
     }
     if (input.step === 2) {
-      const completedRounds = await tx.countCompletedLessonRounds({ learnerId: input.learnerId, lessonId: learning.lessonId })
-      return { assessment: null, summary: { completedRounds } }
+      const attempts = decodeRelationAttempts(context.events)
+      const knowledgePointIds = await tx.listKnowledgePointIds({ lessonId: input.lessonId })
+      const passed = knowledgePointIds.filter(id => knowledgePointPassed(attempts, id)).length
+      return { assessment: null, summary: { passedKnowledgePoints: passed, totalKnowledgePoints: knowledgePointIds.length } }
     }
     if (input.step === 3) {
-      const questionTypes = await tx.questionTypeDistribution({ lessonId: learning.lessonId })
+      const questionTypes = await tx.questionTypeDistribution({ lessonId: context.learning.lessonId })
       return { assessment: null, summary: { questionTypes } }
     }
     return { assessment: null, summary: null }
@@ -245,12 +279,16 @@ export class LessonFiveStepProgressHandler {
     if (!evidence.assessment) throw new LearningCoreError('invalid_state', '课前小测尚未完成，不能进入引导学习')
   }
 
-  private async requireStep2Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }, evidence: { summary: Record<string, unknown> | null }) {
+  private async requireStep2Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }, context: LoadContext) {
+    if (!context.events.some(event => event.transition === 'relations_snapshot')) {
+      throw new LearningCoreError('invalid_state', '请先开始本课知识点的引导学习')
+    }
+    const attempts = decodeRelationAttempts(context.events)
     const knowledgePointIds = await tx.listKnowledgePointIds({ lessonId: input.lessonId })
     if (!knowledgePointIds.length) return
-    const completedRounds = Number(evidence.summary?.completedRounds ?? 0)
-    if (completedRounds < knowledgePointIds.length) {
-      throw new LearningCoreError('invalid_state', '引导学习尚未覆盖本课全部知识点', { completedRounds, required: knowledgePointIds.length })
+    const pending = knowledgePointIds.filter(id => !knowledgePointPassed(attempts, id))
+    if (pending.length) {
+      throw new LearningCoreError('invalid_state', '引导学习尚未通过全部知识点（每个知识点需连续正确表达两个关键关系）', { pendingKnowledgePointIds: pending })
     }
   }
 
@@ -273,7 +311,7 @@ export class LessonFiveStepProgressHandler {
 
   private async requireStep5Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }) {
     const saved = await tx.hasLessonReflection({ learnerId: input.learnerId, lessonId: input.lessonId })
-    if (!saved) throw new LearningCoreError('invalid_state', '请先保存反思卡（卡点、易错点、下一步行动），才能完成本课学习')
+    if (!saved) throw new LearningCoreError('invalid_state', '请先保存反思卡（卡点、易错点、下一次行动），才能完成本课学习')
   }
 
   private summaryFor(evidence: { assessment: CompletedAssessmentEvidence | null; summary: Record<string, unknown> | null }) {

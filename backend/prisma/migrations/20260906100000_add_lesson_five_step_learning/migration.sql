@@ -54,7 +54,8 @@ CREATE TABLE "lesson_five_step_learning_events" (
 
   CONSTRAINT "lesson_five_step_learning_events_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "lesson_five_step_learning_events_step_check" CHECK ("step" BETWEEN 1 AND 5),
-  CONSTRAINT "lesson_five_step_learning_events_transition_check" CHECK ("transition" IN ('entered', 'completed', 'not_applicable')),
+  CONSTRAINT "lesson_five_step_learning_events_transition_check"
+    CHECK ("transition" IN ('entered', 'completed', 'not_applicable', 'relations_snapshot', 'relation_attempt')),
   CONSTRAINT "lesson_five_step_learning_events_revision_check" CHECK ("revision" >= 1)
 );
 

@@ -4602,7 +4602,7 @@ model LessonFiveStepLearningEvent {
   lessonFiveStepLearningId Int  @map("lesson_five_step_learning_id")
   revision             Int
   step                 Int
-  transition           String   @db.VarChar(30) // entered / completed / not_applicable
+  transition           String   @db.VarChar(30) // stage transitions plus step-2 relations_snapshot / relation_attempt evidence
   assessmentRef        String?  @map("assessment_ref") @db.VarChar(100)
   summary              Json?
   occurredAt           DateTime @default(now()) @map("occurred_at")
