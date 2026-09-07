@@ -14,6 +14,8 @@ Issue #511 题库分类与教师命名测试（本地实现，未部署）：公
 
 2026-09-07 #534 费曼评估恢复：`StudentWrongQuestionAiAnalysisService` 在 explain 阶段强制校验完整评估及本轮引文，协议或来源错误先修复一次，仍失败返回 503；系统评估失败不再生成“学生需要重新复述”的消息。`StudentUploadedWrongQuestionService` 用经校验的 verdict 统一决定回复与阶段；ready 进入 practice、incomplete 只反馈 gap、incorrect 回 guide。既有 `coachingState` 可选 `evaluations` 保存版本、请求、阶段前后、判定、缺口及原消息位置，和消息/阶段一起 CAS 保存；此字段不进入学生 HTTP 快照，失败日志仅记录安全分类并以 requestId 关联模型尝试。旧 JSON 缺少该字段仍可读，无 Schema 迁移；旧应用回滚可忽略该字段，既有消息和进度保持兼容。语义正确性仍需真实模型验收，引用校验本身不等于证明理解。
 
+2026-09-07 #539 手动下一步：按阿磊确认的规则，上传错题兼容辅导提供 `POST /student/wrong-questions/:id/coaching/advance`，仅由当前学生将 guide→explain 或 explain→practice。服务端校验 fromPhase/version/requestId，将未发送输入、阶段、消息和 `evaluations.verdict=manual` 一起 CAS 保存，不调用 AI、不写掌握/订正状态；当前阶段的安全快照新增可选 `manualAdvance` 提示来源，评估明细仍私有。相同命令重放返回当前快照，改内容重用请求号或过期阶段返回冲突。引导进入复述时重新界定本轮证据范围；AI 自动判断路径保留。五题提交/反思与判分规则未改变。本条替代下文“必须经 AI 判定引导和复述才能练习”的限制；没有 Schema 或依赖变更，旧客户端和旧 JSON 兼容。
+
 2026-09-05 发布安全边界：国内固定发布流程遇 PostgreSQL 不可用时直接停止，不再消费历史恢复请求自动恢复数据库；数据库恢复须独立授权。迁移前备份和失败时仅回滚应用的边界不变。
 
 2026-09-05 错题固定指令临时调整（本地未发布）：按阿磊要求，`StudentWrongQuestionAiAnalysisService` 的识别、互动辅导和变式生成改用同目录 `wrong-question-coach-instructions.ts` 中的固定 v1 指令，不读取/修改 KnowledgePrompt 或依赖新公共指令解析接口。三类调用分别使用自己的输出协议；系统指令与题图/对话/训练结果数据分开。模型选择、中转适配、普通错题分析和已有存储不变。后文“复用错题上传教练指令设置”的旧描述暂由本条替代；公共指令版本与正式共享教练接线仍待后续实施，代码版本标签不是持久化会话指令版本。

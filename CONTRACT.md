@@ -878,3 +878,10 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 2. 同次更新 `TESTS.md` 的 Interface 特征测试和 `REGRESSION.md` 的下游命令。
 3. 破坏性路由、存储或语义变更必须新建 ADR；兼容窗结束前不删旧入口。
 4. 未通过契约与回归验证，不得将新 Tutor 路径设为默认。
+
+
+## 上传错题手动下一步（2026-09-07，#539）
+
+新增 `POST /api/student/wrong-questions/:id/coaching/advance`，沿用 student active role 和本人错题授权。请求 `{ version: 非负整数, fromPhase: "guide" | "explain", requestId: 8–80位字母数字连字符, message?: 最多4000字 }`；不接受客户端指定目标阶段。guide 仅进入 explain，explain 仅进入 practice；practice/review 不能通过该命令跳过提交。
+
+响应沿用 coaching 快照，新增 `manualAdvance: boolean` 表明当前阶段最近的进入决定来自学生手动操作，旧客户端可忽略。手动命令会保存 trim 后的未发送输入；不会判定复述通过或改掌握字段。相同命令重放不重复推进，改内容重用请求号/过期版本或阶段为409，非法格式/阶段为400，非本人错题为404。状态与私有审计沿用现有 JSON CAS，无 Schema 迁移。
