@@ -8,7 +8,7 @@ export const GRADE3_MATH_UPPER_PRODUCTION_IMPORT = {
   questionBankManifestSha256: '8104efec4920e25f2f54420037a8f45a7b5d8363ff8356ea09b70b4be1537ddd',
   sourceBundleRef: 'curriculum-source-bundle:bede6ed3-ab9d-45e7-9100-3012a4aa288e',
   tokenSha256: '8767ae4e642edf40c405f952a13b424092eaca3df5af39f9676e85fcfde4f99e',
-  expiresAt: '2026-09-08T03:30:00.000Z',
+  expiresAt: '2026-09-09T03:30:00.000Z',
 } as const
 
 type Grade3MathUpperProductionImportConfig = {
