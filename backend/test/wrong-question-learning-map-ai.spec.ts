@@ -9,6 +9,21 @@ function fixture(value: any) {
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
 test('地图需要四部分，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/完整解题/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
+test('完整学习地图在生成中先推送可展示内容，完成后才确认完整结构', async () => {
+ const chunks = ['## 最终答案\n\n$y=2x+1$。\n\n', '## 关键知识\n\n一次函数的斜率。\n\n## 完整解题\n\n### 解题思路\n\n代入已知条件。\n\n', '## 易错点\n\n不要漏掉常数项。\n\n## 怎样检查\n\n把点代回原式。']
+ const service = new StudentWrongQuestionAiAnalysisService(
+  { aiModel: { findMany: async () => [{ id: 1, provider: 'openai', modelCode: 'fixture' }] } } as any,
+  {} as any,
+  { complete: async () => ({ content: '' }), async *stream() { for (const content of chunks) yield { content } } } as any,
+  { resolve: () => 'fixture' } as any,
+ )
+ const events: any[] = []
+ for await (const event of (service as any).learningMapStream({ grade: '七年级' })) events.push(event)
+ assert.equal(events[0].type, 'first_content')
+ assert.equal(events.filter(event => event.type === 'delta').length, chunks.length)
+ assert.match(events.find(event => event.type === 'delta').content, /^## 最终答案/)
+ assert.match(events.at(-1).content, /## 完整解题/)
+})
 test('变式必要图缺失或无效拒绝，有效图保留',async()=>{assert.deepEqual((await fixture(variant).service.generateSingleVariant({})).diagram,triangle);for(const diagram of [null,{...triangle,segments:[{from:'X',to:'A'}]}])await assert.rejects(()=>fixture({...variant,diagram}).service.generateSingleVariant({}));await assert.rejects(()=>fixture({...variant,requiresDiagram:false,diagram:null}).service.generateSingleVariant({}))})
 test('排版等价直接通过，语义等价使用完整题目评估',async()=>{const f=fixture({verdict:'correct',feedback:'理由相符'});assert.equal((await f.service.assessVariant({type:'fill_blank',correctAnswer:'$(x-4)^{2}$'},'(x-4)²')).correct,true);assert.equal(f.calls.length,0);assert.equal((await f.service.assessVariant({title:'分解因式',type:'fill_blank',correctAnswer:'(x-4)^2'},'(x-4)(x-4)')).correct,true);assert.equal(f.calls.length,1)})
 test('指数括号不能错误消除，不确定不能记学生错',async()=>{const f=fixture({verdict:'uncertain',feedback:'需核对'});await assert.rejects(()=>f.service.assessVariant({type:'fill_blank',correctAnswer:'x^{1+2}'},'x^1+2'));assert.equal(f.calls.length,1)})

@@ -106,6 +106,29 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   map(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareLearningMap(req.user.id, id) }
 
+  @Post('wrong-questions/:id/coaching/map/stream')
+  async mapStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    res.status(200)
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    res.flushHeaders?.()
+    res.write(sseProxyFlushPadding)
+    writeEvent(res, 'start', {})
+    try {
+      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id)) {
+        if (event.type === 'first_content') writeEvent(res, 'first_content', {})
+        else if (event.type === 'delta') writeEvent(res, 'delta', { content: event.content })
+        else writeEvent(res, 'done', event.result)
+      }
+    } catch (error) {
+      writeEvent(res, 'error', { message: safeLearningMapMessage(error) })
+    } finally {
+      res.end()
+    }
+  }
+
   @Post('wrong-questions/:id/coaching/action')
   @Header('Cache-Control', 'private, no-store')
   action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }
@@ -151,4 +174,13 @@ function safeRecognitionMessage(error: unknown) {
     if (response && typeof response === 'object' && typeof (response as { message?: unknown }).message === 'string') return (response as { message: string }).message
   }
   return 'AI 识别失败，请换一张更清晰的题图后重试。'
+}
+
+function safeLearningMapMessage(error: unknown) {
+  if (error instanceof HttpException) {
+    const response = error.getResponse()
+    if (typeof response === 'string') return response
+    if (response && typeof response === 'object' && typeof (response as { message?: unknown }).message === 'string') return (response as { message: string }).message
+  }
+  return '完整解题暂时未生成完成，请重试。'
 }

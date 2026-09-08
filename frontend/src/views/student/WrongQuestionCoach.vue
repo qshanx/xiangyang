@@ -9,7 +9,7 @@
       <section class="learning-panel" aria-label="AI 教练引导">
         <div ref="conversation" class="conversation" aria-label="学习对话">
           <div class="messages" role="log" aria-label="辅导对话">
-            <article class="message assistant learning-map" aria-label="完整解题"><span class="speaker">AI 学习教练 · 完整解题</span><div v-if="snapshot.learningMap" class="rich-copy" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><template v-else><p>{{ busy ? '正在为你整理完整解题思路…' : '先一起看看这道题的完整思路。' }}</p><button v-if="!busy" class="secondary" @click="prepareMap">查看完整解题</button></template></article>
+            <article class="message assistant learning-map" aria-label="完整解题"><span class="speaker">AI 学习教练 · 完整解题</span><div v-if="snapshot.learningMap || streamedMap" class="rich-copy" v-html="renderRichMarkdown(snapshot.learningMap?.content || streamedMap)" /><template v-else><p>{{ busy ? '正在为你整理完整解题思路…' : '先一起看看这道题的完整思路。' }}</p><button v-if="!busy" class="secondary" @click="prepareMap">查看完整解题</button></template></article>
             <article v-for="(message, index) in snapshot.messages" :key="index" class="message" :class="message.role"><span class="speaker">{{ message.role === 'assistant' ? 'AI 学习教练' : '我' }}</span><div class="rich-copy" v-html="renderRichMarkdown(message.content)" /></article>
           </div>
           <p v-if="historyError" class="history-error" role="alert">之前的练习暂时未能读取。<button class="quiet" @click="loadPracticeHistory">重新读取</button></p>
@@ -50,7 +50,7 @@ type PracticeQuestion = { id: number; title: string; type: string; diagram?: Geo
 type Snapshot = { learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
 const router = useRouter(), route = useRoute()
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
-const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false)
+const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false), streamedMap = ref('')
 const loadFailure = ref<WrongQuestionLoadFailure>({ message: '', action: 'retry' })
 const { elapsedSeconds } = useRequestElapsed(busy)
 type PracticeRecord = { attempt: number; results: Array<{ title?: string; answer: string; correct: boolean; correctAnswer: string; analysis: string; diagram?: GeometryDiagram }> }
@@ -132,7 +132,64 @@ function handleComposerKeydown(event: KeyboardEvent) {
   void send()
 }
 async function askForHelp() { input.value = '我还没完全弄懂，请结合刚才的练习说明关键方法。'; await send() }
-async function prepareMap() { await post('/map', {}, '正在整理完整学习地图…') }
+async function prepareMap() {
+  if (busy.value || !snapshot.value || snapshot.value.learningMap) return
+  busy.value = true; error.value = ''; conflict.value = false; busyLabel.value = '正在整理完整学习地图…'; streamedMap.value = ''
+  const epoch = captureSessionEpoch()
+  try {
+    const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+    const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
+    const response = await fetch(`${baseUrl}${base}/map/stream`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    if (!response.ok) throw new Error(await learningMapError(response))
+    const completed = await readLearningMapStream(response, content => {
+      if (!disposed && isSessionEpochCurrent(epoch)) {
+        streamedMap.value += content
+        void scrollConversation(true)
+      }
+    })
+    if (!disposed && isSessionEpochCurrent(epoch)) {
+      apply(completed)
+      streamedMap.value = ''
+      await scrollConversation(true)
+    }
+  } catch (e: any) {
+    if (!disposed && isSessionEpochCurrent(epoch)) {
+      streamedMap.value = ''
+      error.value = e instanceof Error && e.message ? e.message : '完整解题暂时未生成完成，请重试。'
+    }
+  } finally { if (!disposed) busy.value = false }
+}
+
+async function learningMapError(response: Response) {
+  try {
+    const body = await response.json()
+    return typeof body?.message === 'string' ? body.message : '完整解题暂时未生成完成，请重试。'
+  } catch { return '完整解题暂时未生成完成，请重试。' }
+}
+
+async function readLearningMapStream(response: Response, onDelta: (content: string) => void) {
+  if (!response.body) throw new Error('完整解题连接未建立，请重试。')
+  const reader = response.body.getReader(), decoder = new TextDecoder(); let buffered = '', result: any = null
+  const consume = (frame: string) => {
+    const lines = frame.split('\n'), event = lines.find(line => line.startsWith('event:'))?.slice(6).trim() || 'message'
+    const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
+    if (!data) return
+    const payload = JSON.parse(data)
+    if (event === 'delta' && typeof payload?.content === 'string') { onDelta(payload.content); return }
+    if (event === 'done') { result = payload; return }
+    if (event === 'error') throw new Error(typeof payload?.message === 'string' ? payload.message : '完整解题暂时未生成完成，请重试。')
+  }
+  while (true) {
+    const next = await reader.read()
+    buffered += decoder.decode(next.value || new Uint8Array(), { stream: !next.done }).replace(/\r\n/g, '\n')
+    const frames = buffered.split('\n\n'); buffered = frames.pop() || ''
+    for (const frame of frames) consume(frame)
+    if (next.done) break
+  }
+  if (buffered) consume(buffered)
+  if (!result) throw new Error('完整解题未正常完成，请重试。')
+  return result
+}
 async function preparePractice() { await post('/single-practice', {}, '正在准备与你的错因对应的练习…') }
 function selectedOption(label: string) { return !!currentPractice.value && (answers.value[currentPractice.value.id] || '').split(',').includes(label) }
 function chooseOption(label: string) {
