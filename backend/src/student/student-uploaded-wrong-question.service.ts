@@ -11,6 +11,10 @@ type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard
 export type UploadedWrongQuestionUploadStreamEvent =
   | { type: 'first_content' }
   | { type: 'completed'; result: RecognizedUpload }
+export type UploadedWrongQuestionLearningMapStreamEvent =
+  | { type: 'first_content' }
+  | { type: 'delta'; content: string }
+  | { type: 'completed'; result: Awaited<ReturnType<StudentUploadedWrongQuestionService['coaching']>> }
 type CoachingEvaluation = {
   version: number; requestId: string; recordedAt: string; protocolVersion: string
   phaseBefore: CoachingState['phase']; phaseAfter: CoachingState['phase']; teachBackStartIndex?: number
@@ -138,6 +142,27 @@ export class StudentUploadedWrongQuestionService {
     const content = await this.coach.learningMap(this.learningReference(row))
     await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { content, recordedAt: new Date().toISOString() } })
     return this.coaching(userId, id)
+  }
+
+  /** Streams uncommitted display text, then saves and publishes the verified map once. */
+  async *prepareLearningMapStream(userId: number, id: number): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    if (state.learningMap) {
+      yield { type: 'completed', result: await this.coaching(userId, id) }
+      return
+    }
+    for await (const event of this.coach.learningMapStream(this.learningReference(row))) {
+      if (event.type === 'first_content') {
+        yield event
+        continue
+      }
+      if (event.type === 'delta') {
+        yield event
+        continue
+      }
+      await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { content: event.content, recordedAt: new Date().toISOString() } })
+      yield { type: 'completed', result: await this.coaching(userId, id) }
+    }
   }
 
   async learningHistory(userId: number, id: number) {
