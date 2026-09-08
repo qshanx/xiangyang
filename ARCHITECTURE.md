@@ -440,3 +440,5 @@ flowchart LR
 无 Schema/依赖变更。新增 JSON 字段可忽略，但发布前旧二进制仅支持五题题组：应用回退若涉及已生成的新单题记录，必须保留单题读取兼容修复，不能宣称旧二进制可完整恢复新学习流程；不回滚或改造已保存学生记录。
 
 2026-09-07 高效原题引导：地图提示词与原题引导规则集中在 wrong-question-coach-instructions.ts。新 action 的 mode=guide 和旧 guide 引导采用关键思维任务与动态提示粒度；新 explain 保持原可选费曼提示词，旧 explain 保持其原评估协议。本人错题查询仅额外投影关联 StudentProfile.grade.name，作为模型上下文的 grade；缺失返回 null，不猜年级，不读取其他身份字段，也不扩展学生 HTTP 结果。既有学习地图和历史消息不重写，新生成地图及后续追问使用新规则。无模型选择、Schema、阶段推进或单题变式规则变更。
+
+2026-09-08 错题对话呈现：WrongQuestionCoach 将 learningMap 置于对话开头，messages 始终可见，history.practices 按已有练习顺序显示于当前答题卡之前；不推断消息和练习之间未存储的逐条时间。原题折叠置顶，composer 紧凑显示；仅展示层调整，不改变后端阶段、评分、所有权或保存协议。
