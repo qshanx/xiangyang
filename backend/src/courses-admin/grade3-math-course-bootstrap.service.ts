@@ -5,6 +5,19 @@ import { grade3MathUpperKnowledgePoint } from './grade3-math-upper-content-polic
 
 type BindingPlan = { lessonId: number; documentVersionRef: string; outlineVersionRef: string; sectionVersionRef?: string }
 
+export function grade3MathUpperStudentLessonContent(input: { title: string; knowledgePoint: { name: string; description: string } }) {
+  const name = input.knowledgePoint.name
+  const description = input.knowledgePoint.description
+  return {
+    introduction: `本课学习“${name}”。先阅读教材原页，再用练习检验自己是否掌握。`,
+    learningGoals: [`说清楚“${name}”的含义。`, `运用“${name}”完成本课练习。`],
+    knowledgePoints: [{ title: name, content: `${description}\n\n教材讲解和图示由本课关联的人教版教材 RAG 提供。` }],
+    aiInteraction: { question: `你能用自己的话说明“${name}”吗？`, guidance: '遇到不明白的地方，可以向 AI 教练提问并查看教材依据。' },
+    summary: `本课重点：${description}`,
+    nextLessonGuide: '完成本课练习后，再进入下一课继续学习。',
+  }
+}
+
 @Injectable()
 export class Grade3MathCourseBootstrapService {
   constructor(@Inject('PRISMA') private readonly prisma: any, private readonly contentBindings: CourseContentBindingService) {}
@@ -151,5 +164,30 @@ export class Grade3MathCourseBootstrapService {
       throw new ConflictException('教材课程未发布，不能启用知识库')
     }
     await this.prisma.knowledgeBase.update({ where: { id: knowledgeBaseId }, data: { isActive: 1, status: 1 } })
+  }
+
+  async ensureStudentLessonContent(courseId: number) {
+    const lessons = await this.prisma.chapter.findMany({
+      where: { courseId, type: 'lesson' },
+      select: {
+        id: true,
+        title: true,
+        content: true,
+        lessonContent: true,
+        knowledgePoints: { orderBy: { sortOrder: 'asc' }, select: { name: true, description: true } },
+      },
+    })
+    let created = 0
+    for (const lesson of lessons) {
+      if (lesson.content?.trim() || lesson.lessonContent || !lesson.knowledgePoints[0]) continue
+      const lessonContent = grade3MathUpperStudentLessonContent({ title: lesson.title, knowledgePoint: lesson.knowledgePoints[0] })
+      const markdown = `📌 ${lessonContent.introduction}\n\n---\n🎯 学习目标\n${lessonContent.learningGoals.map(goal => `- ${goal}`).join('\n')}\n\n---\n📖 知识讲解\n### ${lessonContent.knowledgePoints[0].title}\n${lessonContent.knowledgePoints[0].content}\n\n---\n🤔 思考与互动\n${lessonContent.aiInteraction.question}\n\n---\n📌 本课总结\n${lessonContent.summary}\n\n---\n👉 下一课预告\n${lessonContent.nextLessonGuide}`
+      const updated = await this.prisma.chapter.updateMany({
+        where: { id: lesson.id, content: null, lessonContent: null },
+        data: { lessonContent, content: markdown },
+      })
+      created += updated.count
+    }
+    return { lessons: lessons.length, created }
   }
 }

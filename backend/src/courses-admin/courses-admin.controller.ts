@@ -135,8 +135,9 @@ export class CoursesAdminController {
         return { status: 'building', knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, readyVersionCount: course.readyVersionCount }
       }
       const questionBank = await this.questionBankImport.import(course.courseId, (await this.grade3Bootstrap.productionReadiness(GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId)).createdById, questionManifest)
+      const lessonContent = await this.grade3Bootstrap.ensureStudentLessonContent(course.courseId)
       await this.grade3Bootstrap.activateProductionKnowledgeBase(GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, course.courseId)
-      return { status: 'published', knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, course, questionBank }
+      return { status: 'published', knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, course, questionBank, lessonContent }
     } finally {
       await unlink(manifest.path).catch(() => undefined)
     }

@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assertGrade3MathUpperProductionImport, assertGrade3MathUpperProductionPublish } from '../src/knowledge-admin/grade3-math-upper-production-import'
 import { CoursesAdminController } from '../src/courses-admin/courses-admin.controller'
+import { grade3MathUpperStudentLessonContent } from '../src/courses-admin/grade3-math-course-bootstrap.service'
 import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 
 const config = {
@@ -43,4 +44,12 @@ test('production Grade 3 import is the only public knowledge-admin ingress', () 
 test('production Grade 3 publication has a single token-bound course ingress', () => {
   assert.equal(Reflect.getMetadata('isPublic', CoursesAdminController.prototype.publishGrade3MathUpperProduction), true)
   assert.equal(Reflect.getMetadata('isPublic', CoursesAdminController.prototype.bootstrapGrade3MathCourse), undefined)
+})
+
+test('grade 3 course starter content exposes the reviewed knowledge point to students', () => {
+  const content = grade3MathUpperStudentLessonContent({
+    title: '观察物体', knowledgePoint: { name: '从不同位置观察物体', description: '辨认从不同位置观察物体时看到的图形。' },
+  })
+  assert.match(content.introduction, /从不同位置观察物体/)
+  assert.match(content.knowledgePoints[0].content, /教材 RAG/)
 })
