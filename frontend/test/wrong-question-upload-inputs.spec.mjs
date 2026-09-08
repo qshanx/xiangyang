@@ -21,3 +21,9 @@ test('粘贴与拍照仍复用既有题图格式和大小校验', () => {
   assert.match(source, /acceptImage\(selected\)/)
   assert.match(source, /10 \* 1024 \* 1024/)
 })
+
+test('识题等待状态说明正在处理题图，不误报为连接问题', () => {
+  assert.match(source, /正在识别题目与作答信息/)
+  assert.match(source, /正在整理题目、作答和知识点，生成核对卡/)
+  assert.doesNotMatch(source, /正在连接 AI/)
+})

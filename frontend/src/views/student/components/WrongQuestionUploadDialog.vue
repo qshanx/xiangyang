@@ -19,7 +19,7 @@
           </div>
         </div>
         <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。电脑可 Ctrl+V 粘贴截图，手机可直接拍照。</p>
-        <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'recognizing' ? 'AI 已开始识别题图，正在整理核对卡。' : '题图已上传，正在连接 AI。' }} 已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
+        <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'recognizing' ? '正在整理题目、作答和知识点，生成核对卡。' : '题图已上传，正在识别题目与作答信息。' }} 已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
