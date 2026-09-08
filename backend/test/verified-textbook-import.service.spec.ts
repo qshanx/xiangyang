@@ -1,5 +1,9 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { BadRequestException } from '@nestjs/common'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 
@@ -42,4 +46,31 @@ test('candidate textbook accepts a pending manifest only in candidate mode', () 
 test('candidate textbook rejects an active knowledge base before reading files', async () => {
   const service = new VerifiedTextbookImportService({} as any, { knowledgeBase: { findUnique: async () => ({ isActive: 1 }) } } as any)
   await assert.rejects(service.importCandidate({ knowledgeBaseId: 3, actorId: 7, source: { originalname: 'textbook.pdf' } as Express.Multer.File, manifest: { originalname: 'manifest.json', size: 1 } as Express.Multer.File }), BadRequestException)
+})
+
+test('RAG-only import stores the reviewed manifest rather than the source PDF and keeps its SHA in page metadata', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-rag-only-'))
+  const path = join(directory, 'manifest.json')
+  const manifest = approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] })
+  const raw = JSON.stringify(manifest)
+  await writeFile(path, raw)
+  let accepted: any
+  const service = new VerifiedTextbookImportService({
+    acceptVerifiedTextbook: async (input: any) => {
+      accepted = input
+      return { commandRef: 'receipt', documentId: 7, status: 'ready', duplicate: true, sourceHash: input.expectedSourceHash }
+    },
+  } as any)
+
+  try {
+    const parsed = await (service as any).readCandidate(path, false)
+    assert.equal(parsed.candidate.contents[0].metadata.sourceSha256, source.sha256)
+    const result = await service.importRagOnly({ knowledgeBaseId: 51, actorId: 1, manifest: { path, size: Buffer.byteLength(raw) } as Express.Multer.File })
+    assert.equal(result.ragOnly, true)
+    assert.equal(accepted.fileType, 'json')
+    assert.equal(accepted.expectedSourceHash, createHash('sha256').update(raw).digest('hex'))
+    assert.notEqual(accepted.expectedSourceHash, source.sha256)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })

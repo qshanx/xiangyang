@@ -64,14 +64,43 @@ export class VerifiedTextbookImportService {
     return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate)), reused: prepared.receipt.duplicate }
   }
 
-  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
+  /**
+   * Publishes a reviewed RAG manifest without retaining the original PDF.
+   * The manifest itself is the immutable source; page metadata preserves the
+   * original textbook SHA-256 for provenance.
+   */
+  async importRagOnly(input: { knowledgeBaseId: number; actorId: number; manifest: Express.Multer.File }) {
+    if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
+    if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
+    let accepted = false
+    try {
+      const parsed = await this.readCandidate(input.manifest.path, false)
+      const receipt = await this.cutover.acceptVerifiedTextbook({
+        knowledgeBaseId: input.knowledgeBaseId,
+        actorId: input.actorId,
+        incomingPath: input.manifest.path,
+        fileName: `${parsed.source.grade}年级-${parsed.source.subject}-${parsed.source.volume}-RAG识别清单.json`,
+        fileType: 'json',
+        expectedSourceHash: parsed.manifestHash,
+        reviewFingerprint: parsed.reviewFingerprint,
+      })
+      accepted = true
+      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate })
+      return { ...completed, ragOnly: true }
+    } finally {
+      if (!accepted) await unlink(input.manifest.path).catch(() => undefined)
+    }
+  }
+
+  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
     let value: unknown
-    try { value = JSON.parse(await readFile(path, 'utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
+    let raw: Buffer
+    try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, candidate)
     const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
-    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, parser } }))
+    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, sourceSha256: manifest.source.sha256, parser } }))
     const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(!candidate && manifest.outline ? { reviewedOutline: manifest.outline } : {}) }
-    return { sourceHash: manifest.source.sha256, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
+    return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
 
   private normalizeManifest(value: unknown, candidate = false): VerifiedTextbookManifest {

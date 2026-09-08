@@ -358,6 +358,23 @@ export class KnowledgeAdminController {
     return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
   }
 
+  /** Publishes reviewed page text, chapter paths and vectors without retaining the source PDF. */
+  @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('manifest', {
+    storage: fileStorage('verified_textbook'),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024, files: 1 },
+  }))
+  importVerifiedTextbookRag(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
+    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
+    return this.verifiedTextbookImport.importRagOnly({ knowledgeBaseId: id, actorId: req.user.id, manifest })
+  }
+
   @Post(':id/documents/candidate-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },
