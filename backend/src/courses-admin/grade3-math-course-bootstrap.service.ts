@@ -182,11 +182,8 @@ export class Grade3MathCourseBootstrapService {
       if (lesson.content?.trim() || lesson.lessonContent || !lesson.knowledgePoints[0]) continue
       const lessonContent = grade3MathUpperStudentLessonContent({ title: lesson.title, knowledgePoint: lesson.knowledgePoints[0] })
       const markdown = `📌 ${lessonContent.introduction}\n\n---\n🎯 学习目标\n${lessonContent.learningGoals.map(goal => `- ${goal}`).join('\n')}\n\n---\n📖 知识讲解\n### ${lessonContent.knowledgePoints[0].title}\n${lessonContent.knowledgePoints[0].content}\n\n---\n🤔 思考与互动\n${lessonContent.aiInteraction.question}\n\n---\n📌 本课总结\n${lessonContent.summary}\n\n---\n👉 下一课预告\n${lessonContent.nextLessonGuide}`
-      const updated = await this.prisma.chapter.updateMany({
-        where: { id: lesson.id, content: null, lessonContent: null },
-        data: { lessonContent, content: markdown },
-      })
-      created += updated.count
+      await this.prisma.chapter.update({ where: { id: lesson.id }, data: { lessonContent, content: markdown } })
+      created += 1
     }
     return { lessons: lessons.length, created }
   }
