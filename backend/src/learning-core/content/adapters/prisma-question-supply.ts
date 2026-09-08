@@ -308,6 +308,102 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     }
   }
 
+  async selectForLessonPostClass(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLessonPostClass']>[0]) {
+    const ids = this.validateLessonPostClassSelection(request)
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, knowledgePointId: { in: ids.knowledgePointIds },
+          OR: [{ authoringState: null }, { authoringState: 'published_ready' }],
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'] },
+        },
+        select: {
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const usable = candidates
+        .filter(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId })
+          && !ids.excludeQuestionIds.has(item.id))
+        .sort((left, right) => this.kpOrder(ids.knowledgePointIds, left) - this.kpOrder(ids.knowledgePointIds, right)
+          || Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || left.id - right.id)
+      const selected = this.lessonPostClassComposition(usable, ids.knowledgePointIds)
+      if (selected.length < 3) {
+        throw new LearningCoreError('dependency_unavailable', '题库暂不足以生成整课课后小测（需至少 3 题），请等待老师补充题库')
+      }
+      const fingerprint = this.hash({
+        learnerRef: request.learnerRef, lessonRef: request.lessonRef, knowledgePointRefs: request.knowledgePointRefs,
+        excludeQuestionRefs: request.excludeQuestionRefs, selectionBusinessKey: request.selectionBusinessKey,
+        questions: selected.map(item => [item.id, item.reviewVersion, item.contentHash]),
+      })
+      return {
+        selectionRef: `learning-assessment-selection:${fingerprint.slice(0, 40)}`,
+        items: selected.map(item => this.presentation(item)),
+        gradingSnapshot: selected.map(item => item.type === 'written_response'
+          ? {
+              questionRef: `question:${item.id}`, kind: 'written_response' as const, correctAnswer: item.correctAnswer,
+              scoringRubric: [...(item.content as { scoringRubric: Array<{ criterion: string; points: number }> }).scoringRubric],
+            }
+          : { questionRef: `question:${item.id}`, kind: 'objective' as const, correctAnswer: item.correctAnswer }),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '整课课后测题目供给暂时不可用')
+    }
+  }
+
+  private lessonPostClassComposition(candidates: QuestionRow[], knowledgePointIds: number[]) {
+    const picked: QuestionRow[] = []
+    const used = new Set<number>()
+    const objective = (item: QuestionRow) => ['choice', 'single_choice', 'multiple_choice', 'true_false'].includes(item.type)
+    const choiceBudget = 2
+    const fillBudget = 2
+    for (const type of ['objective', 'fill_blank'] as const) {
+      for (const knowledgePointId of knowledgePointIds) {
+        const budget = type === 'objective' ? choiceBudget : fillBudget
+        const taken = picked.filter(item => type === 'objective' ? objective(item) : item.type === 'fill_blank').length
+        if (taken >= budget) break
+        const found = candidates.find(item => !used.has(item.id) && item.knowledgePointId === knowledgePointId
+          && (type === 'objective' ? objective(item) : item.type === 'fill_blank'))
+        if (found) { used.add(found.id); picked.push(found) }
+      }
+    }
+    const written = candidates.find(item => !used.has(item.id) && item.type === 'written_response' && isWrittenResponseContent(item.content))
+    if (written) { used.add(written.id); picked.push(written) }
+    return picked.slice(0, 5)
+  }
+
+  private kpOrder(knowledgePointIds: number[], item: QuestionRow) {
+    const index = knowledgePointIds.indexOf(item.knowledgePointId ?? -1)
+    return index === -1 ? knowledgePointIds.length : index
+  }
+
+  private validateLessonPostClassSelection(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLessonPostClass']>[0]) {
+    const learnerId = readCanonicalNumericLearningRef(request?.learnerRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request?.lessonRef, 'lesson')
+    if (learnerId === null || lessonId === null || !Array.isArray(request?.knowledgePointRefs) || request.knowledgePointRefs.length < 1 || request.knowledgePointRefs.length > 20
+      || !Array.isArray(request?.excludeQuestionRefs) || request.excludeQuestionRefs.length > 50
+      || !this.bounded(request?.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '整课课后测题目选择请求格式错误')
+    }
+    const knowledgePointIds: number[] = []
+    for (const ref of request.knowledgePointRefs) {
+      const id = readCanonicalNumericLearningRef(ref, 'knowledge-point')
+      if (id === null || knowledgePointIds.includes(id)) throw new LearningCoreError('invalid_command', '整课课后测知识点引用不合法')
+      knowledgePointIds.push(id)
+    }
+    const excludeQuestionIds = new Set<number>()
+    for (const ref of request.excludeQuestionRefs) {
+      const id = readCanonicalNumericLearningRef(ref, 'question')
+      if (id === null) throw new LearningCoreError('invalid_command', '整课课后测排除题目引用不合法')
+      excludeQuestionIds.add(id)
+    }
+    return { learnerId, lessonId, knowledgePointIds, excludeQuestionIds }
+  }
+
   async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {
     const ids = this.validatePaperSuggestion(request)
     try {

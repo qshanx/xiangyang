@@ -4574,3 +4574,42 @@ model GuardianRelationEvent {
   @@index([relationStateId, changedAt])
   @@map("guardian_relation_events")
 }
+
+model LessonFiveStepLearning {
+  id               Int      @id @default(autoincrement())
+  learnerId        Int      @map("learner_id")
+  courseId         Int      @map("course_id")
+  lessonId         Int      @map("lesson_id")
+  attempt          Int      @default(1)
+  state            String   @default("active") @db.VarChar(20) // active / completed
+  currentStep      Int      @default(1) @map("current_step") // 1..5
+  revision         Int      @default(1)
+  lastTransitionAt DateTime @default(now()) @map("last_transition_at")
+  completedAt      DateTime? @map("completed_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  events LessonFiveStepLearningEvent[]
+
+  @@unique([learnerId, courseId, lessonId, attempt], map: "lesson_five_step_learnings_learner_course_lesson_attempt_key")
+  @@index([learnerId, state, updatedAt], map: "lesson_five_step_learnings_learner_state_updated_at_idx")
+  @@index([courseId, lessonId, state], map: "lesson_five_step_learnings_course_lesson_state_idx")
+  @@map("lesson_five_step_learnings")
+}
+
+model LessonFiveStepLearningEvent {
+  id                   Int      @id @default(autoincrement())
+  lessonFiveStepLearningId Int  @map("lesson_five_step_learning_id")
+  revision             Int
+  step                 Int
+  transition           String   @db.VarChar(30) // stage transitions plus step-2 relations_snapshot / relation_attempt evidence
+  assessmentRef        String?  @map("assessment_ref") @db.VarChar(100)
+  summary              Json?
+  occurredAt           DateTime @default(now()) @map("occurred_at")
+
+  learning LessonFiveStepLearning @relation(fields: [lessonFiveStepLearningId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([lessonFiveStepLearningId, revision], map: "lesson_five_step_learning_events_learning_revision_key")
+  @@index([lessonFiveStepLearningId, step, occurredAt], map: "lesson_five_step_learning_events_learning_step_occurred_at_idx")
+  @@map("lesson_five_step_learning_events")
+}

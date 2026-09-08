@@ -101,6 +101,49 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
     return result
   }
 
+  async selectForLessonPostClass(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLessonPostClass']>[0]) {
+    if (!/^student:[1-9]\d*$/.test(request?.learnerRef || '') || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '')
+      || !Array.isArray(request?.knowledgePointRefs) || request.knowledgePointRefs.length < 1
+      || request.knowledgePointRefs.some(ref => !/^knowledge-point:[1-9]\d*$/.test(ref))
+      || !Array.isArray(request?.excludeQuestionRefs) || request.excludeQuestionRefs.some(ref => !/^question:[1-9]\d*$/.test(ref))
+      || !this.bounded(request?.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '整课课后测题目选择请求格式错误')
+    }
+    const excluded = new Set(request.excludeQuestionRefs)
+    const kpOrder = new Map(request.knowledgePointRefs.map((ref, index) => [ref, index]))
+    const candidates = this.questions
+      .filter(question => this.isAssessmentUsable(question)
+        && this.id(question.chapterRef) === this.id(request.lessonRef)
+        && kpOrder.has(question.primaryKnowledgePointRef)
+        && !excluded.has(question.questionRef))
+      .sort((left, right) => (kpOrder.get(left.primaryKnowledgePointRef)! - kpOrder.get(right.primaryKnowledgePointRef)!)
+        || Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || this.id(left.questionRef) - this.id(right.questionRef))
+    const objective = (question: InMemoryReviewedQuestion) => ['choice', 'single_choice', 'multiple_choice', 'true_false'].includes(question.type)
+    const selected: InMemoryReviewedQuestion[] = []
+    const used = new Set<string>()
+    for (const type of ['objective', 'fill_blank'] as const) {
+      for (const ref of request.knowledgePointRefs) {
+        const budget = 2
+        const taken = selected.filter(question => type === 'objective' ? objective(question) : question.type === 'fill_blank').length
+        if (taken >= budget) break
+        const found = candidates.find(question => !used.has(question.questionRef) && question.primaryKnowledgePointRef === ref
+          && (type === 'objective' ? objective(question) : question.type === 'fill_blank'))
+        if (found) { used.add(found.questionRef); selected.push(found) }
+      }
+    }
+    const written = candidates.find(question => !used.has(question.questionRef) && question.type === 'written_response')
+    if (written) { used.add(written.questionRef); selected.push(written) }
+    if (selected.length < 3) throw new LearningCoreError('dependency_unavailable', '题库暂不足以生成整课课后小测（需至少 3 题）')
+    const chosen = selected.slice(0, 5)
+    return {
+      selectionRef: `learning-assessment-selection:${this.hash({ request, questions: chosen.map(item => [item.questionRef, item.reviewVersion]) }).slice(0, 40)}`,
+      items: chosen.map(question => this.presentation(question)),
+      gradingSnapshot: chosen.map(question => question.type === 'written_response'
+        ? { questionRef: question.questionRef, kind: 'written_response' as const, correctAnswer: question.correctAnswer, scoringRubric: [...(question.content as { scoringRubric: Array<{ criterion: string; points: number }> }).scoringRubric] }
+        : { questionRef: question.questionRef, kind: 'objective' as const, correctAnswer: question.correctAnswer }),
+    }
+  }
+
   async selectForTeacherTask(request: Parameters<TeacherTaskQuestionSelectionOwner['selectForTeacherTask']>[0]) {
     if (!/^student:[1-9]\d*$/.test(request?.anchorLearnerRef || '') || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '')
       || !/^knowledge-point:[1-9]\d*$/.test(request?.knowledgePointRef || '') || !Number.isSafeInteger(request?.count)

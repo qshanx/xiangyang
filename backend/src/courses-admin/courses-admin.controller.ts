@@ -5,12 +5,13 @@ import { Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService
 import { VerifiedTextbookCourseBootstrapService } from './verified-textbook-course-bootstrap.service'
 import { Grade3MathCourseBootstrapService } from './grade3-math-course-bootstrap.service'
 import { CurriculumQuestionBankImportService } from './curriculum-question-bank-import.service'
+import { LessonFixedQuestionBankService } from './lesson-fixed-question-bank.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { BootstrapGrade3MathCourseDto, BootstrapGrade8MathCourseDto, BootstrapVerifiedTextbookCourseDto, CreateCourseDto, ImportCurriculumQuestionBankDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
 
 @Controller('courses-admin')
 export class CoursesAdminController {
-  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly studentTextbookBootstrap: StudentTextbookCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService, private readonly grade3Bootstrap: Grade3MathCourseBootstrapService, private readonly questionBankImport: CurriculumQuestionBankImportService) {}
+  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService, private readonly studentTextbookBootstrap: StudentTextbookCourseBootstrapService, private readonly verifiedTextbookBootstrap: VerifiedTextbookCourseBootstrapService, private readonly grade3Bootstrap: Grade3MathCourseBootstrapService, private readonly questionBankImport: CurriculumQuestionBankImportService, private readonly lessonFixedQuestionBank: LessonFixedQuestionBankService) {}
 
   private idempotencyKey(value?: string) {
     if (!value?.trim()) throw new BadRequestException('必须提供 Idempotency-Key')
@@ -173,6 +174,24 @@ export class CoursesAdminController {
   @Get('chapters/:id/knowledge-points') @Permission('course:view')
   getKnowledgePoints(@Param('id', ParseIntPipe) id: number) {
     return this.service.getKnowledgePointsByChapter(id)
+  }
+
+  // ─── Lesson Fixed Question Bank (issue #530) ───
+
+  // Static segment routes must precede `chapters/:id`-style siblings only when
+  // they share the same prefix depth; these use a distinct `lessons/` prefix.
+  @Get('lessons/:lessonId/question-bank/status') @Permission('course:view')
+  lessonQuestionBankStatus(@Param('lessonId', ParseIntPipe) lessonId: number) {
+    return this.lessonFixedQuestionBank.status(lessonId)
+  }
+
+  @Post('lessons/:lessonId/question-bank/generate') @Permission('course:edit')
+  generateLessonQuestionBank(
+    @Param('lessonId', ParseIntPipe) lessonId: number,
+    @Headers('idempotency-key') idempotencyKey: string,
+    @Req() req: any,
+  ) {
+    return this.lessonFixedQuestionBank.generate({ lessonId, actorId: req.user.id, idempotencyKey: this.idempotencyKey(idempotencyKey) })
   }
 
   @Post('knowledge-points') @Permission('course:edit')

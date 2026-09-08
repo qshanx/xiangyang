@@ -11,14 +11,47 @@ import {
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { LessonFiveStepProgressHandler } from '../learning-core/five-step/implementation/lesson-five-step-progress-handler'
+import { PrismaLessonFiveStepStore } from '../learning-core/five-step/adapters/prisma-lesson-five-step-store'
+import type { PrismaClient } from '@prisma/client'
 
 @ActiveRole('parent')
 @Controller('parent')
 export class ParentLearningProjectionController {
+  private readonly fiveStep?: LessonFiveStepProgressHandler
+
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
-  ) {}
+    @Inject('PRISMA') prisma?: PrismaClient,
+  ) {
+    if (prisma) this.fiveStep = new LessonFiveStepProgressHandler(new PrismaLessonFiveStepStore(prisma))
+  }
+
+  /** Privacy-safe five-step progress summary (issue #530): no dialogs, raw answers, or AI internals. */
+  @Get('children/:childId/learning-lessons/:lessonRef/five-step')
+  @Header('Cache-Control', 'private, no-store')
+  async getChildLessonFiveStep(
+    @Param('childId', ParseIntPipe) childId: number,
+    @Param('lessonRef') lessonRef: string,
+    @Req() req: any,
+  ) {
+    this.noStore(req)
+    try {
+      const actor = this.parentActor(req)
+      if (!this.fiveStep) throw new LearningCoreError('dependency_unavailable', '五步学习进度暂不可用')
+      const decision = await this.access.authorize({
+        actor,
+        learnerRef: `student:${childId}`,
+        capability: 'learner_insight.read',
+        context: learningCoreHttpContext(req),
+      })
+      if (decision.decision !== 'allow') throw new LearningCoreError('forbidden', '当前家长无权读取该孩子五步学习进度')
+      return await this.fiveStep.readSafeProjection({ learnerId: childId, lessonId: numericLessonId(lessonRef) })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
 
   @Get('learning-children')
   async getBoundLearningChildren(@Req() req: any) {
@@ -223,4 +256,9 @@ export class ParentLearningProjectionController {
     req.res?.setHeader?.('Cache-Control', 'private, no-store')
   }
 
+}
+function numericLessonId(value: string): number {
+  const match = /^lesson:([1-9]\d*)$/.exec(value ?? '')
+  if (!match) throw new LearningCoreError('invalid_command', '课时引用不合法')
+  return Number(match[1])
 }

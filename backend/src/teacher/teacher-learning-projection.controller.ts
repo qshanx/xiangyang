@@ -24,6 +24,8 @@ import {
 import { PublishTeacherTaskDto, PreviewTeacherTaskQuestionsDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
 import { PrismaTeacherTaskQuestionPreviewStore } from '../learning-core/teacher-task/adapters/prisma-teacher-task-question-preview-store'
 import { PrismaQuestionImportBatchPreviewReader } from '../learning-core/content/adapters/prisma-question-import-batch-preview-reader'
+import { LessonFiveStepProgressHandler } from '../learning-core/five-step/implementation/lesson-five-step-progress-handler'
+import { PrismaLessonFiveStepStore } from '../learning-core/five-step/adapters/prisma-lesson-five-step-store'
 import type { TeacherTaskQuestionSelectionOwner } from '../learning-core/content/implementation/teacher-task-question-selection-owner'
 import { readCanonicalNumericLearningRef } from '../learning-core/implementation/canonical-learning-ref'
 import type { PrismaClient } from '@prisma/client'
@@ -32,6 +34,7 @@ import type { PrismaClient } from '@prisma/client'
 export class TeacherLearningProjectionController {
   private readonly questionPreviews: PrismaTeacherTaskQuestionPreviewStore
   private readonly importBatchPreviews: PrismaQuestionImportBatchPreviewReader
+  private readonly fiveStep?: LessonFiveStepProgressHandler
 
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
@@ -44,6 +47,32 @@ export class TeacherLearningProjectionController {
   ) {
     this.questionPreviews = new PrismaTeacherTaskQuestionPreviewStore(this.prisma as never)
     this.importBatchPreviews = new PrismaQuestionImportBatchPreviewReader(this.prisma as never)
+    if (this.prisma) this.fiveStep = new LessonFiveStepProgressHandler(new PrismaLessonFiveStepStore(this.prisma))
+  }
+
+  /** Privacy-safe five-step progress summary (issue #530): no dialogs, raw answers, or AI internals. */
+  @Get('students/:studentId/learning-lessons/:lessonRef/five-step')
+  async getStudentLessonFiveStep(
+    @Param('studentId', ParseIntPipe) studentId: number,
+    @Param('lessonRef') lessonRef: string,
+    @Req() req: any,
+  ) {
+    try {
+      if (!req.user?.roles?.includes('teacher')) {
+        throw new LearningCoreError('forbidden', '仅教师可读取学生五步学习进度')
+      }
+      if (!this.fiveStep) throw new LearningCoreError('dependency_unavailable', '五步学习进度暂不可用')
+      const decision = await this.access.authorize({
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        learnerRef: `student:${studentId}`,
+        capability: 'learner_insight.read',
+        context: learningCoreHttpContext(req),
+      })
+      if (decision.decision !== 'allow') throw new LearningCoreError('forbidden', '当前教师无权读取该学生五步学习进度')
+      return await this.fiveStep.readSafeProjection({ learnerId: studentId, lessonId: numericLessonId(lessonRef) })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('learning-students')
@@ -509,4 +538,9 @@ export class TeacherLearningProjectionController {
     return { contractVersion: 2, ...(input.bucket ? { bucket: input.bucket as 'active' | 'needs_action' | 'ended' } : {}), ...(input.cursor ? { cursor: input.cursor as string } : {}), ...(limit ? { limit } : {}) }
   }
 
+}
+function numericLessonId(value: string): number {
+  const match = /^lesson:([1-9]\d*)$/.exec(value ?? '')
+  if (!match) throw new LearningCoreError('invalid_command', '课时引用不合法')
+  return Number(match[1])
 }

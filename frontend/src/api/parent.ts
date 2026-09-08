@@ -101,3 +101,8 @@ export function replyToLearningReminder(
     headers: commandHeaders(correlationId),
   })
 }
+
+/** Privacy-safe five-step lesson learning progress for a bound child (issue #530). */
+export function getChildLessonFiveStep(childId: number, lessonRef: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-lessons/${encodeURIComponent(lessonRef)}/five-step`, { signal })
+}

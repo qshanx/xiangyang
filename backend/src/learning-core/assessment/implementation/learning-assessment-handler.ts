@@ -28,7 +28,7 @@ type StoredAssessment = {
 type AssessmentOutcome = {
   objectiveScore: string
   writtenReviewRequired: boolean
-  items: Array<{ questionRef: string; status: 'correct' | 'incorrect' | 'pending_rubric_review'; correctAnswer?: string }>
+  items: Array<{ questionRef: string; status: 'correct' | 'incorrect' | 'pending_rubric_review'; correctAnswer?: string; rubricFeedback?: string }>
 }
 
 export type LearningAssessmentStore = {
@@ -37,6 +37,7 @@ export type LearningAssessmentStore = {
   create(input: StoredAssessment): Promise<StoredAssessment>
   saveDraft(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }> }): Promise<StoredAssessment>
   complete(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }>; outcome: AssessmentOutcome }): Promise<StoredAssessment>
+  applyRubricOutcome(input: { learnerRef: string; assessmentRef: string; outcome: AssessmentOutcome }): Promise<StoredAssessment>
 }
 
 /**
@@ -91,6 +92,99 @@ export class LearningAssessmentHandler {
       state: 'in_progress',
     })
     return this.view(created)
+  }
+
+  /**
+   * Issue #530 step-4 quiz: composes 3-5 reviewed items across every learned
+   * knowledge point of the lesson and excludes the pre-class question refs
+   * already consumed by this attempt. The businessKey is the five-step
+   * attempt, so refreshes replay the same questions and first score.
+   */
+  async createLessonPostClass(command: {
+    learnerRef: string
+    lessonRef: string
+    courseRef: string
+    knowledgePointRefs: string[]
+    excludeQuestionRefs: string[]
+    fiveStepAttempt: number
+  }) {
+    this.validateRef(command.learnerRef, 'student')
+    this.validateRef(command.lessonRef, 'lesson')
+    this.validateRef(command.courseRef, 'course')
+    if (!Array.isArray(command.knowledgePointRefs) || command.knowledgePointRefs.length < 1
+      || command.knowledgePointRefs.some(ref => !this.isRef(ref, 'knowledge-point'))
+      || !Array.isArray(command.excludeQuestionRefs)
+      || command.excludeQuestionRefs.some(ref => !this.isRef(ref, 'question'))
+      || !Number.isSafeInteger(command.fiveStepAttempt) || command.fiveStepAttempt < 1) {
+      throw new LearningCoreError('invalid_command', '整课课后测创建请求无效')
+    }
+    const businessKey = `post-class:five-step:${command.lessonRef}:${command.fiveStepAttempt}`
+    const existing = await this.store.findByBusinessKey({ learnerRef: command.learnerRef, businessKey })
+    if (existing) return this.view(existing)
+    const selected = await this.questions.selectForLessonPostClass({
+      learnerRef: command.learnerRef,
+      lessonRef: command.lessonRef,
+      knowledgePointRefs: command.knowledgePointRefs,
+      excludeQuestionRefs: command.excludeQuestionRefs,
+      selectionBusinessKey: businessKey,
+    })
+    if (selected.items.length === 0 || selected.items.length !== selected.gradingSnapshot.length
+      || new Set(selected.items.map(item => item.questionRef)).size !== selected.items.length
+      || selected.items.some((item, index) => item.questionRef !== selected.gradingSnapshot[index].questionRef)) {
+      throw new LearningCoreError('invalid_state', '评测题目快照无效')
+    }
+    const created = await this.store.create({
+      assessmentRef: `learning-assessment:${randomUUID()}`,
+      learnerRef: command.learnerRef,
+      lessonRef: command.lessonRef,
+      knowledgePointRef: command.knowledgePointRefs[0],
+      courseRef: command.courseRef,
+      kind: 'post_class',
+      businessKey,
+      selectionRef: selected.selectionRef,
+      questions: selected.items.map(item => ({ ...item, options: item.options.map(option => ({ ...option })) })),
+      grading: selected.gradingSnapshot.map(item => item.kind === 'written_response'
+        ? { ...item, scoringRubric: item.scoringRubric.map(criterion => ({ ...criterion })) }
+        : { ...item }),
+      state: 'in_progress',
+    })
+    return this.view(created)
+  }
+
+  /** Persists AI (or manual) rubric verdicts for pending written items and closes the review. */
+  async applyRubricReview(command: {
+    learnerRef: string
+    assessmentRef: string
+    judged: Array<{ questionRef: string; status: 'correct' | 'incorrect'; feedback?: string }>
+  }) {
+    this.validateRef(command.learnerRef, 'student')
+    this.validateRef(command.assessmentRef, 'learning-assessment')
+    if (!Array.isArray(command.judged) || command.judged.length < 1
+      || command.judged.some(item => !item || typeof item !== 'object' || !this.isRef(item.questionRef, 'question')
+        || !['correct', 'incorrect'].includes(item.status)
+        || (item.feedback !== undefined && (typeof item.feedback !== 'string' || item.feedback.length > 4_000)))) {
+      throw new LearningCoreError('invalid_command', '简答判定结果格式错误')
+    }
+    const assessment = await this.store.findOwned({ learnerRef: command.learnerRef, assessmentRef: command.assessmentRef })
+    if (!assessment) throw new LearningCoreError('not_found', '评测会话不存在')
+    if (assessment.state !== 'completed' || !assessment.outcome) throw new LearningCoreError('invalid_state', '评测尚未完成，不能写入判定')
+    const writtenRefs = new Set(assessment.grading.filter(item => item.kind === 'written_response').map(item => item.questionRef))
+    if (!writtenRefs.size) throw new LearningCoreError('invalid_state', '该评测没有待判定的简答题')
+    if (command.judged.some(item => !writtenRefs.has(item.questionRef))) throw new LearningCoreError('invalid_command', '判定条目不属于该评测的简答题')
+    const judgedMap = new Map(command.judged.map(item => [item.questionRef, item]))
+    const items = assessment.outcome.items.map(item => {
+      if (!writtenRefs.has(item.questionRef)) return item
+      const verdict = judgedMap.get(item.questionRef)
+      if (!verdict || item.status !== 'pending_rubric_review') return item
+      return { questionRef: item.questionRef, status: verdict.status, ...(verdict.feedback ? { rubricFeedback: verdict.feedback } : {}) }
+    })
+    const stillPending = items.some(item => item.status === 'pending_rubric_review')
+    const updated = await this.store.applyRubricOutcome({
+      learnerRef: command.learnerRef,
+      assessmentRef: command.assessmentRef,
+      outcome: { ...assessment.outcome, writtenReviewRequired: stillPending, items },
+    })
+    return this.result(updated)
   }
 
   async read(input: { learnerRef: string; assessmentRef: string }) {
@@ -210,6 +304,13 @@ export class InMemoryLearningAssessmentStore implements LearningAssessmentStore 
     if (!row) throw new LearningCoreError('not_found', '评测会话不存在')
     if (row.state === 'completed') return row
     row.state = 'completed'; row.answers = input.answers.map(answer => ({ ...answer })); row.outcome = input.outcome
+    return row
+  }
+  async applyRubricOutcome(input: { learnerRef: string; assessmentRef: string; outcome: AssessmentOutcome }) {
+    const row = await this.findOwned(input)
+    if (!row) throw new LearningCoreError('not_found', '评测会话不存在')
+    if (row.state !== 'completed') throw new LearningCoreError('invalid_state', '评测会话状态已变化，请刷新后重试')
+    row.outcome = input.outcome
     return row
   }
 }

@@ -30,6 +30,9 @@ import { StudentSelfAccountController } from './student-self-account.controller'
 import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from './student-learning-material-catalog.controller'
 import { StudentLearningAssessmentController } from './student-learning-assessment.controller'
+import { StudentLessonFiveStepController } from './student-lesson-five-step.controller'
+import { LESSON_FIVE_STEP_PROGRESS, createLessonFiveStepProgress } from './student-lesson-five-step.tokens'
+import { StudentLessonFiveStepGuidedService } from './student-lesson-five-step-guided.service'
 import { StudentLearningAssessmentQuestionBootstrapService } from './student-learning-assessment-question-bootstrap.service'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import { CoursesAdminModule } from '../courses-admin/courses-admin.module'
@@ -62,6 +65,7 @@ import {
     StudentLearningMaterialCatalogController,
     StudentLearningSourceAvailabilityController,
     StudentLearningAssessmentController,
+    StudentLessonFiveStepController,
   ],
   providers: [
     StudentService,
@@ -78,6 +82,12 @@ import {
       ),
       inject: ['PRISMA'],
     },
+    {
+      provide: LESSON_FIVE_STEP_PROGRESS,
+      useFactory: (prisma: PrismaClient) => createLessonFiveStepProgress(prisma),
+      inject: ['PRISMA'],
+    },
+    StudentLessonFiveStepGuidedService,
   ],
   exports: [StudentService],
   imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],

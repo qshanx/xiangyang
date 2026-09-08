@@ -105,6 +105,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/LearningCourses.vue'), meta: { title: '我的课程' } },
       { path: 'learning-courses/:courseRef', name: 'StudentLearningCourseDetail', component: () => import('@/views/student/LearningCourseDetail.vue'), meta: { title: '课程详情' } },
       { path: 'learning-lessons/:lessonRef', name: 'StudentLearningLesson', component: () => import('@/views/student/LearningLesson.vue'), meta: { title: '课时学习' } },
+      { path: 'learning-lessons/:lessonRef/five-step', name: 'StudentLessonFiveStep', component: () => import('@/views/student/LessonFiveStep.vue'), meta: { title: '五步学习' } },
       { path: 'courses', name: 'StudentCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },
       { path: 'courses/:id', name: 'StudentCourseDetail', component: () => import('@/views/student/CourseDetail.vue'), meta: { title: '课程详情' } },
       { path: 'lesson/:id', name: 'StudentLesson', component: () => import('@/views/student/LessonView.vue'), meta: { title: '章节学习' } },

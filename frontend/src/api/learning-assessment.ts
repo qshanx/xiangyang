@@ -17,6 +17,9 @@ export const learningAssessmentApi = {
   async submit(assessmentRef: string, answers: ReadonlyArray<{ questionRef: string; answer: string }>) {
     return decodeLearningAssessmentResult(unwrapApiResponse(await request.post(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/submit`, { answers })))
   },
+  async rubricReview(assessmentRef: string) {
+    return decodeLearningAssessmentResult(unwrapApiResponse(await request.post(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/rubric-review`)))
+  },
 }
 
 function unwrapApiResponse(value: unknown): unknown {
