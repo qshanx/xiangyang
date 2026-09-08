@@ -3,7 +3,7 @@
     <header class="coach-header"><button class="quiet" @click="back">← 错题本</button><div><h1>错题辅导</h1><p>先看完整思路，哪里不懂再追问。</p></div><span class="saved-note">{{ snapshot?.phase === 'review' ? '学习记录已保存' : '对话自动保存' }}</span></header>
     <nav class="phase-steps" aria-label="学习进度"><span v-for="(step, index) in steps" :key="step.phase" :class="{ active: snapshot?.phase === step.phase, done: phaseIndex > index }" :aria-current="snapshot?.phase === step.phase ? 'step' : undefined"><b>{{ index + 1 }}</b>{{ step.label }}</span></nav>
     <div v-if="loading" class="page-status" role="status">正在恢复这道题的学习记录…</div>
-    <div v-else-if="!snapshot" class="page-status" role="alert"><p>{{ error || '暂时无法读取这道错题。' }}</p><button class="primary" @click="load">重新加载</button></div>
+    <div v-else-if="!snapshot" class="page-status" role="alert"><p>{{ error || '暂时无法读取这道错题。' }}</p><button class="primary" @click="recoverLoad">{{ loadFailure.action === 'login' ? '重新登录' : loadFailure.action === 'back' ? '返回错题本' : '重新加载' }}</button><button v-if="loadFailure.action !== 'back'" class="quiet" @click="back">返回错题本</button></div>
     <div v-else class="coach-workspace">
       <aside class="source-panel" aria-label="当前错题"><details :open="!compact"><summary>当前错题 <span>{{ snapshot.question.subject }} · {{ wrongQuestionTypeLabel(snapshot.question.type) }}</span></summary><div class="source-content"><div class="tags"><span v-for="point in snapshot.question.knowledgePoints" :key="point">{{ point }}</span></div><div class="source-title rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" /><div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div><div class="old-answer"><span>我当时的答案</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(snapshot.question.userAnswer, snapshot.question.options))" /></div></div></details><p class="source-note">{{ sourceNote }}</p></aside>
       <section class="learning-panel" aria-label="AI 教练引导">
@@ -33,6 +33,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
+import { wrongQuestionLoadFailure, type WrongQuestionLoadFailure } from '@/modules/wrong-question-load-failure'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
@@ -49,6 +50,7 @@ function resizeLayout() { compact.value = compactQuery.matches }
 const router = useRouter(), route = useRoute()
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
 const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false)
+const loadFailure = ref<WrongQuestionLoadFailure>({ message: '', action: 'retry' })
 const { elapsedSeconds } = useRequestElapsed(busy)
 const input = ref(''), reflection = ref(''), busyLabel = ref('教练正在看你的思路…')
 const answers = ref<Record<number, string>>({}), conversation = ref<HTMLElement | null>(null)
@@ -63,8 +65,14 @@ const isDialogue = computed(() => snapshot.value?.phase === 'guide' || snapshot.
 const phaseIndex = computed(() => steps.findIndex(step => step.phase === snapshot.value?.phase))
 const currentPractice = computed(() => snapshot.value?.training?.questions[0])
 
+let loadInFlight = false
 let disposed = false, requestId = '', requestText = '', advanceRequestId = '', advanceKey = '', answerRequestId = '', answerKey = ''
 function back() { void router.push('/student/wrong-book') }
+function recoverLoad() {
+  if (loadFailure.value.action === 'back') return back()
+  if (loadFailure.value.action === 'login') { void router.push({ path: '/login', query: { redirect: route.fullPath } }); return }
+  void load()
+}
 function apply(response: any) {
   const value = response.data || response
   if (value.wrongQuestionId !== id || !Array.isArray(value.messages) || !value.question || !steps.some(step => step.phase === value.phase)) throw new Error('invalid_response')
@@ -74,12 +82,13 @@ function apply(response: any) {
 }
 async function scrollConversation() { await nextTick(); if (conversation.value) conversation.value.scrollTop = 0 }
 async function load() {
-  if (busy.value) return
+  if (busy.value || loadInFlight) return
+  loadInFlight = true
   loading.value = true; error.value = ''; conflict.value = false
   const epoch = captureSessionEpoch()
-  try { if (!Number.isSafeInteger(id) || id < 1) throw new Error('invalid_id'); const response = await request.get(base); if (!disposed && isSessionEpochCurrent(epoch)) { apply(response); void scrollConversation() } }
-  catch { if (!disposed) error.value = '暂时无法恢复学习记录，请重试。' }
-  finally { if (!disposed) loading.value = false }
+  try { if (!Number.isSafeInteger(id) || id < 1) throw new Error('invalid_id'); const response = await request.get(base, { timeout: 30000 }); if (!disposed && isSessionEpochCurrent(epoch)) { apply(response); void scrollConversation() } }
+  catch (e) { if (!disposed) { loadFailure.value = wrongQuestionLoadFailure(e); error.value = loadFailure.value.message } }
+  finally { loadInFlight = false; if (!disposed) loading.value = false }
   if (!disposed && snapshot.value?.phase === 'guide' && !snapshot.value.learningMap) await prepareMap()
 }
 async function post(path: string, body: any, label: string) {
