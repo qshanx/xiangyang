@@ -159,6 +159,14 @@ fi
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
 # 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
+textbook_course_marker=/data/xiangyang-student-textbook-course-bootstrap-20260908.done
+if [[ ! -f "$textbook_course_marker" ]]; then
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/bootstrap-student-textbook-courses.ts --apply
+  )
+  install -m 600 /dev/null "$textbook_course_marker"
+fi
 
 (
   cd "$release_dir/backend"
