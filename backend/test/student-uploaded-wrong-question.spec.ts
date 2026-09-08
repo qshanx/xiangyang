@@ -116,7 +116,7 @@ test('已确认的上传错题直接复用识别卡生成学习地图，不再�
     id: 7, userId: 8, correctAnswer: card.correctAnswer, userAnswer: card.userAnswer, errorReason: card.errorReason, difficulty: 2, uploadCoachCard: card,
     coachingState: { version: 0, phase: 'guide', modelMessages: [{ role: 'user', content: JSON.stringify({ title: card.title }) }], messages: [] },
     user: { studentProfile: { grade: { name: '七年级' } } },
-    question: { title: card.title, type: card.type, analysis: card.analysis, options: card.options, subject: { name: '数学' }, knowledgePoints: [] },
+    question: { title: card.title, type: card.type, analysis: null, options: card.options, subject: { name: '数学' }, knowledgePoints: [] },
   }
   const prisma: any = {
     wrongQuestion: {

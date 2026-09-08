@@ -487,10 +487,12 @@ function uploadedQuestionContext(card: Pick<UploadedWrongQuestionCard, 'title' |
   return { role: 'user', content: JSON.stringify({ title: card.title, type: card.type, options: card.options, originalAnswer: card.userAnswer, correctAnswer: card.correctAnswer, analysis: card.analysis, knowledgePoints: card.knowledgePoints, stepHints: card.stepHints, pitfalls: card.pitfalls, remediation: card.remediation }) }
 }
 function savedUploadedLearningMap(row: any): string | null {
-  const answer = learningDisplayText(String(row.correctAnswer || '').trim())
-  const analysis = learningDisplayText(String(row.question?.analysis || '').trim())
-  if (!answer || !analysis) return null
   const card = row.uploadCoachCard as Partial<UploadedWrongQuestionCard> | null
+  const answer = learningDisplayText(String(row.correctAnswer || card?.correctAnswer || '').trim())
+  // Some existing confirmed records retain the validated explanation only in
+  // the upload card. It is still the same recognition result, not new model work.
+  const analysis = learningDisplayText(String(row.question?.analysis || card?.analysis || '').trim())
+  if (!answer || !analysis) return null
   const values = (items: unknown) => Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map(learningDisplayText) : []
   const knowledge = values(card?.knowledgePoints)
   const hints = values(card?.stepHints)
