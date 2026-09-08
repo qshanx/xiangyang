@@ -239,6 +239,37 @@ test('canonical course routes keep stable refs and require the server active stu
   }
 })
 
+test('the student course entry still exposes its course browser when only continuation is unavailable', async () => {
+  const controller = new StudentCourseJourneyController({
+    read: async (query: any) => {
+      if (query.view === 'courses') {
+        return {
+          view: 'courses',
+          courses: [{
+            courseRef: 'course:59',
+            name: '三年级上册数学·人教版',
+            subject: '数学',
+            grade: '三年级',
+            subjectRef: 'subject:2',
+            gradeRef: 'grade:3',
+            totalLessons: 9,
+            completedLessons: 0,
+            progress: 0,
+          }],
+        }
+      }
+      throw new LearningCoreError('dependency_unavailable', '继续学习暂时不可用')
+    },
+  } as unknown as LearnerCourseJourney)
+
+  assert.deepEqual(await controller.getLearningEntry({ user: { id: 8, activeRole: 'student' } }), {
+    schemaVersion: 1,
+    courseBrowser: 'enabled',
+    destination: { kind: 'course_browser' },
+    continuation: null,
+  })
+})
+
 test('the canonical course browser only accepts strict filters and preserves cursor error codes', async () => {
   const requests: unknown[] = []
   const controller = new StudentCourseJourneyController({
