@@ -230,17 +230,18 @@ onUnmounted(() => { disposed = true })
  .learning-map { margin:0; padding:0; background:transparent; border:0; }
 .learning-map .rich-copy { margin-top:0; }.conversation { padding:24px 32px; }.message { max-width:760px; }.practice-record { margin:28px 0; padding:18px; background:#f8faf5; border:1px solid #e3e9dc; border-radius:12px; }.practice-record summary { cursor:pointer; font-size:13px; }.practice-record details .rich-copy { margin-top:12px; }.submitted-answer { color:#63715b; }.original-image { margin-top:12px; }.source-content { margin-top:12px; }.original-image :deep(img) { max-height:180px; object-fit:contain; }.source-options { margin-top:12px; }.old-answer { margin-top:12px; }
 .composer { padding:10px 16px; }.composer textarea { min-height:46px; max-height:120px; resize:none; padding:10px 12px; overflow-y:auto; }.composer > .composer-actions { justify-content:flex-start; gap:8px; margin-top:6px; }.composer-actions .quiet { font-size:12px; padding:8px 10px; }.composer-actions .send-button { margin-left:auto; padding:8px 16px; }.history-error { color:#a54b2d; font-size:13px; }
-/* Keep complete proofs readable within the conversation, including narrow screens. */
-.message .rich-copy { line-height:1.9; }
-.message .rich-copy :deep(h2) { margin:1.8em 0 .8em; padding-bottom:.5em; border-bottom:1px solid #e4e9df; font-size:1.3em; line-height:1.45; color:#344b2c; }
-.message .rich-copy :deep(h3) { margin:1.5em 0 .65em; font-size:1.12em; line-height:1.5; color:#344b2c; }
-.message .rich-copy :deep(h4) { margin:1.2em 0 .5em; font-size:1em; line-height:1.5; }
+/* Present a solution as a proof a student can read from top to bottom. */
+.message .rich-copy { line-height:1.95; }
+.learning-map .rich-copy { max-width:720px; font-size:16px; }
+.message .rich-copy :deep(h2) { margin:2.4em 0 .85em; padding-bottom:.55em; border-bottom:1px solid #dce5d2; font-size:1.45em; line-height:1.4; color:#36581f; letter-spacing:.01em; }
+.message .rich-copy :deep(h3) { margin:2em 0 .85em; padding:0 0 .55em 12px; border-bottom:1px solid #e5ebde; border-left:3px solid #8aa96e; font-size:1.18em; line-height:1.5; color:#344b2c; }
+.message .rich-copy :deep(h4) { margin:1.5em 0 .65em; font-size:1em; line-height:1.6; color:#4d6840; }
 .message .rich-copy :deep(> :first-child) { margin-top:0; }
-.message .rich-copy :deep(p) { margin:0 0 1em; }
-.message .rich-copy :deep(ol),.message .rich-copy :deep(ul) { margin:.75em 0 1.2em; padding-left:1.65em; }
-.message .rich-copy :deep(li) { margin:.6em 0; padding-left:.25em; }
+.message .rich-copy :deep(p) { margin:0 0 1.15em; }
+.message .rich-copy :deep(ol),.message .rich-copy :deep(ul) { margin:.9em 0 1.35em; padding-left:1.75em; }
+.message .rich-copy :deep(li) { margin:.75em 0; padding-left:.3em; }
 .message .rich-copy :deep(li::marker) { color:#607d50; font-weight:600; }
-.message .rich-copy :deep(.katex-display) { margin:1.2em 0; padding:.3em 0; overflow-x:auto; overflow-y:hidden; }
-.message .rich-copy :deep(hr) { border:0; border-top:1px solid #e4e9df; margin:1.6em 0; }
+.message .rich-copy :deep(.katex-display) { margin:1.45em 0; padding:.65em 1em; overflow-x:auto; overflow-y:hidden; border-radius:8px; background:#f8faf4; }
+.message .rich-copy :deep(hr) { border:0; border-top:1px solid #dce5d2; margin:2em 0; }
 @media (max-width:640px) { .coach-page { padding:10px; }.coach-header { gap:8px; }.coach-header h1 { font-size:18px; }.coach-header > .quiet { padding:8px 0; font-size:12px; }.saved-note { display:none; }.phase-steps { justify-content:space-between; gap:4px; padding:8px; }.phase-steps > span { gap:4px; font-size:11px; }.phase-steps b { width:20px; height:20px; }.source-panel { padding:8px 12px; }.source-panel summary { font-size:13px; }.source-panel summary > span { font-size:11px; }.conversation { padding:18px 14px; }.composer { padding:8px 10px; }.composer-actions .quiet { padding:8px 6px; }.message { font-size:14px; }.practice-actions button { padding:10px 12px; } }
 </style>
