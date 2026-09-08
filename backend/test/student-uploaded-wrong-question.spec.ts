@@ -113,7 +113,7 @@ test('学习地图流在展示片段后才发送已保存的最终快照', async
 test('已确认的上传错题直接复用识别卡生成学习地图，不再调用 AI 教练', async () => {
   let aiCalls = 0
   const row: any = {
-    id: 7, userId: 8, correctAnswer: card.correctAnswer, userAnswer: card.userAnswer, errorReason: card.errorReason, difficulty: 2, uploadCoachCard: card,
+    id: 7, userId: 8, correctAnswer: card.correctAnswer, userAnswer: card.userAnswer, errorReason: card.errorReason, difficulty: 2, uploadCoachCard: { ...card, analysis: '' },
     coachingState: { version: 0, phase: 'guide', modelMessages: [{ role: 'user', content: JSON.stringify({ title: card.title }) }], messages: [] },
     user: { studentProfile: { grade: { name: '七年级' } } },
     question: { title: card.title, type: card.type, analysis: null, options: card.options, subject: { name: '数学' }, knowledgePoints: [] },
@@ -133,6 +133,7 @@ test('已确认的上传错题直接复用识别卡生成学习地图，不再�
   assert.deepEqual(events.map(event => event.type), ['answer_preview', 'first_content', 'delta', 'completed'])
   assert.match(events[2].content, /## 最终答案/)
   assert.match(events[2].content, /### 解题思路/)
+  assert.match(events[2].content, /观察二次项/)
   assert.equal(row.coachingState.modelMessages.at(-1).role, 'assistant')
 })
 

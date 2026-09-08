@@ -489,16 +489,15 @@ function uploadedQuestionContext(card: Pick<UploadedWrongQuestionCard, 'title' |
 function savedUploadedLearningMap(row: any): string | null {
   const card = row.uploadCoachCard as Partial<UploadedWrongQuestionCard> | null
   const answer = learningDisplayText(String(row.correctAnswer || card?.correctAnswer || '').trim())
-  // Some existing confirmed records retain the validated explanation only in
-  // the upload card. It is still the same recognition result, not new model work.
-  const analysis = learningDisplayText(String(row.question?.analysis || card?.analysis || '').trim())
-  if (!answer || !analysis) return null
+  if (!answer) return null
   const values = (items: unknown) => Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map(learningDisplayText) : []
   const knowledge = values(card?.knowledgePoints)
   const hints = values(card?.stepHints)
   const pitfalls = values(card?.pitfalls)
   const errorReason = learningDisplayText(String(row.errorReason || '').trim())
   const remediation = learningDisplayText(String(card?.remediation || '').trim())
+  const analysis = learningDisplayText(String(row.question?.analysis || card?.analysis || '').trim())
+    || (hints.length ? hints.map((hint, index) => `${index + 1}. ${hint}`).join('\n') : remediation || '根据题目条件逐步验证，再得到最终答案。')
   return ['## 最终答案', answer, '## 关键知识', knowledge.length ? knowledge.join('、') : '结合题目条件，先找出能够直接使用的已知关系。', '## 完整解题', '### 解题思路', analysis, '## 易错点', pitfalls.length ? pitfalls.map(item => `- ${item}`).join('\n') : (errorReason ? `- ${errorReason}` : '- 每一步都核对题目条件与等式两边是否对应。'), '## 怎样检查', hints.length ? hints.map(item => `- ${item}`).join('\n') : (remediation ? `- ${remediation}` : '- 把结论代回题目条件，逐项核对。')].join('\n\n')
 }
 function readModelMessages(state: CoachingState, row: any): CoachingModelMessage[] {
