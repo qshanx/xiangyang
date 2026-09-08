@@ -380,7 +380,7 @@ test('uploaded image recognition prefers the complete card over an earlier reaso
   assert.equal(card.correctAnswer, recognizedCard.correctAnswer)
 })
 
-test('uploaded image recognition selects Kimi directly and caps its recognition output at 4096 tokens', async () => {
+test('uploaded image recognition selects Kimi directly and caps its recognition output at 1200 tokens', async () => {
   const aliases: string[] = []
   const maxTokens: number[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
@@ -410,7 +410,7 @@ test('uploaded image recognition selects Kimi directly and caps its recognition 
 
   assert.equal(card.title, recognizedCard.title)
   assert.deepEqual(aliases, ['kimi-vision'])
-  assert.deepEqual(maxTokens, [4096])
+  assert.deepEqual(maxTokens, [1200])
 })
 
 test('uploaded image recognition sends a real first-content signal before the final validated card', async () => {

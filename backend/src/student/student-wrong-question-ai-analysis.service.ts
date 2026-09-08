@@ -21,7 +21,7 @@ import {
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
-const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
+const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 1200
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
   constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
