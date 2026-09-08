@@ -98,11 +98,13 @@ test('学习地图流在展示片段后才发送已保存的最终快照', async
   const response: any = { status: () => response, setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: () => {}, write: (value: string) => writes.push(value), end: () => {} }
   const completed = { wrongQuestionId: 7, learningMap: { content: '## 关键知识', recordedAt: '2026-09-08T00:00:00.000Z' }, messages: [], phase: 'guide', version: 1, question: {} }
   const controller = new StudentUploadedWrongQuestionController({
-    prepareLearningMapStream: async function* () { yield { type: 'first_content' }; yield { type: 'delta', content: '## 关键知识' }; yield { type: 'completed', result: completed } },
+    prepareLearningMapStream: async function* () { yield { type: 'answer_preview', content: 'A' }; yield { type: 'first_content' }; yield { type: 'delta', content: '## 关键知识' }; yield { type: 'completed', result: completed } },
   } as any)
   await controller.mapStream(7, { user: { id: 8 } }, response)
   const wire = writes.join('')
   assert.equal(headers.get('Content-Type'), 'text/event-stream')
+  assert.ok(wire.indexOf('event: answer_preview') < wire.indexOf('event: first_content'))
+  assert.match(wire, /\"content\":\"A\"/)
   assert.ok(wire.indexOf('event: first_content') < wire.indexOf('event: delta'))
   assert.ok(wire.indexOf('event: delta') < wire.indexOf('event: done'))
   assert.match(wire, /"wrongQuestionId":7/)

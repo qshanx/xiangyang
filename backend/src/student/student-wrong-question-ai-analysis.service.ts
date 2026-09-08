@@ -329,7 +329,7 @@ export class StudentWrongQuestionAiAnalysisService {
       }
       return
     }
-    yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, 0.3, 12_000)
   }
 
   async discussLearning(input: unknown): Promise<{ reply: string }> {
@@ -594,6 +594,7 @@ export class StudentWrongQuestionAiAnalysisService {
     messages: ChatCompletionMessage[],
     maxTokens: number,
     temperature: number,
+    firstContentTimeoutMs = 0,
   ): AsyncIterable<string> {
     const apiKey = decrypt(model.encryptedApiKey)
     if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
@@ -619,6 +620,26 @@ export class StudentWrongQuestionAiAnalysisService {
       const decoder = new TextDecoder()
       let buffered = ''
       let done = false
+      let receivedContent = false
+      const firstContentDeadline = firstContentTimeoutMs > 0 ? Date.now() + firstContentTimeoutMs : 0
+      const readNext = async () => {
+        const remaining = receivedContent || !firstContentDeadline ? 0 : firstContentDeadline - Date.now()
+        if (remaining <= 0 && firstContentDeadline) {
+          void reader.cancel()
+          throw new WrongQuestionAnalysisUnavailableError('AI 首段答案响应超时，请重试。', 'first_content_timeout')
+        }
+        if (!remaining) return reader.read()
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const next = await Promise.race([
+            reader.read(),
+            new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining) }),
+          ])
+          if (next) return next
+          void reader.cancel()
+          throw new WrongQuestionAnalysisUnavailableError('AI 首段答案响应超时，请重试。', 'first_content_timeout')
+        } finally { if (timer) clearTimeout(timer) }
+      }
       const consume = (line: string): string | null => {
         const chunk = adapter.parseStreamLine(line)
         if (!chunk) return null
@@ -626,21 +647,21 @@ export class StudentWrongQuestionAiAnalysisService {
         return chunk.content || null
       }
       while (!done) {
-        const next = await reader.read()
+        const next = await readNext()
         if (next.done) break
         buffered += decoder.decode(next.value, { stream: true })
         const lines = buffered.split(/\r?\n/)
         buffered = lines.pop() || ''
         for (const line of lines) {
           const content = consume(line)
-          if (content) yield content
+          if (content) { receivedContent = true; yield content }
           if (done) break
         }
       }
       const tail = buffered + decoder.decode()
       if (!done && tail) {
         const content = consume(tail)
-        if (content) yield content
+        if (content) { receivedContent = true; yield content }
       }
     } catch (error) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error

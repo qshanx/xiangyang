@@ -12,6 +12,7 @@ export type UploadedWrongQuestionUploadStreamEvent =
   | { type: 'first_content' }
   | { type: 'completed'; result: RecognizedUpload }
 export type UploadedWrongQuestionLearningMapStreamEvent =
+  | { type: 'answer_preview'; content: string }
   | { type: 'first_content' }
   | { type: 'delta'; content: string }
   | { type: 'completed'; result: Awaited<ReturnType<StudentUploadedWrongQuestionService['coaching']>> }
@@ -151,6 +152,8 @@ export class StudentUploadedWrongQuestionService {
       yield { type: 'completed', result: await this.coaching(userId, id) }
       return
     }
+    const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
+    if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     for await (const event of this.coach.learningMapStream(this.learningReference(row))) {
       if (event.type === 'first_content') {
         yield event

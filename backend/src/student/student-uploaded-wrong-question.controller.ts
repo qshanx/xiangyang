@@ -118,7 +118,8 @@ export class StudentUploadedWrongQuestionController {
     writeEvent(res, 'start', {})
     try {
       for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id)) {
-        if (event.type === 'first_content') writeEvent(res, 'first_content', {})
+        if (event.type === 'answer_preview') writeEvent(res, 'answer_preview', { content: event.content })
+        else if (event.type === 'first_content') writeEvent(res, 'first_content', {})
         else if (event.type === 'delta') writeEvent(res, 'delta', { content: event.content })
         else writeEvent(res, 'done', event.result)
       }
