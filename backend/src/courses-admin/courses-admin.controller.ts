@@ -1,4 +1,10 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Headers, BadRequestException } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Headers, BadRequestException, UseInterceptors, UploadedFile } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
+import { diskStorage } from 'multer'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync } from 'node:fs'
+import { readFile, unlink } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { CoursesAdminService } from './courses-admin.service'
 import { CourseContentBindingService } from './course-content-binding.service'
 import { Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService } from './grade8-math-course-bootstrap.service'
@@ -7,7 +13,24 @@ import { Grade3MathCourseBootstrapService } from './grade3-math-course-bootstrap
 import { CurriculumQuestionBankImportService } from './curriculum-question-bank-import.service'
 import { LessonFixedQuestionBankService } from './lesson-fixed-question-bank.service'
 import { Permission } from '../auth/decorators/permission.decorator'
+import { Public } from '../auth/decorators/public.decorator'
+import { assertGrade3MathUpperProductionPublish, GRADE3_MATH_UPPER_PRODUCTION_IMPORT } from '../knowledge-admin/grade3-math-upper-production-import'
 import { BootstrapGrade3MathCourseDto, BootstrapGrade8MathCourseDto, BootstrapVerifiedTextbookCourseDto, CreateCourseDto, ImportCurriculumQuestionBankDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
+
+const productionPublishUploadDir = join(__dirname, '../../uploads/grade3_production_publish')
+if (!existsSync(productionPublishUploadDir)) mkdirSync(productionPublishUploadDir, { recursive: true })
+
+const grade3ProductionQuestionManifestUpload = {
+  storage: diskStorage({
+    destination: productionPublishUploadDir,
+    filename: (_req, file, callback) => callback(null, `${Date.now()}-${Math.round(Math.random() * 1E9)}${extname(file.originalname)}`),
+  }),
+  fileFilter: (_req: any, file: Express.Multer.File, callback: (error: Error | null, accept: boolean) => void) => {
+    if (file.fieldname === 'manifest' && extname(file.originalname).toLowerCase() === '.json') callback(null, true)
+    else callback(new BadRequestException('生产发布仅接受章节题库 manifest JSON'), false)
+  },
+  limits: { fileSize: 4 * 1024 * 1024 },
+}
 
 @Controller('courses-admin')
 export class CoursesAdminController {
@@ -88,6 +111,35 @@ export class CoursesAdminController {
   @Post('grade3-math-upper-bootstrap') @Permission('course:edit', 'knowledge_base:view')
   bootstrapGrade3MathCourse(@Body() dto: BootstrapGrade3MathCourseDto, @Req() req: any) {
     return this.grade3Bootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
+  }
+
+  /** One token-bound completion step for the already imported Grade 3 textbook.
+   * It only publishes KB 58 and the immutable reviewed question manifest. */
+  @Post('production-imports/grade3-math-upper/publish')
+  @Public()
+  @UseInterceptors(FileInterceptor('manifest', grade3ProductionQuestionManifestUpload))
+  async publishGrade3MathUpperProduction(@UploadedFile() manifest: Express.Multer.File, @Req() req: any) {
+    if (!manifest) throw new BadRequestException('请提供章节题库 manifest JSON')
+    try {
+      const manifestBytes = await readFile(manifest.path)
+      assertGrade3MathUpperProductionPublish({
+        token: req.header('x-grade3-import-token'),
+        questionBankManifestSha256: createHash('sha256').update(manifestBytes).digest('hex'),
+      })
+      const questionManifest = JSON.parse(manifestBytes.toString('utf8'))
+      if (questionManifest?.sourceBundleRef !== GRADE3_MATH_UPPER_PRODUCTION_IMPORT.sourceBundleRef) {
+        throw new BadRequestException('章节题库不属于本次生产资料包')
+      }
+      const course = await this.grade3Bootstrap.runProduction(GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, '三年级上册数学·人教版')
+      if (course.status === 'building') {
+        return { status: 'building', knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, readyVersionCount: course.readyVersionCount }
+      }
+      const questionBank = await this.questionBankImport.import(course.courseId, (await this.grade3Bootstrap.productionReadiness(GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId)).createdById, questionManifest)
+      await this.grade3Bootstrap.activateProductionKnowledgeBase(GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, course.courseId)
+      return { status: 'published', knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId, course, questionBank }
+    } finally {
+      await unlink(manifest.path).catch(() => undefined)
+    }
   }
 
   @Post(':courseId/curriculum-question-bank-import') @Permission('course:edit')

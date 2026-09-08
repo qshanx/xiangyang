@@ -113,4 +113,43 @@ export class Grade3MathCourseBootstrapService {
     await this.prisma.course.update({ where: { id: prepared.courseId }, data: { status: 1 } })
     return { courseId: prepared.courseId, units: prepared.units, lessons: prepared.lessons, bindings: prepared.bindings.length, status: 'published' as const }
   }
+
+  async productionReadiness(knowledgeBaseId: number) {
+    const knowledgeBase = await this.prisma.knowledgeBase.findUnique({
+      where: { id: knowledgeBaseId },
+      select: { id: true, createdById: true },
+    })
+    if (!knowledgeBase) throw new NotFoundException('知识库不存在')
+    const versions = await this.prisma.knowledgeDocumentVersion.findMany({
+      where: { status: 'ready', document: { knowledgeBaseId } },
+      select: {
+        id: true,
+        document: { select: { currentReadyVersionId: true } },
+        outlines: { select: { sections: { select: { id: true } } } },
+      },
+    })
+    const current = versions.filter((item: any) => item.document.currentReadyVersionId === item.id)
+    return {
+      ready: current.length === 1 && current[0].outlines.length === 9 && current[0].outlines.every((outline: any) => outline.sections.length > 0),
+      createdById: knowledgeBase.createdById,
+      readyVersionCount: current.length,
+    }
+  }
+
+  async runProduction(knowledgeBaseId: number, courseName: string) {
+    const readiness = await this.productionReadiness(knowledgeBaseId)
+    if (!readiness.ready) return { status: 'building' as const, readyVersionCount: readiness.readyVersionCount }
+    return this.run(knowledgeBaseId, courseName, readiness.createdById)
+  }
+
+  async activateProductionKnowledgeBase(knowledgeBaseId: number, courseId: number) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, status: true, defaultKnowledgeBaseId: true },
+    })
+    if (!course || course.status !== 1 || course.defaultKnowledgeBaseId !== knowledgeBaseId) {
+      throw new ConflictException('教材课程未发布，不能启用知识库')
+    }
+    await this.prisma.knowledgeBase.update({ where: { id: knowledgeBaseId }, data: { isActive: 1, status: 1 } })
+  }
 }
