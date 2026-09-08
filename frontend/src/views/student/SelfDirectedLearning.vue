@@ -72,7 +72,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourseBrowsePage, decodeLearningEntry, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
+import { decodeLearningCourseBrowsePage, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const router = useRouter()
@@ -92,12 +92,9 @@ async function loadCourses() {
   controller?.abort(); controller = new AbortController(); const current = ++run; const epoch = captureSessionEpoch(); state.value = 'loading'; courses.value = []; courseBrowser.value = 'unavailable'
   nextCursor.value = null; loadingMore.value = false; moreFailed.value = false
   try {
-    const entry = decodeLearningEntry(await learnerCourseJourneyApi.entry(controller.signal))
-    const loadedCourses = entry.courseBrowser === 'enabled'
-      ? decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses({ limit: 3, ...(keyword.value ? { keyword: keyword.value } : {}) }, controller.signal))
-      : { items: [], nextCursor: null }
+    const loadedCourses = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses({ limit: 3, ...(keyword.value ? { keyword: keyword.value } : {}) }, controller.signal))
     if (current !== run || !isSessionEpochCurrent(epoch)) return
-    courseBrowser.value = entry.courseBrowser
+    courseBrowser.value = 'enabled'
     courses.value = loadedCourses.items
     nextCursor.value = loadedCourses.nextCursor
     state.value = 'loaded'

@@ -21,3 +21,9 @@ test('自主学习课程入口保持克制的 Meadow 课程层级与进度展示
   assert.match(source, /border-color: rgba\(44, 68, 32, \.12\) !important/)
   assert.match(source, /@media \(max-width: 760px\)/)
 })
+
+test('自主学习只依赖可浏览课程，不因继续学习摘要不可用而阻断课程列表', () => {
+  assert.doesNotMatch(source, /learnerCourseJourneyApi\.entry/)
+  assert.match(source, /learnerCourseJourneyApi\.courses\(\{ limit: 3/)
+  assert.match(source, /courseBrowser\.value = 'enabled'/)
+})
