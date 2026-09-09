@@ -120,6 +120,76 @@ export class RetrievalService {
     private readonly outlineService: OutlineService,
   ) {}
 
+  /** Caller supplies student-authorized IDs; every selected library receives a bounded share. */
+  async readConversationBackground(kbIds: number[]): Promise<string> {
+    const ids = [...new Set(kbIds)]
+    if (!ids.length) return ''
+    const perLibrary = Math.floor(24000 / ids.length)
+    const sections: string[] = []
+    for (const id of ids) {
+      try {
+        const kb = await this.prisma.knowledgeBase.findUnique({ where: { id }, select: { name: true } })
+        const documents = await this.prisma.knowledgeDocument.findMany({
+          where: { knowledgeBaseId: id, qualityStatus: { not: 3 } },
+          orderBy: { id: 'asc' }, take: 13,
+          select: { id: true, fileName: true, _count: { select: { chunks: true } } },
+        })
+        const visible = documents.slice(0, 12)
+        const perDocument = Math.max(0, Math.floor((perLibrary - 300) / Math.max(1, visible.length)))
+        const parts = [`知识库：${kb?.name || id}。以下是每轮背景，目录仅代表已解析结构，不等于教材全文。`]
+        if (documents.length > 12) parts.push('文档超过展示预算：以下仅列前12份，其余需本轮检索补充。')
+        if (!visible.length) parts.push('没有可读文档。不得声称已读；仍可正常交流，教材事实暂不可确认。')
+        for (const document of visible) {
+          const [outline, chunks] = await Promise.all([
+            this.prisma.documentOutline.findMany({
+              where: { documentId: document.id }, orderBy: { sortOrder: 'asc' }, take: 40,
+              select: { chapterLabel: true, chapterTitle: true },
+            }),
+            this.prisma.knowledgeChunk.findMany({
+              where: { documentId: document.id }, orderBy: { chunkIndex: 'asc' }, take: 8,
+              select: { content: true },
+            }),
+          ])
+          const content = chunks.map(chunk => chunk.content).join('\n')
+          const headings = outline.map(row => `${row.chapterLabel} ${row.chapterTitle}`).join('；')
+          const header = `文档：${document.fileName}\n已解析目录（最多40项）：${headings || '暂无'}\n`
+          const available = Math.max(0, perDocument - header.length - 60)
+          const complete = chunks.length > 0 && chunks.length === document._count.chunks && content.length <= available
+          parts.push((header + (complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n') + content.slice(0, available)).slice(0, perDocument))
+        }
+        sections.push(parts.join('\n').slice(0, perLibrary))
+      } catch {
+        sections.push(`知识库 ${id}：本轮背景读取失败。请说明资料暂不可用，不要假装读过；可继续一般交流。`)
+        this.logger.warn('[conversation-background] library read unavailable')
+      }
+    }
+    return sections.join('\n\n')
+  }
+
+  async readConversationContext(question: string, kbIds: number[], history: Array<{ role: string; content: string }>) {
+    let background = await this.readConversationBackground(kbIds)
+    let chunks: ChunkResult[] = []
+    try {
+      if (await this.embedder.areKnowledgeBasesReady(kbIds)) {
+        const documents = await this.prisma.knowledgeDocument.findMany({
+          where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
+        })
+        if (documents.length) {
+          const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
+          const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
+            ? `${previous}\n追问：${question}` : question
+          chunks = await this.retrieve(query, kbIds, 5, documents.map(document => document.id))
+        }
+      } else {
+        background += '\n本轮语义索引未就绪，只有上述背景可参考。'
+      }
+    } catch {
+      background += '\n本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。'
+      this.logger.warn('[conversation-background] related retrieval unavailable')
+    }
+    return { background, chunks }
+  }
+
   requiresSemanticIndex(question: string): boolean {
     const intents = detectIntent(question)
     return !intents.includes('toc')
