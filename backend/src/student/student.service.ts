@@ -476,7 +476,27 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode) {
+      const { background: conversationBackground, chunks } = await this.retrieval.readConversationContext(dto.content, selectedKbIds, historyMessages)
+      const options = { conversationBackground, historyMessages }
+      const llmStartTime = Date.now()
+      try {
+        const result = activeModelId
+          ? await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
+          : await this.llm.answer(llmQuestion, chunks, options)
+        answer = result.content
+        llmCalled = true
+        responseLength = answer.length
+      } catch (e: any) {
+        llmError = e.message || '未知错误'
+        this.logger.warn('[sendMessage] 选库对话模型调用失败')
+        answer = '当前老师暂时无法回答，请稍后再试。'
+      } finally {
+        llmLatencyMs = Date.now() - llmStartTime
+      }
+      candidateSources = await this.sourceCitations.resolve(chunks)
+      retrievedChunkCount = chunks.length
+    } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       answer = buildStudentGreetingReply()
       responseLength = answer.length
       this.logger.log('[sendMessage] 本地问候语回复')
@@ -2014,7 +2034,7 @@ if (content && content.length > 0) {
       userId,
       this.parseSessionKbIds(session.selectedKbIds),
     )
-    if (initialSelectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    if (initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode) && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       const greeting = buildStudentGreetingReply()
       yield { type: 'text_delta', text: greeting }
       this.logger.log('[sendMessageStream] 本地问候语回复')
@@ -2097,10 +2117,15 @@ if (content && content.length > 0) {
       }
     }
 
-    let chunks: ChunkResult[] = []
+    const streamHistoryMessages = await this.buildConversationHistory(sessionId)
+    const ordinaryConversation = selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode
+    const conversationContext = ordinaryConversation
+      ? await this.retrieval.readConversationContext(dto.content, selectedKbIds, streamHistoryMessages)
+      : undefined
+    let chunks: ChunkResult[] = conversationContext?.chunks || []
     let candidateSources: SourceCitation[] = []
     let indexNotReady = false
-    if (selectedKbIds.length > 0) {
+    if (selectedKbIds.length > 0 && !ordinaryConversation) {
       indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
       if (!indexNotReady) {
         // ─── 拦截 FAIL 文档 ───
@@ -2136,7 +2161,8 @@ if (content && content.length > 0) {
     }
 
     // ═══ Phase24-G.3: 读取对话历史上下文 ═══
-    const streamHistoryMessages = await this.buildConversationHistory(sessionId)
+    const conversationBackground = conversationContext?.background
+    if (conversationContext) candidateSources = await this.sourceCitations.resolve(chunks)
 
     const subjectInfo = session.subject || '数学'
     const options = selectedKbIds.length === 0
@@ -2145,12 +2171,13 @@ if (content && content.length > 0) {
           historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
         }
       : {
+          conversationBackground,
           historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
           instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
           instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
           subject: subjectInfo,
           studentName,
-          responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
+          responseMode: conversationBackground !== undefined ? undefined : dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
           ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
           ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
           promptProfile: 'ai_learning_coach' as const,
@@ -2160,10 +2187,10 @@ if (content && content.length > 0) {
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (selectedKbIds.length > 0 && indexNotReady) {
+    if (conversationBackground === undefined && selectedKbIds.length > 0 && indexNotReady) {
       fullAnswer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
       yield { type: 'text_delta', text: fullAnswer }
-    } else if (selectedKbIds.length > 0 && chunks.length === 0) {
+    } else if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
         fullAnswer = '当前选择的知识库中没有找到关于你指定的章节的内容，因此无法回答。'

@@ -18,6 +18,7 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
     { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach' },
   )
   const systemPrompt = adapter.requests[0].messages[0].content
+  assert.ok(typeof systemPrompt === 'string')
   assert.match(systemPrompt, /你是我的"AI 学习教练"，基于我指定的教材/)
   assert.match(systemPrompt, /所有题目参考我上传的习题/)
   assert.match(systemPrompt, /题目紧扣山东初中学生七年级考点/)
@@ -158,4 +159,48 @@ test('普通对话的直连模型请求不附加系统提示词', async () => {
     { role: 'assistant', content: '请继续提问。' },
     { role: 'user', content: '谓语动词是什么？' },
   ])
+})
+
+test('普通选库对话包含背景和历史，不强制教学', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ 'student-coach': '是的，我会结合刚才的内容，和你接着聊下去。' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  await service.answerWithGatewayModel('这么快', [], 'student-coach', 8192, {
+    conversationBackground: '测试教材背景：等式两边做相同运算。',
+    promptProfile: 'ai_learning_coach',
+    historyMessages: [{ role: 'user', content: '你好' }, { role: 'assistant', content: '你好，我们来聊聊。' }],
+  })
+  const messages = adapter.requests[0].messages
+  assert.ok(typeof messages[0].content === 'string')
+  assert.match(messages[0].content, /测试教材背景：等式/)
+  assert.match(messages[0].content, /知识库是背景，不是话题白名单/)
+  assert.doesNotMatch(messages[0].content, /每节前自动问|只能使用当前【参考资料】/)
+  assert.ok(messages.some(message => message.content === '你好，我们来聊聊。'))
+  assert.equal(messages.at(-1)?.content, '这么快')
+})
+
+
+for (const content of ['好', '不客气！', '1234567890']) {
+  test(`网关保留正常短回复：${content}`, async () => {
+    const adapter = new InMemoryChatCompletionAdapter({ coach: content })
+    const service = new LlmService({} as any, {} as any, adapter)
+    const response = await service.answerWithGatewayModel('谢谢', [], 'coach', 256, { conversationBackground: '测试背景' })
+    assert.equal(response.content, content)
+    assert.equal(adapter.requests.length, 1)
+  })
+}
+for (const content of ['  ', '（模型返回为空）']) {
+  test(`网关仍拒绝空回复：${JSON.stringify(content)}`, async () => {
+    const adapter = new InMemoryChatCompletionAdapter({ coach: content })
+    const service = new LlmService({} as any, {} as any, adapter)
+    await assert.rejects(service.answerWithGatewayModel('你好', [], 'coach', 256), /empty chat response/)
+  })
+}
+
+test('直连模型保留短回复，不误报空内容', async () => {
+  const service = new LlmService({ aiModel: { findUnique: async () => ({
+    id: 7, name: '测试模型', provider: 'ollama', modelCode: 'test', maxTokensLimit: 256,
+  }) } } as any, {} as any, {} as any)
+  ;(service as any).callAdapterChat = async () => '不客气'
+  const result = await service.answerWithModel('谢谢', [], 7, { conversationBackground: '测试背景' })
+  assert.equal(result.content, '不客气')
 })
