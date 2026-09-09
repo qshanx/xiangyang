@@ -27,3 +27,21 @@ test('识题等待状态说明正在处理题图，不误报为连接问题', ()
   assert.match(source, /正在整理题目、作答和知识点，生成核对卡/)
   assert.doesNotMatch(source, /正在连接 AI/)
 })
+
+test('核对卡展示全部选项，旧草稿缺选项时显示重新识别提示', async () => {
+  const { compile, createSSRApp } = await import('vue')
+  const { parse } = await import('vue/compiler-sfc')
+  const { renderToString } = await import('vue/server-renderer')
+  const { descriptor } = parse(source)
+  function findOptions(node) {
+    if (node.type === 1 && node.props.some(prop => prop.name === 'class' && prop.value?.content === 'recognized-options')) return node
+    for (const child of node.children || []) { const found = findOptions(child); if (found) return found }
+  }
+  const render = compile(findOptions(descriptor.template.ast).loc.source)
+  for (const count of [2, 4, 0]) {
+    const options = Array.from({ length: count }, (_, i) => ({ label: 'ABCD'[i], content: `选项内容${i}` }))
+    const output = await renderToString(createSSRApp({ render, data: () => ({ recognized: { type: 'single_choice', options }, renderRichMarkdown: value => value }) }))
+    for (const option of options) { assert.ok(output.includes(`${option.label}.`)); assert.ok(output.includes(option.content)) }
+    assert.equal(output.includes('未识别到选项'), count === 0)
+  }
+})
