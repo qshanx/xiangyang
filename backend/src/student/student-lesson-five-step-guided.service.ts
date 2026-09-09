@@ -8,6 +8,49 @@ import { CourseGenerationAiService } from '../courses-admin/course-generation-ai
 type GuidedRelation = { knowledgePointId: number; name: string; relations: [string, string]; teaching: string; example: string; questions: [string, string] }
 type GuidedProgress = { knowledgePointId: number; name: string; passed: boolean; nextRelationIndex: 0 | 1 }
 
+function parseStructuredObject(content: string): Record<string, unknown> | null {
+  const trimmed = content.trim()
+  const candidates = [trimmed]
+  for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) candidates.push(match[1].trim())
+  candidates.push(...balancedJsonObjects(trimmed))
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch {}
+  }
+  return null
+}
+
+function balancedJsonObjects(content: string): string[] {
+  const objects: string[] = []
+  for (let start = 0; start < content.length; start += 1) {
+    if (content[start] !== '{') continue
+    let depth = 0
+    let quoted = false
+    let escaped = false
+    for (let index = start; index < content.length; index += 1) {
+      const character = content[index]
+      if (quoted) {
+        if (escaped) escaped = false
+        else if (character === '\\') escaped = true
+        else if (character === '"') quoted = false
+        continue
+      }
+      if (character === '"') quoted = true
+      else if (character === '{') depth += 1
+      else if (character === '}') {
+        depth -= 1
+        if (depth === 0) {
+          objects.push(content.slice(start, index + 1))
+          break
+        }
+      }
+    }
+  }
+  return objects
+}
+
 /**
  * In-page guided learning for issue #530 step 2. The AI conversation and the
  * pass/fail evidence both live behind the server: relation snapshots and
@@ -220,8 +263,8 @@ export class StudentLessonFiveStepGuidedService {
       temperature: 0.2,
       timeoutMs: 60_000,
     })
-    let decoded: any
-    try { decoded = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim()) } catch { throw new LearningCoreError('dependency_unavailable', '引导学习关系生成失败，请稍后重试') }
+    const decoded = parseStructuredObject(completion.content)
+    if (!decoded) throw new LearningCoreError('dependency_unavailable', '引导学习关系生成失败，请稍后重试')
     const relations: GuidedRelation[] = []
     const list = decoded?.relations
     if (!Array.isArray(list)) throw new LearningCoreError('dependency_unavailable', '引导学习关系生成结果无效，请稍后重试')
@@ -261,13 +304,12 @@ export class StudentLessonFiveStepGuidedService {
       temperature: 0.2,
       timeoutMs: 60_000,
     })
-    let decoded: any
-    try { decoded = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim()) } catch { throw new LearningCoreError('dependency_unavailable', '引导学习判定暂时不可用，请稍后重试') }
+    const decoded = parseStructuredObject(completion.content)
     if (!decoded || typeof decoded.correct !== 'boolean'
       || typeof decoded.feedback !== 'string' || !decoded.feedback.trim()
-      || typeof decoded.nextPrompt !== 'string' || (!decoded.correct && !decoded.nextPrompt.trim())) {
+      || (!decoded.correct && (typeof decoded.nextPrompt !== 'string' || !decoded.nextPrompt.trim()))) {
       throw new LearningCoreError('dependency_unavailable', '引导学习判定结果无效，请稍后重试')
     }
-    return { correct: decoded.correct, feedback: decoded.feedback.trim().slice(0, 2_000), nextPrompt: decoded.correct ? (relationIndex === 0 ? relation.questions[1] : '') : decoded.nextPrompt.trim().slice(0, 1_000) }
+    return { correct: decoded.correct, feedback: decoded.feedback.trim().slice(0, 2_000), nextPrompt: decoded.correct ? (relationIndex === 0 ? relation.questions[1] : '') : String(decoded.nextPrompt).trim().slice(0, 1_000) }
   }
 }

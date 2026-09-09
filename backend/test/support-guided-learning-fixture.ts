@@ -5,6 +5,7 @@ export function guidedFixture() {
   const events: any[] = []
   const requests: any[] = []
   let failNext = false
+  let nextEvaluationContent: string | undefined
   const point = { id: 11, name: '认识二元一次方程组', description: '含有两个未知数，未知项的次数都是1；方程组的解同时满足两个方程。' }
   const prisma: any = {
     chapter: { findFirst: async () => ({ title: point.name, lessonContent: point.description, course: { defaultAiModelId: 7, grade: { name: '八年级' } } }) },
@@ -25,7 +26,9 @@ export function guidedFixture() {
     const history = JSON.parse(request.userPrompt.split('本知识点历史互动：')[1].split('\n')[0])
     const correct = message.includes('同时满足') || message.includes('4-2=2')
     const helpCount = history.filter((x: any) => x.message?.includes('不懂')).length
-    return { content: JSON.stringify({ correct, feedback: correct ? '你抓住了“同时成立”这个关键，检验时两个方程都要满足。' : message.includes('4-2=3') ? '思路对了，请检查第二个方程中 4−2 的计算。' : helpCount > 0 ? '把同一对数分别代入两个方程，检查每个等号是否成立。例子中 3 和 2 同时让两个等式成立。' : '可以先想想“方程组”要求两个等式有什么关系。', nextPrompt: correct ? '继续应用' : '结合这个提示，再试着回答当前问题。' }) }
+    const content = nextEvaluationContent ?? JSON.stringify({ correct, feedback: correct ? '你抓住了“同时成立”这个关键，检验时两个方程都要满足。' : message.includes('4-2=3') ? '思路对了，请检查第二个方程中 4−2 的计算。' : helpCount > 0 ? '把同一对数分别代入两个方程，检查每个等号是否成立。例子中 3 和 2 同时让两个等式成立。' : '可以先想想“方程组”要求两个等式有什么关系。', nextPrompt: correct ? '继续应用' : '结合这个提示，再试着回答当前问题。' })
+    nextEvaluationContent = undefined
+    return { content }
   } }
-  return { service: new StudentLessonFiveStepGuidedService(prisma, {} as any, generation), learning, events, requests, fail: () => { failNext = true } }
+  return { service: new StudentLessonFiveStepGuidedService(prisma, {} as any, generation), learning, events, requests, fail: () => { failNext = true }, replyWith: (content: string) => { nextEvaluationContent = content } }
 }
