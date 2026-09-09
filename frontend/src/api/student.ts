@@ -63,8 +63,8 @@ export function getStudentDashboard() {
 }
 
 // ─── Courses ───
-export function getStudentCourses() {
-  return request.get('/student/courses')
+export function getStudentCourses(signal?: AbortSignal) {
+  return request.get('/student/courses', { signal })
 }
 
 export function getStudentCourseDetail(id: number) {
