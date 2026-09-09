@@ -10,13 +10,12 @@ import { ChatCompletionError } from '../src/learning-core/ports/chat-completion.
 
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 
-test('图片识别只记录已选 Kimi 的一次尝试，且不记录题目、凭据或上游错误正文', async t => {
+test('图片识别只记录已选 GLM Flash 的一次尝试，且不记录题目、凭据或上游错误正文', async t => {
   const logs: any[] = []
   t.mock.method(Logger.prototype, 'log', value => logs.push(JSON.parse(String(value))))
   let calls = 0
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [
-    { id: 18, provider: 'openai', modelCode: 'test-model', encryptedApiKey: encrypt('private-test-credential'), apiEndpoint: 'https://transit.example/v1/chat/completions' },
-    { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', encryptedApiKey: encrypt('private-test-credential'), apiEndpoint: 'https://transit.example/v1/chat/completions' },
+    { id: 6, provider: 'zhipu', modelCode: 'glm-5.3-flash', encryptedApiKey: encrypt('private-test-credential'), apiEndpoint: 'https://transit.example/v1/chat/completions' },
   ] } } as any,
     { get: () => ({ buildChatRequest: () => ({ url: 'https://transit.example', method: 'POST', headers: { Authorization: 'private-test-credential' }, body: {} }), parseChatResponse: (data: any) => data.content }) } as any,
     {} as any, ChatGatewayRouting.disabled(), async () => {
@@ -108,9 +107,7 @@ test('互动辅导可使用已启用的 DeepSeek 文本模型，并安全降级�
   const service = new StudentWrongQuestionAiAnalysisService(
     {
       aiModel: {
-        findMany: async (query: any) => query.where?.provider
-          ? []
-          : [{ id: 9, provider: 'deepseek', modelCode: 'deepseek-chat', connectionStatus: 1 }],
+        findMany: async (query: any) => [{ id: 9, provider: 'deepseek', modelCode: 'deepseek-chat', connectionStatus: 1 }],
       },
     } as any,
     {} as any,
@@ -198,7 +195,7 @@ const recognizedCard = {
   })),
 }
 
-test('uploaded image recognition selects a tested GPT/Kimi model instead of the first unrelated active model', async () => {
+test('uploaded image recognition selects a tested GLM Flash model instead of the first unrelated active model', async () => {
   const queries: any[] = []
   const prisma = {
     knowledgePrompt: {
@@ -207,7 +204,7 @@ test('uploaded image recognition selects a tested GPT/Kimi model instead of the 
     aiModel: {
       findFirst: async (query: any) => {
         queries.push(query)
-        return query.where?.provider?.in
+        return query.where?.provider === 'zhipu'
           ? { provider: 'openai', modelCode: 'gpt-5.6-sol' }
           : { provider: 'deepseek', modelCode: 'deepseek-v4-pro' }
       },
@@ -223,7 +220,8 @@ test('uploaded image recognition selects a tested GPT/Kimi model instead of the 
   const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
 
   assert.equal(card.title, recognizedCard.title)
-  assert.deepEqual(queries[0].where.provider.in, ['openai', 'moonshot'])
+  assert.equal(queries[0].where.provider, 'zhipu')
+  assert.equal(queries[0].where.modelCode, 'glm-5.3-flash')
   assert.equal(queries[0].where.connectionStatus, 1)
 })
 
@@ -380,7 +378,7 @@ test('uploaded image recognition prefers the complete card over an earlier reaso
   assert.equal(card.correctAnswer, recognizedCard.correctAnswer)
 })
 
-test('uploaded image recognition selects Kimi directly and caps its recognition output at 1200 tokens', async () => {
+test('uploaded image recognition selects GLM Flash directly and caps its recognition output at 1200 tokens', async () => {
   const aliases: string[] = []
   const maxTokens: number[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
@@ -390,8 +388,7 @@ test('uploaded image recognition selects Kimi directly and caps its recognition 
       },
       aiModel: {
         findMany: async () => [
-          { provider: 'openai', modelCode: 'gpt-5.6-sol' },
-          { provider: 'moonshot', modelCode: 'kimi-k3' },
+          { provider: 'zhipu', modelCode: 'glm-5.3-flash' },
         ],
       },
     } as any,

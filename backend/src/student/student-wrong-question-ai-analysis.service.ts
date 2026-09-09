@@ -119,7 +119,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!wrongQuestion) throw new NotFoundException('错题记录不存在')
 
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } })
-    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
+    const model = (await this.uploadedCoachModels())[0]
     if (!model) return { analysis: 'AI 分析暂时不可用（无可用模型）' }
 
     const prompt = this.buildPrompt(user?.name || '同学', input)
@@ -524,11 +524,11 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1 })
+    return this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' })
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1, provider: { in: ['openai', 'moonshot'] } })
+    return this.uploadedCoachModels()
   }
 
   private async findUploadedCoachModels(where: Record<string, unknown>): Promise<any[]> {
@@ -547,7 +547,7 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async uploadedCoachRecognitionModel(): Promise<any | null> {
     const models = await this.uploadedCoachVisionModels()
-    return models.find(model => String(model.provider || '').toLowerCase() === 'moonshot') || models[0] || null
+    return models[0] || null
   }
 
   private buildPrompt(studentName: string, input: WrongQuestionAnalysisInput): string {
@@ -656,7 +656,7 @@ export class StudentWrongQuestionAiAnalysisService {
       const firstContentDeadline = firstContentTimeoutMs > 0 ? Date.now() + firstContentTimeoutMs : 0
       const readNext = async () => {
         const remaining = receivedContent || !firstContentDeadline ? 0 : firstContentDeadline - Date.now()
-        if (remaining <= 0 && firstContentDeadline) {
+        if (!receivedContent && remaining <= 0 && firstContentDeadline) {
           void reader.cancel()
           throw new WrongQuestionAnalysisUnavailableError('AI 首段答案响应超时，请重试。', 'first_content_timeout')
         }
