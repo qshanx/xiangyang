@@ -497,3 +497,15 @@ test('uploaded choice recognition preserves every option and rejects an empty op
     else await assert.rejects(result, /未识别到完整选项/)
   }
 })
+
+for (const completed of [false, true]) test(`追问兼容流必须正常结束，不能将EOF当作完成（completed=${completed}）`, async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ id: 1, provider: 'openai', modelCode: 'fixture', encryptedApiKey: encrypt('sk-synthetic-stream-test') }] } } as any,
+    { get: () => ({ supportsStreaming: () => true, buildStreamRequest: () => ({ url: 'https://fixture.invalid', method: 'POST', headers: {} }), parseStreamLine: (line: string) => line === 'data: [DONE]' ? { done: true } : line === 'data: partial' ? { content: '常数项是不含字母的项。' } : null }) } as any,
+    {} as any, { resolve: () => null } as any,
+    async () => new Response('data: partial\n\n' + (completed ? 'data: [DONE]\n\n' : '')),
+  )
+  const read = async () => { const chunks: string[] = []; for await (const chunk of service.discussLearningStream({ mode: 'guide', messages: [{role:'user',content:'常数项是什么'}] })) chunks.push(chunk); return chunks.join('') }
+  if (completed) assert.equal(await read(), '常数项是不含字母的项。')
+  else await assert.rejects(read(), /提前结束/)
+})

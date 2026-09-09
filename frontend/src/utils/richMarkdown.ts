@@ -27,3 +27,22 @@ export function renderRichInline(source: string): string {
   const math = extractMathExpressions(source)
   return restoreMathExpressions(inlineRenderer.renderInline(math.markdown), math.expressions)
 }
+
+/** Hide only an unfinished math expression while the model is still writing it. */
+export function renderStreamingMarkdown(source: string): string {
+  let code = '', closing = '', opening = -1
+  for (const match of source.matchAll(/```|`|\$\$|\$|\\\(|\\\)|\\\[|\\\]/g)) {
+    const token = match[0]
+    if (code) { if (token === code) code = ''; continue }
+    if (closing) {
+      if (token === closing) { closing = ''; opening = -1 }
+      continue
+    }
+    if (token === '```' || token === '`') { code = token; continue }
+    if (token === '$' || token === '$$' || token === '\\(' || token === '\\[') {
+      closing = token === '\\(' ? '\\)' : token === '\\[' ? '\\]' : token
+      opening = match.index!
+    }
+  }
+  return renderRichMarkdown(opening < 0 ? source : source.slice(0, opening))
+}

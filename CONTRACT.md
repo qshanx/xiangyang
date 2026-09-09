@@ -920,3 +920,9 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 新增只读 GET /ai-models/call-statistics，要求管理员活动身份与 ai_model:view 权限。days=1|7|30，operation/model可选，返回asOf/since/days、groups/recent/options；样本不足时firstContentMs=null，不用0替代。分页显示上限为200分组/50最近记录/500筛选选项，聚合保留全部范围内样本。
 新增独立 ai_call_metrics 表，TIMESTAMPTZ 时间、耗时检查约束及索引；不修改学生事实/原表，不补历史。数据库备份及发布审批仍须在部署前执行。
 识别超时/取消不返回可确认题卡；原前端字段、draftId及人工确认接口保持兼容。取消与完成并发时已提交的私有草稿仍按现有30分钟规则到期，不能保证撤销已完成事务。
+
+## 2026-09-09 错题追问流式增量接口（本地实现，未发布）
+
+- `POST /student/wrong-questions/:id/coaching/action/stream`：沿用学生身份权限，body 为 `{action:"chat", message, version, requestId}`，与 action 的字段限制、CAS 和幂等一致；其他 action 拒绝。
+- `text/event-stream`：`delta` 携带 `{content}`；`done` 携带已持久化的 coaching 快照；`error` 携带安全 message 与 status（冲突为409）。前端只把 done 当成完整成功。断流/取消/校验失败不写对话；保存成功但 done 未被浏览器接收时，相同 requestId 重试返回原快照。
+- 旧 action 和 map 接口兼容保留。地图与追问的兼容模型流缺少完成标记时报错；追问公式未闭合也不保存。原有模型调用统计复用，无 Schema/迁移变更；回滚应用即可退回旧接口，不删除已有记录。
