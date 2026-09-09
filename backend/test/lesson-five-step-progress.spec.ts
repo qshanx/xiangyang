@@ -140,7 +140,7 @@ test('乐观并发：revision 不匹配时拒绝并提示刷新', async () => {
   )
 })
 
-test('引导学习需先有关系快照且每个知识点连续答对两个关键关系', async () => {
+test('引导学习需有教学快照且每个知识点完成理解与应用', async () => {
   const { store, handler } = makeHandler()
   store.knowledgePointIds = [11, 12]
   store.conversation = { lessonId: 99, knowledgePointId: KP, chatSessionId: 77, chatTotalMessages: 6, updatedAt: new Date() }

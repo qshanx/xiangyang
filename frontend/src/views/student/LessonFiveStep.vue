@@ -29,22 +29,34 @@
 
   <section class="fs-panel" v-else-if="progress.currentStep === 2">
     <h3>第 2 步 · 引导学习</h3>
-    <p class="fs-hint">AI 每次只引导一个关键关系。每个知识点连续答对两次后才会通过。</p>
-    <button v-if="!guidedRelations.length" class="fs-primary" @click="loadGuidedRelations" :disabled="busy">开始 AI 引导</button>
-    <template v-else-if="currentGuidedRelation">
-      <div class="fs-guide-card">
-        <p class="fs-guide-meta">知识点：{{ currentGuidedRelation.name }} · 关键关系 {{ guidedRelationIndex + 1 }}/2</p>
-        <p class="fs-guide-question">请用自己的话说明这个知识点中的关键关系。</p>
-        <p v-if="guidedNextPrompt" class="fs-guide-followup">{{ guidedNextPrompt }}</p>
-        <textarea v-model="guidedAnswer" rows="4" maxlength="2000" placeholder="写下你的理解……" />
-        <p v-if="guidedFeedback" class="fs-feedback">{{ guidedFeedback }}</p>
-        <button class="fs-primary" @click="submitGuidedTurn" :disabled="busy || !guidedAnswer.trim()">提交回答</button>
-      </div>
-      <p class="fs-hint">已通过 {{ guidedProgress.filter(item => item.passed).length }}/{{ guidedRelations.length }} 个知识点。</p>
-    </template>
-    <template v-else>
-      <p class="fs-success">全部知识点已完成两次关键关系表达。</p>
-      <button class="fs-primary" @click="completeStep(2)" :disabled="busy || !guidedReadyToAdvance">进入题型归纳</button>
+    <p class="fs-hint">先听讲解、看例子，再动手试一试。不会可以随时提问，老师会根据你的回答继续教。</p>
+    <p v-if="busy" role="status" class="fs-hint">{{ guidedRelations.length ? '老师正在看你的回答，请稍等……' : '正在准备本课讲解和例子……' }}</p>
+    <button v-if="!guidedRelations.length && !busy" class="fs-primary" @click="guard(loadGuidedRelations)">准备本课学习内容</button>
+    <template v-if="guidedRelations.length">
+      <ol class="fs-learning-map" aria-label="本课学习路线"><li v-for="point in guidedRelations" :key="point.knowledgePointId">{{ point.name }} · {{ guidedProgress.find(item => item.knowledgePointId === point.knowledgePointId)?.passed ? '已学完' : point.knowledgePointId === currentGuidedRelation?.knowledgePointId ? '正在学' : '待学习' }}</li></ol>
+      <template v-if="currentGuidedRelation">
+        <div class="fs-guide-card">
+          <p class="fs-guide-meta">{{ currentGuidedRelation.name }} · {{ guidedRelationIndex === 0 ? '认识新知识' : '独立试一试' }}</p>
+          <h4>先学一学</h4><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.teaching)" />
+          <h4>看一个例子</h4><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.example)" />
+        </div>
+        <details v-if="guidedHistory.length" class="fs-history"><summary>查看学习对话（{{ guidedHistory.length }}）</summary><article v-for="(turn, index) in guidedHistory" :key="index"><p>我：{{ turn.message }}</p><div class="fs-rich" v-html="renderRichMarkdown(turn.feedback)" /></article></details>
+        <div class="fs-guide-card">
+          <h4>{{ guidedRelationIndex === 0 ? '想一想' : '现在你来试试' }}</h4>
+          <div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.questions[guidedRelationIndex])" />
+          <div v-if="guidedFeedback" class="fs-feedback fs-rich" role="status" v-html="renderRichMarkdown(guidedFeedback)" />
+          <div v-if="guidedNextPrompt" class="fs-rich" v-html="renderRichMarkdown(guidedNextPrompt)" />
+          <label class="fs-label" for="guided-answer">你的回答或疑问</label>
+          <textarea id="guided-answer" v-model="guidedAnswer" rows="3" maxlength="2000" placeholder="写下你的想法；不懂的地方也可以直接问老师" :disabled="busy" />
+          <div class="fs-actions"><button class="fs-primary" @click="submitGuidedTurn" :disabled="busy || !guidedAnswer.trim()">{{ busy ? '正在回应……' : '发送给老师' }}</button><button class="fs-secondary" @click="askForHelp" :disabled="busy">我还不懂，请提示</button></div>
+        </div>
+      </template>
+      <template v-else>
+        <p class="fs-success">本课知识点的理解与应用任务已完成。</p>
+        <details class="fs-history"><summary>回顾本课学习内容</summary><article v-for="point in guidedRelations" :key="point.knowledgePointId"><h4>{{ point.name }}</h4><div class="fs-rich" v-html="renderRichMarkdown(point.teaching)" /><div class="fs-rich" v-html="renderRichMarkdown(point.example)" /></article></details>
+        <div v-if="guidedFeedback" class="fs-rich" v-html="renderRichMarkdown(guidedFeedback)" />
+        <button class="fs-primary" @click="completeStep(2)" :disabled="busy || !guidedReadyToAdvance">进入题型归纳</button>
+      </template>
     </template>
   </section>
 
@@ -94,15 +106,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { lessonFiveStepApi, type GuidedLessonPoint, type GuidedLessonProgress, type LessonQuestionTypeSummary } from '@/api/lesson-five-step'
+import { lessonFiveStepApi, type GuidedLessonHistory, type GuidedLessonPoint, type GuidedLessonProgress, type LessonQuestionTypeSummary } from '@/api/lesson-five-step'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import type { LessonFiveStepProgress } from '@/modules/lesson-five-step'
 import type { LearningAssessment } from '@/modules/learning-assessment'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
 import QuizFlow from '@/views/student/components/LessonFiveStepQuizFlow.vue'
 
 const route = useRoute(); const router = useRouter(); const lessonRef = computed(() => String(route.params.lessonRef || ''))
 const progress = ref<LessonFiveStepProgress | null>(null); const assessment = ref<LearningAssessment | null>(null)
 const quizFinished = ref(false); const pendingWritten = ref(false); const hasIncorrect = ref(false)
+const guidedHistory = ref<GuidedLessonHistory[]>([])
 const guidedRelations = ref<GuidedLessonPoint[]>([]); const guidedProgress = ref<GuidedLessonProgress[]>([])
 const guidedPointIndex = ref(0); const guidedRelationIndex = ref<0 | 1>(0); const guidedAnswer = ref(''); const guidedFeedback = ref(''); const guidedNextPrompt = ref('')
 const typeSummary = ref<LessonQuestionTypeSummary | null>(null); const stuckPoints = ref(''); const errorPatterns = ref(''); const nextAction = ref('')
@@ -132,16 +146,21 @@ function startPreClass() { guard(async () => { if (!progress.value?.preClassKnow
 async function loadGuidedRelations() {
   if (!progress.value || progress.value.currentStep !== 2) return
   const result = await lessonFiveStepApi.guidedRelations(lessonRef.value)
-  guidedRelations.value = result.knowledgePoints; guidedProgress.value = result.progress; progress.value = { ...progress.value, revision: result.revision }
+  guidedHistory.value = result.history || []; guidedRelations.value = result.knowledgePoints; guidedProgress.value = result.progress; progress.value = { ...progress.value, revision: result.revision }
   const nextPointIndex = result.progress.findIndex(item => !item.passed)
   guidedPointIndex.value = nextPointIndex < 0 ? result.knowledgePoints.length : nextPointIndex
   guidedRelationIndex.value = nextPointIndex < 0 ? 0 : result.progress[nextPointIndex].nextRelationIndex
-  guidedAnswer.value = ''; guidedFeedback.value = ''; guidedNextPrompt.value = ''
+  const last = guidedHistory.value[guidedHistory.value.length - 1]
+  if (!guidedAnswer.value && last && !last.correct && !last.message.startsWith('我还不懂')) guidedAnswer.value = last.message
+  guidedFeedback.value = last?.feedback || ''; guidedNextPrompt.value = last && !last.correct ? last.nextPrompt : ''
 }
-function submitGuidedTurn() { guard(async () => {
+function askForHelp() { sendGuidedMessage('我还不懂，请结合刚才的讲解帮助我。', false) }
+function submitGuidedTurn() { sendGuidedMessage(guidedAnswer.value.trim(), true) }
+function sendGuidedMessage(message: string, clearDraft: boolean) { if (busy.value || !message) return; guard(async () => {
   if (!progress.value || !currentGuidedRelation.value) return
-  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message: guidedAnswer.value.trim(), expectedRevision: progress.value.revision })
-  progress.value = { ...progress.value, revision: result.revision }; guidedProgress.value = [...result.progress]; guidedFeedback.value = result.feedback; guidedNextPrompt.value = result.nextPrompt; guidedAnswer.value = ''
+  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, expectedRevision: progress.value.revision })
+  guidedHistory.value.push({ knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, feedback: result.feedback, nextPrompt: result.nextPrompt, correct: result.correct })
+  progress.value = { ...progress.value, revision: result.revision }; guidedProgress.value = [...result.progress]; guidedFeedback.value = result.feedback; guidedNextPrompt.value = result.correct ? '' : result.nextPrompt; if (clearDraft && result.correct) guidedAnswer.value = ''
   const nextPointIndex = result.progress.findIndex(item => !item.passed)
   guidedPointIndex.value = nextPointIndex < 0 ? guidedRelations.value.length : nextPointIndex
   guidedRelationIndex.value = nextPointIndex < 0 ? 0 : result.progress[nextPointIndex].nextRelationIndex
@@ -162,4 +181,7 @@ onMounted(refresh)
 .fs-progress { list-style: none; display: flex; gap: 8px; padding: 0; margin: 0 0 20px; flex-wrap: wrap; }.fs-step-chip { flex: 1; min-width: 120px; border: 1px solid #dce5d8; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; background: #fbfdfa; }.fs-step-chip.completed { border-color: #4f7942; background: #eef6ec; }.fs-step-chip.not_applicable { border-style: dashed; }.fs-step-chip.current { box-shadow: 0 0 0 2px #b7d4ae; }.fs-step-no, .fs-step-state { font-size: 12px; color: #6b7f64; }.fs-step-name { font-weight: 600; font-size: 14px; }
 .fs-panel { background: #fff; border: 1px solid #e3ebe0; border-radius: 14px; padding: 20px; margin-bottom: 16px; }.fs-panel h3 { margin: 0 0 8px; font-size: 17px; }.fs-hint { color: #5b6b55; font-size: 14px; }.fs-warning, .fs-error { color: #a33; font-size: 14px; }.fs-success { color: #2f6d3b; font-size: 14px; }.fs-primary, .fs-secondary { border-radius: 999px; border: 1px solid #4f7942; padding: 8px 20px; font-size: 14px; cursor: pointer; }.fs-primary { background: #4f7942; color: #fff; }.fs-secondary { background: #fff; color: #4f7942; }.fs-primary:disabled, .fs-secondary:disabled { opacity: .5; cursor: default; }.fs-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .fs-label { display: block; margin: 12px 0 6px; font-size: 14px; font-weight: 600; } textarea { width: 100%; border: 1px solid #d7e1d3; border-radius: 8px; padding: 8px 10px; font-size: 14px; box-sizing: border-box; }.fs-link { color: #4f7942; }.fs-guide-card, .fs-summary-item { border: 1px solid #dce5d8; border-radius: 10px; padding: 16px; margin: 12px 0; background: #fbfdfa; }.fs-guide-meta { color: #4f7942; font-size: 13px; margin: 0 0 8px; }.fs-guide-question { font-weight: 600; }.fs-guide-followup, .fs-feedback { color: #5b6b55; font-size: 14px; }.fs-summary-item h4 { margin: 0 0 8px; }.fs-summary-item p { font-size: 14px; white-space: pre-wrap; }
+.fs-learning-map { padding-left: 20px; color: #52694b; font-size: 14px; line-height: 1.9; }
+.fs-guide-card h4 { margin: 8px 0; }.fs-rich { line-height: 1.8; overflow-wrap: anywhere; }.fs-rich :deep(.katex-display) { overflow-x: auto; overflow-y: hidden; }.fs-history { margin: 16px 0; }.fs-history article { border-bottom: 1px solid #e3ebe0; padding: 8px 0; }.fs-feedback { border-left: 3px solid #82a775; padding-left: 12px; }
+@media (max-width: 600px) { .fs-header { align-items: flex-start; flex-direction: column; gap: 8px; }.fs-panel { padding: 16px; }.fs-step-chip { min-width: 72px; }.fs-actions button { min-height: 44px; }.fs-title { flex-wrap: wrap; } }
 </style>

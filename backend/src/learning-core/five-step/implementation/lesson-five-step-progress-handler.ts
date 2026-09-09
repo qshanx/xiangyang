@@ -58,16 +58,12 @@ export function decodeRelationAttempts(events: StoredFiveStepEvent[]): RelationA
   return attempts
 }
 
-/**
- * A knowledge point passes guided learning when its ordered attempt sequence
- * contains relation 0 answered correct immediately followed by relation 1
- * answered correct — a wrong attempt in between resets the pair.
- */
+/** Retain demonstrated understanding while the student works on application. */
 export function knowledgePointPassed(attempts: RelationAttempt[], knowledgePointId: number): boolean {
-  const sequence = attempts.filter(attempt => attempt.knowledgePointId === knowledgePointId)
-  for (let index = 0; index + 1 < sequence.length; index += 1) {
-    if (sequence[index].relationIndex === 0 && sequence[index].correct
-      && sequence[index + 1].relationIndex === 1 && sequence[index + 1].correct) return true
+  let understood = false
+  for (const attempt of attempts.filter(item => item.knowledgePointId === knowledgePointId)) {
+    if (attempt.relationIndex === 0 && attempt.correct) understood = true
+    if (understood && attempt.relationIndex === 1 && attempt.correct) return true
   }
   return false
 }
@@ -288,7 +284,7 @@ export class LessonFiveStepProgressHandler {
     if (!knowledgePointIds.length) return
     const pending = knowledgePointIds.filter(id => !knowledgePointPassed(attempts, id))
     if (pending.length) {
-      throw new LearningCoreError('invalid_state', '引导学习尚未通过全部知识点（每个知识点需连续正确表达两个关键关系）', { pendingKnowledgePointIds: pending })
+      throw new LearningCoreError('invalid_state', '引导学习尚未通过全部知识点（请完成各知识点的理解与应用任务）', { pendingKnowledgePointIds: pending })
     }
   }
 
