@@ -69,11 +69,15 @@ export class StudentLessonFiveStepGuidedService {
   async relations(input: { learnerId: number; lessonId: number }) {
     const context = await this.requireActiveStep(input, 2)
     const snapshot = [...context.events].reverse().find(event => event.transition === 'relations_snapshot')
-    if (snapshot) {
-      const relations = (snapshot.summary as { relations?: GuidedRelation[] })?.relations
-      if (Array.isArray(relations) && relations.length && relations.every(item => item.teaching && item.example && item.questions?.length === 2)) return this.publicRelations(relations, context.learning.revision, input)
-    }
-    const generated = await this.deriveRelations(context.lesson.title, context.knowledgePoints, context.lesson.lessonContent, context.lesson.course.defaultAiModelId, context.lesson.course.grade.name)
+    const existing = (snapshot?.summary as { relations?: GuidedRelation[] } | undefined)?.relations
+    const relations = Array.isArray(existing) && existing.every(item => this.validRelation(item)) ? existing : []
+    const progress = await this.relationProgress(input)
+    const next = progress.find(item => !item.passed)
+    if (!next || relations.some(item => item.knowledgePointId === next.knowledgePointId)) return this.publicRelations(relations, context.learning.revision, input)
+    const point = context.knowledgePoints.find(item => item.id === next.knowledgePointId)
+    if (!point) throw new LearningCoreError('invalid_state', '当前知识点不存在，无法开始引导学习')
+    const generated = await this.deriveRelations(context.lesson.title, [point], context.lesson.lessonContent, context.lesson.course.defaultAiModelId, context.lesson.course.grade.name)
+    const updated = [...relations, ...generated]
     const revision = context.learning.revision + 1
     await this.prisma.$transaction(async tx => {
       const claimed = await tx.lessonFiveStepLearning.updateMany({ where: { id: context.learning.id, revision: context.learning.revision, currentStep: 2, state: 'active' }, data: { revision, lastTransitionAt: new Date() } })
@@ -83,11 +87,11 @@ export class StudentLessonFiveStepGuidedService {
         revision,
         step: 2,
         transition: 'relations_snapshot',
-        summary: { relations: generated } as never,
+        summary: { relations: updated } as never,
         occurredAt: new Date(),
       } })
     })
-    return this.publicRelations(generated, revision, input)
+    return this.publicRelations(updated, revision, input)
   }
 
   async turn(input: { learnerId: number; lessonId: number; knowledgePointId: number; relationIndex: number; message: string; expectedRevision: number }) {
@@ -220,6 +224,15 @@ export class StudentLessonFiveStepGuidedService {
     })
   }
 
+  private validRelation(item: GuidedRelation) {
+    return Number.isSafeInteger(item?.knowledgePointId) && item.knowledgePointId > 0
+      && typeof item.name === 'string' && !!item.name.trim()
+      && typeof item.teaching === 'string' && !!item.teaching.trim()
+      && typeof item.example === 'string' && !!item.example.trim()
+      && Array.isArray(item.questions) && item.questions.length === 2 && item.questions.every(question => typeof question === 'string' && !!question.trim())
+      && Array.isArray(item.relations) && item.relations.length === 2 && item.relations.every(statement => typeof statement === 'string' && !!statement.trim())
+  }
+
   /** The answer-key relations remain server-side; the browser receives only its current learning targets. */
   private async publicRelations(relations: GuidedRelation[], revision: number, input: { learnerId: number; lessonId: number }) {
     const context = await this.requireActiveStep(input, 2)
@@ -254,12 +267,12 @@ export class StudentLessonFiveStepGuidedService {
       preferredModelId,
       userPrompt: [
         `课时：${lessonTitle}；年级：${gradeName}`,
-        `课时内容：${lessonContent ? JSON.stringify(lessonContent).slice(0, 16000) : "无补充内容，仅依据知识点说明；内容不足不得编造教材出处"}`,
+        `课时内容：${lessonContent ? JSON.stringify(lessonContent).slice(0, 6000) : "无补充内容，仅依据知识点说明；内容不足不得编造教材出处"}`,
         `知识点：${JSON.stringify(knowledgePoints.map(point => ({ id: point.id, name: point.name, description: point.description })))}`,
         '输出格式：{"relations":[{"knowledgePointId":1,"teaching":"AI 教练的第一条讲解，80—180字，讲清概念、条件与意义，不公布练习答案","example":"一个完整直观例子和解释","questions":["基于已教内容的概念理解任务","不同于例子的独立应用题，合并基础计算步骤"],"relations":["理解任务的判定依据","应用题答案与判定依据"]}]}',
         '要求：每个知识点先讲解并举例，再提供理解与应用两个不同任务。一个任务只对应一个关键思维节点，不得机械追问微小计算。应用题答案只放 relations，不放 teaching、example 或 questions。覆盖所有给定知识点，只输出 JSON。',
       ].join('\n'),
-      maxTokens: 4096,
+      maxTokens: 1200,
       temperature: 0.2,
       timeoutMs: 60_000,
     })

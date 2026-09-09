@@ -16,6 +16,19 @@ test('先返回教学与具体问题，不暴露标准答案；刷新恢复求�
   assert.equal(resumed.progress[0].passed, false)
   assert.equal(f.requests[0].preferredModelId, 7)
 })
+
+test('只在进入当前知识点时生成教练首轮，下一知识点按需生成', async () => {
+  const f = guidedFixture({ multiplePoints: true })
+  const first = await f.service.relations(input)
+  assert.equal(first.knowledgePoints.length, 1)
+  assert.equal(f.requests[0].maxTokens, 1200)
+  await f.service.turn({ ...input, knowledgePointId: 11, relationIndex: 0, message: '必须同时满足两个方程', expectedRevision: first.revision })
+  await f.service.turn({ ...input, knowledgePointId: 11, relationIndex: 1, message: '4+2=6 且 4-2=2，所以是解', expectedRevision: f.learning.revision })
+  const second = await f.service.relations(input)
+  assert.equal(second.knowledgePoints.length, 2)
+  assert.equal(f.requests.filter(request => request.userPrompt.includes('输出格式：{"relations"')).length, 2)
+})
+
 test('概念理解后应用失误不重置，修正后通过；旧revision拒绝', async () => {
   const f = guidedFixture(); await f.service.relations(input)
   const send = (message: string, relationIndex: number) => f.service.turn({ ...input, knowledgePointId: 11, relationIndex, message, expectedRevision: f.learning.revision })

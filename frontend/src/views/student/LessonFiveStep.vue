@@ -36,7 +36,7 @@
     </div>
     <button v-if="!guidedRelations.length && !busy" class="fs-primary" @click="guard(loadGuidedRelations)">开始和 AI 教练学习</button>
     <template v-if="guidedRelations.length">
-      <ol class="fs-learning-map" aria-label="本课学习路线"><li v-for="point in guidedRelations" :key="point.knowledgePointId">{{ point.name }} · {{ guidedProgress.find(item => item.knowledgePointId === point.knowledgePointId)?.passed ? '已学完' : point.knowledgePointId === currentGuidedRelation?.knowledgePointId ? '正在和教练学习' : '待学习' }}</li></ol>
+      <ol class="fs-learning-map" aria-label="本课学习路线"><li v-for="point in guidedProgress" :key="point.knowledgePointId">{{ point.name }} · {{ point.passed ? '已学完' : point.knowledgePointId === currentGuidedRelation?.knowledgePointId ? '正在和教练学习' : '待学习' }}</li></ol>
       <template v-if="currentGuidedRelation">
         <section class="fs-coach-thread" aria-label="与 AI 学习教练的对话">
           <article class="fs-message fs-message-coach">
@@ -175,6 +175,7 @@ function sendGuidedMessage(message: string, clearDraft: boolean) { if (busy.valu
   const nextPointIndex = result.progress.findIndex(item => !item.passed)
   guidedPointIndex.value = nextPointIndex < 0 ? guidedRelations.value.length : nextPointIndex
   guidedRelationIndex.value = nextPointIndex < 0 ? 0 : result.progress[nextPointIndex].nextRelationIndex
+  if (nextPointIndex >= guidedRelations.value.length && nextPointIndex >= 0) await loadGuidedRelations()
   if (result.correct && guidedRelationIndex.value === 0) guidedNextPrompt.value = ''
 }) }
 async function loadTypeSummary() { if (progress.value?.currentStep === 3) typeSummary.value = await lessonFiveStepApi.questionTypeSummary(lessonRef.value) }
