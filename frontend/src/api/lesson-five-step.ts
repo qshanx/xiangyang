@@ -5,7 +5,12 @@ import { decodeLearningAssessment, type LearningAssessment } from '@/modules/lea
 export type GuidedLessonPoint = Readonly<{
   knowledgePointId: number
   name: string
+  teaching: string
+  example: string
+  questions: [string, string]
 }>
+
+export type GuidedLessonHistory = { knowledgePointId: number; relationIndex: number; message: string; feedback: string; nextPrompt: string; correct: boolean }
 
 export type GuidedLessonProgress = Readonly<{ knowledgePointId: number; name: string; passed: boolean; nextRelationIndex: 0 | 1 }>
 
@@ -56,8 +61,8 @@ export const lessonFiveStepApi = {
       { expectedRevision },
     )))
   },
-  async guidedRelations(lessonRef: string): Promise<{ knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[] }> {
-    return await unwrap(request.get(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/guided/relations`)) as { knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[] }
+  async guidedRelations(lessonRef: string): Promise<{ knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[]; history: GuidedLessonHistory[] }> {
+    return await unwrap(request.get(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/guided/relations`)) as { knowledgePoints: GuidedLessonPoint[]; revision: number; progress: GuidedLessonProgress[]; history: GuidedLessonHistory[] }
   },
   async guidedTurn(lessonRef: string, input: { knowledgePointId: number; relationIndex: number; message: string; expectedRevision: number }): Promise<GuidedLessonTurn> {
     return await unwrap(request.post(`/student/learning-lessons/${encodeURIComponent(lessonRefValue(lessonRef))}/five-step/guided/turn`, input)) as GuidedLessonTurn
