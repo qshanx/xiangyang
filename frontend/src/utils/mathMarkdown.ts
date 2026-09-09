@@ -60,6 +60,10 @@ export function extractMathExpressions(markdown: string): { markdown: string; ex
       .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (_original, numerator: string, denominator: string) =>
         markerFor(`\\frac{${numerator}}{${denominator}}`, false),
       )
+    // Legacy question cards sometimes contain a plain-text power instead of LaTeX.
+    // Keep this narrow: numeric powers of a number, variable or simple polynomial.
+    result = result.replace(/(?<![\w/])(?:\([A-Za-z0-9 +\-.*]+\)|[A-Za-z]|\d+(?:\.\d+)?)\^(?:\{[-+]?\d+\}|[-+]?\d+)(?![\w/])/g,
+      source => markerFor(source.replace(/\^(?!\{)([-+]?\d+)$/, '^{$1}'), false))
     result = replaceSymbols(result)
     return result
   })

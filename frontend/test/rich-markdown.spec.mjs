@@ -38,3 +38,24 @@ test('AI 教练题卡用安全的行内 KaTeX 渲染题干和选项', () => {
   assert.doesNotMatch(text, /\$|\^|\\left/)
   assert.doesNotMatch(html, /<p>/)
 })
+
+test('历史错题中的裸幂统一渲染，代码示例保持原样', () => {
+  const html = renderRichMarkdown('9=3^2，选择 (x-3)^2，不是 (x+3)^2。`x^2`');
+  assert.equal((html.match(/class="katex"/g) || []).length, 3);
+  assert.match(html, /<code>x\^2<\/code>/);
+});
+
+test('流式半个公式暂不显示源码，定界符闭合后才排版', async () => {
+  const { renderStreamingMarkdown } = await import('../src/utils/richMarkdown.ts')
+  for (const incomplete of ['已知 $x^', '已知 $$x^2=', String.raw`已知 \(x^2`, String.raw`已知 \[x^2`]) {
+    assert.equal(visibleText(renderStreamingMarkdown(incomplete)).trim(), '已知')
+  }
+  assert.match(renderStreamingMarkdown('已知 $x^2$'), /class="katex"/)
+  assert.match(renderStreamingMarkdown('代码 `x^2`'), /<code>x\^2<\/code>/)
+})
+
+test('多位和负指数完整进入上标，不改变数学含义', () => {
+  const html = renderRichMarkdown('x^12 与 10^-3')
+  assert.match(html, /<annotation encoding="application\/x-tex">x\^\{12\}<\/annotation>/)
+  assert.match(html, /<annotation encoding="application\/x-tex">10\^\{-3\}<\/annotation>/)
+})

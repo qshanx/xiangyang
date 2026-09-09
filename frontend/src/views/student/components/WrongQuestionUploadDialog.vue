@@ -31,7 +31,7 @@
       </template>
       <template v-else>
         <div class="recognition-layout"><aside class="original-image"><h3>错题原图</h3><img v-if="previewUrl" :src="previewUrl" alt="用于核对的错题原图" /><button type="button" class="text-button" :disabled="loading" @click="recognized = null; draftId = ''; error = ''">重新识别</button></aside><div class="recognition-card">
-        <h3>核对题目</h3><p v-if="elapsedSeconds !== null" class="hint">本次请求耗时 {{ elapsedSeconds }} 秒</p><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
+        <h3>核对题目</h3><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
         <div class="field-heading"><strong>题目</strong><button type="button" class="text-button" :disabled="loading" :aria-expanded="editingTitle" @click="editingTitle = !editingTitle">{{ editingTitle ? '完成修改' : '修改题目' }}</button></div>
         <label v-if="editingTitle">题目内容<textarea v-model="recognized.title" rows="3" :disabled="loading" /></label>
         <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />

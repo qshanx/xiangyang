@@ -57,3 +57,20 @@ test('原题高效引导不污染费曼阶段，地图仍一次完整呈现',asy
  assert.match(map.calls[0].messages[0].content,/不要只列“回忆公式、比较符号、展开验证”这类提纲/)
  assert.equal(JSON.parse(map.calls[0].messages[1].content).grade,'七年级')
 })
+
+test('追问逐段返回正文，完整回复不要求JSON包装', async () => {
+ const calls:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
+ {async *stream(input:any){calls.push(input);yield {content:'常数项是'};yield {content:'不含字母的项，本题是 $9$。'}}} as any,{resolve:()=> 'fixture'} as any)
+ const chunks:string[]=[]
+ for await(const chunk of (service as any).discussLearningStream({mode:'guide',messages:[{role:'user',content:'常数项是什么'}]})) chunks.push(chunk)
+ assert.deepEqual(chunks,['常数项是','不含字母的项，本题是 $9$。'])
+ assert.match(calls[0].messages[0].content,/Markdown/)
+ assert.match(calls[0].messages[1].content,/常数项是什么/)
+})
+
+test('已结束但公式未闭合的追问仍不算完整回复', async () => {
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
+ {async *stream(){yield {content:'本题 $9=3^2'}}} as any,{resolve:()=> 'fixture'} as any)
+ await assert.rejects(async()=>{for await(const _chunk of service.discussLearningStream({mode:'guide',messages:[{role:'user',content:'为什么'}]})){}},/回复不完整/)
+})

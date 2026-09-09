@@ -144,6 +144,33 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }
 
+  @Post('wrong-questions/:id/coaching/action/stream')
+  async actionStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: any, @Res() res: Response) {
+    if (body?.action !== 'chat') throw new BadRequestException('流式入口只接收追问')
+    res.status(200)
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Accel-Buffering', 'no')
+    res.flushHeaders?.()
+    res.write(sseProxyFlushPadding)
+    const cancellation = new AbortController()
+    const cancel = () => cancellation.abort()
+    res.on('close', cancel)
+    try {
+      const result = await this.uploads.learningAction(req.user.id, id, body, {
+        signal: cancellation.signal,
+        onDelta: content => writeEvent(res, 'delta', { content }),
+      })
+      if (!cancellation.signal.aborted) writeEvent(res, 'done', result)
+    } catch (error) {
+      if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeLearningMapMessage(error), status: error instanceof HttpException ? error.getStatus() : 503 })
+    } finally {
+      res.off('close', cancel)
+      cancellation.abort()
+      res.end()
+    }
+  }
+
   @Post('wrong-questions/:id/coaching/single-practice')
   @Header('Cache-Control', 'private, no-store')
   singlePractice(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareSinglePractice(req.user.id, id) }
