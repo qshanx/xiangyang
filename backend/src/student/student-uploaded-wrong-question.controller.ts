@@ -51,6 +51,10 @@ export class StudentUploadedWrongQuestionController {
           writeEvent(res, 'first_content', {})
           continue
         }
+        if (event.type === 'preview') {
+          writeEvent(res, 'preview', event.preview)
+          continue
+        }
         completed = true
         writeEvent(res, 'done', event.result)
       }

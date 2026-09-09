@@ -414,6 +414,7 @@ test('uploaded image recognition selects Kimi directly and caps its recognition 
 })
 
 test('uploaded image recognition sends a real first-content signal before the final validated card', async () => {
+  const encoded = JSON.stringify(recognizedCard)
   const service = new StudentWrongQuestionAiAnalysisService(
     {
       aiModel: {
@@ -427,20 +428,23 @@ test('uploaded image recognition sends a real first-content signal before the fi
       get: () => ({
         supportsStreaming: () => true,
         buildStreamRequest: () => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: {} }),
-        parseStreamLine: (line: string) => line === 'data: first' ? { content: JSON.stringify(recognizedCard), done: false }
+        parseStreamLine: (line: string) => line === 'data: first' ? { content: encoded.slice(0, 14), done: false }
+          : line === 'data: rest' ? { content: encoded.slice(14), done: false }
           : line === 'data: [DONE]' ? { done: true } : null,
       }),
     } as any,
     { stream: async function* () { throw new Error('Gateway should not be called without an alias') } } as any,
     ChatGatewayRouting.disabled(),
-    async () => new Response(streamFrom(['data: first\n\n', 'data: [DONE]\n\n']), { status: 200 }),
+    async () => new Response(streamFrom(['data: first\n\n', 'data: rest\n\n', 'data: [DONE]\n\n']), { status: 200 }),
   )
 
   const events = [] as any[]
   for await (const event of service.recognizeUploadedQuestionImageStream({ mimeType: 'image/png', data: Buffer.from('fixture') })) events.push(event)
 
-  assert.deepEqual(events.map(event => event.type), ['first_content', 'completed'])
-  assert.deepEqual(events[1].recognized, { ...recognizedCard, variants: [] })
+  assert.deepEqual(events.map(event => event.type), ['first_content', 'preview', 'preview', 'completed'])
+  assert.ok(events[1].preview.title.length > 0)
+  assert.ok(events[1].preview.title.length < recognizedCard.title.length)
+  assert.deepEqual(events.at(-1).recognized, { ...recognizedCard, variants: [] })
   assert.equal('content' in events[0], false)
 })
 

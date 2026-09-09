@@ -1,5 +1,7 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+2026-09-09 本地实现（未部署）：`POST /student/wrong-question-uploads/stream` 在 `first_content` 与 `done` 之间可重复发送 `preview`，payload 为 `{title?, userAnswer?, subject?, diagramDescription?}`，值仅为目前已识别的字符串快照。客户端不得以它确认入库；只接收合法完整卡片及 `draftId` 的 `done` 才能进入核对确认。现有非流式接口不变，旧客户端忽略新增事件；新客户端也兼容只发送 first_content/done 的旧后端。无 Schema 迁移，回滚前后端不影响已确认记录。
+
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## Issue #530：学生课时五步学习
