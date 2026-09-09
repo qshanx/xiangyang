@@ -73,7 +73,7 @@ test('开始选择课程必须进入课程—课时—知识点学习旅程', ()
   const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   assert.match(router, /path: 'learning-courses', name: 'StudentLearningCourses', component: \(\) => import\('@\/views\/student\/LearningCourses\.vue'\)/)
   const courseDetail = readFileSync(new URL('../src/views/student/LearningCourseDetail.vue', import.meta.url), 'utf8')
-  assert.match(courseDetail, /name: 'StudentAiTeacher', query: \{ lessonRef, subject: course\.value\.subject \}/)
+  assert.match(courseDetail, /name: 'StudentLessonFiveStep', params: \{ lessonRef \}/)
 })
 
 test('开始学习后先呈现苏格拉底式问题，而不是要求口令触发', () => {
