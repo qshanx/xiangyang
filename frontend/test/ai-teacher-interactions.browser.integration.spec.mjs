@@ -49,6 +49,13 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
 
     await openCoach(page)
 
+    await page.waitForSelector('.conversation-help .prompts button')
+    await page.click('.conversation-help .prompts button')
+    assert.ok(await page.$eval('.chat-input', el => el.value.length > 0))
+    assert.equal(await page.$$eval('.conversation-help .prompts button', buttons => buttons.every(button => button.disabled)), true)
+    await page.$eval('.chat-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.waitForFunction(() => !document.querySelector('.conversation-help .prompts button')?.disabled)
+
     const readableDialogue = await page.$eval('.message-row.assistant', row => {
       const bubble = row.querySelector('.msg-bubble')
       const text = row.querySelector('.msg-text')

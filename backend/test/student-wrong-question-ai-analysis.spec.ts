@@ -483,3 +483,17 @@ function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   return new ReadableStream({ start(controller) { for (const part of parts) controller.enqueue(encoder.encode(part)); controller.close() } })
 }
+
+test('uploaded choice recognition preserves every option and rejects an empty option list', async () => {
+  for (const options of [recognizedCard.options, [...recognizedCard.options, { label: 'C', content: '第三项' }, { label: 'D', content: '第四项' }], []]) {
+    const service = new StudentWrongQuestionAiAnalysisService(
+      { aiModel: { findFirst: async () => ({ provider: 'openai', modelCode: 'vision' }) } } as any,
+      {} as any,
+      { complete: async () => ({ content: JSON.stringify({ ...recognizedCard, options }) }) } as any,
+      { resolve: () => 'vision-model' } as any,
+    )
+    const result = service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+    if (options.length) assert.deepEqual((await result).options, options)
+    else await assert.rejects(result, /未识别到完整选项/)
+  }
+})
