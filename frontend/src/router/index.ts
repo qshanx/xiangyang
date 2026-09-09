@@ -186,7 +186,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'models', name: 'TeacherModels', component: () => import('@/views/admin/AiModelManage.vue'), meta: { title: 'AI 模型管理', workspace: 'management' } },
       { path: 'prompts', name: 'TeacherPrompts', component: () => import('@/views/teacher/Prompts.vue'), meta: { title: '指令库管理', workspace: 'management' } },
       // 数据中心
-      { path: 'tokens', name: 'TeacherTokens', component: () => import('@/views/admin/Tokens.vue'), meta: { title: 'Token 统计', workspace: 'management' } },
+      { path: 'tokens', name: 'TeacherTokens', component: () => import('@/views/admin/Tokens.vue'), meta: { title: 'AI 调用统计', workspace: 'management' } },
       { path: 'login-logs', name: 'TeacherLoginLogs', component: () => import('@/views/admin/LoginLogs.vue'), meta: { title: '登录日志', workspace: 'management' } },
       { path: 'audit-logs', name: 'TeacherAuditLogs', component: () => import('@/views/admin/AuditLogs.vue'), meta: { title: '审计日志', workspace: 'management' } },
       // 个人

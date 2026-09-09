@@ -40,3 +40,23 @@ test('first-content deadline stops applying after first content and still reject
  const silent: any = new StudentWrongQuestionAiAnalysisService({} as any,{get:()=>adapter} as any,{} as any,ChatGatewayRouting.disabled(),async()=>new Response(new ReadableStream({})))
  await assert.rejects(async()=>{for await(const chunk of silent.streamWithCompatibilityAdapter(model,[],1200,.3,10)){}},/首段答案响应超时/)
 })
+
+test('current map, discussion, variant and assessment paths each record one model attempt', async () => {
+ const records: any[][]=[]
+ const prisma: any={ $executeRaw:async(_sql:any,...values:any[])=>records.push(values), aiModel:{findMany:async()=>[rows[1]]} }
+ const service: any=new StudentWrongQuestionAiAnalysisService(prisma,{} as any,{} as any,ChatGatewayRouting.disabled())
+ let answer: any
+ service.completeGuidance=async()=>JSON.stringify(answer)
+ answer={knowledge:'通分',solution:'先通分再相加',pitfalls:'不能直接相加分母',check:'核对结果'}
+ await service.learningMap({title:'private-question'})
+ answer={reply:'先说说你的想法'};await service.discussLearning({mode:'guide',messages:[{role:'user',content:'private-question'}]})
+ await service.discussLearning({mode:'explain',messages:[{role:'user',content:'private-question'}]})
+ answer={title:'1+1',type:'fill_blank',difficulty:1,correctAnswer:'2',analysis:'相加',options:[],requiresDiagram:false,diagram:null}
+ await service.generateSingleVariant({})
+ answer={verdict:'correct',feedback:'表达等价'};await service.assessVariant({type:'fill_blank',correctAnswer:'1/2'},'0.5')
+ assert.deepEqual(records.map(r=>r[0]),['learning_map','guidance','teachback','variants','assessment'])
+ assert.ok(records.every(r=>r[5]==='success'))
+ assert.doesNotMatch(JSON.stringify(records),/private-question|表达等价/)
+ answer={};await assert.rejects(()=>service.learningMap({}))
+ assert.equal(records.at(-1)![5],'failed')
+})

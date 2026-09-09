@@ -70,24 +70,38 @@ export async function proxyFetch(
 
   if (!proxyUrl) {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeout)
+    const abort = () => controller.abort()
+    const timer = setTimeout(abort, timeout)
+    const externalSignal = options?.signal
+    if (externalSignal?.aborted) abort()
+    else externalSignal?.addEventListener('abort', abort, { once: true })
+    const cleanup = () => { clearTimeout(timer); externalSignal?.removeEventListener('abort', abort) }
     const { proxyUrl: _proxyUrl, bypassProxy: _bypassProxy, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
+    let ownsStream = false
     try {
       const response = await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
+      if (options?.streamResponse && response.body) {
+        const reader = response.body.getReader()
+        const body = new ReadableStream<Uint8Array>({
+          async pull(sink) {
+            try {
+              const next = await reader.read()
+              if (next.done) { cleanup(); reader.releaseLock(); sink.close() }
+              else sink.enqueue(next.value)
+            } catch (error) { cleanup(); sink.error(error) }
+          },
+          async cancel() {
+            cleanup(); controller.abort()
+            await reader.cancel().catch(() => {})
+          },
+        })
+        ownsStream = true
+        return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+      }
       if (options?.streamResponse) return response
-
-      // Keep the timeout active until the non-streaming body is fully read.  Some
-      // providers send headers promptly and then stall while producing JSON; clearing
-      // the timer after headers leaves callers waiting forever on response.json().
       const body = await response.arrayBuffer()
-      return new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      })
-    } finally {
-      clearTimeout(timer)
-    }
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+    } finally { if (!ownsStream) cleanup() }
   }
 
   // 有代理：使用 https.request + HttpsProxyAgent

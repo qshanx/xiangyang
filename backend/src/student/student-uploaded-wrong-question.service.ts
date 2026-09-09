@@ -44,9 +44,10 @@ export class StudentUploadedWrongQuestionService {
   }
 
   /** Buffers model output in the coach and writes the private draft only after it validates. */
-  async *recognizeStream(userId: number, image: UploadedImage): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
+  async *recognizeStream(userId: number, image: UploadedImage, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
     const uploaded = sourceImageData(image.mimetype, await readFile(image.path))
-    for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded)) {
+    for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded, signal)) {
+      if (signal?.aborted) return
       if (event.type === 'first_content' || event.type === 'preview') {
         yield event
         continue

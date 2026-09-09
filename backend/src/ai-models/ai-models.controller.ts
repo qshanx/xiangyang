@@ -1,11 +1,12 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { AiCallStatisticsService, assertStatisticsAccess } from './ai-call-statistics.service'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query, Header } from '@nestjs/common'
 import { AiModelsService } from './ai-models.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { CreateAiModelDto, UpdateAiModelDto, SortAiModelsDto } from './dto/create-ai-model.dto'
 
 @Controller('ai-models')
 export class AiModelsController {
-  constructor(private readonly service: AiModelsService) {}
+  constructor(private readonly service: AiModelsService, private readonly statistics: AiCallStatisticsService) {}
 
   @Get() @Permission('ai_model:view')
   findAll(@Query('page') page?: number, @Query('pageSize') pageSize?: number, @Query('keyword') keyword?: string, @Query('status') status?: string) {
@@ -35,6 +36,12 @@ export class AiModelsController {
   @Get('provider-endpoints') @Permission('ai_model:view')
   getProviderEndpoints() {
     return this.service.getProviderEndpoints()
+  }
+
+  @Get('call-statistics') @Permission('ai_model:view') @Header('Cache-Control', 'private, no-store')
+  callStatistics(@Req() req: any, @Query() query: { days?: string; operation?: string; model?: string }) {
+    assertStatisticsAccess(req.user)
+    return this.statistics.read(query)
   }
 
   @Get(':id') @Permission('ai_model:view')

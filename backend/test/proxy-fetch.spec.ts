@@ -91,3 +91,18 @@ test('proxyFetch keeps the timeout active while reading a non-streaming body', a
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   }
 })
+
+test('stream timeout survives headers and external cancellation reaches upstream', async () => {
+ const server=createServer((_req,res)=>{res.writeHead(200);res.write('first')})
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ try {
+  const a=server.address();assert.ok(a&&typeof a!=='string')
+  for(const external of [false,true]) {
+   const controller=new AbortController()
+   const response=await proxyFetch(`http://127.0.0.1:${a.port}`,{streamResponse:true,timeout:external?5000:80,signal:controller.signal})
+   const reader=response.body!.getReader();await reader.read();if(external)controller.abort()
+   const result=await Promise.race([reader.read().then(()=> 'finished',e=>e.name),new Promise(resolve=>setTimeout(()=>resolve('still_waiting'),200))])
+   await reader.cancel().catch(()=>{});assert.equal(result,'AbortError')
+  }
+ } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
+})

@@ -256,7 +256,7 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
     async (url: string, options?: any) => {
       requestedUrl = url
       assert.equal(options?.bypassProxy, true)
-      assert.equal(options?.timeout, 90000)
+      assert.equal(options?.timeout, 45000)
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(recognizedCard) } }] }), { status: 200 })
     },
   )

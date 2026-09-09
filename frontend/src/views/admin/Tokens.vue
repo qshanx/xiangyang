@@ -1,23 +1,78 @@
 <template>
-  <div class="teacher-page">
-  <PageHeader title="Token统计" description="查看Token用量、成本分析与预警配置" />
-
-    <div class="empty-state">
-      <div class="empty-icon">📊</div>
-      <h3>功能建设中</h3>
-      <p>Token用量统计、成本分析与预警配置正在完善，后续将开放使用</p>
+  <div class="teacher-page ai-statistics">
+    <PageHeader title="AI 调用统计" description="查看真实模型调用耗时，定位识图、问答和重试的等待时间" />
+    <div class="filters">
+      <label>时间范围<select v-model="days" @change="load"><option :value="1">最近 24 小时</option><option :value="7">最近 7 天</option><option :value="30">最近 30 天</option></select></label>
+      <label>用途<select v-model="operation" @change="load"><option value="">全部用途</option><option v-for="item in operations" :key="item" :value="item">{{ operationLabel(item) }}</option></select></label>
+      <label>模型<select v-model="model" @change="load"><option value="">全部模型</option><option v-for="item in models" :key="item" :value="item">{{ item }}</option></select></label>
+      <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
+    <p class="explanation">当前记录错题模块调用；每次模型选择尝试单独计数，包含失败与重试；旧版辅导的格式修复包含在同次尝试内。耗时不含上传、检索及浏览器渲染；首次正文只统计实际收到正文的流式调用。历史未记录的数据不补算。</p>
+    <div v-if="error" role="alert" class="error">{{ error }} <button @click="load">重试</button></div>
+    <p v-else-if="loading" role="status">正在读取统计…</p>
+    <template v-else-if="data">
+      <p v-if="!data.groups.length" class="empty" role="status">此筛选范围内暂无调用记录。启用统计后，新调用会自动记录。</p>
+      <template v-else>
+        <h2>调用概览</h2>
+        <p class="explanation">最多展示 200 个分组。P95 表示 95% 的调用在此时间内结束；平均与 P95 包含失败和中断。</p>
+        <div class="table-scroll" tabindex="0" aria-label="调用概览，可左右滚动">
+          <table><thead><tr><th>用途 / 模型</th><th>通道</th><th>调用数</th><th>成功率</th><th>平均耗时</th><th>P95 耗时</th><th>平均首次正文</th><th>失败 / 中断</th></tr></thead>
+            <tbody><tr v-for="(row, index) in data.groups" :key="index"><td>{{ operationLabel(row.operation) }}<small>{{ row.modelCode }}</small></td><td>{{ routeLabel(row.route) }}<small>{{ row.streaming ? '流式' : '非流式' }}</small></td><td>{{ row.count }}</td><td>{{ (row.succeeded / row.count * 100).toFixed(1) }}%</td><td>{{ duration(row.averageMs) }}</td><td>{{ duration(row.p95Ms) }}</td><td>{{ duration(row.firstContentMs) }}<small>{{ row.firstContentSamples }} 个样本</small></td><td>{{ row.failed }} / {{ row.cancelled }}</td></tr></tbody>
+          </table>
+        </div>
+        <h2>最近 50 次调用</h2>
+        <div class="table-scroll" tabindex="0" aria-label="最近调用，可左右滚动">
+          <table><thead><tr><th>记录时间</th><th>用途 / 模型</th><th>状态</th><th>完整耗时</th><th>首次正文</th></tr></thead><tbody><tr v-for="row in data.recent" :key="row.id"><td>{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</td><td>{{ operationLabel(row.operation) }}<small>{{ row.modelCode }}</small></td><td>{{ outcomeLabel(row.outcome) }}</td><td>{{ duration(row.elapsedMs) }}</td><td>{{ duration(row.firstContentMs) }}</td></tr></tbody></table>
+        </div>
+      </template>
+      <p class="explanation">统计截至 {{ new Date(data.asOf).toLocaleString('zh-CN') }} · — 表示未记录或不适用。</p>
+    </template>
   </div>
 </template>
-
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
+import request from '@/api/request'
+interface Group { operation: string; modelCode: string; route: string; streaming: boolean; count: number; succeeded: number; failed: number; cancelled: number; averageMs: number; p95Ms: number; firstContentMs: number | null; firstContentSamples: number }
+interface Recent { id: number; operation: string; modelCode: string; outcome: string; elapsedMs: number; firstContentMs: number | null; createdAt: string }
+interface Statistics { asOf: string; groups: Group[]; recent: Recent[]; options: Array<{ operation: string; modelCode: string }> }
+const days = ref(7), operation = ref(''), model = ref(''), loading = ref(false), error = ref('')
+const data = ref<Statistics | null>(null), options = ref<Statistics['options']>([])
+const operations = computed(() => [...new Set(options.value.map(item => item.operation))])
+const models = computed(() => [...new Set(options.value.map(item => item.modelCode))])
+const duration = (value: number | null) => value == null ? '—' : `${(value / 1000).toFixed(2)} 秒`
+const operationLabel = (value: string) => ({ analysis: '错题分析', llm_chat: '模型问答', recognition: '图片识别', learning_map: '学习地图', guidance: '错题引导', variants: '变式生成', teachback: '费曼复述', assessment: '变式评价' }[value] || value)
+const routeLabel = (value: string) => ({ provider_default: '默认服务商地址', configured_endpoint: '配置地址', gateway: 'AI 网关' }[value] || value)
+const outcomeLabel = (value: string) => ({ success: '成功', failed: '失败', cancelled: '中断' }[value] || value)
+let requestVersion = 0
+async function load() {
+  const version = ++requestVersion
+  loading.value = true; error.value = ''; data.value = null
+  try {
+    const result: any = await request.get('/ai-models/call-statistics', { params: { days: days.value, operation: operation.value || undefined, model: model.value || undefined } })
+    if (version !== requestVersion) return
+    data.value = result.data ?? result
+    options.value = data.value!.options
+  } catch (cause: any) {
+    if (version !== requestVersion) return
+    error.value = cause?.response?.status === 403 ? '仅有权限的管理员可以查看调用统计。' : '暂时无法读取调用统计，请稍后重试。'
+  } finally { if (version === requestVersion) loading.value = false }
+}
+onMounted(load)
 </script>
-
 <style scoped>
-.page-container {  }
-.empty-state { text-align: center; padding: 80px 20px; }
-.empty-icon { font-size: 48px; margin-bottom: 16px; }
-.empty-state h3 { font-size: 18px; font-weight: 600; color: var(--color-text-primary); margin: 0 0 8px; }
-.empty-state p { font-size: 14px; color: var(--color-text-secondary); margin: 0; }
+.ai-statistics { min-width: 0; }
+.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
+.filters label { display: grid; gap: 8px; font-size: 14px; max-width: 100%; }
+.filters select { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: 10px; background: var(--color-bg-primary, white); color: inherit; max-width: 100%; min-width: 140px; }
+.explanation { color: var(--color-text-secondary, #64748b); font-size: 13px; line-height: 1.8; }
+h2 { font-size: 18px; margin: 28px 0 12px; }
+.table-scroll { width: 100%; overflow-x: auto; border: 1px solid var(--color-border, #e2e8f0); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 14px; text-align: left; border-bottom: 1px solid var(--color-border, #e2e8f0); white-space: nowrap; }
+th { background: var(--color-bg-secondary, #f8fafc); }
+small { display: block; color: var(--color-text-secondary, #64748b); margin-top: 6px; }
+.empty { padding: 48px 16px; text-align: center; line-height: 1.8; }
+.error { padding: 18px; color: #b42318; background: #fff1f0; border-radius: 8px; }
+@media (max-width: 600px) { .filters label { width: 100%; } .filters select { width: 100%; } }
 </style>
