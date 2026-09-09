@@ -36,6 +36,14 @@ test('模型失败不写入通过事实或消耗revision，可以重试', async 
   assert.equal(f.events.filter(x => x.transition === 'relation_attempt').length, 0)
 })
 
+test('判定回复带说明和 JSON 代码块时仍能接受正确作答', async () => {
+  const f = guidedFixture(); const opened = await f.service.relations(input)
+  f.replyWith('老师判断如下：\n```json\n{"correct":true,"feedback":"你判断得很准确。"}\n```')
+  const result = await f.service.turn({ ...input, knowledgePointId: 11, relationIndex: 0, message: '必须同时满足两个方程', expectedRevision: opened.revision })
+  assert.equal(result.correct, true)
+  assert.equal(result.nextPrompt, '请检验 $x=4$、$y=2$ 是否是方程组 $x+y=6$、$x-y=2$ 的解，直接写出你的检验过程。')
+})
+
 test('旧关系快照升级为先教后问，保留已经完成的概念证据', async () => {
   const f = guidedFixture()
   f.events.push({ step: 2, transition: 'relations_snapshot', summary: { relations: [{ knowledgePointId: 11, name: '认识二元一次方程组', relations: ['旧关系一', '旧关系二'] }] } })
