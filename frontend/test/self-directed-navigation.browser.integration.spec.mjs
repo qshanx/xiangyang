@@ -34,6 +34,7 @@ test('自主学习搜索与游标续页：更多、失败重试、空态及授�
     })
     await page.goto(`${baseUrl}/student/learn`, { waitUntil: 'networkidle0' })
     assert.equal(await page.$$eval('.course-card', es => es.length), 3)
+    assert.equal(requests.some(r => r.path === '/api/student/learning-entry'), false)
     assert.match(await page.$eval('.course-count', e => e.textContent), /还有更多/)
     nextStatus = 503
     await page.click('.course-more button')

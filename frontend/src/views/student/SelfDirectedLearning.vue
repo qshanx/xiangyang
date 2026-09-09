@@ -71,13 +71,17 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
+import { getStudentCourses } from '@/api/student'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourseBrowsePage, decodeLearningEntry, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
+import { decodeLearningCourseBrowsePage, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
+
+type DisplayCourse = Pick<LearningCourseBrowseItem,
+  'courseRef' | 'safeTitle' | 'safeSubjectName' | 'safeGradeName' | 'completedLessons' | 'totalLessons' | 'progressPercent'>
 
 const router = useRouter()
 const state = ref<'loading' | 'loaded' | 'failed'>('loading')
-const courses = ref<readonly LearningCourseBrowseItem[]>([])
+const courses = ref<readonly DisplayCourse[]>([])
 const courseBrowser = ref<'enabled' | 'unavailable'>('unavailable')
 const searchInput = ref('')
 const keyword = ref('')
@@ -92,16 +96,21 @@ async function loadCourses() {
   controller?.abort(); controller = new AbortController(); const current = ++run; const epoch = captureSessionEpoch(); state.value = 'loading'; courses.value = []; courseBrowser.value = 'unavailable'
   nextCursor.value = null; loadingMore.value = false; moreFailed.value = false
   try {
-    const entry = decodeLearningEntry(await learnerCourseJourneyApi.entry(controller.signal))
-    const loadedCourses = entry.courseBrowser === 'enabled'
-      ? decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses({ limit: 3, ...(keyword.value ? { keyword: keyword.value } : {}) }, controller.signal))
-      : { items: [], nextCursor: null }
+    const loadedCourses = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses({ limit: 3, ...(keyword.value ? { keyword: keyword.value } : {}) }, controller.signal))
     if (current !== run || !isSessionEpochCurrent(epoch)) return
-    courseBrowser.value = entry.courseBrowser
+    courseBrowser.value = 'enabled'
     courses.value = loadedCourses.items
     nextCursor.value = loadedCourses.nextCursor
     state.value = 'loaded'
-  } catch { if (current === run && isSessionEpochCurrent(epoch)) state.value = 'failed' }
+  } catch {
+    try {
+      const fallbackCourses = decodeLegacyCourses(await getStudentCourses(controller.signal), keyword.value)
+      if (current !== run || !isSessionEpochCurrent(epoch)) return
+      courseBrowser.value = 'enabled'
+      courses.value = fallbackCourses
+      state.value = 'loaded'
+    } catch { if (current === run && isSessionEpochCurrent(epoch)) state.value = 'failed' }
+  }
 }
 
 function openCourse(courseRef: string) { void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef } }) }
@@ -128,6 +137,35 @@ async function loadMore() {
 
 onMounted(loadCourses)
 onUnmounted(() => { ++run; controller?.abort(); courses.value = []; courseBrowser.value = 'unavailable'; unsubscribe() })
+
+function decodeLegacyCourses(value: unknown, search: string): readonly DisplayCourse[] {
+  const payload = isRecord(value) && Array.isArray(value.data) ? value.data : value
+  if (!Array.isArray(payload)) throw new Error('student_courses_invalid')
+  const normalizedSearch = search.normalize('NFKC').toLocaleLowerCase('zh-CN')
+  return Object.freeze(payload.map((course) => {
+    if (!isRecord(course) || !positiveInteger(course.id) || !text(course.name) || !text(course.subject)
+      || typeof course.grade !== 'string' || !nonnegativeInteger(course.totalLessons) || !nonnegativeInteger(course.completedLessons)
+      || course.completedLessons > course.totalLessons || !percentage(course.progress)) {
+      throw new Error('student_course_invalid')
+    }
+    return Object.freeze({
+      courseRef: `course:${course.id}`,
+      safeTitle: course.name,
+      safeSubjectName: course.subject,
+      safeGradeName: course.grade || null,
+      completedLessons: course.completedLessons,
+      totalLessons: course.totalLessons,
+      progressPercent: course.progress,
+    })
+  }).filter(course => !normalizedSearch || course.safeTitle.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(normalizedSearch)
+    || course.safeSubjectName.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(normalizedSearch)))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
+function text(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
+function positiveInteger(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function nonnegativeInteger(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
+function percentage(value: unknown): value is number { return nonnegativeInteger(value) && value <= 100 }
 </script>
 
 <style scoped>

@@ -49,22 +49,25 @@ test('streamed upload persists a private draft only after the recognized card is
   const created: any[] = []
   const service = new StudentUploadedWrongQuestionService(
     draftStore(async ({ data }: any) => { created.push(data); return { id: 102 } }),
-    { recognizeUploadedQuestionImageStream: async function* () { yield { type: 'first_content' }; yield { type: 'completed', recognized: card } } } as any,
+    { recognizeUploadedQuestionImageStream: async function* () { yield { type: 'first_content' }; yield { type: 'preview', preview: { title: '分解' } }; yield { type: 'completed', recognized: card } } } as any,
   )
 
   try {
     const events: any[] = []
-    for await (const event of service.recognizeStream(8, { path: imagePath, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: imageBytes.length })) events.push(event)
-    assert.deepEqual(events.map(event => event.type), ['first_content', 'completed'])
+    for await (const event of service.recognizeStream(8, { path: imagePath, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: imageBytes.length })) {
+      if (event.type !== 'completed') assert.equal(created.length, 0)
+      events.push(event)
+    }
+    assert.deepEqual(events.map(event => event.type), ['first_content', 'preview', 'completed'])
     assert.equal(created.length, 1)
     assert.equal(created[0].userId, 8)
-    assert.deepEqual(events[1].result, { draftId: 102, recognized: card, warnings: [] })
+    assert.deepEqual(events[2].result, { draftId: 102, recognized: card, warnings: [] })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
 })
 
-test('stream endpoint exposes a real first-content milestone and a final card, without exposing model deltas', async () => {
+test('stream endpoint forwards display previews before the final card without raw model deltas', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wrong-question-controller-stream-'))
   const imagePath = join(directory, 'question.png')
   await writeFile(imagePath, 'fixture')
@@ -77,7 +80,7 @@ test('stream endpoint exposes a real first-content milestone and a final card, w
     end: () => {},
   }
   const controller = new StudentUploadedWrongQuestionController({
-    recognizeStream: async function* () { yield { type: 'first_content' }; yield { type: 'completed', result: { draftId: 103, recognized: card, warnings: [] } } },
+    recognizeStream: async function* () { yield { type: 'first_content' }; yield { type: 'preview', preview: { title: '分解' } }; yield { type: 'completed', result: { draftId: 103, recognized: card, warnings: [] } } },
   } as any)
 
   try {
@@ -87,10 +90,30 @@ test('stream endpoint exposes a real first-content milestone and a final card, w
     assert.match(wire, /event: start/)
     assert.match(wire, /event: first_content/)
     assert.match(wire, /event: done/)
+    assert.ok(wire.indexOf('event: first_content') < wire.indexOf('event: preview'))
+    assert.ok(wire.indexOf('event: preview') < wire.indexOf('event: done'))
     assert.ok(wire.indexOf('event: first_content') < wire.indexOf(card.title))
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('an interrupted preview never creates a draft or source image', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wrong-question-preview-failure-'))
+  const imagePath = join(directory, 'question.png')
+  await writeFile(imagePath, pngBytes)
+  let writes = 0
+  const service = new StudentUploadedWrongQuestionService(
+    draftStore(async () => { writes++; return { id: 104 } }),
+    { recognizeUploadedQuestionImageStream: async function* () { yield { type: 'preview', preview: { title: '未完成' } }; throw new Error('disconnected') } } as any,
+  )
+  try {
+    const iterator = service.recognizeStream(8, { path: imagePath, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: pngBytes.length })[Symbol.asyncIterator]()
+    assert.equal((await iterator.next()).value?.type, 'preview')
+    assert.equal(writes, 0)
+    await assert.rejects(iterator.next(), /disconnected/)
+    assert.equal(writes, 0)
+  } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
 test('学习地图流在展示片段后才发送已保存的最终快照', async () => {

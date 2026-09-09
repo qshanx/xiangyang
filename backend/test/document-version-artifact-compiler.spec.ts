@@ -129,6 +129,28 @@ test('textbook candidates fail closed when parser output, chunks, or required ou
   assert.deepEqual(noOutline, { ok: false, failureCode: 'OUTLINE_INCOMPLETE' })
 })
 
+test('reviewed textbook manifests retain page provenance while excluding known non-retrievable blocks', async () => {
+  let chunkInput: unknown[] = []
+  const result = await compiler({
+    parser: { parse: async () => ({ kind: 'parsed', candidate: { ...parsed(), parserVersion: 'codex-verified-textbook/v2' } }) },
+    blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'noise', content: '封面', normalizedContent: '封面', isPreviewVisible: false, isRagEligible: false, qualityLevel: 'FAILED', issueReasons: ['short'], stats: {}, source: { pageNumber: 1 } },
+        { blockIndex: 1, blockType: 'body', content: '可检索正文。', normalizedContent: '可检索正文。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 2 } },
+      ],
+      buildChunksFromBlocks: blocks => {
+        chunkInput = blocks
+        return [{ content: '可检索正文。', metadata: {}, blockIdRange: { blockIndices: [1] } }]
+      },
+    },
+  }).compile(input)
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.equal(result.candidate.contents.length, 2)
+  assert.equal(result.candidate.blocks.length, 1)
+  assert.deepEqual((chunkInput as Array<{ blockIndex: number }>).map(block => block.blockIndex), [1])
+})
+
 test('parser and OCR expose production-assemblable read-only candidate seams', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'issue107-compiler-'))
   const filePath = join(folder, 'material.txt')

@@ -32,7 +32,7 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
 
   assert.match(dashboard, /query: \{ taskRef: target\.taskRef \}/)
   assert.match(lesson, /query: \{ lessonRef: lesson\.value\.lessonRef \}/)
-  assert.match(courseDetail, /query: \{ lessonRef, subject: course\.value\.subject \}/)
+  assert.match(courseDetail, /name: 'StudentLessonFiveStep', params: \{ lessonRef \}/)
   assert.match(coach, /const routeCoachLessonRef = computed/)
   assert.match(coach, /item\.lessonRef === lessonRef/)
   assert.match(coach, /learningRound\.loadTaskPreview\(taskRef\)/)

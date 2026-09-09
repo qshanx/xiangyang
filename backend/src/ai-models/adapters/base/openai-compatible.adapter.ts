@@ -29,6 +29,7 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
       ? shouldDisableKimiThinking ? 0.6 : 1
       : 0.1
     if (shouldDisableKimiThinking) extraParams.thinking = { type: 'disabled' }
+    if (this.providerName === 'zhipu' && modelCode === 'glm-5.3-flash') extraParams.reasoning_effort = 'low'
 
     return {
       url: this.defaultEndpoint,
@@ -110,7 +111,7 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
         : params.temperature
       body.top_p = isKimiK2 ? 0.95 : params.topP
     }
-    if (isKimiK3) body.reasoning_effort = 'low'
+    if (isKimiK3 || (this.providerName === 'zhipu' && params.model === 'glm-5.3-flash')) body.reasoning_effort = 'low'
     if (shouldDisableKimiThinking) body.thinking = { type: 'disabled' }
 
     return {

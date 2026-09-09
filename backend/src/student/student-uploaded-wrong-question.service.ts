@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
+import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 
@@ -10,6 +11,7 @@ type UploadedImage = { path: string; filename: string; originalname: string; mim
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
 export type UploadedWrongQuestionUploadStreamEvent =
   | { type: 'first_content' }
+  | { type: 'preview'; preview: RecognitionPreview }
   | { type: 'completed'; result: RecognizedUpload }
 export type UploadedWrongQuestionLearningMapStreamEvent =
   | { type: 'answer_preview'; content: string }
@@ -45,7 +47,7 @@ export class StudentUploadedWrongQuestionService {
   async *recognizeStream(userId: number, image: UploadedImage): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
     const uploaded = sourceImageData(image.mimetype, await readFile(image.path))
     for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded)) {
-      if (event.type === 'first_content') {
+      if (event.type === 'first_content' || event.type === 'preview') {
         yield event
         continue
       }

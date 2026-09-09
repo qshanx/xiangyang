@@ -267,7 +267,11 @@ function goToLesson(id: number) {
 }
 
 function goToPractice() {
-  router.push('/student/lesson/' + lesson.id + '/practice')
+  if (!/^lesson:[1-9]\d*$/.test(lesson.lessonRef)) {
+    ElMessage.error('课时学习信息暂不可用，请重新加载')
+    return
+  }
+  router.push({ name: 'StudentAiTeacher', query: { lessonRef: lesson.lessonRef } })
 }
 
 function goToPaperAssessment() {

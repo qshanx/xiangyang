@@ -6,6 +6,13 @@
       <ol class="steps" aria-label="上传进度"><li :class="{ active: !recognized }">1 上传题图</li><li :class="{ active: recognized }">2 核对识别</li><li>3 开始辅导</li></ol>
       <div class="dialog-body">
       <template v-if="!recognized">
+        <section v-if="loading && Object.keys(recognitionPreview).length" class="stream-preview" aria-label="正在生成的识别内容" :aria-busy="loading">
+          <h3>正在识别，内容逐步显示</h3>
+          <template v-for="field in previewFields" :key="field.key">
+            <div v-if="recognitionPreview[field.key]" class="preview-field"><strong>{{ field.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(recognitionPreview[field.key] || '')" /></div>
+          </template>
+          <p class="hint">识别完成后可对照原图修改并确认。</p>
+        </section>
         <div class="image-picker" :class="{ 'has-file': previewUrl }" @dragover.prevent @drop.prevent="handleDrop">
           <input ref="fileInput" class="file-input" accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" />
           <input ref="cameraInput" class="file-input" accept="image/jpeg,image/png,image/webp" capture="environment" type="file" aria-label="拍摄错题图片" :disabled="loading" @change="select" />
@@ -57,6 +64,8 @@ const { elapsedSeconds } = useRequestElapsed(loading)
 const previewUrl = ref('')
 const editingTitle = ref(false)
 const recognitionStage = ref<'connecting' | 'recognizing'>('connecting')
+const recognitionPreview = ref<Record<string, string>>({})
+const previewFields = [{ key: 'title', label: '题目' }, { key: 'userAnswer', label: '我的作答' }, { key: 'subject', label: '学科' }, { key: 'diagramDescription', label: '图形说明' }]
 const dialog = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const cameraInput = ref<HTMLInputElement | null>(null)
@@ -119,14 +128,14 @@ function removeSelectedImage() {
 }
 async function upload() {
   if (!file.value || loading.value) return
-  loading.value = true; error.value = ''; recognitionStage.value = 'connecting'
+  loading.value = true; error.value = ''; recognitionStage.value = 'connecting'; recognitionPreview.value = {}
   try {
     const form = new FormData(); form.append('file', file.value)
     const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
     const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
     const response = await fetch(`${baseUrl}/student/wrong-question-uploads/stream`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form })
     if (!response.ok) throw new Error(await recognitionError(response))
-    const payload = await readRecognitionStream(response, () => { recognitionStage.value = 'recognizing' })
+    const payload = await readRecognitionStream(response, () => { recognitionStage.value = 'recognizing' }, preview => { recognitionPreview.value = preview })
     if (!payload?.draftId || !payload?.recognized) throw new Error('识别结果不完整，请重新上传。')
     draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false
   } catch (e: any) {
@@ -141,7 +150,7 @@ async function recognitionError(response: Response) {
   } catch { return '识别失败，请换一张更清晰的题图。' }
 }
 
-async function readRecognitionStream(response: Response, onFirstContent: () => void) {
+async function readRecognitionStream(response: Response, onFirstContent: () => void, onPreview: (preview: Record<string, string>) => void) {
   if (!response.body) throw new Error('识别连接未建立，请重试。')
   const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffered = ''; let result: any = null
   const consume = (frame: string) => {
@@ -150,6 +159,10 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
     if (!data) return
     const payload = JSON.parse(data)
     if (event === 'first_content') { onFirstContent(); return }
+    if (event === 'preview') {
+      onPreview(Object.fromEntries(previewFields.filter(field => typeof payload?.[field.key] === 'string').map(field => [field.key, payload[field.key]])))
+      return
+    }
     if (event === 'done') { result = payload; return }
     if (event === 'error') throw new Error(typeof payload?.message === 'string' ? payload.message : '识别失败，请重新上传。')
   }
@@ -167,6 +180,10 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
 async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer, diagramDescription: recognized.value.diagramDescription }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>
 <style scoped>
+.stream-preview { margin-top:16px; padding:16px; border:1px solid #dbeafe; border-radius:12px; background:#f8fbff; }
+.stream-preview h3 { margin:0 0 12px; font-size:15px; }
+.preview-field { margin:12px 0; font-size:14px; }
+.preview-field .rich-copy { margin:6px 0; overflow-wrap:anywhere; line-height:1.7; }
 .mask { position:fixed; inset:0; z-index:2000; display:grid; place-items:center; padding:20px; background:#18231888; }
 .dialog { width:min(880px,100%); max-height:calc(100dvh - 40px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border-radius:16px; background:#fff; color:#34432e; box-shadow:0 20px 80px #14201033; outline:none; }
 button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabled { opacity:.55; cursor:default; } button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }
