@@ -4613,3 +4613,21 @@ model LessonFiveStepLearningEvent {
   @@index([lessonFiveStepLearningId, step, occurredAt], map: "lesson_five_step_learning_events_learning_step_occurred_at_idx")
   @@map("lesson_five_step_learning_events")
 }
+
+// Operational observations only; no learner content or model credentials.
+model AiCallMetric {
+  id             Int      @id @default(autoincrement())
+  operation      String   @db.VarChar(40)
+  modelCode      String   @map("model_code") @db.VarChar(200)
+  provider       String   @db.VarChar(80)
+  route          String   @db.VarChar(20)
+  streaming      Boolean
+  outcome        String   @db.VarChar(20)
+  elapsedMs      Int      @map("elapsed_ms")
+  firstContentMs Int?     @map("first_content_ms")
+  createdAt      DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+
+  @@index([createdAt])
+  @@index([operation, modelCode, createdAt])
+  @@map("ai_call_metrics")
+}

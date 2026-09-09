@@ -124,7 +124,7 @@ const pageCrumb = computed(() => {
     '成长看板': 'DASHBOARD', '学习报告': 'REPORT', '错题概览': 'WRONG BOOK', '通知中心': 'NOTIFICATIONS',
     '教师工作台': 'WORKBENCH', '知识库管理': 'KNOWLEDGE', '课程模板': 'COURSE LIBRARY', '教学项目': 'PROJECTS',
     '学情分析': 'ANALYTICS', '年级管理': 'GRADES', '学科管理': 'SUBJECTS', '教材版本': 'TEXTBOOKS',
-    'AI 模型管理': 'AI MODELS', '指令库管理': 'PROMPTS', 'Token 统计': 'TOKENS', '登录日志': 'LOGIN LOGS',
+    'AI 模型管理': 'AI MODELS', '指令库管理': 'PROMPTS', 'AI 调用统计': 'TOKENS', '登录日志': 'LOGIN LOGS',
     '审计日志': 'AUDIT LOGS', '用户管理': 'USERS', '角色权限': 'ROLES',
   }
   return crumbMap[title] || 'PAGE'

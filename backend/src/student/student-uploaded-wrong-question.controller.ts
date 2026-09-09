@@ -44,9 +44,13 @@ export class StudentUploadedWrongQuestionController {
     // pretending that the upstream model has already started responding.
     res.write(sseProxyFlushPadding)
     writeEvent(res, 'start', {})
+    const cancellation = new AbortController()
+    const cancel = () => cancellation.abort()
+    res.on('close', cancel)
     try {
       let completed = false
-      for await (const event of this.uploads.recognizeStream(req.user.id, file)) {
+      for await (const event of this.uploads.recognizeStream(req.user.id, file, cancellation.signal)) {
+        if (cancellation.signal.aborted) break
         if (event.type === 'first_content') {
           writeEvent(res, 'first_content', {})
           continue
@@ -58,10 +62,12 @@ export class StudentUploadedWrongQuestionController {
         completed = true
         writeEvent(res, 'done', event.result)
       }
-      if (!completed) writeEvent(res, 'error', { message: 'AI 识别未正常完成，请重新上传。' })
+      if (!completed && !cancellation.signal.aborted) writeEvent(res, 'error', { message: 'AI 识别未正常完成，请重新上传。' })
     } catch (error) {
-      writeEvent(res, 'error', { message: safeRecognitionMessage(error) })
+      if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeRecognitionMessage(error) })
     } finally {
+      res.off('close', cancel)
+      cancellation.abort()
       try { unlinkSync(file.path) } catch {}
       res.end()
     }

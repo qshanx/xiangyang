@@ -73,6 +73,8 @@ test('stream endpoint forwards display previews before the final card without ra
   await writeFile(imagePath, 'fixture')
   const writes: string[] = []; const headers = new Map<string, string>()
   const response: any = {
+    on: () => response,
+    off: () => response,
     status: () => response,
     setHeader: (key: string, value: string) => headers.set(key, value),
     flushHeaders: () => {},
@@ -207,4 +209,18 @@ test('a partial five-question submission is rejected before changing training st
   const prisma: any = { $transaction: async (work: any) => work({ wrongQuestion: { findFirst: async () => ({ coachingState: null }) }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }) } }) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
   await assert.rejects(() => service.submitTraining(8, 77, { answers: [{ questionId: 1, answer: 'A' }] }), /全部五道训练题/)
+})
+
+test('closing the upload stream aborts its recognition request and removes staging image', async () => {
+ const {EventEmitter}=await import('node:events')
+ const directory=await mkdtemp(join(tmpdir(),'upload-cancel-')),imagePath=join(directory,'question.png')
+ await writeFile(imagePath,'fixture');const writes:string[]=[]
+ const response:any=Object.assign(new EventEmitter(),{status:()=>response,setHeader:()=>{},flushHeaders:()=>{},write:(text:string)=>writes.push(text),end:()=>{}})
+ let cancelled=false
+ const controller=new StudentUploadedWrongQuestionController({recognizeStream:async function* (_user:any,_image:any,signal:AbortSignal){
+  setTimeout(()=>response.emit('close'),5)
+  await new Promise<void>(resolve=>signal.addEventListener('abort',()=>{cancelled=true;resolve()},{once:true}))
+ }} as any)
+ try {await controller.recognizeStream({path:imagePath,mimetype:'image/png'} as any,{user:{id:8,roles:['student']}},response);assert.equal(cancelled,true);assert.doesNotMatch(writes.join(''),/event: (done|error)/)}
+ finally{await rm(directory,{recursive:true,force:true})}
 })

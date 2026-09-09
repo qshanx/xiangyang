@@ -2,7 +2,7 @@
   <Teleport to="body">
   <div v-if="open" class="mask" @keydown="handleKeydown">
     <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1" @paste="handlePaste">
-      <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading" @click="$emit('close')">×</button></header>
+      <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading && !!recognized" @click="closeDialog">×</button></header>
       <ol class="steps" aria-label="上传进度"><li :class="{ active: !recognized }">1 上传题图</li><li :class="{ active: recognized }">2 核对识别</li><li>3 开始辅导</li></ol>
       <div class="dialog-body">
       <template v-if="!recognized">
@@ -26,7 +26,7 @@
           </div>
         </div>
         <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。电脑可 Ctrl+V 粘贴截图，手机可直接拍照。</p>
-        <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'recognizing' ? '正在整理题目、作答和知识点，生成核对卡。' : '题图已上传，正在识别题目与作答信息。' }} 已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
+        <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'uploading' ? '正在上传题图。' : recognitionStage === 'recognizing' ? '正在整理题目、作答和知识点，生成核对卡。' : '题图已上传，正在识别题目与作答信息。' }} 已等待 {{ elapsedSeconds }} 秒。超时后可保留原图重试。</p>
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
@@ -45,7 +45,7 @@
         </div></div>
       </template>
       </div>
-      <footer><p v-if="error" class="error" role="alert">{{ error }}</p><div class="footer-actions"><p>{{ recognized ? '确认后题目进入公共题库，你的作答与辅导记录仅自己可见。' : '确认入库前，你都可以核对识别结果。' }}</p><button v-if="!recognized" type="button" class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : '开始识别' }}</button><template v-else><button type="button" class="text-button save-later" :disabled="loading || !recognized.title?.trim()" @click="confirm(false)">先保存，稍后学</button><button type="button" class="primary" :disabled="loading || !recognized.title?.trim()" @click="confirm(true)">{{ loading ? '正在保存…' : '确认并开始辅导' }}</button></template></div></footer>
+      <footer><p v-if="error" class="error" role="alert">{{ error }}</p><div class="footer-actions"><p>{{ recognized ? '确认后题目进入公共题库，你的作答与辅导记录仅自己可见。' : '确认入库前，你都可以核对识别结果。' }}</p><button v-if="!recognized" type="button" class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : error ? '重试识别' : '开始识别' }}</button><template v-else><button type="button" class="text-button save-later" :disabled="loading || !recognized.title?.trim()" @click="confirm(false)">先保存，稍后学</button><button type="button" class="primary" :disabled="loading || !recognized.title?.trim()" @click="confirm(true)">{{ loading ? '正在保存…' : '确认并开始辅导' }}</button></template></div></footer>
     </section>
   </div>
   </Teleport>
@@ -63,19 +63,23 @@ const file = ref<File | null>(null); const loading = ref(false); const error = r
 const { elapsedSeconds } = useRequestElapsed(loading)
 const previewUrl = ref('')
 const editingTitle = ref(false)
-const recognitionStage = ref<'connecting' | 'recognizing'>('connecting')
+const recognitionStage = ref<'uploading' | 'connecting' | 'recognizing'>('uploading')
 const recognitionPreview = ref<Record<string, string>>({})
 const previewFields = [{ key: 'title', label: '题目' }, { key: 'userAnswer', label: '我的作答' }, { key: 'subject', label: '学科' }, { key: 'diagramDescription', label: '图形说明' }]
 const dialog = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const cameraInput = ref<HTMLInputElement | null>(null)
 let returnFocus: HTMLElement | null = null
+let uploadController: AbortController | null = null
+let uploadVersion = 0
+function cancelUpload() { uploadVersion++; uploadController?.abort(); uploadController = null; if (!recognized.value) loading.value = false }
+function closeDialog() { if (loading.value && recognized.value) return; cancelUpload(); emit('close') }
 watch(() => props.open, async open => {
   if (open) { returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
-  else returnFocus?.focus()
+  else { cancelUpload(); returnFocus?.focus() }
 })
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') { event.preventDefault(); if (!loading.value) emit('close'); return }
+  if (event.key === 'Escape') { event.preventDefault(); closeDialog(); return }
   if (event.key !== 'Tab') return
   const items = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary') || [])].filter(item => item.getClientRects().length)
   const first = items[0], last = items.at(-1)
@@ -84,7 +88,7 @@ function handleKeydown(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
 }
 function clearPreview() { if (previewUrl.value) URL.revokeObjectURL(previewUrl.value); previewUrl.value = '' }
-onUnmounted(clearPreview)
+onUnmounted(() => { cancelUpload(); clearPreview() })
 function resetFileInputs() { if (fileInput.value) fileInput.value.value = ''; if (cameraInput.value) cameraInput.value.value = '' }
 function openFilePicker() { if (!loading.value) fileInput.value?.click() }
 function openCamera() { if (!loading.value) cameraInput.value?.click() }
@@ -128,19 +132,25 @@ function removeSelectedImage() {
 }
 async function upload() {
   if (!file.value || loading.value) return
-  loading.value = true; error.value = ''; recognitionStage.value = 'connecting'; recognitionPreview.value = {}
+  const current = ++uploadVersion
+  const controller = new AbortController(); uploadController = controller
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, 50_000)
+  loading.value = true; error.value = ''; recognitionStage.value = 'uploading'; recognitionPreview.value = {}
   try {
     const form = new FormData(); form.append('file', file.value)
     const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
     const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
-    const response = await fetch(`${baseUrl}/student/wrong-question-uploads/stream`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form })
+    const response = await fetch(`${baseUrl}/student/wrong-question-uploads/stream`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form, signal: controller.signal })
     if (!response.ok) throw new Error(await recognitionError(response))
-    const payload = await readRecognitionStream(response, () => { recognitionStage.value = 'recognizing' }, preview => { recognitionPreview.value = preview })
+    const payload = await readRecognitionStream(response, () => { if (current === uploadVersion) recognitionStage.value = 'recognizing' }, preview => { if (current === uploadVersion) recognitionPreview.value = preview }, () => { if (current === uploadVersion) recognitionStage.value = 'connecting' })
+    if (current !== uploadVersion) return
     if (!payload?.draftId || !payload?.recognized) throw new Error('识别结果不完整，请重新上传。')
     draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false
   } catch (e: any) {
-    error.value = e instanceof Error && e.message ? e.message : '识别失败，请换一张更清晰的题图。'
-  } finally { loading.value = false }
+    if (current !== uploadVersion) return
+    error.value = timedOut ? '识别等待较久，已停止本次请求。原图已保留，请重试。' : e instanceof Error && e.message ? e.message + ' 原图已保留，可重试。' : '识别失败，原图已保留，请重试。'
+  } finally { clearTimeout(timer); if (current === uploadVersion) { loading.value = false; uploadController = null } }
 }
 
 async function recognitionError(response: Response) {
@@ -150,7 +160,7 @@ async function recognitionError(response: Response) {
   } catch { return '识别失败，请换一张更清晰的题图。' }
 }
 
-async function readRecognitionStream(response: Response, onFirstContent: () => void, onPreview: (preview: Record<string, string>) => void) {
+async function readRecognitionStream(response: Response, onFirstContent: () => void, onPreview: (preview: Record<string, string>) => void, onUploaded: () => void) {
   if (!response.body) throw new Error('识别连接未建立，请重试。')
   const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffered = ''; let result: any = null
   const consume = (frame: string) => {
@@ -158,6 +168,7 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
     const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
     if (!data) return
     const payload = JSON.parse(data)
+    if (event === 'start') { onUploaded(); return }
     if (event === 'first_content') { onFirstContent(); return }
     if (event === 'preview') {
       onPreview(Object.fromEntries(previewFields.filter(field => typeof payload?.[field.key] === 'string').map(field => [field.key, payload[field.key]])))
@@ -166,16 +177,18 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
     if (event === 'done') { result = payload; return }
     if (event === 'error') throw new Error(typeof payload?.message === 'string' ? payload.message : '识别失败，请重新上传。')
   }
+  try {
   while (true) {
     const next = await reader.read()
     buffered += decoder.decode(next.value || new Uint8Array(), { stream: !next.done }).replace(/\r\n/g, '\n')
     const frames = buffered.split('\n\n'); buffered = frames.pop() || ''
     for (const frame of frames) consume(frame)
-    if (next.done) break
+    if (result || next.done) break
   }
   if (buffered) consume(buffered)
   if (!result) throw new Error('AI 识别未正常完成，请重新上传。')
   return result
+  } finally { await reader.cancel().catch(() => {}) }
 }
 async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer, diagramDescription: recognized.value.diagramDescription }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>

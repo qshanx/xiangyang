@@ -281,3 +281,62 @@ function mockFourStepCoachApi(request) {
 }
 
 const fourStepState = { phase: 'guide', training: false, reflection: '', version: 1 }
+
+for (const cancel of [false, true]) test(`识图${cancel ? '关闭取消' : '超时'}后保留原图并只在手动重试时重新请求`, { skip: skipReason, timeout: 20000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const dir=await mkdtemp(join(tmpdir(),'recognition-retry-'));const imagePath=join(dir,'retry-question.png')
+ await writeFile(imagePath,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=','base64'))
+ const browser=await puppeteer.launch({executablePath:chromeExecutablePath,headless:true,args:['--no-sandbox']})
+ try {
+  const page=await browser.newPage();await page.setViewport({width:390,height:844})
+  await page.evaluateOnNewDocument(cancel=>{
+   localStorage.setItem('xy-token','recognition-retry-test');window.recognitionCalls=0;window.recognitionAborts=0
+   const nativeFetch=window.fetch.bind(window),nativeTimer=window.setTimeout.bind(window)
+   if(!cancel)window.setTimeout=(fn,ms,...args)=>nativeTimer(fn,ms===50000?100:ms,...args)
+   window.fetch=(url,init)=>{
+    if(String(url).includes('/wrong-question-uploads/stream') && ++window.recognitionCalls===1) return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>{window.recognitionAborts++;reject(new DOMException('Aborted','AbortError'))},{once:true}))
+    return nativeFetch(url,init)
+   }
+  },cancel)
+  await page.setRequestInterception(true);page.on('request',request=>void mockApi(request))
+  await page.goto(`${baseUrl}/student/wrong-book`,{waitUntil:'domcontentloaded'})
+  await clickButton(page,'＋ 上传错题');await (await page.waitForSelector('input[aria-label="选择错题图片"]')).uploadFile(imagePath)
+  await clickButton(page,'开始识别')
+  if(cancel){await page.waitForFunction(()=>window.recognitionCalls===1);await page.click('button[aria-label="关闭上传错题"]');await clickButton(page,'＋ 上传错题')}
+  else await page.waitForFunction(()=>document.body.innerText.includes('原图已保留'))
+  assert.equal(await page.evaluate(()=>window.recognitionAborts),1)
+  assert.equal(await page.evaluate(()=>window.recognitionCalls),1)
+  assert.ok(await page.$('img[alt="待识别的错题原图"]'))
+  await clickButton(page,cancel?'开始识别':'重试识别')
+  await page.waitForFunction(()=>document.body.innerText.includes('核对题目'))
+  assert.equal(await page.evaluate(()=>window.recognitionCalls),2)
+  assert.ok(await page.$('img[alt="用于核对的错题原图"]'))
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ } finally {await browser.close();await rm(dir,{recursive:true,force:true})}
+})
+
+test('管理员调用统计在手机宽度展示样本、筛选空态和错误重试', { skip: skipReason, timeout: 20000 }, async () => {
+ const { default: puppeteer }=await import('puppeteer-core')
+ const browser=await puppeteer.launch({executablePath:chromeExecutablePath,headless:true,args:['--no-sandbox']})
+ try {
+  const page=await browser.newPage();await page.setViewport({width:390,height:844})
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','statistics-browser-test'))
+  let fail=false
+  await page.setRequestInterception(true);page.on('request',request=>{
+   const url=new URL(request.url());if(!url.pathname.startsWith('/api/'))return void request.continue()
+   let data={}
+   if(url.pathname==='/api/auth/me')data={activeRole:'admin_super',availableRoles:['admin_super'],permissions:['*']}
+   else if(url.pathname==='/api/ai-models/call-statistics'){
+    if(fail)return void request.respond({status:503,contentType:'application/json',body:'{}'})
+    data={asOf:new Date().toISOString(),options:[{operation:'recognition',modelCode:'glm-5.3-flash'}],recent:[],groups:url.searchParams.get('days')==='1'?[]:[{operation:'recognition',modelCode:'glm-5.3-flash',route:'configured_endpoint',streaming:true,count:3,succeeded:2,failed:1,cancelled:0,averageMs:4000,p95Ms:8000,firstContentMs:300,firstContentSamples:2}]}
+   }
+   void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+  })
+  await page.goto(`${baseUrl}/teacher/tokens`,{waitUntil:'domcontentloaded'})
+  await page.waitForFunction(()=>document.body.innerText.includes('66.7%'))
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  await page.select('.filters select','1');await page.waitForFunction(()=>document.body.innerText.includes('暂无调用记录'))
+  fail=true;await clickButton(page,'刷新');await page.waitForFunction(()=>document.body.innerText.includes('暂时无法读取'))
+  fail=false;await clickButton(page,'重试');await page.waitForFunction(()=>document.body.innerText.includes('暂无调用记录'))
+ } finally {await browser.close()}
+})

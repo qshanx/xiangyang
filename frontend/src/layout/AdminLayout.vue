@@ -61,7 +61,7 @@
         <p class="nav-section-title">监控 · MONITOR</p>
         <router-link to="/admin/tokens" class="nav-item">
           <span class="nav-icon">💰</span>
-          <span class="nav-label">Token统计</span>
+          <span class="nav-label">AI 调用统计</span>
         </router-link>
         <router-link to="/admin/login-logs" class="nav-item">
           <span class="nav-icon">🔑</span>
