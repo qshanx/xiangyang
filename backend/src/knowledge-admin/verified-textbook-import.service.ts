@@ -99,7 +99,8 @@ export class VerifiedTextbookImportService {
     const manifest = this.normalizeManifest(value, candidate)
     const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
     const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, sourceSha256: manifest.source.sha256, parser } }))
-    const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(!candidate && manifest.outline ? { reviewedOutline: manifest.outline } : {}) }
+    const reviewedOutline = candidate ? undefined : manifest.outline || this.outlineFromSectionPaths(manifest.pages)
+    const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(reviewedOutline ? { reviewedOutline } : {}) }
     return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
 
@@ -163,5 +164,42 @@ export class VerifiedTextbookImportService {
       })
       return { chapterNo: entry.chapterNo!, chapterLabel: entry.chapterLabel.trim(), chapterTitle: entry.chapterTitle.trim(), pageStart: entry.pageStart!, pageEnd: entry.pageEnd!, confidence: entry.confidence!, sections, ...(typeof entry.sourceText === 'string' && entry.sourceText.trim() ? { sourceText: entry.sourceText.trim() } : {}) }
     })
+  }
+
+  /** Local review manifests keep a page-level section path. Turn that stable
+   * structure into the compiler's reviewed outline when a separate outline is
+   * absent; blank pages remain provenance-only and are never a chapter. */
+  private outlineFromSectionPaths(pages: VerifiedPage[]): VerifiedOutline[] | undefined {
+    const chapters = new Map<string, { pageStart: number; pageEnd: number; sections: Map<string, number> }>()
+    for (const page of pages) {
+      const [chapter, section] = page.sectionPath || []
+      if (!chapter || chapter === '空白页') continue
+      const entry = chapters.get(chapter) || { pageStart: page.pageNumber, pageEnd: page.pageNumber, sections: new Map<string, number>() }
+      entry.pageStart = Math.min(entry.pageStart, page.pageNumber)
+      entry.pageEnd = Math.max(entry.pageEnd, page.pageNumber)
+      entry.sections.set(section || chapter, entry.sections.get(section || chapter) || page.pageNumber)
+      chapters.set(chapter, entry)
+    }
+    if (chapters.size === 0) return undefined
+    return [...chapters.entries()]
+      .sort((left, right) => left[1].pageStart - right[1].pageStart)
+      .map(([chapter, entry], index) => {
+        const matched = chapter.match(/^(第[一二三四五六七八九十百]+章)\s*(.+)$/)
+        const unit = chapter.match(/^(UNIT\s*\d+)\s+(.+)$/i)
+        const chapterLabel = matched?.[1] || unit?.[1] || chapter
+        const chapterTitle = matched?.[2] || unit?.[2] || chapter
+        return {
+          chapterNo: index + 1,
+          chapterLabel,
+          chapterTitle,
+          pageStart: entry.pageStart,
+          pageEnd: entry.pageEnd,
+          sourceText: chapter,
+          confidence: 'high' as const,
+          sections: [...entry.sections.entries()]
+            .sort((left, right) => left[1] - right[1])
+            .map(([sectionTitle, pageNumber], sectionIndex) => ({ sectionNo: String(sectionIndex + 1), sectionTitle, pageNumber })),
+        }
+      })
   }
 }

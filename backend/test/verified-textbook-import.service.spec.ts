@@ -74,3 +74,26 @@ test('RAG-only import stores the reviewed manifest rather than the source PDF an
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('RAG-only import derives a reviewed outline from page section paths when one is absent', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-section-paths-'))
+  const path = join(directory, 'manifest.json')
+  const manifest = {
+    ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }),
+    pages: [
+      { pageNumber: 1, text: '第一章正文', sectionPath: ['第一章 三角形', '1-1 认识三角形'] },
+      { pageNumber: 2, text: '第一节正文', sectionPath: ['第一章 三角形', '1-2 图形的全等'] },
+    ],
+  }
+  await writeFile(path, JSON.stringify(manifest))
+  try {
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    assert.deepEqual(parsed.candidate.reviewedOutline, [{
+      chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 2,
+      sourceText: '第一章 三角形', confidence: 'high',
+      sections: [{ sectionNo: '1', sectionTitle: '1-1 认识三角形', pageNumber: 1 }, { sectionNo: '2', sectionTitle: '1-2 图形的全等', pageNumber: 2 }],
+    }])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
