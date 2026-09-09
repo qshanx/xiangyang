@@ -449,6 +449,16 @@
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <div class="composer-shell">
+        <CoachConversationHelp
+          :starter="!currentSessionId"
+          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
+          :busy="isLoading || isUploading"
+          :uploading="isUploading"
+          :replying="Boolean(isLoading && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content)"
+          :disabled="isCreatingSession || isSwitchingSubject || kbSwitchPending"
+          :has-draft="Boolean(userInput.trim())"
+          @choose="fillConversationPrompt"
+        />
 
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -608,6 +618,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import CoachConversationHelp from './components/CoachConversationHelp.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
@@ -1283,6 +1294,11 @@ const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+function fillConversationPrompt(text: string) {
+  if (isLoading.value || isUploading.value || isCreatingSession.value || isSwitchingSubject.value || kbSwitchPending.value || userInput.value.trim()) return
+  userInput.value = text
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+}
 
 type CoachTopicOption = {
   courseRef: string
