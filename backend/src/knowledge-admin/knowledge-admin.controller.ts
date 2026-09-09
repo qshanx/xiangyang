@@ -60,6 +60,18 @@ function fileStorage(folder: string = '') {
   })
 }
 
+/** Versioned textbook imports must land inside the private ingress root before
+ * DocumentVersionWriteCutover can atomically accept them. */
+function versionedTextbookStorage(folder: string) {
+  const root = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || uploadDir
+  const destination = join(root, folder)
+  if (!existsSync(destination)) mkdirSync(destination, { recursive: true })
+  return diskStorage({
+    destination,
+    filename: (_req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)),
+  })
+}
+
 @Controller('knowledge-admin')
 export class KnowledgeAdminController {
   private readonly logger = new Logger(KnowledgeAdminController.name)
@@ -288,7 +300,7 @@ export class KnowledgeAdminController {
   @Post('production-imports/grade3-math-upper')
   @Public()
   @UseInterceptors(FileInterceptor('manifest', {
-    storage: fileStorage('verified_textbook'),
+    storage: versionedTextbookStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 64 * 1024 * 1024 },
   }))
@@ -342,7 +354,7 @@ export class KnowledgeAdminController {
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
   ], {
-    storage: fileStorage('verified_textbook'),
+    storage: versionedTextbookStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
   }))
@@ -361,7 +373,7 @@ export class KnowledgeAdminController {
   /** Publishes reviewed page text, chapter paths and vectors without retaining the source PDF. */
   @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileInterceptor('manifest', {
-    storage: fileStorage('verified_textbook'),
+    storage: versionedTextbookStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 64 * 1024 * 1024, files: 1 },
   }))
@@ -380,7 +392,7 @@ export class KnowledgeAdminController {
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
   ], {
-    storage: fileStorage('candidate_textbook'),
+    storage: versionedTextbookStorage('candidate_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
   }))
