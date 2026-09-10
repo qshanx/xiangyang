@@ -31,7 +31,7 @@ function createUpstream(name, port) {
     if (body.model === 'timeout-model') {
       setTimeout(() => {
         if (!response.destroyed) response.end()
-      }, 120)
+      }, 500)
       return
     }
 
@@ -145,7 +145,7 @@ try {
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
-      AI_GATEWAY_TIMEOUT_MS: '50',
+      AI_GATEWAY_TIMEOUT_MS: '250',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify({
         'teacher-primary': {
           model: 'primary-model',
