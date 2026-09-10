@@ -110,10 +110,6 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-round-release-flag" \
     "$AI_LEARNING_ROUND_ENABLED"
-  node "$PROJECT_DIR/deploy/scripts/export-germany-relay-credential.cjs" \
-    "$backend_dir/.env" \
-    "$PROJECT_DIR/deploy/keys/germany-relay-credential-recipient.pub" \
-    /home/xiangyang-deploy/.xiangyang-germany-relay.envelope
   node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
   npm run build
