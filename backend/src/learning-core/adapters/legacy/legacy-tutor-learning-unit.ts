@@ -53,6 +53,7 @@ type LegacyV1Tutor = {
     studentName: string | undefined,
     dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; learningMode?: 'socratic_guidance'; learningTarget?: string },
     evidenceContext?: LearningUnitEvidenceContext,
+    signal?: AbortSignal,
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
     | {
@@ -222,8 +223,9 @@ export class LegacyTutorLearningUnit {
     }
   }
 
-  async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
+  async *stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent> {
     try {
+      options?.signal?.throwIfAborted()
       validateAskCommand(command)
       const userId = requireCanonicalNumericLearningRef(command.actor.actorId, 'student')
       const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
@@ -254,6 +256,7 @@ export class LegacyTutorLearningUnit {
           ...(command.learningTarget ? { learningTarget: command.learningTarget } : {}),
         },
         this.toEvidenceContext(command),
+        options?.signal,
       )) {
         if (event.type === 'text_delta') {
           yield event

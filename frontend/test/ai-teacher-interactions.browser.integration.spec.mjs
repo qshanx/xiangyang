@@ -298,3 +298,59 @@ async function mockApi(request, requests) {
 
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
+
+test('ordinary chat streams once, marks partial failures and stops cleanly', { skip: skipReason, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const requests = []
+  let mode = 'success'
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-chat-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.endsWith('/31/messages/stream')) {
+        requests.push({ method: request.method(), path: new URL(request.url()).pathname })
+        const tail = mode === 'success' ? 'event: done\ndata: {}\n\n'
+          : mode === 'error' ? 'event: error\ndata: {"message":"upstream failed"}\n\n' : ''
+        return void request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"先把两个分数通分。"}\n\n' + tail })
+      }
+      void mockApi(request, requests)
+    })
+    await openCoach(page)
+    const send = async content => { await page.type('.chat-input', content); await page.click('.send-btn') }
+    const lastAnswer = () => page.$$eval('.message-row.assistant .msg-text', rows => rows.at(-1)?.textContent || '')
+    for (const next of ['success', 'error', 'eof']) {
+      mode = next
+      await send('为什么需要通分？')
+      await page.waitForFunction(() => !document.querySelector('.stop-btn'))
+      const answer = await lastAnswer()
+      assert.match(answer, /先把两个分数通分/)
+      if (next === 'success') assert.doesNotMatch(answer, /未完成/)
+      else assert.match(answer, /回答未完成/)
+    }
+    assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions/31/messages/stream'), 3)
+    assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions/31/messages'), 0, 'ordinary failures must not start a second completion')
+
+    // Keep a browser response open to exercise the visible stop button and reader cancellation.
+    await page.evaluate(() => {
+      const original = window.fetch
+      window.__testStreamCancelled = false
+      window.fetch = async (url, options) => {
+        if (!String(url).endsWith('/messages/stream')) return original(url, options)
+        options.signal.addEventListener('abort', () => { window.__testSignalAborted = true }, { once: true })
+        return new Response(new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode('data: {"t":"这是一段还没说完的回答"}\n\n')) },
+          cancel() { window.__testStreamCancelled = true },
+        }), { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+    })
+    await send('继续讲解')
+    await page.waitForFunction(() => document.body.innerText.includes('这是一段还没说完的回答'))
+    await page.click('[aria-label="停止回复"]')
+    await page.waitForFunction(() => window.__testSignalAborted && window.__testStreamCancelled)
+    assert.match(await lastAnswer(), /已停止，回答未完成/)
+    assert.equal(await page.$('.stop-btn'), null)
+  } finally { if (browser.connected) await browser.close() }
+})

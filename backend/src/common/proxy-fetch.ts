@@ -116,6 +116,7 @@ export async function proxyFetch(
       port: parsedUrl.port,
       path: parsedUrl.pathname + parsedUrl.search,
       method: options?.method || 'GET',
+      signal: options?.signal || undefined,
       agent,
       headers: { ...(options?.headers as Record<string, string>) },
       timeout,

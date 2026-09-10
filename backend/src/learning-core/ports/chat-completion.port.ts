@@ -11,6 +11,7 @@ export type ChatCompletionMessage = {
 }
 
 export type ChatCompletionRequest = {
+  signal?: AbortSignal
   modelAlias: string
   messages: ChatCompletionMessage[]
   maxTokens: number
