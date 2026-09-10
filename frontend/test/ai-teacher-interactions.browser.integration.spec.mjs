@@ -32,6 +32,67 @@ const knowledgeBase = {
   documentStats: { pass: 1, warn: 0, fail: 0 },
 }
 
+test('model selection survives a delayed pre-switch session refresh and reload', { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  let pendingRefresh
+  let holdRefresh = false
+  let savedModelId = 1
+  const otherSession = { ...session, id: 32, title: '另一段对话', selectedModel: { id: 1 } }
+  const respond = (request, data) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'model-race-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/available-ai-models') return void respond(request, [{ id: 1, displayName: 'DeepSeek' }, { id: 2, displayName: 'GPT' }])
+      if (path === '/api/student/chat-sessions' && request.method() === 'GET') {
+        if (holdRefresh) { pendingRefresh = request; return }
+        return void respond(request, [{ ...session, selectedModel: { id: savedModelId } }, otherSession])
+      }
+      if (path === '/api/student/chat-sessions/31/model') {
+        savedModelId = JSON.parse(request.postData()).modelId
+        return void respond(request, { id: 31, selectedModelId: savedModelId })
+      }
+      if (path === '/api/student/chat-sessions/31/messages/stream') {
+        holdRefresh = true
+        return void request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"模型切换回归回答"}\n\nevent: done\ndata: {}\n\n' })
+      }
+      void mockApi(request, [])
+    })
+    await openCoach(page)
+    await page.type('.chat-input', '检查模型选择')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.body.innerText.includes('模型切换回归回答'))
+    // The refresh request was started by the completed reply, before model switching.
+    for (let i = 0; !pendingRefresh && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(pendingRefresh, '回复结束后应刷新会话列表')
+    await page.click('button.model-selector')
+    await page.click('button.model-item:nth-child(2)')
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent === 'GPT')
+    assert.equal(savedModelId, 2)
+    holdRefresh = false
+    const received = page.waitForResponse(response => response.url().includes('/api/student/chat-sessions') && response.request() === pendingRefresh)
+    await respond(pendingRefresh, [{ ...session, selectedModel: { id: 1 } }])
+    await received
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await page.$eval('.model-name', el => el.textContent), 'GPT', '旧会话响应不得把 GPT 覆盖回 DeepSeek')
+    await page.waitForFunction(() => {
+      const button = document.querySelector('button.conv-select[aria-label="另一段对话"]')
+      const rect = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    })
+    await page.click('button.conv-select[aria-label="另一段对话"]')
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent === 'DeepSeek')
+    await page.click('button.conv-select[aria-label="关于数学的对话"]')
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent === 'GPT')
+    await page.reload({ waitUntil: 'networkidle2' })
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent === 'GPT')
+  } finally { await browser.close() }
+})
+
 test('AI coach protects all five high-risk interaction paths', { skip: skipReason, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const requests = []
