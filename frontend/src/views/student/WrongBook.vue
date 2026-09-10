@@ -1,6 +1,7 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
     <header class="book-header"><div><h1>错题本</h1><p>查看完整思路，独立检验，随时回看学习过程。</p></div><button class="primary upload" type="button" @click="uploadOpen = true">＋ 上传错题</button></header>
+    <section v-if="savedQuestionId" class="saved-notice" role="status"><strong>已存入错题本</strong><p>{{ entryError ? '题目已保存，暂时无法进入辅导。你可以重试，不需要重新上传。' : enteringCoach ? '正在进入辅导…' : '随时可以回来继续学习。' }}</p><button v-if="entryError" type="button" class="secondary" @click="retrySavedCoach">重试进入辅导</button><button type="button" class="quiet" :disabled="enteringCoach" @click="savedQuestionId = null">留在错题本</button></section>
     <section class="book-toolbar" aria-label="筛选错题"><div class="subjects"><button v-for="subject in subjects" :key="subject" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" @click="filterSubject = subject">{{ subject || '全部学科' }}</button></div><div class="search-tools"><label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点" /></label><button class="quiet" :disabled="loading" @click="load">刷新</button></div></section>
     <p v-if="loading" class="page-message" role="status">正在读取错题…</p>
     <div v-else-if="error" class="page-message" role="alert"><p>{{ error }}</p><button class="secondary" @click="load">重新加载</button></div>
@@ -47,6 +48,7 @@ type Status = 'new' | 'learning' | 'review' | 'all'
 const filterStatus = ref<Status>('all')
 const statuses: { value: Status; label: string }[] = [{ value: 'new', label: '待学习' }, { value: 'learning', label: '学习中' }, { value: 'review', label: '待复习' }, { value: 'all', label: '全部' }]
 const loading = ref(false), error = ref(''), entryError = ref(''), mobileDetail = ref(false), uploadOpen = ref(false)
+const savedQuestionId = ref<unknown>(null), enteringCoach = ref(false)
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
 function statusOf(q: WrongQuestionItem): Status { return q.isResolved ? 'review' : q.coachingStarted ? 'learning' : 'new' }
 function statusLabel(q: WrongQuestionItem) { return statuses.find(status => status.value === statusOf(q))!.label }
@@ -61,7 +63,7 @@ async function goCoach(id: unknown) {
   const target = wrongQuestionCoachRoute(id)
   if (!target) { entryError.value = '这道题已保存，但未获得有效的辅导编号。请刷新错题本后再试。'; return false }
   try {
-    const failure = await router.push(target)
+    const failure = await router.push({ ...target, state: { uploadConfirmed: savedQuestionId.value === id } })
     if (failure) { entryError.value = '暂时无法进入 AI 教练，请重试。'; return false }
     return true
   } catch { entryError.value = '暂时无法进入 AI 教练，请重试。'; return false }
@@ -78,11 +80,21 @@ async function load() {
   } catch { if (!disposed && requestRun === run) error.value = '错题暂时没有加载出来，请重试。' }
   finally { if (!disposed && requestRun === run) loading.value = false }
 }
-async function onConfirmed(result: { wrongQuestionId?: unknown; startCoaching?: boolean }) {
-  uploadOpen.value = false
-  if (result.startCoaching !== false && await goCoach(result.wrongQuestionId)) return
-  filterStatus.value = 'all'; search.value = ''; filterSubject.value = ''; void load()
+async function retrySavedCoach() {
+  if (enteringCoach.value || !savedQuestionId.value) return
+  enteringCoach.value = true
+  try { await goCoach(savedQuestionId.value) } finally { enteringCoach.value = false }
 }
+async function onConfirmed(result: { wrongQuestionId?: unknown; startCoaching?: boolean }) {
+  uploadOpen.value = false; savedQuestionId.value = result.wrongQuestionId; entryError.value = ''
+  if (result.startCoaching !== false) {
+    await retrySavedCoach()
+    if (!entryError.value) return
+  }
+  filterStatus.value = 'all'; search.value = ''; filterSubject.value = ''; await load()
+  if (typeof result.wrongQuestionId === 'number') { selectedId.value = result.wrongQuestionId; mobileDetail.value = true }
+}
+
 const unsubscribe = subscribeSessionEpoch(() => { ++run; wrongList.value = []; selectedId.value = null })
 onMounted(load)
 onUnmounted(() => { disposed = true; ++run; unsubscribe() })
@@ -102,4 +114,5 @@ button:focus-visible,input:focus-visible { outline:3px solid #548334; outline-of
 .coaching-entry { margin-top:26px; padding:20px; border:1px solid #d7e1ca; background:#f7faf2; border-radius:12px; }.entry-label { color:#5e7a45; font-size:12px; font-weight:600; }.coaching-entry h3 { margin:8px 0; font-size:18px; }.coaching-entry p { margin:0 0 18px; color:#63715b; font-size:13px; line-height:1.8; }.coaching-entry .entry-error { margin-bottom:0; color:#a6402a; }.save-note { color:#6c7863; font-size:12px; margin:12px 0 0; }.page-message,.list-empty,.detail-placeholder { padding:40px 20px; text-align:center; color:#68755f; font-size:14px; }.list-empty p { font-size:13px; line-height:1.7; }
 .rich-copy { overflow-wrap:anywhere; min-width:0; }.rich-copy :deep(p) { margin:0 0 .6em; }.rich-copy :deep(p:last-child) { margin:0; }.rich-copy :deep(img) { max-width:100%; }.rich-copy :deep(.katex-display),.rich-copy :deep(pre) { overflow-x:auto; max-width:100%; }.back-button { display:none; }.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 @container wrongbook (max-width:840px) { .book-header { gap:10px; }.book-header h1 { font-size:22px; }.book-header p { font-size:12px; line-height:1.6; max-width:220px; }.upload { padding:10px; font-size:13px; }.book-toolbar { display:block; }.subjects { margin-bottom:8px; }.subjects button { padding:7px 10px; }.search-tools { display:flex; }.search { flex:1; min-width:0; }.search input { width:100%; }.book-workspace { display:block; height:auto; }.question-list { overflow:visible; }.list-controls { position:static; border-radius:12px 12px 0 0; }.question-detail { display:none; overflow:visible; }.mobile-detail .question-list { display:none; }.mobile-detail .question-detail { display:block; }.detail-open .book-header,.detail-open .book-toolbar { display:none; }.detail-top { padding:12px 16px; }.detail-content { padding:20px 16px; }.back-button { display:block; padding:0; font-size:12px; }.detail-placeholder { display:none; }.coaching-entry { padding:16px; }.coaching-entry h3 { font-size:17px; }.coaching-entry .primary { width:100%; } }
+.saved-notice { padding:16px; margin-bottom:16px; background:#eef5e5; border:1px solid #cadab8; border-radius:10px; color:#34432e; }.saved-notice p { font-size:14px; line-height:1.6; }.saved-notice button { margin-right:8px; }
 </style>

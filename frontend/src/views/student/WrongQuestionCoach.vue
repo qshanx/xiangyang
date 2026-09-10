@@ -1,5 +1,6 @@
 <template>
   <div class="coach-page">
+    <p v-if="uploadConfirmed" class="upload-confirmed" role="status">题目已存入错题本。{{ !snapshot && !loading ? '辅导暂时未能打开，请重试加载，无需重新上传。' : '可以随时返回继续学习。' }}</p>
     <header class="coach-header"><button class="quiet" @click="back">← 错题本</button><div><h1>错题辅导</h1><p>先看完整思路，哪里不懂再追问。</p></div><span class="saved-note">{{ snapshot?.phase === 'review' ? '学习记录已保存' : '对话自动保存' }}</span></header>
     <nav class="phase-steps" aria-label="学习进度"><span v-for="(step, index) in steps" :key="step.phase" :class="{ active: snapshot?.phase === step.phase, done: phaseIndex > index }" :aria-current="snapshot?.phase === step.phase ? 'step' : undefined"><b>{{ index + 1 }}</b>{{ step.label }}</span></nav>
     <div v-if="loading" class="page-status" role="status">正在恢复这道题的学习记录…</div>
@@ -57,6 +58,7 @@ import 'katex/dist/katex.min.css'
 type PracticeQuestion = { id: number; title: string; type: string; diagram?: GeometryDiagram; options: Array<{ label: string; content: string }> }
 type Snapshot = { dialoguePractice?: { status: 'active' | 'paused' | 'complete'; target: string; conclusion?: string; draftAnswer?: string; canContinue?: boolean; progress?: { correctStreak: number; assessed: number } }; dialoguePending?: { requestId: string; message: string; action: string }; learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
 const router = useRouter(), route = useRoute()
+const uploadConfirmed = window.history.state?.uploadConfirmed === true
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
 const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false), streamedMap = ref(''), answerPreview = ref('')
 const streamedReply = ref('')
@@ -292,4 +294,5 @@ onUnmounted(() => { disposed = true; activeStream?.abort() })
 .message .rich-copy :deep(.katex-display) { margin:1.45em 0; padding:.65em 1em; overflow-x:auto; overflow-y:hidden; border-radius:8px; background:#f8faf4; }
 .message .rich-copy :deep(hr) { border:0; border-top:1px solid #dce5d2; margin:2em 0; }
 @media (max-width:640px) { .coach-page { padding:10px; }.coach-header { gap:8px; }.coach-header h1 { font-size:18px; }.coach-header > .quiet { padding:8px 0; font-size:12px; }.saved-note { display:none; }.phase-steps { justify-content:space-between; gap:4px; padding:8px; }.phase-steps > span { gap:4px; font-size:11px; }.phase-steps b { width:20px; height:20px; }.source-panel { padding:8px 12px; }.source-panel summary { font-size:13px; }.source-panel summary > span { font-size:11px; }.conversation { padding:18px 14px; }.composer { padding:8px 10px; }.composer-actions .quiet { padding:8px 6px; }.message { font-size:14px; }.practice-actions button { padding:10px 12px; } }
+.upload-confirmed { padding:12px 16px; border:1px solid #cadab8; border-radius:8px; background:#eef5e5; color:#34432e; font-size:14px; line-height:1.6; }
 </style>

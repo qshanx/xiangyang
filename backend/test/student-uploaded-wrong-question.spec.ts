@@ -226,6 +226,70 @@ test('closing the upload stream aborts its recognition request and removes stagi
  finally{await rm(directory,{recursive:true,force:true})}
 })
 
+function reviewFixture(overrides: any = {}, review = async (_card: any) => ({ correctAnswer: 'B', analysis: '校正后的解析' })) {
+  const writes: any = { questions: [], wrong: null, claims: 0, reviews: 0 }
+  const draft = { id: 101, recognized: { ...structuredClone(card), variants: [], ...overrides } }
+  const tx: any = {
+    studentUploadedWrongQuestionDraft: { findFirst: async () => draft, updateMany: async () => { writes.claims++; return { count: 1 } }, update: async () => ({}) },
+    subject: { findFirst: async () => null }, knowledgePoint: { findMany: async () => [] },
+    questionBank: { findFirst: async () => ({ id: 4 }), update: async () => ({}) },
+    question: { create: async ({ data }: any) => { writes.questions.push(data); return { id: 10 } }, update: async () => ({}) },
+    wrongQuestion: { create: async ({ data }: any) => { writes.wrong = data; return { id: 77 } } },
+    studentWrongQuestionSourceImage: { updateMany: async () => ({ count: 0 }) },
+  }
+  let inTransaction = false
+  const service = new StudentUploadedWrongQuestionService({ $transaction: async (work: any) => { inTransaction = true; try { return await work(tx) } finally { inTransaction = false } } } as any,
+    { reviewUploadedQuestion: async (value: any) => { assert.equal(inTransaction, false); writes.reviews++; return review(value) } } as any)
+  return { service, writes, draft }
+}
+
+test('校正的选项、标准答案和原作答一致写入题库及辅导上下文', async () => {
+  const options = [{ label: 'A', content: '(x+3)²' }, { label: 'B', content: '(x-3)²' }, { label: 'D', content: '0' }]
+  const { service, writes } = reviewFixture()
+  await service.confirm(8, { draftId: 101, options, userAnswer: '未填写' })
+  assert.deepEqual(writes.questions[0].options.create.map(({ label, content, isCorrect }: any) => ({ label, content, isCorrect })), options.map(option => ({ ...option, isCorrect: option.label === 'B' ? 1 : 0 })))
+  assert.deepEqual(writes.wrong.uploadCoachCard.options, options)
+  assert.equal(writes.wrong.correctAnswer, 'B'); assert.equal(writes.wrong.userAnswer, '未填写')
+  const context = JSON.parse(writes.wrong.coachingState.modelMessages[0].content)
+  assert.deepEqual(context.options, options); assert.equal(context.correctAnswer, 'B'); assert.equal(context.originalAnswer, '未填写')
+  assert.equal(writes.reviews, 1)
+})
+
+test('缺选项草稿可补齐，未补齐不能入库；无编辑不调用模型', async () => {
+  const fixture = reviewFixture({ options: [] })
+  await assert.rejects(fixture.service.confirm(8, { draftId: 101 }), /至少两个选项/)
+  assert.equal(fixture.writes.claims, 0)
+  await fixture.service.confirm(8, { draftId: 101, options: card.options })
+  assert.equal(fixture.writes.reviews, 1)
+  const unchanged = reviewFixture()
+  await unchanged.service.confirm(8, { draftId: 101, options: card.options })
+  assert.equal(unchanged.writes.reviews, 0)
+})
+
+for (const input of [
+  { options: [{ label: 'A', content: '' }, { label: 'B', content: 'b' }] },
+  { options: [{ label: 'A', content: 'a' }, { label: 'A', content: 'b' }] },
+  { options: [{ label: 'A', content: 'a' }] },
+  { userAnswer: 'C' }, { userAnswer: 'A,B' }, { title: '' },
+]) test(`无效核对输入不写库：${JSON.stringify(input)}`, async () => {
+  const { service, writes } = reviewFixture()
+  await assert.rejects(service.confirm(8, { draftId: 101, ...input }))
+  assert.equal(writes.claims, 0); assert.equal(writes.questions.length, 0)
+})
+
+test('核验失败保留草稿，未抢占或创建题目', async () => {
+  const { service, writes } = reviewFixture({}, async () => { throw new Error('offline') })
+  await assert.rejects(service.confirm(8, { draftId: 101, title: '校正的题干' }), /修改已保留/)
+  assert.equal(writes.claims, 0); assert.equal(writes.questions.length, 0)
+})
+
+test('多选原作答和正确选项标记不会按单选处理', async () => {
+  const { service, writes } = reviewFixture({ type: 'multiple_choice', correctAnswer: 'A,B', userAnswer: 'A,B' })
+  await service.confirm(8, { draftId: 101, userAnswer: 'A,B' })
+  assert.deepEqual(writes.questions[0].options.create.map((o: any) => o.isCorrect), [1, 1])
+  assert.equal(writes.wrong.userAnswer, 'A,B')
+})
+
 for (const streamed of [false, true]) test(`旧短提示地图重新生成且保留对话与阶段（stream=${streamed}）`, async () => {
   const oldMap = ['## 最终答案', 'A', '## 关键知识', '因式分解、完全平方公式', '## 完整解题', '### 解题思路', '1. 观察二次项', '## 易错点', '- 中间项符号', '## 怎样检查', '- 观察二次项'].join('\n\n')
   const messages = [{ role: 'user', content: '常数项是什么意思？' }]
