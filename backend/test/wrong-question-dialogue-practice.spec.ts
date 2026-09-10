@@ -120,3 +120,12 @@ test('同次关键提示后给出的新题答对不算独立正确',async()=>{
  assert.equal(result.dialoguePractice?.progress.correctStreak,0)
  assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses[0].independent,false)
 })
+
+test('模型漏报首题方法提示时服务端仍不把答对算独立正确',async()=>{
+ const f=fixture();f.setResponse({...ask,hintProvided:false,reply:'思路提示：先看常数项，再检查一次项系数。'})
+ let result=await f.command('dialogue_start')
+ assert.equal(result.dialoguePractice?.rounds[0].hinted,true)
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'不相等',feedback:'答对了。'}})
+ result=await f.command('chat','不相等')
+ assert.equal(result.dialoguePractice?.progress.correctStreak,0)
+})
