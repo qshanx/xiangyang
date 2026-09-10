@@ -1,3 +1,4 @@
+import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
 import { randomUUID } from 'crypto'
@@ -26,8 +27,11 @@ export interface AnswerResult {
 }
 
 export interface AnswerOptions {
+  /** Per-request cancellation; never serialized into prompts or persisted. */
+  signal?: AbortSignal
   /** 未选择教材时，直接传递对话历史与用户消息，不加载系统提示词。 */
   rawConversation?: boolean
+  conversationBackground?: string
   instructionPrompts?: string[]
   instructionNames?: string[]
   instructionPromptSource?: string
@@ -605,7 +609,7 @@ export class LlmService {
     const llmEndTime = Date.now()
     const llmLatencyMs = llmEndTime - llmStartTime
 
-    if (result && result !== '（模型返回为空）' && result.length > 10) {
+    if (result?.trim() && result.trim() !== '（模型返回为空）') {
       if (options?.responseMode === 'direct_answer') {
         result = this.ensureDirectAnswerCompleteness(question, result, chunks)
       }
@@ -638,7 +642,7 @@ export class LlmService {
         temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
         topP: 1,
       })
-      if (!completion.content || completion.content === '（模型返回为空）' || completion.content.length <= 10) {
+      if (!completion.content?.trim() || completion.content.trim() === '（模型返回为空）') {
         throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned an empty chat response')
       }
       const result = options?.responseMode === 'direct_answer'
@@ -668,6 +672,7 @@ export class LlmService {
       maxTokens: effectiveMaxTokens || 65536,
       temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
       topP: 1,
+      ...(options?.signal ? { signal: options.signal } : {}),
     })
     const stream = async function* () {
       for await (const event of gatewayStream) yield event.content
@@ -715,7 +720,7 @@ export class LlmService {
         const systemPrompt = this.buildSystemPrompt(context, options)
         let result: string
         result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
-        if (result && result !== '（模型返回为空）' && result.length > 10) return result
+        if (result?.trim() && result.trim() !== '（模型返回为空）') return result
       } catch (e: any) {
         this.logger.warn(`[LLM] ${cfg.provider} env key failed: ${e.message}`)
       }
@@ -737,7 +742,7 @@ export class LlmService {
           const systemPrompt = this.buildSystemPrompt(context, options)
           let result: string
           result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
-          if (result && result !== '（模型返回为空）' && result.length > 10) return result
+          if (result?.trim() && result.trim() !== '（模型返回为空）') return result
         } catch (e: any) {
           this.logger.warn(`[LLM] DB model ${model.name} failed: ${e.message}`)
         }
@@ -801,6 +806,12 @@ export class LlmService {
     const grade = options?.grade || ''
     const teacherLabel = options?.teacherName || 'Seven'
     const studentName = options?.studentName || ''
+
+    if (options?.conversationBackground !== undefined) {
+      return `${buildConversationPrompt(context, options)}
+${RICH_CONTENT_OUTPUT_RULES}
+${MATH_DIAGRAM_OUTPUT_RULES}`
+    }
 
     if (options?.promptProfile === 'ai_learning_coach') {
       const teachingInfo = [
@@ -1085,10 +1096,11 @@ ${context}`)
   private async *callAdapterStream(
     question: string,
     systemPrompt: string | undefined,
-    model: { provider: string; modelCode: string; apiEndpoint?: string | null },
+    model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
     historyMessages?: Array<{ role: string; content: string }>,
+    signal?: AbortSignal,
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
@@ -1110,75 +1122,93 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
-    // 流式请求也必须走 proxyFetch；生产环境的模型连通性与非流式请求均依赖该出口。
-    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
-    const res = await proxyFetch(request.url, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body ? JSON.stringify(request.body) : undefined,
-      timeout: firstContentTimeoutMs,
-      streamResponse: true,
-    })
-    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
-    if (!res.ok) {
-      const errText = await res.text()
-      throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)
-    }
-
-    const reader = res.body?.getReader()
-    if (!reader) throw new Error('无法获取响应流')
-
-    const decoder = new TextDecoder()
-    let buffer = ''
-
-    // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
-    let streamDone = false
-    let receivedContent = false
-    const firstContentDeadline = Date.now() + firstContentTimeoutMs
-    while (!streamDone) {
-      const readPromise = reader.read()
-      const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
-      if (timeoutMs <= 0) {
-        this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
-        reader.cancel()
-        throw new Error('Provider returned an empty stream after initial content timeout')
-      }
-      let timeout: ReturnType<typeof setTimeout> | undefined
-      const timeoutPromise = new Promise<null>((resolve) => {
-        timeout = setTimeout(() => resolve(null), timeoutMs)
+    // First-content and total generation deadlines have different lifetimes.
+    // A first token must clear the short timer, otherwise healthy long answers get cut off.
+    const abort = new AbortController()
+    const onAbort = () => abort.abort()
+    signal?.throwIfAborted()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const firstTimer = setTimeout(onAbort, firstContentTimeoutMs)
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    try {
+      this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
+      const res = await proxyFetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: request.body ? JSON.stringify(request.body) : undefined,
+        timeout: model.timeoutMs || 60000,
+        signal: abort.signal,
+        streamResponse: true,
       })
-
-      const result = await Promise.race([readPromise, timeoutPromise])
-      if (timeout) clearTimeout(timeout)
-      if (result === null) {
-        this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
-        reader.cancel()
-        throw new Error('Provider returned an empty stream after idle timeout')
+      this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
+      if (!res.ok) {
+        const errText = await res.text()
+        throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)
       }
+      reader = res.body?.getReader()
+      if (!reader) throw new Error('无法获取响应流')
 
-      const { done, value } = result
-      if (done) break
+      const decoder = new TextDecoder()
+      let buffer = ''
 
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
+      // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
+      let streamDone = false
+      let receivedContent = false
+      const firstContentDeadline = requestStartedAt + firstContentTimeoutMs
+      while (!streamDone) {
+        const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
+        if (timeoutMs <= 0) {
+          this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
+          throw new Error('Provider returned an empty stream after initial content timeout')
+        }
+        const readPromise = reader.read()
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        const timeoutPromise = new Promise<null>((resolve) => {
+          timeout = setTimeout(() => resolve(null), timeoutMs)
+        })
 
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        const chunk = adapter.parseStreamLine(trimmed)
-        if (!chunk) continue
-        if (chunk.done) { streamDone = true; break }
-        if (chunk.content) {
-          if (!receivedContent) {
-            this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=first_content elapsedMs=${Date.now() - requestStartedAt}`)
+        let result: ReadableStreamReadResult<Uint8Array> | null
+        try { result = await Promise.race([readPromise, timeoutPromise]) }
+        finally { if (timeout) clearTimeout(timeout) }
+        if (result === null) {
+          this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
+          throw new Error('Provider returned an empty stream after idle timeout')
+        }
+
+        const { done, value } = result
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          const chunk = adapter.parseStreamLine(trimmed)
+          if (!chunk) continue
+          if (chunk.done) { streamDone = true; break }
+          if (chunk.content) {
+            if (!receivedContent) {
+              this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=first_content elapsedMs=${Date.now() - requestStartedAt}`)
+            }
+            clearTimeout(firstTimer)
+            receivedContent = true
+            yield chunk.content
           }
-          receivedContent = true
-          yield chunk.content
         }
       }
+      if (!receivedContent) throw new Error('Provider returned an empty stream')
+      if (!streamDone) throw new Error('Provider stream ended unexpectedly')
+    } finally {
+      clearTimeout(firstTimer)
+      signal?.removeEventListener('abort', onAbort)
+      abort.abort()
+      if (reader) {
+        await reader.cancel().catch(() => undefined)
+        reader.releaseLock()
+      }
     }
-    if (!receivedContent) throw new Error('Provider returned an empty stream')
   }
 
   /**
@@ -1222,13 +1252,13 @@ ${context}`)
     const useStreaming = adapter.supportsStreaming()
 
     if (useStreaming) {
-      const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
+      const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal)
       return { sources, stream }
     }
 
     // 不支持流式的 provider：退化为非流式调用
     this.logger.log(`[answerWithModelStream] ${model.provider} 不支持流式，退化到非流式调用`)
-    const result = await this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
+    const result = await this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal)
     const asyncGen = async function* () { yield result }
     return { sources, stream: asyncGen() }
   }
@@ -1243,6 +1273,7 @@ ${context}`)
     effectiveMaxTokens: number,
     historyMessages?: Array<{ role: string; content: string }>,
     temperature: number = 0.3,
+    signal?: AbortSignal,
   ): Promise<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const requestId = randomUUID()
@@ -1267,6 +1298,7 @@ ${context}`)
       headers: request.headers,
       body: request.body ? JSON.stringify(request.body) : undefined,
       timeout: model.timeoutMs || (request as any).timeout || 30000,
+      ...(signal ? { signal } : {}),
     })
     this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
 

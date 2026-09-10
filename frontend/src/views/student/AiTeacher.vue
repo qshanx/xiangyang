@@ -573,7 +573,10 @@
             <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
             <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
           </div>
-          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+          </button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </div>
@@ -935,6 +938,17 @@ function clearGoalSuggestions() {
   for (const message of messages.value) delete message.goalSuggestion
   suggestedGoalCandidate.value = null
   if (hadSuggestedPreview) learningRound.reset()
+}
+
+function stopReply() {
+  goalSuggestionResource.abort()
+  const last = messages.value[messages.value.length - 1]
+  if (last?.role === 'assistant' && last.streaming) {
+    delete last.streaming
+    last.content = last.content && !String(last.content).startsWith('正在')
+      ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+  }
+  isLoading.value = false
 }
 
 function invalidateGoalSuggestion() {
@@ -2345,6 +2359,10 @@ async function sendMessage(skipUserPush?: boolean) {
   // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
   // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let fullContent = ''
+  let streamCompleted = false
+  const cancelReader = () => { void reader?.cancel().catch(() => undefined) }
+  operation.signal.addEventListener('abort', cancelReader, { once: true })
   let streamTimedOut = false
   let responseDeadline: ReturnType<typeof setTimeout> | undefined
   const clearResponseDeadline = () => {
@@ -2354,7 +2372,7 @@ async function sendMessage(skipUserPush?: boolean) {
   responseDeadline = setTimeout(() => {
     streamTimedOut = true
     delete assistantMessage.streaming
-    assistantMessage.content = '回答请求已超时，请重新提问。'
+    assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成：请求超时，请重试。）` : '回答请求已超时，请重新提问。'
     if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
       isLoading.value = false
       scrollToBottom(false)
@@ -2388,7 +2406,6 @@ async function sendMessage(skipUserPush?: boolean) {
     reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
-    let fullContent = '';
 
     while (true) {
       const { done, value } = await reader.read();
@@ -2399,11 +2416,12 @@ async function sendMessage(skipUserPush?: boolean) {
       buffer = parts.pop() || '';
       for (const part of parts) {
         if (part.startsWith('event: error')) {
-          // SSE error event from backend — extract and throw to trigger fallback
+          // A failed turn is not completion; ordinary chat does not silently send it again.
           const dataMatch = part.match(/data:\s*(.*)/);
           const errorMsg = dataMatch ? dataMatch[1] : '未知错误';
           throw new Error('SSE error: ' + errorMsg);
         } else if (part.startsWith('event: done')) {
+          streamCompleted = true
           const dataMatch = part.match(/data:\s*(.*)/);
           if (dataMatch) {
             try {
@@ -2440,6 +2458,7 @@ async function sendMessage(skipUserPush?: boolean) {
 
     if (streamTimedOut) throw new Error('SSE stream timed out')
     if (!isCurrentOperation()) return
+    if (!streamCompleted) throw new Error('SSE ended without completion')
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
@@ -2447,10 +2466,18 @@ async function sendMessage(skipUserPush?: boolean) {
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
       delete assistantMessage.streaming
-      assistantMessage.content = '回答请求已取消。'
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
       return
     }
     clearResponseDeadline()
+    delete assistantMessage.streaming
+    if (!learningMode) {
+      assistantMessage.content = fullContent
+        ? `${fullContent}\n\n（回答未完成，请重试。）`
+        : '当前老师暂时无法回答，请重试。'
+      scrollToBottom(false)
+      return
+    }
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
     delete assistantMessage.streaming
     assistantMessage.content = '流式响应较慢，正在切换备用方式…'
@@ -2488,6 +2515,9 @@ async function sendMessage(skipUserPush?: boolean) {
       scrollToBottom(false);
     }
   } finally {
+    operation.signal.removeEventListener('abort', cancelReader)
+    await reader?.cancel().catch(() => undefined)
+    reader?.releaseLock()
     clearResponseDeadline()
     if (isActiveOperation()) isLoading.value = false
   }

@@ -72,7 +72,7 @@ function createFixture(options?: {
         messages.push(message)
         return message
       },
-      findMany: async () => [...messages],
+      findMany: async () => [...messages].reverse(),
     },
     aiModel: {
       findFirst: async () => ({ id: 17 }),
@@ -149,6 +149,7 @@ function createFixture(options?: {
   const service = new StudentService(
     prisma,
     {
+      readConversationContext: async () => ({ background: source.snippet, chunks: [{ chunkId: 11, documentId: 9, knowledgeBaseId: 6, content: source.snippet, score: 0.91 }] }),
       retrieve: async (question: string) => {
         lastRetrievalQuestion = question
         return [{
@@ -246,7 +247,7 @@ test('LearningUnit V1 stream keeps an unmapped DeepSeek selection on the domesti
   assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的流式回答。[S1]')
   assert.equal(fixture.getDomesticDirectCalls(), 1)
   assert.deepEqual(fixture.getDomesticDirectModelIds(), [7])
-  assert.equal(fixture.getLastAnswerOptions()?.responseMode, 'direct_answer')
+  assert.match(String(fixture.getLastAnswerOptions()?.conversationBackground), /代入消元法/)
 })
 
 test('learning round stream retrieves and teaches from the selected knowledge point in Socratic mode', async () => {
@@ -266,25 +267,24 @@ test('learning round stream retrieves and teaches from the selected knowledge po
   assert.equal(fixture.getLastAnswerOptions()?.learningTarget, '因式分解')
 })
 
-test('a greeting emits immediately without waiting for the model or RAG readiness', async () => {
+test('a formal learning greeting preserves its local fast path', async () => {
   const fixture = createFixture({ failIfGreetingTouchesModelOrRag: true })
   const events: LearningStreamEvent[] = []
 
-  for await (const event of fixture.learningUnit.stream({ ...command, content: '你好' })) events.push(event)
+  for await (const event of fixture.learningUnit.stream({ ...command, content: '你好', learningMode: 'socratic_guidance', learningTarget: '因式分解' })) events.push(event)
 
   assert.equal(events[0]?.type, 'text_delta')
   assert.match(events[0]?.type === 'text_delta' ? events[0].text : '', /Seven老师/)
   assert.equal(fixture.getDomesticDirectCalls(), 0)
 })
 
-test('a Gateway-enabled V1 stream failure falls back to the available domestic direct provider', async () => {
+test('an ordinary Gateway failure returns failure without switching providers', async () => {
   const fixture = createFixture({ failGateway: true })
   const events: LearningStreamEvent[] = []
 
   for await (const event of fixture.learningUnit.stream(command)) events.push(event)
 
-  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
-  assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的回答。')
-  assert.equal(fixture.getDomesticDirectCalls(), 1)
-  assert.deepEqual(fixture.getDomesticDirectModelIds(), [17])
+  assert.deepEqual(events.map(event => event.type), ['failed'])
+  assert.equal(fixture.getDomesticDirectCalls(), 0)
+  assert.equal(fixture.messages.length, 0)
 })

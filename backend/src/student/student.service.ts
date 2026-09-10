@@ -1,3 +1,4 @@
+import { ConversationContext } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
@@ -101,6 +102,7 @@ class StudentMessageStreamError extends Error {
 @Injectable()
 export class StudentService {
   private readonly logger = new Logger(StudentService.name)
+  private readonly conversation: ConversationContext
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly retrieval: RetrievalService,
@@ -115,7 +117,7 @@ export class StudentService {
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
-  ) {}
+  ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
     id: number
@@ -380,51 +382,14 @@ export class StudentService {
       }
     }
 
-    // instructionPrompts, instructionNames, instructionPromptSource from KB bindings
-    let instructionPrompts: string[] = []
-    let instructionNames: string[] = []
-    let instructionPromptSource = 'none'
-
-    if (selectedKbIds.length > 0) {
-      const bindings = await this.prisma.knowledgeBaseInstruction.findMany({
-        where: {
-          knowledgeBaseId: { in: selectedKbIds },
-          isDefault: 1,
-        },
-        include: {
-          instruction: { select: { id: true, name: true, systemPrompt: true, status: true } },
-        },
-      })
-      const seenInsIds = new Set<number>()
-      for (const b of bindings) {
-        if (b.instruction.status === 1 && !seenInsIds.has(b.instruction.id)) {
-          seenInsIds.add(b.instruction.id)
-          if (b.instruction.systemPrompt && b.instruction.systemPrompt.length > 5) {
-            instructionPrompts.push(b.instruction.systemPrompt)
-            instructionNames.push(b.instruction.name)
-          }
-        }
-      }
-      if (instructionPrompts.length > 0) {
-        instructionPromptSource = 'KnowledgeBaseInstruction'
-      } else {
-        instructionPromptSource = 'safeDefaultInstruction'
-      }
-    } else {
-      instructionPromptSource = 'safeDefaultInstruction'
-    }
-
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG] sessionId=${sessionId}`)
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG] instructionPromptCount=${instructionPrompts.length}`)
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG] instructionPromptNames=${JSON.stringify(instructionNames)}`)
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG] instructionPromptSource=${instructionPromptSource}`)
-    this.logger.log(`[STUDENT_INSTRUCTION_DEBUG]
-.substring(0, 1000)})`)
-
-
-    // ═══ Phase24-G.3: 读取对话历史上下文 ═══
-    const historyMessages = await this.buildConversationHistory(sessionId)
+    selectedKbIds = kbList.map(kb => kb.id)
+    const conversationTurn = await this.conversation.prepare({
+      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
+      ordinary: !dto.contentScope && !dto.learningMode,
+      subject: session.subject || undefined, grade: session.grade || undefined, studentName,
+    })
+    const { instructionPrompts = [], instructionNames = [], historyMessages = [] } = conversationTurn.options
+    const instructionPromptSource = conversationTurn.instructionSource
 
     // Phase26-B: 非流式路径也解析附件内容
     let llmQuestion = dto.content
@@ -476,7 +441,26 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode) {
+      const { options, chunks } = conversationTurn
+      const llmStartTime = Date.now()
+      try {
+        const result = activeModelId
+          ? await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
+          : await this.llm.answer(llmQuestion, chunks, options)
+        answer = result.content
+        llmCalled = true
+        responseLength = answer.length
+      } catch (e: any) {
+        llmError = e.message || '未知错误'
+        this.logger.warn('[sendMessage] 选库对话模型调用失败')
+        answer = '当前老师暂时无法回答，请稍后再试。'
+      } finally {
+        llmLatencyMs = Date.now() - llmStartTime
+      }
+      candidateSources = await this.sourceCitations.resolve(chunks)
+      retrievedChunkCount = chunks.length
+    } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       answer = buildStudentGreetingReply()
       responseLength = answer.length
       this.logger.log('[sendMessage] 本地问候语回复')
@@ -915,91 +899,6 @@ export class StudentService {
     return response
   }
 
-
-  // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number) {
-    const where: any = { sessionId, role: { in: ['user', 'assistant'] } }
-    if (excludeMessageId) {
-      where.id = { not: excludeMessageId }
-    }
-
-    const recentMessages = await this.prisma.chatMessage.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: 12,
-    })
-
-    // Reverse to chronological order
-    recentMessages.reverse()
-
-    const historyMessages: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    for (const msg of recentMessages) {
-      let content = msg.content || ''
-            // Clean: remove old prefix lines (emoji headers, 引用来源, etc.)
-      // Using simple string-based approach to avoid encoding issues
-      const lines = content.split('\n')
-      const cleanedLines: string[] = []
-      let inReferenceSection = false
-      for (const line of lines) {
-        if (line.includes('━━━ 引用来源') || line.includes('引用来源')) {
-          inReferenceSection = true
-          break
-        }
-        if (line.startsWith('📌') || line.startsWith('🧠') || line.startsWith('🗂️') || line.startsWith('📝')) {
-          continue
-        }
-        if (line.startsWith('📄 来源：') || line.startsWith('  [chunkId=') || line.startsWith('  · ')) {
-          continue
-        }
-        if (line.startsWith('⚠️')) continue
-        cleanedLines.push(line)
-      }
-      content = cleanedLines.join('\n').trim()
-      // Remove debug JSON at the end if present
-      const debugIdx = content.indexOf('{"llmCalled"')
-      if (debugIdx > -1) content = content.substring(0, debugIdx).trim()
-if (content && content.length > 0) {
-        historyMessages.push({
-          role: msg.role as 'user' | 'assistant',
-          content: content.length > 1500 ? content.substring(0, 1500) : content,
-        })
-      } else if (msg.role === 'user' && msg.attachments && Array.isArray(msg.attachments) && msg.attachments.length > 0) {
-        const att = msg.attachments as any; const attNames = att.map((a) => a.fileName || '文件').join('、');
-        historyMessages.push({ role: 'user', content: '[上传了文件：' + attNames + ']' });
-      }
-    }
-
-    // Keep the most recent turns when trimming context. The previous oldest-first
-    // cap could discard the user's latest question while still sending stale history.
-    const maxHistoryChars = 6000
-    let totalChars = 0
-    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    for (let index = historyMessages.length - 1; index >= 0; index--) {
-      const h = historyMessages[index]
-      if (totalChars + h.content.length > maxHistoryChars) {
-        const remaining = maxHistoryChars - totalChars
-        if (remaining > 100) {
-          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, remaining) })
-          totalChars += remaining
-        }
-        break
-      }
-      cappedNewestFirst.push(h)
-      totalChars += h.content.length
-    }
-    const capped = cappedNewestFirst.reverse()
-
-    // Log
-    const lastRoles = capped.slice(-6).map(m => m.role)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] sessionId=' + sessionId)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyMessageCount=' + capped.length)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyLastRoles=' + JSON.stringify(lastRoles))
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyTotalChars=' + totalChars)
-    const preview = capped.map(m => '[' + m.role + '] ' + m.content.substring(0, 80)).join('\n').substring(0, 1000)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyPreview前1000字: ' + preview)
-
-    return capped
-  }
 
   async getActiveSubjects() {
     return this.prisma.subject.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
@@ -1964,7 +1863,9 @@ if (content && content.length > 0) {
     studentName: string | undefined,
     dto: LearningUnitMessageDto,
     evidenceContext?: LearningUnitEvidenceContext,
+    signal?: AbortSignal,
   ): AsyncIterable<StudentMessageStreamEvent> {
+    signal?.throwIfAborted()
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) {
       throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
@@ -1972,6 +1873,7 @@ if (content && content.length > 0) {
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
+      signal?.throwIfAborted()
       const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
       const persistence = await this.persistLearningUnitTurn({
         sessionId,
@@ -2014,7 +1916,7 @@ if (content && content.length > 0) {
       userId,
       this.parseSessionKbIds(session.selectedKbIds),
     )
-    if (initialSelectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    if (initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode) && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       const greeting = buildStudentGreetingReply()
       yield { type: 'text_delta', text: greeting }
       this.logger.log('[sendMessageStream] 本地问候语回复')
@@ -2078,29 +1980,15 @@ if (content && content.length > 0) {
       await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
     }
 
-    let instructionPrompts: string[] = []
-    let instructionNames: string[] = []
-    if (selectedKbIds.length > 0) {
-      const bindings = await this.prisma.knowledgeBaseInstruction.findMany({
-        where: { knowledgeBaseId: { in: selectedKbIds }, isDefault: 1 },
-        include: { instruction: { select: { id: true, name: true, systemPrompt: true, status: true } } },
-      })
-      const seen = new Set<number>()
-      for (const b of bindings) {
-        if (b.instruction.status === 1 && !seen.has(b.instruction.id)) {
-          seen.add(b.instruction.id)
-          if (b.instruction.systemPrompt && b.instruction.systemPrompt.length > 5) {
-            instructionPrompts.push(b.instruction.systemPrompt)
-            instructionNames.push(b.instruction.name)
-          }
-        }
-      }
-    }
-
-    let chunks: ChunkResult[] = []
+    const ordinaryConversation = !dto.contentScope && !dto.learningMode
+    const conversationTurn = await this.conversation.prepare({
+      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      subject: session.subject || undefined, grade: session.grade || undefined, studentName,
+    })
+    let chunks: ChunkResult[] = conversationTurn.chunks
     let candidateSources: SourceCitation[] = []
     let indexNotReady = false
-    if (selectedKbIds.length > 0) {
+    if (selectedKbIds.length > 0 && !ordinaryConversation) {
       indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
       if (!indexNotReady) {
         // ─── 拦截 FAIL 文档 ───
@@ -2135,35 +2023,29 @@ if (content && content.length > 0) {
       }
     }
 
-    // ═══ Phase24-G.3: 读取对话历史上下文 ═══
-    const streamHistoryMessages = await this.buildConversationHistory(sessionId)
-
-    const subjectInfo = session.subject || '数学'
-    const options = selectedKbIds.length === 0
-      ? {
-          rawConversation: true as const,
-          historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
-        }
+    const conversationBackground = conversationTurn.options.conversationBackground
+    if (conversationBackground !== undefined) candidateSources = await this.sourceCitations.resolve(chunks)
+    const options = ordinaryConversation || selectedKbIds.length === 0
+      ? conversationTurn.options
       : {
-          historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
-          instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
-          instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
-          subject: subjectInfo,
-          studentName,
+          ...conversationTurn.options,
           responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
           ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
           ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
           promptProfile: 'ai_learning_coach' as const,
         }
 
+    signal?.throwIfAborted()
+    if (signal) options.signal = signal
+
     let fullAnswer = ''
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (selectedKbIds.length > 0 && indexNotReady) {
+    if (conversationBackground === undefined && selectedKbIds.length > 0 && indexNotReady) {
       fullAnswer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
       yield { type: 'text_delta', text: fullAnswer }
-    } else if (selectedKbIds.length > 0 && chunks.length === 0) {
+    } else if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
         fullAnswer = '当前选择的知识库中没有找到关于你指定的章节的内容，因此无法回答。'
@@ -2186,6 +2068,7 @@ if (content && content.length > 0) {
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         let receivedFirstContent = false
         for await (const token of stream) {
+          signal?.throwIfAborted()
           if (!receivedFirstContent) {
             receivedFirstContent = true
             this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=first_content elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
@@ -2193,10 +2076,14 @@ if (content && content.length > 0) {
           fullAnswer += token
           yield { type: 'text_delta', text: token }
         }
+        if (!fullAnswer.trim()) throw new Error('模型未返回正文')
         this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.log('[sendMessageStream] 完成: ' + fullAnswer.length + ' 字符')
       } catch (e: any) {
         this.logger.warn(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=stream_failed elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
+        signal?.throwIfAborted()
+        // Ordinary chat reports a failed turn; never append a second model answer to a partial stream.
+        if (ordinaryConversation) throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
           const fallbackStartedAt = Date.now()

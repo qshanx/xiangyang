@@ -939,3 +939,8 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 ### #564 停止规则（2026-09-10 补充，以本条为准）
 
 后端执行连续两道独立答对、连续三道答错、最多五道已评估题的停止规则。普通追问不计题数也不清零；关键提示会中断独立正确计数。每道题只按首次评估计数，重试及再次改答不重复计数；unclear 计入评估数但不算对/错。第五题达到两连对优先通过。快照 dialoguePractice 新增 progress（correctStreak/incorrectStreak/assessed/stop）、endReason（passed/needs_review）、canContinue；完成文案不能把 needs_review 显示为通过。学生可主动新开一轮，sessionStart 隔离计数且历史保留。第一次独立正确后下一题要求开放作答或解释，目标保持同一知识点且换角度。此规则替代此前不限制总题数、由模型建议完成即结束的行为。
+
+
+### 2026-09-09 普通对话运行时取消（本地未发布）
+
+`LearningUnit.stream(AskLearningCommand, options?: { signal?: AbortSignal })` 新增可选运行参数，既有单参数调用兼容，HTTP 请求体与 SSE 格式不变；信号不属于命令或持久化状态。V1 普通聊天断开取消生成，失败保留 error 终止语义，客户端不得把无 done 的部分文本认作完成或自动重发。正式 CoachLearningCommand 持久流续播语义保持。取消不撤销已提交/提交中的消息事务。
