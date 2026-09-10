@@ -23,6 +23,25 @@ test('wrong-question tasks stay on DeepSeek V4.1 Flash while image recognition s
   assert.deepEqual((await wrong.uploadedCoachModels()).map((m:any)=>m.id),[17])
   assert.equal((await wrong.uploadedCoachRecognitionModel()).id,19)
 })
+
+test('a stale V4 Pro connection record still calls V4.1 Flash for wrong-question text work', async () => {
+  const queries: any[] = []
+  const prisma = {
+    aiModel: {
+      findMany: async (query: any) => {
+        queries.push(query)
+        return query.where.modelCode === 'deepseek-v4-pro'
+          ? [{ id: 16, provider: 'deepseek', modelCode: 'deepseek-v4-pro', isActive: 1, connectionStatus: 2, encryptedApiKey: encrypt('private-valid-test-key') }]
+          : []
+      },
+    },
+  }
+  const service: any = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled())
+
+  assert.deepEqual((await service.uploadedCoachModels()).map((model: any) => [model.id, model.modelCode]), [[16, 'deepseek-v4-flash']])
+  assert.deepEqual(queries.map(query => query.where.modelCode), ['deepseek-v4-flash', 'deepseek-v4-pro'])
+  assert.ok(queries.every(query => query.where.connectionStatus === undefined))
+})
 test('Flash uses low reasoning for connection, chat and streaming while retaining image payload', () => {
  const adapter = new GenericOpenAiCompatibleAdapter('zhipu','GLM','https://example.test')
  const params: any = {model:'glm-5.3-flash',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}],maxTokens:1200}
@@ -45,10 +64,14 @@ test('first-content deadline stops applying after first content and still reject
 
 test('current map, discussion, variant and assessment paths each record one model attempt', async () => {
  const records: any[][]=[]
- const prisma: any={ $executeRaw:async(_sql:any,...values:any[])=>records.push(values), aiModel:{findMany:async()=>[rows[1]]} }
+ const legacyConnection = { ...rows[1], connectionStatus: 2 }
+ const prisma: any={
+  $executeRaw:async(_sql:any,...values:any[])=>records.push(values),
+  aiModel:{findMany:async({where}: any)=>where.modelCode === 'deepseek-v4-pro' ? [legacyConnection] : []},
+ }
  const service: any=new StudentWrongQuestionAiAnalysisService(prisma,{} as any,{} as any,ChatGatewayRouting.disabled())
- let answer: any
- service.completeGuidance=async()=>JSON.stringify(answer)
+ let answer: any; const modelCodes: string[] = []
+ service.completeGuidance=async(model: any)=>{modelCodes.push(model.modelCode);return JSON.stringify(answer)}
  answer={knowledge:'通分',solution:'先通分再相加',pitfalls:'不能直接相加分母',check:'核对结果'}
  await service.learningMap({title:'private-question'})
  answer={reply:'先说说你的想法'};await service.discussLearning({mode:'guide',messages:[{role:'user',content:'private-question'}]})
@@ -58,6 +81,7 @@ test('current map, discussion, variant and assessment paths each record one mode
  answer={verdict:'correct',feedback:'表达等价'};await service.assessVariant({type:'fill_blank',correctAnswer:'1/2'},'0.5')
  assert.deepEqual(records.map(r=>r[0]),['learning_map','guidance','teachback','variants','assessment'])
  assert.ok(records.every(r=>r[5]==='success'))
+ assert.deepEqual([...new Set(modelCodes)], ['deepseek-v4-flash'])
  assert.doesNotMatch(JSON.stringify(records),/private-question|表达等价/)
  answer={};await assert.rejects(()=>service.learningMap({}))
  assert.equal(records.at(-1)![5],'failed')

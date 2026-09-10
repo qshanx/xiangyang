@@ -50,6 +50,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
 
     await page.waitForFunction(() => window.location.pathname === '/student/ai-teacher/wrong-question/12')
     await page.waitForFunction(() => document.body.innerText.includes('错题辅导'))
+    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), true, '当前错题默认展开，学生无需先点击折叠项')
     await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
