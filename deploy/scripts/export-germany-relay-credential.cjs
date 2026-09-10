@@ -3,7 +3,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { PrismaClient } = require('@prisma/client')
+const { PrismaClient } = require(require.resolve('@prisma/client', { paths: [process.cwd()] }))
 
 const [envPath, recipientPublicKeyPath, outputPath] = process.argv.slice(2)
 
