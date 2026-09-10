@@ -604,14 +604,15 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-flash' }, { allowStaleConnection: true })
+    const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }, { allowStaleConnection: true })
     if (flash.length) return flash
 
-    // Existing deployments stored the provider connection as V4 Pro.  Its
-    // connection probe cannot validate the Flash identifier, but the same
-    // connection must still send every wrong-question text request to Flash.
-    const legacyConnection = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-pro' }, { allowStaleConnection: true })
-    return legacyConnection.map(model => ({ ...model, modelCode: 'deepseek-v4-flash' }))
+    // Reuse legacy credentials, never the retired model identifiers.
+    for (const modelCode of ['deepseek-v4-flash', 'deepseek-v4-pro']) {
+      const connections = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode }, { allowStaleConnection: true })
+      if (connections.length) return connections.map(model => ({ ...model, modelCode: 'deepseek-flash' }))
+    }
+    return []
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
