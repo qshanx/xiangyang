@@ -927,6 +927,19 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 - `text/event-stream`：`delta` 携带 `{content}`；`done` 携带已持久化的 coaching 快照；`error` 携带安全 message 与 status（冲突为409）。前端只把 done 当成完整成功。断流/取消/校验失败不写对话；保存成功但 done 未被浏览器接收时，相同 requestId 重试返回原快照。
 - 旧 action 和 map 接口兼容保留。地图与追问的兼容模型流缺少完成标记时报错；追问公式未闭合也不保存。原有模型调用统计复用，无 Schema/迁移变更；回滚应用即可退回旧接口，不删除已有记录。
 
+## 2026-09-10 #564 错题对话练习补充（本地实现）
+
+- 入口：错题辅导 guide/explain 页的“针对这里练一下”，同一输入框作答/追问；可暂停继续。题型与总题数不固定，目标是当前知识点的独立运用。
+- 现有 POST `/student/wrong-questions/:id/coaching/action` 增加 `dialogue_start`、`dialogue_pause`、`dialogue_resume`；仍要求 version/requestId/message。active 时 `chat`（含原 SSE 入口）由自适应练习处理，paused 时 chat 回普通自由对话。进入原变式时自动暂停对话练习。
+- 快照新增可选 dialoguePractice：status/target/conclusion/draftAnswer/rounds（题面、回答及反馈），不含参考答案、rubric 或内部证据引文。dialoguePending 仅公开原 requestId/message/action 供刷新重试，不能改内容复用请求。
+- 原始作答先保存待处理请求；失败可按原版本和请求重试，同请求完成回执幂等，过期版本/并发提交冲突；暂停待处理请求会保留未评估原话与草稿，取消其结果提交资格，不伪造评估。完成仅表示本次检验，不写 isMastered、订正状态或变式成绩。
+- 兼容：旧会话无新字段可正常读取；无数据库迁移。此次不统一首页 AI 教练，不接长期画像，不自动重写既有讲解。
+- 验证边界：合成模型与内存存储下已验证浏览器完整路径；真实模型语义质量和真实数据库/线上验收未完成，不能把结构校验当作掌握判断正确的证明。
+
+### #564 停止规则（2026-09-10 补充，以本条为准）
+
+后端执行连续两道独立答对、连续三道答错、最多五道已评估题的停止规则。普通追问不计题数也不清零；关键提示会中断独立正确计数。每道题只按首次评估计数，重试及再次改答不重复计数；unclear 计入评估数但不算对/错。第五题达到两连对优先通过。快照 dialoguePractice 新增 progress（correctStreak/incorrectStreak/assessed/stop）、endReason（passed/needs_review）、canContinue；完成文案不能把 needs_review 显示为通过。学生可主动新开一轮，sessionStart 隔离计数且历史保留。第一次独立正确后下一题要求开放作答或解释，目标保持同一知识点且换角度。此规则替代此前不限制总题数、由模型建议完成即结束的行为。
+
 
 ### 2026-09-09 普通对话运行时取消（本地未发布）
 

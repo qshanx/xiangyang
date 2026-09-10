@@ -1,3 +1,4 @@
+import { DIALOGUE_PRACTICE_PROMPT, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { callIdentity, recordAiCall, measureAiCall } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
@@ -304,11 +305,23 @@ export class StudentWrongQuestionAiAnalysisService {
     throw new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
   }
 
+  async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
+    const current = context.practice.rounds.at(-1)
+    const { messages, message, ...reference } = context
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT,
+      [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: message }],
+      value => {
+        const result = validateDialogueTurn(value, message, current)
+        if ([result.reply, result.question?.prompt, result.assessment?.feedback].some(text => text && hasUnclosedMath(text))) throw new WrongQuestionAnalysisUnavailableError('练习公式不完整，请重试')
+        return result
+      })
+  }
+
   async learningMap(question: unknown): Promise<string> {
     return this.learningJson('learning_map', WRONG_QUESTION_LEARNING_MAP_PROMPT, question, value => {
       const sections = [['knowledge', '关键知识'], ['solution', '完整解题'], ['pitfalls', '易错点'], ['check', '怎样检查']]
-      if (sections.some(([key]) => typeof value?.[key] !== 'string' || !value[key].trim() || value[key].length > 6000)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
-      return sections.map(([key, title]) => `## ${title}\n${learningDisplayText(value[key].trim())}`).join('\n\n')
+      if (sections.some(([key]) => typeof value?.[key] !== 'string' || (['solution', 'pitfalls'].includes(key) && !value[key].trim()) || value[key].length > 6000)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
+      return sections.filter(([key]) => value[key].trim()).map(([key, title]) => `## ${title}\n${learningDisplayText(value[key].trim())}`).join('\n\n')
     })
   }
 
@@ -936,7 +949,7 @@ function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const
 
 function completeLearningMap(value: string) {
   const content = learningDisplayText(value).trim()
-  const headings = ['最终答案', '关键知识', '完整解题', '易错点', '怎样检查']
+  const headings = ['最终答案', '完整解题', '易错点']
   let offset = 0
   for (const heading of headings) {
     const match = new RegExp(`^## ${heading}\\s*$`, 'm').exec(content.slice(offset))
@@ -946,7 +959,6 @@ function completeLearningMap(value: string) {
     if (!content.slice(start, next < 0 ? undefined : next).trim()) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
     offset = start
   }
-  if (!/^## 完整解题[\s\S]*^### 解题思路\s*$/m.test(content)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
   return content
 }
 

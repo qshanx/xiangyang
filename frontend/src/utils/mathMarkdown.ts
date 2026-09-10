@@ -72,8 +72,8 @@ export function extractMathExpressions(markdown: string): { markdown: string; ex
 }
 
 export function restoreMathExpressions(html: string, expressions: string[]): string {
-  return expressions.reduce((result, expression, index) => {
-    const marker = `XY_MATH_EXPRESSION_${index}`
-    return result.replace(`<p>${marker}</p>`, expression).replace(marker, expression)
-  }, html)
+  // Match the complete index in one pass: formula 1 must not consume formula 10.
+  return html.replace(/<p>XY_MATH_EXPRESSION_(\d+)<\/p>|XY_MATH_EXPRESSION_(\d+)/g,
+    (marker, blockIndex: string | undefined, inlineIndex: string | undefined) =>
+      expressions[Number(blockIndex ?? inlineIndex)] ?? marker)
 }
