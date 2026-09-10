@@ -90,7 +90,7 @@ type QuestionSetVersionRow = { id: number; version: number; questionSet: { setRe
 
 /** Prisma write adapter for QuestionAuthoring's single draft creation path. */
 export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraftStore {
-  constructor(private readonly prisma: QuestionAuthoringPrisma, private readonly scopes: PrismaQuestionAuthoringScopeGuard) {}
+  constructor(private readonly prisma: Pick<QuestionAuthoringPrisma, '$transaction' | 'questionBank' | 'question'>, private readonly scopes: PrismaQuestionAuthoringScopeGuard) {}
 
   async createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft> {
     try {

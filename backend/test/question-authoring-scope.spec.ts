@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { QuestionAuthoringOwner } from '../src/learning-core/content/implementation/question-authoring-owner'
 
 const noDraftWrites = {
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
   createDraft: async () => assert.fail('not used'),
   reviseDraft: async () => assert.fail('not used'),
   publishDraft: async () => assert.fail('not used'),
@@ -33,6 +34,9 @@ test('create draft delegates only whitelisted content to its transaction-scoped 
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
   }, {
+    copyAsDraft: async () => assert.fail('unexpected copyAsDraft'),
+    retirePublished: async () => assert.fail('unexpected retirePublished'),
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
     createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
     reviseDraft: async () => assert.fail('not used'),
     publishDraft: async () => assert.fail('not used'),
@@ -66,6 +70,9 @@ test('revise draft delegates the normalized payload with the persistent edit cap
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
   }, {
+    copyAsDraft: async () => assert.fail('unexpected copyAsDraft'),
+    retirePublished: async () => assert.fail('unexpected retirePublished'),
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
     createDraft: async () => assert.fail('not used'),
     reviseDraft: async input => {
       writes.push(input)
@@ -98,6 +105,9 @@ test('publish draft delegates its course scope command to the transaction-scoped
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
   }, {
+    copyAsDraft: async () => assert.fail('unexpected copyAsDraft'),
+    retirePublished: async () => assert.fail('unexpected retirePublished'),
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
     createDraft: async () => assert.fail('not used'),
     reviseDraft: async () => assert.fail('not used'),
     publishDraft: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: 'a'.repeat(64) } },
@@ -125,6 +135,9 @@ test('published content binds once through the same owner with a transaction-sco
     authorizeContentScope: async () => assert.fail('not used'),
     authorizePlacementScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
   }, {
+    copyAsDraft: async () => assert.fail('unexpected copyAsDraft'),
+    retirePublished: async () => assert.fail('unexpected retirePublished'),
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
     createDraft: async () => assert.fail('not used'), reviseDraft: async () => assert.fail('not used'), publishDraft: async () => assert.fail('not used'),
     bindPublished: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_ready', contentVersion: 1, placementVersion: 1 } },
     listQuestions: async () => assert.fail('not used'), readQuestion: async () => assert.fail('not used'),
@@ -147,6 +160,7 @@ test('published question copy and retire delegate only normalized owner commands
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
   }, {
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
     createDraft: async () => assert.fail('not used'), reviseDraft: async () => assert.fail('not used'), publishDraft: async () => assert.fail('not used'), bindPublished: async () => assert.fail('not used'),
     copyAsDraft: async input => { writes.push(input); return { bankRef: 'question-bank:11', questionRef: 'question:19', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
     retirePublished: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'retired', contentVersion: 1, placementVersion: 1 } },

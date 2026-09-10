@@ -17,7 +17,7 @@ export class InMemoryClassTeachingReviewAutomationCursorStore implements ClassTe
     for (const cursor of this.cursors.values()) if (cursor.timezone === input.timezone && cursor.status === 'active' && !eligible.has(cursor.classRef)) {
       cursor.status = 'paused'
       cursor.pausedAt = input.observedAt
-      cursor.leaseUntil = undefined
+      delete cursor.leaseUntil
     }
     for (const classRef of [...eligible].sort()) for (const type of ['week', 'month'] as const) {
       const key = `${classRef}:${type}:${input.timezone}`
@@ -29,7 +29,7 @@ export class InMemoryClassTeachingReviewAutomationCursorStore implements ClassTe
         cursor.lastEligibilityObservedAt = input.observedAt
         cursor.resumedObservedAt = input.observedAt
         cursor.cursorAfter = input.observedAt
-        cursor.leaseUntil = undefined
+        delete cursor.leaseUntil
       }
     }
   }
@@ -49,12 +49,12 @@ export class InMemoryClassTeachingReviewAutomationCursorStore implements ClassTe
     const cursor = this.cursors.get(`${input.cursor.classRef}:${input.cursor.type}:${input.cursor.timezone}`)
     if (!cursor || cursor.status !== 'active' || cursor.cursorAfter !== input.cursor.cursorAfter || cursor.leaseUntil !== input.cursor.leaseUntil) throw new Error('class_teaching_review_automation_claim_stale')
     cursor.cursorAfter = input.cursorAfter
-    cursor.leaseUntil = undefined
+    delete cursor.leaseUntil
   }
 
   async releaseClaim(input: ClaimedClassTeachingReviewAutomationCursor): Promise<void> {
     const cursor = this.cursors.get(`${input.classRef}:${input.type}:${input.timezone}`)
-    if (cursor?.status === 'active' && cursor.cursorAfter === input.cursorAfter && cursor.leaseUntil === input.leaseUntil) cursor.leaseUntil = undefined
+    if (cursor?.status === 'active' && cursor.cursorAfter === input.cursorAfter && cursor.leaseUntil === input.leaseUntil) delete cursor.leaseUntil
   }
 
   snapshot(): ClassTeachingReviewAutomationCursor[] {

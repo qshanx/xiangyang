@@ -94,6 +94,7 @@ test('a future Module can consume the production V1 stream without an HTTP Contr
   ])
   assert.equal(events[2].type, 'completed')
   if (events[2].type !== 'completed') assert.fail('expected completed event')
+  assert.ok(events[2].outcome)
   assert.equal(events[2].outcome.answer.content, '先找已知条件。再列方程。')
   assert.equal(events[2].outcome.stateVersion, 4)
   assert.equal(events[2].outcome.answer.sources[0].documentRef, 'document:9')

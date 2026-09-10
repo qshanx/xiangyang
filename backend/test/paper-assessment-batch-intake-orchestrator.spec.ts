@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { InMemoryTeacherPaperBatchPermitStore } from '../src/learning-core/access/adapters/in-memory/in-memory-teacher-paper-batch-permit-store'
 import { TeacherPaperBatchPermitOwner } from '../src/learning-core/access/implementation/teacher-paper-batch-permit-owner'
 import { InMemoryPaperAssessmentBatchStore } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-batch-store'
@@ -26,9 +29,9 @@ describe('PaperAssessmentBatchIntakeOrchestrator', () => {
     const first = await intake.intake(command)
     const replay = await intake.intake(command)
 
-    expect(first.batch.items.map(item => item.learnerRef)).toEqual(scope.learnerRefs)
-    expect(replay).toEqual({ batch: first.batch, replayed: true })
-    expect((await permits.read(actor, issued.permit.permitRef)).consumedBatchRef).toBe(batchRef)
+    assert.deepStrictEqual(first.batch.items.map(item => item.learnerRef), scope.learnerRefs)
+    assert.deepStrictEqual(replay, { batch: first.batch, replayed: true })
+    assert.strictEqual((await permits.read(actor, issued.permit.permitRef)).consumedBatchRef, batchRef)
   })
 
   it('fails closed when a consumed permit is replayed with a different trusted member or batch ref', async () => {
@@ -38,8 +41,8 @@ describe('PaperAssessmentBatchIntakeOrchestrator', () => {
     const command = { actor, permitRef: issued.permit.permitRef, credential: issued.credential!, expectedPermitVersion: 1, batchRef, ...scope }
     await intake.intake(command)
 
-    await expect(intake.intake({ ...command, learnerRefs: ['student:11', 'student:10'] })).rejects.toMatchObject({ code: 'idempotency_conflict' })
-    await expect(intake.intake({ ...command, batchRef: 'paper-assessment-batch:33333333-3333-4333-8333-333333333333' })).rejects.toMatchObject({ code: 'idempotency_conflict' })
+    await assert.rejects(intake.intake({ ...command, learnerRefs: ['student:11', 'student:10'] }), { code: 'idempotency_conflict' })
+    await assert.rejects(intake.intake({ ...command, batchRef: 'paper-assessment-batch:33333333-3333-4333-8333-333333333333' }), { code: 'idempotency_conflict' })
   })
 
   it('does not recover a claimed permit into a batch after its expiry', async () => {
@@ -49,8 +52,8 @@ describe('PaperAssessmentBatchIntakeOrchestrator', () => {
     const issued = await permits.issue({ actor, ...scope, expiresAt: new Date('2030-01-01T00:00:00.000Z') })
     await permits.claim({ actor, permitRef: issued.permit.permitRef, credential: issued.credential!, expectedVersion: 1, ...scope })
 
-    await expect(intake.recoverClaimed(issued.permit.permitRef, batchRef)).rejects.toMatchObject({ code: 'invalid_state' })
-    await expect(batches.read({ actorId: 'teacher:7', role: 'teacher' }, batchRef)).rejects.toMatchObject({ code: 'not_found' })
+    await assert.rejects(intake.recoverClaimed(issued.permit.permitRef, batchRef), { code: 'invalid_state' })
+    await assert.rejects(batches.read({ actorId: 'teacher:7', role: 'teacher' }, batchRef), { code: 'not_found' })
   })
 
   it('creates and replays a sealed reviewed-whole-paper batch without a lesson ref', async () => {
@@ -72,8 +75,8 @@ describe('PaperAssessmentBatchIntakeOrchestrator', () => {
     const first = await intake.intake(command)
     const replay = await intake.intake(command)
 
-    expect(first.batch).toMatchObject({ assessmentKind: 'reviewed_whole_paper', bindingRef: scope.teachingScopeRef, courseRef: 'course:12' })
-    expect(first.batch).not.toHaveProperty('unitRef')
-    expect(replay.replayed).toBe(true)
+    assertObjectSubset(first.batch, { assessmentKind: 'reviewed_whole_paper', bindingRef: scope.teachingScopeRef, courseRef: 'course:12' })
+    assert.strictEqual('unitRef' in (first.batch), false)
+    assert.strictEqual(replay.replayed, true)
   })
 })

@@ -21,7 +21,7 @@ test('student V2 lists available textbooks through ContentCatalog', async () => 
     } as any,
   )
 
-  const result = await controller.getAvailableKnowledgeBases({ user: { id: 1 } }, '数学')
+  const result = await controller.getAvailableKnowledgeBases({ user: { id: 1, activeRole: 'student', roles: ['student'] } }, '数学', { subject: '数学' })
 
   assert.deepEqual(result, [{
     id: 18,

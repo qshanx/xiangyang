@@ -1103,7 +1103,9 @@ export class LearningProjectionHandler implements LearningProjection {
         assignment => assignment.coverage === 'class_summary',
       )
     if (
-      decision.capability !== 'learner_insight.read'
+      decision.capability !== (query.view === 'learner_activity_timeline' || query.view === 'learner_activity_calendar' || query.view === 'learner_activity_detail'
+        ? 'learner_activity.read'
+        : 'learner_insight.read')
       || decision.learnerRef !== query.learnerRef
       || !decision.auditRef.trim()
       || unsupportedSubjectOnlyProjection

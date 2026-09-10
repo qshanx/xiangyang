@@ -84,6 +84,7 @@ test('学生旧幂等键精确重放 canonical 回执，且不触碰 V2 legacy f
   }
   const prisma: any = {
     $transaction: async (work: any) => work(prisma),
+    tutorAnswerIdentity: { updateMany: async ({ where }: any) => { assert.equal(where.id, 11); assert.equal(where.learnerId, 8); return { count: 1 } } },
     tutorResponseFeedbackSubmitReceipt: { findUnique: async () => receipt, create: async () => { throw new Error('must not write') } },
     chatMessageFeedbackV2: { upsert: async () => { legacyWrite += 1 } },
   }

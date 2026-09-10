@@ -7,7 +7,7 @@ import { requireTeacherInterventionV2Mode } from '../src/learning-core/teacher-t
 
 test('teacher task v2 cancel fails closed through the HTTP adapter while the rollout mode is off', async () => {
   const previous = process.env.TEACHER_INTERVENTION_V2_MODE
-  delete process.env.TEACHER_INTERVENTION_V2_MODE
+  process.env.TEACHER_INTERVENTION_V2_MODE = 'off'
   try {
     const intervention = new InterventionHandler({
       complete: async () => ({

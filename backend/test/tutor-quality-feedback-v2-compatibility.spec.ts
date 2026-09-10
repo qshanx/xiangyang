@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'node:test'
 import { TutorQualityFeedbackV2Compatibility } from '../src/learning-core/tutor-quality/adapters/tutor-quality-feedback-v2-compatibility'
 
 const answerRef = 'tutor-answer:11111111-1111-4111-8111-111111111111'

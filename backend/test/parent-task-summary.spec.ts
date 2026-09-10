@@ -177,7 +177,7 @@ const calendarRange = async () => ({
 })
 
 test('calendar future uses the policy-owned seven-day window and only exposes pending counts', async () => {
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-12-29', throughLocalDate: '2026-12-29', futureThroughLocalDate: '2027-01-04', earliestLocalDate: '2026-06-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-12-29', timezone: 'Asia/Shanghai', dayStartAt: '2026-12-28T16:00:00.000Z' }),
     range: calendarRange,
@@ -204,7 +204,7 @@ test('calendar future uses the policy-owned seven-day window and only exposes pe
 
 test('future scope rechecks Shanghai day, policy and revision before reader access', async () => {
   let reads = 0
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async ({ occurredAt }) => ({ timezone: 'Asia/Shanghai', todayLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-08-28' : '2026-08-29', throughLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-08-28' : '2026-08-29', futureThroughLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-09-03' : '2026-09-04', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
     range: calendarRange,
@@ -217,7 +217,7 @@ test('future scope rechecks Shanghai day, policy and revision before reader acce
 })
 
 test('future overdue cursor binds the last localDate across a 50+1 keyset page', async () => {
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
     range: calendarRange,
@@ -236,7 +236,7 @@ test('future overdue cursor binds the last localDate across a 50+1 keyset page',
 })
 
 test('future authorization accepts shared_self and guardian_binding, but deny or revocation reads no calendar source', async () => {
-  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') }, scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   let mode: 'shared_self' | 'guardian_binding' | 'deny' = 'shared_self'; let future = 0; let day = 0; let overdue = 0
   const access = { ...allowAccess(), authorize: async (query: any) => mode === 'deny' ? ({ decision: 'deny', reason: 'not_authorized', capability: query.capability, learnerRef: query.learnerRef, auditRef: 'audit:deny' }) : ({ decision: 'allow', reason: mode, accessMode: mode, capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:allow' }) } as LearningAccess
   const rows = Array.from({ length: 51 }, (_, index) => ({ taskRef: `daily-task:${index + 1}` as `daily-task:${number}`, localDate: '2026-08-28', taskType: 'daily' as const, status: 'pending' as const, plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: index + 1 } }))
@@ -261,7 +261,7 @@ test('future DTO is pending-only and rejects a completed fact before exposing it
   const publicContract = readFileSync(join(process.cwd(), 'src/learning-core/parent-task-summary/public/v1/parent-task-summary.interface.ts'), 'utf8')
   assert.match(publicContract, /export type ParentTaskCalendarFutureItem = \{[\s\S]*?status: 'pending'/)
   assert.doesNotMatch(publicContract, /ParentTaskCalendarFuturePage = \{ items: ParentTaskCalendarItem\[\]/)
-  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') }, scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   const calendar: any = { future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => [{ taskRef: 'daily-task:1', localDate: '2026-08-28', taskType: 'daily', status: 'completed', plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: 1 } }], futureOverdue: async () => [] }
   const fixture: any = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, new ParentTaskSummaryTokenCodec('issue-63-dto-secret'), policy, calendar)
   const scope = (await fixture.calendarFuture({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', context })).futureScope
@@ -270,7 +270,7 @@ test('future DTO is pending-only and rejects a completed fact before exposing it
 
 test('future scope and cursor reject replay, tamper, expiry, and changed policy before a reader call', async () => {
   let current = { timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }
-  const policy: LearningCalendarPolicy = { scope: async () => current, localDate: async () => ({ localDate: current.todayLocalDate, timezone: current.timezone, dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') }, scope: async () => current, localDate: async () => ({ localDate: current.todayLocalDate, timezone: current.timezone, dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   let dayReads = 0; let overdueReads = 0
   const rows = Array.from({ length: 51 }, (_, index) => ({ taskRef: `daily-task:${index + 1}` as `daily-task:${number}`, localDate: '2026-08-28', taskType: 'daily' as const, status: 'pending' as const, plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: index + 1 } }))
   const calendar: any = { future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => { dayReads += 1; return rows }, futureOverdue: async () => { overdueReads += 1; return [] } }
@@ -302,7 +302,7 @@ test('future scope and cursor reject replay, tamper, expiry, and changed policy 
 })
 
 test('calendar month and day expose only canonical scheduled facts without reminder dependence', async () => {
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
     range: calendarRange,
@@ -332,7 +332,7 @@ test('calendar month and day expose only canonical scheduled facts without remin
 
 test('calendar scope and cursor expire before a calendar source read', async () => {
   let now = new Date('2026-08-28T08:00:00.000Z')
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
     range: calendarRange,
@@ -355,7 +355,7 @@ test('calendar scope and cursor expire before a calendar source read', async () 
 })
 
 test('calendar day rejects a Gregorian-invalid or absent day before its day source', async () => {
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
     range: calendarRange,
@@ -370,7 +370,7 @@ test('calendar day rejects a Gregorian-invalid or absent day before its day sour
 })
 
 test('calendar scope closes future days before the month or day source', async () => {
-  const policy: LearningCalendarPolicy = {
+  const policy: LearningCalendarPolicy = { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') },
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-27', throughLocalDate: '2026-08-27', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 1 }),
     localDate: async () => ({ localDate: '2026-08-27', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-26T16:00:00.000Z' }),
     range: calendarRange,

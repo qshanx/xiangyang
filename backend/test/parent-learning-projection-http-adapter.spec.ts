@@ -31,6 +31,7 @@ test('a parent reads one bound child through the authorized projection seam', as
     asOf: '2026-08-25T02:00:00.000Z',
     correlationId: 'cycle-parent-projection-1',
     freshness: 'current',
+    masteryStatus: 'current',
     accessAuditRef: 'audit:parent-101',
     activity: {
       tutorAnswers: 2,

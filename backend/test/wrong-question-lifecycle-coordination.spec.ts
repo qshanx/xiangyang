@@ -51,9 +51,12 @@ test('wrong-question coordination replays the same business input and rejects a 
     idempotencyKey: 'correction:9:submit',
     occurredAt: '2026-08-30T00:01:00.000Z',
   })
-  assert.deepEqual(replayWrongQuestionLifecycleCoordination(prepared, prepared.intent), prepared)
+  assert.equal(prepared.intent.kind, 'correction')
+  if (prepared.intent.kind !== 'correction') assert.fail('expected correction intent')
+  const intent = prepared.intent
+  assert.deepEqual(replayWrongQuestionLifecycleCoordination(prepared, intent), prepared)
   assert.throws(
-    () => replayWrongQuestionLifecycleCoordination(prepared, { ...prepared.intent, correct: false }),
+    () => replayWrongQuestionLifecycleCoordination(prepared, { ...intent, correct: false }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
 })

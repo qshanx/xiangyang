@@ -1,6 +1,25 @@
-import { test } from 'node:test'
+import { test, after } from 'node:test'
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as assert from 'node:assert/strict'
 process.env.JWT_SECRET ??= 'learning-core-nest-assembly-secret'
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
+process.env.COLLABORATION_REMINDER_CURSOR_SECRET ||= 'test-collaboration-reminder-cursor-secret'
+process.env.PARENT_NOTIFICATION_FEED_CURSOR_SECRET ||= 'test-parent-notification-feed-cursor-secret'
+const assetTestRoot = mkdtempSync(join(tmpdir(), 'learning-core-assembly-'))
+const assetEnvironment = { storage: process.env.LEARNING_ASSET_STORAGE_ROOT, ingress: process.env.LEARNING_ASSET_INGRESS_ROOT }
+process.env.LEARNING_ASSET_STORAGE_ROOT = join(assetTestRoot, 'storage')
+process.env.LEARNING_ASSET_INGRESS_ROOT = join(assetTestRoot, 'ingress')
+mkdirSync(process.env.LEARNING_ASSET_STORAGE_ROOT, { mode: 0o700 })
+mkdirSync(process.env.LEARNING_ASSET_INGRESS_ROOT, { mode: 0o700 })
+after(() => {
+  for (const [key, value] of Object.entries({ LEARNING_ASSET_STORAGE_ROOT: assetEnvironment.storage, LEARNING_ASSET_INGRESS_ROOT: assetEnvironment.ingress })) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  rmSync(assetTestRoot, { recursive: true, force: true })
+})
 import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
@@ -147,6 +166,8 @@ const prisma: any = {
   wrongQuestion: { findMany: async () => [] },
   question: { findMany: async () => [] },
   subject: { findMany: async () => [] },
+  course: { findMany: async () => [] },
+  actionCard: { findFirst: async () => null },
   chapter: {
     findUnique: async () => ({
       id: 21,

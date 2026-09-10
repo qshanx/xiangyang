@@ -39,7 +39,7 @@ test('teacher review HTTP is strict and private no-store', () => {
 })
 
 test('teacher review HTTP rejects teacher membership when another role is active', async () => {
-  const controller = new TeacherClassTeachingReviewController({ async generate() { return {} }, async latest() { return null }, async history() { return [] } } as any)
+  const controller = new TeacherClassTeachingReviewController({ async generate() { return {} }, async latest() { return null }, async history() { return [] } } as any, {} as any)
   for (const activeRole of ['parent', 'student']) for (const call of [() => controller.generate(9, { startDate: '2026-08-01', endDate: '2026-08-07' }, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} }), () => controller.latest(9, {}, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} }), () => controller.history(9, {}, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} })]) {
     await assert.rejects(call, (error: any) => error?.getStatus?.() === 403)
   }
@@ -47,7 +47,7 @@ test('teacher review HTTP rejects teacher membership when another role is active
 
 test('teacher review HTTP strictly decodes top-level selectors and forwards only the canonical selector', async () => {
   const commands: any[] = []
-  const controller = new TeacherClassTeachingReviewController({ async generate(input: any) { commands.push(input); return { jobRef: 'class-teaching-review-job:1', status: 'pending' } }, async latest() { return null }, async history() { return [] } } as any)
+  const controller = new TeacherClassTeachingReviewController({ async generate(input: any) { commands.push(input); return { jobRef: 'class-teaching-review-job:1', status: 'pending' } }, async latest() { return null }, async history() { return [] } } as any, {} as any)
   const request = { user: { id: 7, roles: ['teacher'], activeRole: 'teacher' }, headers: { 'idempotency-key': 'selector-key', 'x-request-id': 'request:selector', 'x-correlation-id': 'correlation:selector' } }
   await controller.generate(9, { type: 'week', anchorDate: '2026-08-05' }, request)
   await controller.generate(9, { type: 'month', yearMonth: '2026-07' }, { ...request, headers: { ...request.headers, 'idempotency-key': 'month-key' } })
@@ -58,7 +58,7 @@ test('teacher review HTTP strictly decodes top-level selectors and forwards only
 
 test('teacher can read one closed natural period without a roles array and the adapter rejects other selectors', async () => {
   const calls: any[] = []
-  const controller = new TeacherClassTeachingReviewController({ async readPeriod(input: any) { calls.push(input); return { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09' } } } as any)
+  const controller = new TeacherClassTeachingReviewController({ async readPeriod(input: any) { calls.push(input); return { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09' } } } as any, {} as any)
   const request = { user: { id: 7, activeRole: 'teacher' }, headers: { 'x-request-id': 'request:period', 'x-correlation-id': 'correlation:period' } }
   assert.deepEqual(await controller.period(9, { type: 'week', anchorDate: '2026-08-05' }, request), { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09' })
   assert.deepEqual(calls[0].selector, { type: 'week', anchorDate: '2026-08-05' })
@@ -80,9 +80,9 @@ test('class review period read normalizes the selector and reads only that range
   )
   const result = await api.readPeriod({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })
   assert.equal(result?.reviewRef, review.reviewRef)
-  assert.deepEqual(calls.map(([kind, input]) => [kind, input.selector ?? input]), [
-    ['calendar', { type: 'week', anchorDate: '2026-08-05' }],
-    ['authorize', { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } }],
+  assert.deepEqual(calls, [
+    ['calendar', { selector: { type: 'week', anchorDate: '2026-08-05' } }],
+    ['authorize', { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } }],
     ['store', { classRef: 'class:9', localStart: '2026-08-03', localEnd: '2026-08-09', timezone: 'Asia/Shanghai' }],
   ])
 })
@@ -113,6 +113,7 @@ test('class review detail maps only persisted safe metadata without re-reading o
   assert.equal(authorizations, 1)
   assert.deepEqual(detail.metadata, {
     generatedAt: '2026-08-29T01:02:03.000Z', inputCompleteness: { rosterCount: 4, coveredLearnerCount: 3, insufficientDataCount: 1 },
+    knowledgePointTargets: [],
     suggestionCandidates: [
       { actionType: 'needs_reinforcement', evidence: { numerator: 1, denominator: 4 } },
       { actionType: 'incomplete_follow_up', evidence: { numerator: 1, denominator: 4 } },
@@ -138,11 +139,11 @@ test('class review detail routes are private, strictly scoped, and register the 
   assert.match(controller, /@Get\(':reviewId\/revisions'\)/)
   assert.match(controller, /@Get\('period'\)/)
   assert.match(controller, /readPeriod\(/)
-  assert.match(controller, /readReview\(/)
-  assert.match(controller, /readRevisions\(/)
+  assert.match(controller, /teacher_class_teaching_review_detail/)
+  assert.match(controller, /teacher_class_teaching_review_revisions/)
   assert.match(jobController, /@Controller\('teacher\/teaching-review-jobs'\)/)
   assert.match(jobController, /@Get\(':jobId'\)/)
-  assert.match(jobController, /readJob\(/)
+  assert.match(jobController, /teacher_class_teaching_review_job/)
   assert.match(jobController, /Cache-Control', 'private, no-store'/)
   assert.match(module, /TeacherTeachingReviewJobController/)
 })
@@ -161,8 +162,25 @@ test('class review detail, revision chain, and job status authorize current rost
     async readRevisions(input: any) { calls.push(['revisions', input]); return [review] },
   }
   const request = { user: { id: 7, roles: ['teacher'], activeRole: 'teacher' }, headers: { 'x-request-id': 'request:detail', 'x-correlation-id': 'correlation:detail' } }
-  const reviews = new TeacherClassTeachingReviewController(api)
-  const jobs = new TeacherTeachingReviewJobController(api)
+  const projection = {
+    async read(input: any) {
+      if (input.view === 'teacher_class_teaching_review_detail') {
+        calls.push(['review', input])
+        return { view: 'teacher_class_teaching_review_detail', review }
+      }
+      if (input.view === 'teacher_class_teaching_review_revisions') {
+        calls.push(['revisions', input])
+        return { view: 'teacher_class_teaching_review_revisions', reviews: [review] }
+      }
+      if (input.view === 'teacher_class_teaching_review_job') {
+        calls.push(['job', input])
+        return { view: 'teacher_class_teaching_review_job', job: { jobRef: input.jobRef, status: 'completed', reviewRef: review.reviewRef } }
+      }
+      throw new Error(`unexpected view: ${input.view}`)
+    },
+  }
+  const reviews = new TeacherClassTeachingReviewController(api, projection as any)
+  const jobs = new TeacherTeachingReviewJobController(projection as any)
   const reviewId = 'class-teaching-review:123e4567-e89b-12d3-a456-426614174000'
   const jobId = 'class-teaching-review-job:123e4567-e89b-12d3-a456-426614174000'
   assert.deepEqual(await reviews.detail(9, reviewId, {}, request), review)

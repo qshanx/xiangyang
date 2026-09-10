@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { InMemoryIntervention } from '../src/learning-core/adapters/in-memory/in-memory-intervention'
@@ -106,6 +107,7 @@ test('LearningUnit rejects non-canonical numeric references before using depende
           analysis: null,
           wrongCount: 0,
           resolved: true,
+          effectRef: 'learning-evidence:1',
           evidenceRefs: ['learning-evidence:1'],
         }
       },
@@ -385,6 +387,7 @@ test('LearningUnit blocks malformed dependency references from public outcomes',
         analysis: null,
         wrongCount: 1,
         resolved: true,
+        effectRef: 'learning-evidence:1',
         evidenceRefs: ['learning-evidence:01'],
       }),
     },
@@ -403,6 +406,8 @@ test('LearningUnit blocks malformed dependency references from public outcomes',
   let evaluatorCalls = 0
   const malformedTeachback = new InMemoryLearningUnit({ content: '不应返回' }, {
     evidence: {
+      querySnapshot: async () => assert.fail('unexpected snapshot query'),
+      compareSourceVersions: async () => assert.fail('unexpected version comparison'),
       query: async () => ({
         records: [{
           evidenceRef: 'learning-evidence:1',
@@ -563,7 +568,8 @@ test('insight rebuild reports malformed stored evidence references as invalid st
     apply: async () => assert.fail('rebuild must not apply live events'),
     replace: async () => assert.fail('invalid evidence must not replace the snapshot'),
   } as any, {
-    query: async () => ({
+    querySnapshot: async () => ({
+      sourceVersion: 'test-evidence-fence',
       records: [{
         evidenceRef: 'learning-evidence:01',
         correlationId: 'cycle-ref-policy',

@@ -1,6 +1,7 @@
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
-import { Prisma, type PrismaClient } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
@@ -110,13 +111,11 @@ export class StudentUploadedWrongQuestionService {
       const bank = await publicBank(tx, userId, subject?.id)
       const knowledgePointLabels = card.knowledgePoints
       const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })
-      const now = new Date()
-      const wrong = await tx.wrongQuestion.create({ data: {
-        userId, questionId: original.id, sourceType: 'student_upload', userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
-        errorReason: card.errorReason.slice(0, 50), errorReasonDetail: `${card.remediation}\n\n${card.analysis}`.slice(0, 20_000), difficulty: card.difficulty,
-        wrongCount: 1, isMastered: 0, lastWrongAt: now, correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
-        sourceVersion: questionHash(card), sourceContentVersion: questionHash(card), uploadCoachCard: card, coachingState: newCoaching([uploadedQuestionContext(card)]),
-      } })
+      const wrong = await createUploadedWrongQuestion(tx, {
+        userId, questionId: original.id, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
+        errorReason: card.errorReason, remediation: card.remediation, analysis: card.analysis, difficulty: card.difficulty,
+        sourceVersion: questionHash(card), card, coaching: newCoaching([uploadedQuestionContext(card)]),
+      })
       const moved = await tx.studentWrongQuestionSourceImage.updateMany({ where: { draftId: draft.id }, data: { draftId: null, wrongQuestionId: wrong.id, expiresAt: null } })
       if (draft.sourceImage && moved.count !== 1) throw new ConflictException('原图保存未完成，请重试确认')
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
@@ -218,15 +217,17 @@ export class StudentUploadedWrongQuestionService {
     let modelMessages = readModelMessages(state, row)
     if (body.message.trim()) modelMessages.push({ role: 'user', content: body.message.trim() })
     if (body.action === 'chat') {
+      // Re-read only the grade for every turn; never forward the student's profile object.
+      const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null }) }, ...modelMessages]
       if (stream) {
-        for await (const chunk of this.coach.discussLearningStream({ mode: next, messages: modelMessages }, stream.signal)) {
+        for await (const chunk of this.coach.discussLearningStream({ mode: next, messages: discussionMessages }, stream.signal)) {
           stream.signal.throwIfAborted()
           reply += chunk
           stream.onDelta(chunk)
         }
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
-      } else reply = (await this.coach.discussLearning({ mode: next, messages: modelMessages })).reply
+      } else reply = (await this.coach.discussLearning({ mode: next, messages: discussionMessages })).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
@@ -305,7 +306,7 @@ export class StudentUploadedWrongQuestionService {
     const priorTitles = history.practices.flatMap(set => set.results.map(item => item.title))
     if ([row.question.title, ...priorTitles].some(title => title && normalized(title) === normalized(variant.title))) throw new ServiceUnavailableException('新题与已做题重复，请重新生成')
     await this.prisma.$transaction(async tx => {
-      const claimed = await tx.wrongQuestion.updateMany({ where: { id, userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { coachingState: { ...state, version: state.version + 1 } as any } })
+      const claimed = await saveUploadedCoaching(tx, { id, userId }, { expected: row.coachingState, next: { ...state, version: state.version + 1 } as any })
       if (claimed.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
       const bank = await publicBank(tx, userId, row.question.subjectId || undefined)
       const question = await createQuestion(tx, bank.id, userId, variant, { sourceLabel: '错题辅导 · 单题变式', sourceRef: `wrong-question:${id}`, subjectId: row.question.subjectId, knowledgePointId: row.question.knowledgePointId, chapterId: row.question.chapterId, knowledgePointLabels: (row.uploadCoachCard as any)?.knowledgePoints || [] })
@@ -334,7 +335,7 @@ export class StudentUploadedWrongQuestionService {
     const saved = { questionId: question.id, title: question.title, options: question.options.map(({ label, content }) => ({ label, content })), answer: body.answer.trim(), correct: assessment.correct, correctAnswer: question.correctAnswer, analysis: `${assessment.feedback}\n\n${question.analysis || ''}`, ...(diagram ? { diagram } : {}), requestId: body.requestId, version: body.version }
     await this.prisma.$transaction(async tx => {
       const feedback = assessment.correct ? '这道变式答对了，本轮练习结束，不再要求后续题。之后还要复习验证。' : `这道题需要再检查：${assessment.feedback}。请对照解析，准备好后再做一道同类新题。`
-      const updated = await tx.wrongQuestion.updateMany({ where: { id, userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { wrongCount: assessment.correct ? 0 : 1, isMastered: 0, masteredAt: null, correctionStatus: assessment.correct ? 'resolved' : 'pending', resolvedAt: assessment.correct ? new Date() : null, coachingState: { ...state, version: state.version + 1, phase: assessment.correct ? 'review' : 'practice', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
+      const updated = await recordUploadedPracticeResult(tx, { id, userId }, { correct: assessment.correct, fiveQuestionTraining: false, coaching: { expected: row.coachingState, next: { ...state, version: state.version + 1, phase: assessment.correct ? 'review' : 'practice', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
       if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
       const claimed = await tx.studentUploadedWrongQuestionTrainingSet.updateMany({ where: { id: set.id, status: 'active' }, data: { status: assessment.correct ? 'mastered' : 'retry_required', submittedAnswers: [saved] as any } })
       if (claimed.count !== 1) throw new ConflictException('本轮结果已更新，请同步后继续')
@@ -443,7 +444,7 @@ export class StudentUploadedWrongQuestionService {
 
   private async saveCoaching(row: { id: number; userId: number; coachingState: any }, state: CoachingState) {
     if (row.coachingState?.dialoguePending && state.dialoguePending && state.version !== row.coachingState.version) throw new ConflictException('请先处理已保存的练习回答')
-    const updated = await this.prisma.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { coachingState: state as any } })
+    const updated = await saveUploadedCoaching(this.prisma, { id: row.id, userId: row.userId }, { expected: row.coachingState, next: state as any })
     if (updated.count !== 1) throw new ConflictException('学习进度已更新，请刷新后继续')
   }
 
@@ -466,7 +467,7 @@ export class StudentUploadedWrongQuestionService {
         const bank = await publicBank(tx, userId, row.question.subjectId || undefined)
         const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '错题辅导 · 变式训练', sourceRef: `wrong-question:${id}`, subjectId: row.question.subjectId, knowledgePointId: row.question.knowledgePointId, chapterId: row.question.chapterId, knowledgePointLabels: card.knowledgePoints })))
         await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: id, userId, attempt: (existing?.attempt || 0) + 1, questionIds: variants.map(item => item.id), status: 'active' } })
-        await tx.wrongQuestion.update({ where: { id }, data: { uploadCoachCard: card as any } })
+        await saveUploadedCoachCard(tx, { id, userId }, card as any)
         await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 5 } } })
       })
     } catch (error: any) { if (error?.code !== 'P2002') throw error }
@@ -514,13 +515,12 @@ export class StudentUploadedWrongQuestionService {
       })
       const mastered = results.every(item => item.correct)
       await tx.studentUploadedWrongQuestionTrainingSet.update({ where: { id: set.id }, data: { status: mastered ? 'mastered' : 'retry_required', submittedAnswers: results } })
-      const resultData = mastered ? { wrongCount: 0, isMastered: 1, masteredAt: new Date(), correctionStatus: 'resolved', resolvedAt: new Date() } : { wrongCount: 1, isMastered: 0, masteredAt: null, correctionStatus: 'pending', resolvedAt: null }
       if (wrong.coachingState) {
         const state = readCoaching(wrong.coachingState)
         const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮5题已完成，有 ${results.filter(item => !item.correct).length} 题需要继续巩固。请先查看答案与解析，写下这次的卡点和下次检查方法；这道错题会保持待巩固状态。`
-        const updated = await tx.wrongQuestion.updateMany({ where: { id: wrongQuestionId, userId, coachingState: { equals: wrong.coachingState } }, data: { ...resultData, coachingState: { ...state, version: state.version + 1, phase: 'review', messages: [...state.messages, { role: 'assistant', content: feedback }] } } })
+        const updated = await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true, coaching: { expected: wrong.coachingState, next: { ...state, version: state.version + 1, phase: 'review', messages: [...state.messages, { role: 'assistant', content: feedback }] } as any } })
         if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后重试')
-      } else await tx.wrongQuestion.update({ where: { id: wrongQuestionId, userId }, data: resultData })
+      } else await recordUploadedPracticeResult(tx, { id: wrongQuestionId, userId }, { correct: mastered, fiveQuestionTraining: true })
       return { mastered, results, attempt: set.attempt, setId: set.id }
     })
     return { ...outcome, retryRequired: !outcome.mastered }

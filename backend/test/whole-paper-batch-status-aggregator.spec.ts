@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { WholePaperBatchStatusAggregator } from '../src/learning-core/implementation/whole-paper-batch-status-aggregator'
 
 const item = (ordinal: number) => `paper-assessment-batch-item:00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`
@@ -24,7 +27,7 @@ describe('WholePaperBatchStatusAggregator', () => {
       ],
     })
 
-    expect(result).toEqual({
+    assert.deepStrictEqual(result, {
       fixedItemCount: 14,
       statusCounts: {
         pendingCount: 1, processingCount: 3, reviewRequiredCount: 1, gradingCount: 1,
@@ -32,20 +35,20 @@ describe('WholePaperBatchStatusAggregator', () => {
         abandonedCount: 1, expiredCount: 1, redactedItemCount: 1, unavailableStateCount: 1,
       },
     })
-    expect(JSON.stringify(result)).not.toMatch(/learner|child|score|answer|ocr/u)
+    assert.doesNotMatch(JSON.stringify(result), /learner|child|score|answer|ocr/u)
   })
 
   it('maps access loss to redacted, unknown state to unavailable, and fails closed on a non-partitioned denominator or duplicate item', () => {
     const aggregator = new WholePaperBatchStatusAggregator()
     const readableItems = [{ itemRef: item(1), state: 'confirmed' as const }]
-    expect(() => aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 0, readableItems })).toThrow('整卷批次安全状态输入不一致')
-    expect(() => aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 0, readableItems: [readableItems[0], readableItems[0]] })).toThrow('整卷批次安全状态输入不一致')
+    assert.throws(() => aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 0, readableItems }), new RegExp("整卷批次安全状态输入不一致"))
+    assert.throws(() => aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 0, readableItems: [readableItems[0], readableItems[0]] }), new RegExp("整卷批次安全状态输入不一致"))
     const accessLost = aggregator.aggregate({
       fixedItemCount: 2,
       redactedItemCount: 0,
       readableItems: [readableItems[0], { itemRef: item(2), state: 'access_lost' }],
     })
-    expect(accessLost.statusCounts).toMatchObject({ redactedItemCount: 1, unavailableStateCount: 0 })
-    expect(aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 1, readableItems: [{ itemRef: item(1), state: 'unknown' }] }).statusCounts.unavailableStateCount).toBe(1)
+    assertObjectSubset(accessLost.statusCounts, { redactedItemCount: 1, unavailableStateCount: 0 })
+    assert.strictEqual(aggregator.aggregate({ fixedItemCount: 2, redactedItemCount: 1, readableItems: [{ itemRef: item(1), state: 'unknown' }] }).statusCounts.unavailableStateCount, 1)
   })
 })

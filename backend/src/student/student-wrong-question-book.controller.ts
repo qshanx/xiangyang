@@ -1,10 +1,8 @@
 import { Controller, Get, Header, Inject, Req } from '@nestjs/common'
 import {
   LearningCoreError,
-  WRONG_QUESTION_BOOK,
 } from '../learning-core/public/v1'
-import type { WrongQuestionBookHandler } from '../learning-core/correction/implementation/wrong-question-book-handler'
-import type { WrongQuestionBookLegacyItem } from '../learning-core/correction/implementation/wrong-question-book-legacy'
+import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, type StudentWrongQuestionLegacyBook, type StudentWrongQuestionLegacyItem } from './student-wrong-question-legacy-book'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
 import {
   STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
@@ -16,7 +14,7 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 @Controller('student')
 export class StudentWrongQuestionBookController {
   constructor(
-    @Inject(WRONG_QUESTION_BOOK) private readonly book: Pick<WrongQuestionBookHandler, 'listLegacy'>,
+    @Inject(STUDENT_WRONG_QUESTION_LEGACY_BOOK) private readonly book: StudentWrongQuestionLegacyBook,
     @Inject(STUDENT_WRONG_QUESTION_LEGACY_MASTERY)
     private readonly legacyMastery: StudentWrongQuestionLegacyMasteryReader,
   ) {}
@@ -36,7 +34,7 @@ export class StudentWrongQuestionBookController {
     }
   }
 
-  private toLegacyItem(item: WrongQuestionBookLegacyItem, masteryByWrongQuestionId: Map<number, number>) {
+  private toLegacyItem(item: StudentWrongQuestionLegacyItem, masteryByWrongQuestionId: Map<number, number>) {
     const id = this.readRefId(item.wrongQuestionRef, 'wrong-question')
     return {
       id,

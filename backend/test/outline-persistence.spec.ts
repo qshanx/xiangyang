@@ -157,7 +157,7 @@ test('不合格候选不会删除或替换现有目录', async () => {
   let transactionCalls = 0
   const prisma = {
     knowledgeDocument: {
-      findUnique: async () => ({ totalPages: 40 }),
+      findUnique: async () => ({ totalPages: 40, fileHash: 'a'.repeat(64) }),
     },
     knowledgeChunk: {
       findMany: async () => [],
@@ -195,7 +195,7 @@ test('合格候选在同一事务内按目录原顺序替换章节与小节', as
   }
   const prisma = {
     knowledgeDocument: {
-      findUnique: async () => ({ totalPages: 40 }),
+      findUnique: async () => ({ totalPages: 40, fileHash: 'a'.repeat(64) }),
     },
     knowledgeChunk: {
       findMany: async () => [],

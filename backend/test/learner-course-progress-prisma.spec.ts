@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'

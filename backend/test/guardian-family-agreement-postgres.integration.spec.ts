@@ -36,6 +36,9 @@ test('opt-in PostgreSQL integration fixes cross-instance pages, TTL cleanup, cur
     async listBoundLearners() { return { learners: [], auditRef: 'audit:1' } },
     async listAuthorizedLearners() { return { learners: [], auditRef: 'audit:1' } },
     async changeRelation() { throw new Error('not used') },
+    async listAuthorizedClasses() { throw new Error('not used') },
+    async listGuardianRelationManagement() { throw new Error('not used') },
+    async unbindGuardianRelation() { throw new Error('not used') },
   }
   const codec = new GuardianFamilyAgreementCursorCodec(secret)
   try {

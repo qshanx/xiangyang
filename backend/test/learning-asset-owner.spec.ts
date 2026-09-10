@@ -32,7 +32,9 @@ test('ingress rejects symlinks and blob inspection detects content instead of tr
 
 test('runtime owner stays isolated from paper, knowledge-admin, HTTP and legacy tutor modules', async () => {
   const text = await readFile(join(process.cwd(), 'src/learning-core/learning-asset/learning-asset-owner.ts'), 'utf8')
-  assert.doesNotMatch(text, /paper|knowledge-admin|student\/|learning-runtime|legacy-tutor/i)
+  // The asset-owned paper intake port is not a dependency on the PaperAssessment module.
+  const imports = [...text.matchAll(/(?:from\s+|import\s*\(|require\s*\()['"]([^'"]+)['"]/g)].map(match => match[1])
+  for (const path of imports) assert.doesNotMatch(path, /(?:^|\/)(?:paper|paper-assessment|knowledge-admin|student|learning-runtime|legacy-tutor)(?:\/|$)/i)
 })
 
 test('final key is deterministically recoverable from the private random staging key', async () => {

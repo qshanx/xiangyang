@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { InMemoryPaperAssessmentBatchStore } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-batch-store'
 import { PaperAssessmentBatchHandler } from '../src/learning-core/implementation/paper-assessment-batch-handler'
 
@@ -30,16 +33,16 @@ describe('PaperAssessmentBatchHandler', () => {
   it('derives both batch owners from the teacher actor and rejects another teacher read', async () => {
     const handler = await prepared()
     const scope = await handler.readScope(owner, refs.batch)
-    expect(scope).toEqual({
+    assert.deepStrictEqual(scope, {
       batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'micro_3', unitRef: 'lesson:9',
       teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 1,
     })
-    expect(scope).not.toHaveProperty('items')
+    assert.strictEqual('items' in (scope), false)
     const batch = await handler.read(owner, refs.batch)
-    expect(batch.operatorRef).toBe('teacher:7')
-    expect(batch.privacyOwnerRef).toBe('teacher:7')
-    await expect(handler.read({ actorId: 'teacher:8', role: 'teacher' }, refs.batch)).rejects.toMatchObject({ code: 'not_found' })
-    await expect(handler.readScope({ actorId: 'teacher:8', role: 'teacher' }, refs.batch)).rejects.toMatchObject({ code: 'not_found' })
+    assert.strictEqual(batch.operatorRef, 'teacher:7')
+    assert.strictEqual(batch.privacyOwnerRef, 'teacher:7')
+    await assert.rejects(handler.read({ actorId: 'teacher:8', role: 'teacher' }, refs.batch), { code: 'not_found' })
+    await assert.rejects(handler.readScope({ actorId: 'teacher:8', role: 'teacher' }, refs.batch), { code: 'not_found' })
   })
 
   it('uses the private store CAS chain for grant, asset, and child attempt linkage', async () => {
@@ -47,21 +50,21 @@ describe('PaperAssessmentBatchHandler', () => {
     const granted = await handler.grantIssued(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: 1, expectedItemVersion: 1, activeGrantRef: refs.grant })
     const bound = await handler.assetBound(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: granted.stateVersion, expectedItemVersion: 2, assetRef: refs.asset })
     const linked = await handler.attemptLinked(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: bound.stateVersion, expectedItemVersion: 3, attemptRef: 'paper-assessment:12' })
-    expect(linked.items[0]).toEqual(expect.objectContaining({ phase: 'attempt_linked', activeGrantRef: refs.grant, assetRef: refs.asset, attemptRef: 'paper-assessment:12' }))
+    assertObjectSubset(linked.items[0], { phase: 'attempt_linked', activeGrantRef: refs.grant, assetRef: refs.asset, attemptRef: 'paper-assessment:12' })
   })
 
   it('fails closed for an invalid ref and rejects a terminal member update', async () => {
     const handler = await prepared()
-    await expect(handler.read(owner, 'paper-assessment-batch:bad')).rejects.toMatchObject({ code: 'invalid_command' })
-    await expect(handler.createFromPermitRecovery(owner, {
+    await assert.rejects(handler.read(owner, 'paper-assessment-batch:bad'), { code: 'invalid_command' })
+    await assert.rejects(handler.createFromPermitRecovery(owner, {
       batchRef: 'paper-assessment-batch:bad',
       businessKey: 'paper-assessment-batch:teacher:7:recovery:bad',
       classRef: 'class:8', unitRef: 'lesson:9',
       teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
       items: [{ itemRef: refs.first, learnerRef: 'student:10', ordinal: 1 }, { itemRef: refs.second, learnerRef: 'student:11', ordinal: 2 }],
-    })).rejects.toMatchObject({ code: 'invalid_command' })
+    }), { code: 'invalid_command' })
     const pending = await handler.abandonPending(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: 1, expectedItemVersion: 1 })
     const terminal = await handler.abandoned(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: pending.stateVersion, expectedItemVersion: 2 })
-    await expect(handler.expiryPending(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: terminal.stateVersion, expectedItemVersion: 3 })).rejects.toMatchObject({ code: 'invalid_state' })
+    await assert.rejects(handler.expiryPending(owner, { batchRef: refs.batch, itemRef: refs.first, expectedBatchVersion: terminal.stateVersion, expectedItemVersion: 3 }), { code: 'invalid_state' })
   })
 })

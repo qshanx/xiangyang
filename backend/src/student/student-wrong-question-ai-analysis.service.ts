@@ -969,6 +969,7 @@ function completeLearningMap(value: string, question: unknown) {
   if (isSimpleLearningMap(question)) {
     const parts = sectionsByHeading(content)
     if (parts) {
+      if (!parts.get('完整解题') || !parts.get('易错点')) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
       const simple = [parts.get('完整解题'), parts.get('易错点')].filter((part): part is string => !!part).join('\n\n')
       if (simple) return simple
     }

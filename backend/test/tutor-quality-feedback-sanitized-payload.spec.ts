@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'node:test'
 import { createTutorQualityFeedbackSanitizedPayload } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-sanitized-payload'
 
 test('canonical payload fingerprints the sanitizer output, not distinct raw Unicode/control representations', () => {

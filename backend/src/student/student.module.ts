@@ -1,3 +1,4 @@
+import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { Module } from '@nestjs/common'
 import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import type { PrismaClient } from '@prisma/client'
@@ -70,6 +71,7 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
+    { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
     StudentChatSessionService,
     StudentWrongQuestionAiAnalysisService,

@@ -14,6 +14,7 @@ const scope = {
 }
 
 const noOtherDraftWrites = {
+    importMarkdown: async () => assert.fail('unexpected importMarkdown'),
   reviseDraft: async () => assert.fail('not used'),
   publishDraft: async () => assert.fail('not used'),
   bindPublished: async () => assert.fail('not used'),

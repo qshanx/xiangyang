@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { ReviewedWholePaperPublicationRecoveryNestPump } from '../src/learning-core/adapters/nest/reviewed-whole-paper-publication-recovery-pump'
 
 test('publication recovery scheduler starts immediately, is single-flight, and cleans its private timer', async () => {

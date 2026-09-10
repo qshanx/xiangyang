@@ -1,3 +1,5 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import { PaperAssessmentBatchResultAggregator } from '../src/learning-core/implementation/paper-assessment-batch-result-aggregator'
 
 const fixedItems = [
@@ -17,19 +19,19 @@ describe('PaperAssessmentBatchResultAggregator', () => {
       outcomes: fixedItems.map((item, index) => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, bucket: buckets[index]! })),
     })
 
-    expect(aggregate).toEqual({
+    assert.deepStrictEqual(aggregate, {
       fixedItemCount: 6,
       buckets: { finalized: 1, unconfirmed: 1, unavailable: 1, failed: 1, abandoned: 1, expired: 1, access_revoked: 0 },
       resultCoverage: { numerator: 1, denominator: 6, ratio: 1 / 6 },
     })
-    expect(JSON.stringify(aggregate)).not.toMatch(/score|correct|answer/u)
+    assert.doesNotMatch(JSON.stringify(aggregate), /score|correct|answer/u)
   })
 
   it('uses null coverage for an empty fixed set and fails closed on drift, duplicates, and unknown buckets', async () => {
     const aggregator = new PaperAssessmentBatchResultAggregator()
-    expect(aggregator.aggregate({ fixedItems: [], outcomes: [] }).resultCoverage).toEqual({ numerator: 0, denominator: 0, ratio: null })
+    assert.deepStrictEqual(aggregator.aggregate({ fixedItems: [], outcomes: [] }).resultCoverage, { numerator: 0, denominator: 0, ratio: null })
     const finalized = { itemRef: fixedItems[0].itemRef, learnerRef: fixedItems[0].learnerRef, bucket: 'finalized' as const }
-    await expect(Promise.resolve().then(() => aggregator.aggregate({ fixedItems, outcomes: [finalized, finalized] }))).rejects.toMatchObject({ code: 'dependency_unavailable' })
-    await expect(Promise.resolve().then(() => aggregator.aggregate({ fixedItems, outcomes: fixedItems.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, bucket: 'unknown' as any })) }))).rejects.toMatchObject({ code: 'dependency_unavailable' })
+    await assert.rejects(Promise.resolve().then(() => aggregator.aggregate({ fixedItems, outcomes: [finalized, finalized] })), { code: 'dependency_unavailable' })
+    await assert.rejects(Promise.resolve().then(() => aggregator.aggregate({ fixedItems, outcomes: fixedItems.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, bucket: 'unknown' as any })) })), { code: 'dependency_unavailable' })
   })
 })

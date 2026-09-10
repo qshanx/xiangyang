@@ -1,3 +1,5 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import { WholePaperBatchSafeResultReducer } from '../src/learning-core/implementation/whole-paper-batch-safe-result-reducer'
 
 const item = (ordinal: number) => `paper-assessment-batch-item:00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`
@@ -15,7 +17,7 @@ describe('WholePaperBatchSafeResultReducer', () => {
       confirmedResults: [{ itemRef: item(2), earned: amount('17'), maximum: amount('20') }],
     })
 
-    expect(result).toEqual({
+    assert.deepStrictEqual(result, {
       fixedItemCount: 3,
       statusCounts: {
         pendingCount: 0, processingCount: 0, reviewRequiredCount: 1, gradingCount: 0,
@@ -29,7 +31,7 @@ describe('WholePaperBatchSafeResultReducer', () => {
       },
       results: [{ itemRef: item(2), score: { earned: amount('17'), maximum: amount('20'), decimal: '0.850000' } }],
     })
-    expect(JSON.stringify(result)).not.toMatch(/learner|child|ocr|answer|evidence|question/i)
+    assert.doesNotMatch(JSON.stringify(result), /learner|child|ocr|answer|evidence|question/i)
   })
 
   it('marks missing, duplicate, and malformed confirmed scores unavailable without hiding source drift', () => {
@@ -45,16 +47,16 @@ describe('WholePaperBatchSafeResultReducer', () => {
         { itemRef: item(5), state: 'grading' },
       ],
     }
-    expect(reducer.reduce({ ...base, confirmedResults: [
+    assert.deepStrictEqual(reducer.reduce({ ...base, confirmedResults: [
       { itemRef: item(1), earned: amount('1'), maximum: amount('2') },
       { itemRef: item(2), earned: amount('1'), maximum: amount('0') },
       { itemRef: item(3), earned: amount('1'), maximum: amount('2') },
       { itemRef: item(3), earned: amount('1'), maximum: amount('2') },
-    ] }).resultCoverage).toEqual({
+    ] }).resultCoverage, {
       usableResultCount: 1,
       unavailableResultCount: 3,
       completenessCoverage: { numeratorCount: 1, denominatorCount: 4, decimal: '0.250000' },
     })
-    expect(() => reducer.reduce({ ...base, confirmedResults: [{ itemRef: item(5), earned: amount('1'), maximum: amount('2') }] })).toThrow('整卷批次安全结果输入不一致')
+    assert.throws(() => reducer.reduce({ ...base, confirmedResults: [{ itemRef: item(5), earned: amount('1'), maximum: amount('2') }] }), new RegExp("整卷批次安全结果输入不一致"))
   })
 })

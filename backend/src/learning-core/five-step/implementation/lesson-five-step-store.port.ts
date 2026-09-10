@@ -38,19 +38,7 @@ export type StoredFiveStepLearning = {
 }
 
 /** Privacy-safe five-step summary for teachers and guardians (issue #530). */
-export type FiveStepSafeProjection = {
-  lessonRef: string
-  lessonTitle: string
-  attempt: number
-  state: 'active' | 'completed'
-  currentStep: number
-  currentStepTitle: string
-  nextAction: string
-  lastTransitionAt: string
-  completedAt: string | null
-  preClass: { status: FiveStepStepStatus; objectiveScore: string | null }
-  postClass: { status: FiveStepStepStatus; objectiveScore: string | null; pendingRubricReview: boolean; unresolvedCorrectionCount: number }
-}
+export type { FiveStepSafeProjection } from '../public/v1/five-step-summary'
 
 export type StoredFiveStepEvent = {
   id: number

@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import test from 'node:test'
+import { test } from 'node:test'
 
 const root = resolve(__dirname, '..')
 const schema = readFileSync(resolve(root, 'prisma/schema.prisma'), 'utf8')

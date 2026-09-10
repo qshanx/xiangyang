@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'node:test'
 import {
   TUTOR_QUALITY_FEEDBACK_SANITIZER_VERSION,
   TUTOR_QUALITY_FEEDBACK_SNAPSHOT_SCHEMA_VERSION,

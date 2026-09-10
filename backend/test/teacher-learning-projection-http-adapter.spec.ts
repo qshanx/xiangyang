@@ -1,3 +1,4 @@
+import { TeacherTaskQuestionsHandler } from '../src/learning-core/teacher-task/implementation/teacher-task-questions-handler'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { HttpException } from '@nestjs/common'
@@ -142,6 +143,7 @@ test('a teacher reads one assigned student through the authorized projection sea
     asOf: '2026-08-25T03:00:00.000Z',
     correlationId: 'cycle-teacher-projection-1',
     freshness: 'current',
+    masteryStatus: 'current',
     accessAuditRef: 'audit:teacher-21',
     activity: {
       tutorAnswers: 2,
@@ -520,8 +522,7 @@ test('teacher lists only usable fixed-five question sets from an authorized task
     UNUSED_INTERVENTION,
     undefined,
     catalog,
-    undefined,
-    prisma as never,
+    new TeacherTaskQuestionsHandler(prisma as never, catalog, UNUSED_ACCESS, { selectForTeacherTask: async () => { throw new Error('not_used') } }),
   )
   const result = await controller.listTeacherTaskQuestionSets(4, {
     bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', knowledgePointRef: 'knowledge-point:8',

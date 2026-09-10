@@ -146,6 +146,7 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
     completedTaskCount: 1, pendingTaskCount: 1, skippedTaskCount: 0,
     cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
     effectAtClose: { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 },
+    effectAtCloseByKnowledgePoint: [],
     snapshotVersion: snapshot.snapshotVersion,
   })
   assert.match(snapshot.snapshotVersion, /^[a-f0-9]{64}$/)
@@ -166,6 +167,7 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
     completedTaskCount: 2, pendingTaskCount: 0, skippedTaskCount: 1,
     cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
     effectAtClose: { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 },
+    effectAtCloseByKnowledgePoint: [],
     snapshotVersion: prismaSnapshot.snapshotVersion,
   })
   assert.deepEqual(prismaQuery.where.teacherTaskTargets, { some: { publication: { classId: 9 } } })
@@ -186,15 +188,15 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
 
 test('Intervention effect distribution freezes the latest #23 attempt before period end', async () => {
   const snapshot = await new InMemoryTeachingReviewSnapshotSource([], [
-    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:1', createdAt: '2026-08-01T00:00:00.000Z' },
-    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:2', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'pending' }] },
-    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:3', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'in_progress' }] },
-    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:4', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'needs_reinforcement' }, { attemptNumber: 1, stateVersion: 3, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
-    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:5', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'verified_effective' }] },
-    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:6', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 2, stateVersion: 3, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'incomplete_follow_up' }] },
-    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:7', createdAt: '2026-08-01T00:00:00.000Z', baselineEffect: 'not_applicable', baselineUpdatedAt: '2026-08-03T00:00:00.000Z' },
-    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:8', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'temporarily_unavailable' }] },
-    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:9', createdAt: '2026-08-08T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:1', displayNameSnapshot: '知识点1', createdAt: '2026-08-01T00:00:00.000Z' },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:2', displayNameSnapshot: '知识点2', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'pending' }] },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:3', displayNameSnapshot: '知识点3', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'in_progress' }] },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:4', displayNameSnapshot: '知识点4', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'needs_reinforcement' }, { attemptNumber: 1, stateVersion: 3, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:5', displayNameSnapshot: '知识点5', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'verified_effective' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:6', displayNameSnapshot: '知识点6', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 2, stateVersion: 3, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'incomplete_follow_up' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:7', displayNameSnapshot: '知识点7', createdAt: '2026-08-01T00:00:00.000Z', baselineEffect: 'not_applicable', baselineUpdatedAt: '2026-08-03T00:00:00.000Z' },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:8', displayNameSnapshot: '知识点8', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'temporarily_unavailable' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:9', displayNameSnapshot: '知识点9', createdAt: '2026-08-08T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
   ]).read({
     classRef: 'class:9', learnerRefs: ['student:2', 'student:3'], rosterRevision: 'a'.repeat(64), localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai',
     occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
@@ -220,7 +222,7 @@ test('Prisma Intervention Source reads only scoped #23 lifecycle facts before pe
     teacherTaskKnowledgeTarget: {
       async findMany(input: unknown) {
         knowledgeQuery = input
-        return [{ knowledgePointRef: 'knowledge-point:7', createdAt: new Date('2026-08-01T00:00:00.000Z'), target: { targetRef: 'teacher-task-target:20', followUpProjections: [] } }]
+        return [{ knowledgePointRef: 'knowledge-point:7', knowledgePointDisplayNameSnapshot: '知识点7', createdAt: new Date('2026-08-01T00:00:00.000Z'), target: { targetRef: 'teacher-task-target:20', followUpProjections: [] } }]
       },
     },
     learningEventOutbox: {

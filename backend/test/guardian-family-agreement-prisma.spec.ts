@@ -24,7 +24,7 @@ test('Prisma guardian agreement snapshot uses RepeatableRead and persists only D
         agreementQuery = args
         return [{
           id: 7, parentId: 3, learnerId: 8, candidateKey: 'secret-candidate',
-          candidateSnapshot: { sourceType: 'unmastered_reinforcement', title: '分数乘法巩固练习', description: '不得保存', action: { secret: true } },
+          candidateSnapshot: { sourceType: 'unmastered_reinforcement', title: '分数乘法巩固练习', description: '不得保存', action: { kind: 'commit_plan_item', target: { kind: 'reinforcement_practice', lessonRef: 'lesson:41', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5' } } },
           proposedFor: new Date('2026-08-28T11:00:00.000Z'), confirmedFor: null,
           status: 'proposed', stateVersion: 1, commandFingerprint: 'a'.repeat(64),
           proposedAt: new Date('2026-08-28T07:00:00.000Z'), statusChangedAt: null, confirmedAt: null, materializedTaskId: null,

@@ -37,6 +37,7 @@ function fixture(options: { task?: any; siblings?: any[]; selection?: any; plan?
   } as any, {
     query: async (query: any) => ({ records: records.filter(row => row.behaviorType === query.behaviorTypes[0] && row.source.ref === query.sourceRef) }),
   } as any, {
+    readForTeacherTask: async () => assert.fail('unexpected teacher task read'),
     read: async () => ({ policyVersion: 'reviewed-question-selection.v1' as const, items: options.snapshot || items }),
   })
   return { source, selection, practice, retest }

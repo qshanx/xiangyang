@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { PrismaTaskCompletionProcessor } from '../src/learning-core/adapters/prisma/prisma-task-completion-processor'
@@ -183,6 +184,7 @@ test('a teacher-assigned task preserves its publication cycle and textbook scope
 
   const outcome = await harness.intervention.dispatch({
     ...taskCommand(),
+    managedCompletion: 'learning_round',
     context: {
       ...taskCommand().context,
       idempotencyKey: 'complete-teacher-task-77',
@@ -212,6 +214,10 @@ test('a scheduled retest task can only be completed by its trusted retest submis
 
   await assert.rejects(
     () => harness.intervention.dispatch(taskCommand()),
+    (error: any) => error?.code === 'forbidden',
+  )
+  await assert.rejects(
+    () => harness.intervention.dispatch({ ...taskCommand(), managedCompletion: 'spaced_retest' }),
     (error: any) => error?.code === 'invalid_state',
   )
   assert.equal(harness.state.tasks[0].status, 'pending')
@@ -237,7 +243,7 @@ test('a scheduled retest task can only be completed by its trusted retest submis
   })
 
   await assert.rejects(
-    () => harness.intervention.dispatch(taskCommand()),
+    () => harness.intervention.dispatch({ ...taskCommand(), managedCompletion: 'spaced_retest' }),
     (error: any) => error?.code === 'invalid_state',
   )
   assert.equal(harness.state.tasks[0].status, 'pending')
@@ -269,6 +275,7 @@ test('a scheduled retest task can only be completed by its trusted retest submis
   const command = taskCommand()
   const outcome = await harness.intervention.dispatch({
     ...command,
+    managedCompletion: 'spaced_retest',
     context: {
       ...command.context,
       idempotencyKey: 'complete-retest-77',

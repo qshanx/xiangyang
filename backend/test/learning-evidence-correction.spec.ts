@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { InMemoryLearningUnit } from '../src/learning-core/adapters/in-memory/in-memory-learning-unit'
@@ -125,6 +126,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     recordCorrection: async (input, options) => {
       assert.equal(insideTransaction, false)
       lifecycleCalls.push({ input, options })
+      return { ...(await lifecycle.read({ actorRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef })), stateVersion: input.expectedStateVersion + 1, status: input.correct ? 'resolved' : 'pending' }
     },
   }
   const processor = new PrismaCorrectionAttemptProcessor(
@@ -248,14 +250,14 @@ test('a changed lifecycle question source blocks the correction before Review or
     read: async () => ({
       wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1,
       sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1,
-      lastOccurredAt: '2026-08-30T00:00:00.000Z', title: '私有', action: 'submit_correction',
+      lastOccurredAt: '2026-08-30T00:00:00.000Z', title: '私有', question: { type: 'single_choice', stem: '私有', options: [] }, action: 'submit_correction',
     }),
     recordOccurrence: async () => assert.fail('not reached'),
     recordCorrection: async () => assert.fail('not reached'),
   }
   const evidence: any = {
     query: async () => ({ records: [] }),
-    inTransaction: () => ({ record: async () => { evidenceWrites += 1; return { results: [{ status: 'created', evidenceRef: 'learning-evidence:1' }] } }),
+    inTransaction: () => ({ record: async () => { evidenceWrites += 1; return { results: [{ status: 'created', evidenceRef: 'learning-evidence:1' }] } } }),
   }
   const processor = new PrismaCorrectionAttemptProcessor(store, evidence, transaction => evidence.inTransaction(transaction), lifecycle)
 

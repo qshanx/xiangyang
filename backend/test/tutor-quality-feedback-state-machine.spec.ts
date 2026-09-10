@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'node:test'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 import { TutorQualityFeedbackStateMachine } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-state-machine'
 

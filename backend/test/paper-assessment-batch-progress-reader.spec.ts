@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { InMemoryPaperAssessmentBatchStore } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-batch-store'
 import { PaperAssessmentBatchHandler } from '../src/learning-core/implementation/paper-assessment-batch-handler'
 import { PaperAssessmentBatchProgressReader } from '../src/learning-core/implementation/paper-assessment-batch-progress-reader'
@@ -33,20 +36,20 @@ describe('PaperAssessmentBatchProgressReader', () => {
     const reader = new PaperAssessmentBatchProgressReader(await prepared(), () => new Date('2029-01-01T00:00:00.000Z'))
     const progress = await reader.read(owner, refs.batch)
 
-    expect(progress).toMatchObject({ batchRef: refs.batch, classRef: 'class:8', unitRef: 'lesson:9', stateVersion: 2, total: 2, expired: false })
-    expect(progress.phaseCounts).toEqual({ awaiting_grant: 1, grant_issued: 1, asset_bound: 0, attempt_linked: 0, abandon_pending: 0, abandoned: 0, expiry_pending: 0, expired: 0 })
-    expect(progress.items).toEqual([
+    assertObjectSubset(progress, { batchRef: refs.batch, classRef: 'class:8', unitRef: 'lesson:9', stateVersion: 2, total: 2, expired: false })
+    assert.deepStrictEqual(progress.phaseCounts, { awaiting_grant: 1, grant_issued: 1, asset_bound: 0, attempt_linked: 0, abandon_pending: 0, abandoned: 0, expiry_pending: 0, expired: 0 })
+    assert.deepStrictEqual(progress.items, [
       { itemRef: refs.second, learnerRef: 'student:10', phase: 'grant_issued', attemptBound: false },
       { itemRef: refs.first, learnerRef: 'student:11', phase: 'awaiting_grant', attemptBound: false },
     ])
-    expect(JSON.stringify(progress)).not.toContain(refs.grant)
+    assert.strictEqual((JSON.stringify(progress)).includes(refs.grant), false)
   })
 
   it('derives expiry only from the batch expiry and fails closed for another teacher', async () => {
     const batches = await prepared()
     const expired = new PaperAssessmentBatchProgressReader(batches, () => new Date('2031-01-01T00:00:00.000Z'))
 
-    expect((await expired.read(owner, refs.batch)).expired).toBe(true)
-    await expect(expired.read({ actorId: 'teacher:8', role: 'teacher' }, refs.batch)).rejects.toMatchObject({ code: 'not_found' })
+    assert.strictEqual((await expired.read(owner, refs.batch)).expired, true)
+    await assert.rejects(expired.read({ actorId: 'teacher:8', role: 'teacher' }, refs.batch), { code: 'not_found' })
   })
 })

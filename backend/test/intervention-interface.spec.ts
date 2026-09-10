@@ -197,17 +197,17 @@ test('TEST-INTERVENTION-002: a bound parent can send one task-linked support rem
   await assert.rejects(
     intervention.dispatch({
       type: 'reply_parent_support',
-      actor: { actorId: 'student:8', role: 'student' },
+      actor: { actorId: 'student:9', role: 'student' },
       supportRef: 'learning-reminder:1',
       reply: '马上开始',
       context: {
-        requestId: 'request-support-reply-wrong-cycle',
-        idempotencyKey: 'support-reply-wrong-cycle',
+        requestId: 'request-support-reply-wrong-learner',
+        idempotencyKey: 'support-reply-wrong-learner',
         correlationId: 'cycle-other',
         occurredAt: '2026-08-25T08:32:00.000Z',
       },
     }),
-    (error: any) => error?.code === 'invalid_state',
+    (error: any) => error?.code === 'not_found',
   )
 
   const replied = await intervention.dispatch({

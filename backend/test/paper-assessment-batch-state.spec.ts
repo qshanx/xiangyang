@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import {
   advancePaperAssessmentBatchItem,
   createPaperAssessmentBatch,
@@ -34,49 +37,49 @@ function create(items: PaperAssessmentBatchCreation['items'] = [
 describe('PaperAssessmentBatch private state', () => {
   it('creates only awaiting-grant, version-one items without a batch asset', () => {
     const batch = create()
-    expect(batch).not.toHaveProperty('assetRef')
-    expect(batch.stateVersion).toBe(1)
-    expect(batch.items).toEqual([
-      expect.objectContaining({ itemRef: IDS.first, phase: 'awaiting_grant', itemVersion: 1 }),
-      expect.objectContaining({ itemRef: IDS.second, phase: 'awaiting_grant', itemVersion: 1 }),
+    assert.strictEqual('assetRef' in (batch), false)
+    assert.strictEqual(batch.stateVersion, 1)
+    assertObjectSubset(batch.items, [
+      { itemRef: IDS.first, phase: 'awaiting_grant', itemVersion: 1 },
+      { itemRef: IDS.second, phase: 'awaiting_grant', itemVersion: 1 },
     ])
   })
 
   it('fails closed for one or sixty-one members', () => {
-    expect(() => create([{ itemRef: IDS.first, learnerRef: 'student:10', ordinal: 1 }])).toThrow('paper_assessment_batch_state_invalid')
+    assert.throws(() => create([{ itemRef: IDS.first, learnerRef: 'student:10', ordinal: 1 }]), new RegExp("paper_assessment_batch_state_invalid"))
     const sixtyOne = Array.from({ length: 61 }, (_, index) => ({
       itemRef: `paper-assessment-batch-item:00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-      learnerRef: `student:${index + 1}`,
+      learnerRef: `student:${index + 1}` as const,
       ordinal: index + 1,
     }))
-    expect(() => create(sixtyOne)).toThrow('paper_assessment_batch_state_invalid')
+    assert.throws(() => create(sixtyOne), new RegExp("paper_assessment_batch_state_invalid"))
   })
 
   it('fails closed when stored members duplicate a learner or attempt', () => {
     const batch = create()
-    expect(() => decodePaperAssessmentBatch({
+    assert.throws(() => decodePaperAssessmentBatch({
       ...batch,
       items: [
         { ...batch.items[0], phase: 'attempt_linked', activeGrantRef: IDS.grant, assetRef: IDS.asset, attemptRef: 'paper-assessment:1' },
         { ...batch.items[1], learnerRef: 'student:10', phase: 'attempt_linked', activeGrantRef: IDS.grant, assetRef: IDS.asset, attemptRef: 'paper-assessment:1' },
       ],
-    })).toThrow('paper_assessment_batch_state_invalid')
+    }), new RegExp("paper_assessment_batch_state_invalid"))
   })
 
   it('fails closed when a grant or asset is reused by another learner item', () => {
     const batch = create()
-    expect(() => decodePaperAssessmentBatch({
+    assert.throws(() => decodePaperAssessmentBatch({
       ...batch,
       items: [
         { ...batch.items[0], phase: 'asset_bound', activeGrantRef: IDS.grant, assetRef: IDS.asset },
         { ...batch.items[1], phase: 'asset_bound', activeGrantRef: IDS.grant, assetRef: IDS.asset },
       ],
-    })).toThrow('paper_assessment_batch_state_invalid')
+    }), new RegExp("paper_assessment_batch_state_invalid"))
   })
 
   it('treats a reordered retry as the same immutable batch creation', () => {
     const batch = create()
-    expect(samePaperAssessmentBatchCreation(batch, { ...batch, items: [...batch.items].reverse() })).toBe(true)
+    assert.strictEqual(samePaperAssessmentBatchCreation(batch, { ...batch, items: [...batch.items].reverse() }), true)
   })
 
   it('requires grant, asset, and attempt in order under both CAS versions', () => {
@@ -98,13 +101,12 @@ describe('PaperAssessmentBatch private state', () => {
       phase: 'attempt_linked',
       attemptRef: 'paper-assessment:12',
     })
-    expect(linked).toEqual(expect.objectContaining({ stateVersion: 4 }))
-    expect(linked.items[0]).toEqual(expect.objectContaining({ phase: 'attempt_linked', itemVersion: 4, activeGrantRef: IDS.grant, assetRef: IDS.asset, attemptRef: 'paper-assessment:12' }))
+    assertObjectSubset(linked, { stateVersion: 4 })
+    assertObjectSubset(linked.items[0], { phase: 'attempt_linked', itemVersion: 4, activeGrantRef: IDS.grant, assetRef: IDS.asset, attemptRef: 'paper-assessment:12' })
 
     const abandoning = advancePaperAssessmentBatchItem(linked, IDS.first, { expectedBatchVersion: 4, expectedItemVersion: 4, phase: 'abandon_pending' })
     const terminal = advancePaperAssessmentBatchItem(abandoning, IDS.first, { expectedBatchVersion: 5, expectedItemVersion: 5, phase: 'abandoned' })
-    expect(() => advancePaperAssessmentBatchItem(terminal, IDS.first, { expectedBatchVersion: 6, expectedItemVersion: 6, phase: 'expiry_pending' }))
-      .toThrow('paper_assessment_batch_terminal')
+    assert.throws(() => advancePaperAssessmentBatchItem(terminal, IDS.first, { expectedBatchVersion: 6, expectedItemVersion: 6, phase: 'expiry_pending' }), new RegExp("paper_assessment_batch_terminal"))
   })
 
   it('seals reviewed whole-paper batches to binding and course, with no micro attempt child', () => {
@@ -125,6 +127,7 @@ describe('PaperAssessmentBatch private state', () => {
     })
     const granted = advancePaperAssessmentBatchItem(whole, IDS.first, {
       expectedBatchVersion: 1, expectedItemVersion: 1, phase: 'grant_issued', activeGrantRef: IDS.grant,
+      grantLeaseExpiresAt: new Date('2029-01-01T00:30:00.000Z'),
     })
     const bound = advancePaperAssessmentBatchItem(granted, IDS.first, {
       expectedBatchVersion: 2, expectedItemVersion: 2, phase: 'asset_bound', assetRef: IDS.asset,
@@ -132,16 +135,15 @@ describe('PaperAssessmentBatch private state', () => {
     const linked = advancePaperAssessmentBatchItem(bound, IDS.first, {
       expectedBatchVersion: 3, expectedItemVersion: 3, phase: 'attempt_linked', wholePaperChildRef: IDS.wholePaper,
     })
-    expect(linked.items[0]).toEqual(expect.objectContaining({ wholePaperChildRef: IDS.wholePaper }))
-    expect(() => decodePaperAssessmentBatch({
+    assertObjectSubset(linked.items[0], { wholePaperChildRef: IDS.wholePaper })
+    assert.throws(() => decodePaperAssessmentBatch({
       ...linked,
       items: [{ ...linked.items[0], attemptRef: 'paper-assessment:12' }, linked.items[1]],
-    })).toThrow('paper_assessment_batch_state_invalid')
-    expect(() => decodePaperAssessmentBatch({
+    }), new RegExp("paper_assessment_batch_state_invalid"))
+    assert.throws(() => decodePaperAssessmentBatch({
       ...whole,
       items: [{ ...whole.items[0], assessmentKind: 'micro_3' }, whole.items[1]],
-    })).toThrow('paper_assessment_batch_state_invalid')
-    expect(() => decodePaperAssessmentBatch({ ...whole, bindingRef: 'course-content-binding:88888888-8888-4888-8888-888888888888' }))
-      .toThrow('paper_assessment_batch_state_invalid')
+    }), new RegExp("paper_assessment_batch_state_invalid"))
+    assert.throws(() => decodePaperAssessmentBatch({ ...whole, bindingRef: 'course-content-binding:88888888-8888-4888-8888-888888888888' }), new RegExp("paper_assessment_batch_state_invalid"))
   })
 })

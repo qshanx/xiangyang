@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { PrismaReviewedWholePaperManualRevisionStore } from '../src/learning-core/adapters/prisma/prisma-reviewed-whole-paper-manual-revision-store'
 import { createReviewedWholePaperManualRevision, createReviewedWholePaperManualSourceFromOcr } from '../src/learning-core/implementation/reviewed-whole-paper-manual-revision'
 import { createReviewedWholePaperPageBlocks } from '../src/learning-core/implementation/reviewed-whole-paper-state'
@@ -57,11 +57,13 @@ test('manual revision Store 以 attempt lock 的 source hash/version CAS 追加�
     /来源已变化/,
   )
   assert.equal((await store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 3 })).inputHash, source.inputHash)
+  assert.deepEqual(observedGenerations, [2])
   assert.equal((await store.append({ privacyOwnerRef: 'teacher:1', revision })).replayed, false)
+  assert.deepEqual(observedGenerations, [2, 2])
   assert.equal(attempt.attemptVersion, 4)
   assert.equal(rows.length, 1)
   assert.equal((await store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 3 })).inputHash, source.inputHash)
-  assert.deepEqual(observedGenerations, [2, 2])
+  assert.deepEqual(observedGenerations, [2, 2, 2])
   assert.equal((await store.append({ privacyOwnerRef: 'teacher:1', revision })).replayed, true)
   assert.equal(rows.length, 1)
   const stale = createReviewedWholePaperManualRevision({ source, operations: [{ kind: 'edit', segmentRef: source.pages[0].segmentRefs[0], text: '已变化' }] })

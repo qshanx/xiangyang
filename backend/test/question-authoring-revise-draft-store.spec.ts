@@ -2,6 +2,11 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { PrismaQuestionAuthoringDraftStore } from '../src/learning-core/content/adapters/prisma-question-authoring-draft-store'
 
+const outsideTransaction = {
+  questionBank: { findUnique: async () => assert.fail('unexpected non-transactional bank read'), create: async () => assert.fail('bank writes require a transaction'), update: async () => assert.fail('bank writes require a transaction') },
+  question: { create: async () => assert.fail('question writes require a transaction'), findUnique: async () => assert.fail('unexpected non-transactional read'), findFirst: async () => assert.fail('unexpected non-transactional read'), findMany: async () => assert.fail('unexpected non-transactional read'), updateMany: async () => assert.fail('question writes require a transaction') },
+}
+
 const draft = { type: 'choice' as const, title: '修订题干', content: { format: 'rich-text' }, analysis: '修订解析', correctAnswer: 'B', difficulty: 3 as const, sourceLabel: '手工题' }
 const command = {
   actor: { actorId: 'teacher:7' as const, role: 'teacher' as const },
@@ -22,6 +27,7 @@ test('question authoring revises an owned unplaced draft once and replays its re
   let updates: any[] = []
   let authorization: any
   const store = new PrismaQuestionAuthoringDraftStore({
+    ...outsideTransaction,
     $transaction: async work => work({
       question: {
         findUnique: async (args: any) => args.select.createdById ? currentDraft : { id: 9, questionBankId: 11 },
@@ -63,6 +69,7 @@ test('question authoring revises an owned unplaced draft once and replays its re
 test('question authoring fails closed when the draft content version has drifted at its write CAS', async () => {
   let writes = 0
   const store = new PrismaQuestionAuthoringDraftStore({
+    ...outsideTransaction,
     $transaction: async work => work({
       question: {
         findUnique: async (args: any) => args.select.createdById ? currentDraft : { id: 9, questionBankId: 11 },

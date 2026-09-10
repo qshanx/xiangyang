@@ -72,18 +72,18 @@ test('V1 窄路由只接受 canonical answerRef，并把负反馈的 category �
     undefined, undefined, undefined, undefined, undefined,
     { submit: async (value: any) => {
       submitted = value
-      return { feedbackRef: 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333', answerRef: value.answerRef, rating: value.rating, category: value.category, detail: null, correction: null, reviewStatus: 'PENDING', updatedAt: '2026-08-30T00:00:00.000Z' }
+      return { feedbackRef: 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333', answerRef: value.answerRef, rating: value.rating, category: value.category, detail: null, correction: null, reviewStatus: 'PENDING', revisionRef: 'tutor-quality-feedback-revision:44444444-4444-4444-8444-444444444444', stateVersion: 1, updatedAt: '2026-08-30T00:00:00.000Z' }
     } } as any,
   )
   const answerRef = command.answerRef
   const result = await controller.submitTutorAnswerFeedback({ answerRef, rating: 'NOT_HELPFUL', category: 'OTHER' }, {
-    headers: { 'x-request-id': 'request-1', 'idempotency-key': 'feedback-1' }, user: { id: 9 },
+    headers: { 'x-request-id': 'request-1', 'idempotency-key': 'feedback-1' }, user: { id: 9, activeRole: 'student', roles: ['student'] },
   })
   assert.equal(submitted.actor.actorId, 'student:9')
   assert.equal(submitted.answerRef, answerRef)
   assert.equal(submitted.category, 'OTHER')
   assert.deepEqual(result, {
     feedbackRef: 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333', answerRef,
-    rating: 'NOT_HELPFUL', category: 'OTHER', reviewStatus: 'PENDING', updatedAt: '2026-08-30T00:00:00.000Z',
+    rating: 'NOT_HELPFUL', category: 'OTHER', detail: null, correction: null, reviewStatus: 'PENDING', revisionRef: 'tutor-quality-feedback-revision:44444444-4444-4444-8444-444444444444', stateVersion: 1, updatedAt: '2026-08-30T00:00:00.000Z',
   })
 })

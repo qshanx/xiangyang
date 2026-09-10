@@ -28,6 +28,7 @@ const feedbackCommand = (overrides: Partial<SubmitTutorQualityFeedbackCommand> =
 
 const answerIdentity = {
   resolve: async () => ({
+    identityId: 41,
     publicId: '22222222-2222-4222-8222-222222222222',
     learnerId: 9,
     origin: 'v2' as const,
@@ -37,96 +38,65 @@ const answerIdentity = {
   }),
 }
 
-test('学生可把自己的 AI 回答连同问题和来源快照提交到待审核 benchmark', async () => {
-  let upsertArgs: any = null
+function canonicalFeedbackFixture(ownerId = 9) {
+  let feedbackCreate: any
+  let revisionCreate: any
   const prisma: any = {
-    chatMessageV2: {
-      findUnique: async () => ({
-        id: 22,
-        sessionId: 7,
-        role: 'assistant',
-        content: '周长是封闭图形一周的长度。[S1]',
-        sources: [{ citationLabel: 'S1', documentId: 480, sectionCode: '5-2', pageStart: 71 }],
-        sequence: 4,
-        session: { userId: 9, subject: '数学', knowledgeBaseId: 65 },
-      }),
-      findFirst: async () => ({ id: 21, content: '什么是周长？' }),
-    },
-    chatMessageFeedbackV2: {
-      upsert: async (args: any) => {
-        upsertArgs = args
-        return {
-          id: 3,
-          rating: 'NOT_HELPFUL',
-          category: 'SOURCE_WRONG',
-          detail: '链接打开后不是对应教材页',
-          correction: '正确来源应为第 71 页“周长”小节。',
-          reviewStatus: 'PENDING',
-          updatedAt: new Date('2026-07-21T10:00:00.000Z'),
-        }
+    $transaction: async (work: any) => work(prisma),
+    tutorAnswerIdentity: { updateMany: async ({ where }: any) => {
+      assert.equal(where.learnerId, 9)
+      assert.equal(where.v2MessageId, 22)
+      return { count: ownerId === where.learnerId ? 1 : 0 }
+    } },
+    tutorResponseFeedbackSubmitReceipt: { findUnique: async () => null, create: async () => ({}) },
+    tutorResponseFeedback: {
+      findUnique: async () => null,
+      create: async (args: any) => {
+        feedbackCreate = args
+        return { id: 3, publicId: '33333333-3333-4333-8333-333333333333', ...args.data, updatedAt: new Date('2026-08-30T00:00:00.000Z') }
       },
     },
+    tutorResponseFeedbackRevision: { create: async (args: any) => {
+      revisionCreate = args
+      return { publicId: '44444444-4444-4444-8444-444444444444' }
+    } },
+    chatMessageFeedbackV2: { upsert: async () => assert.fail('canonical feedback must not write the legacy table') },
+    chatMessageV2: {
+      findUnique: async () => ({ id: 22, sessionId: 7, role: 'assistant', content: '周长是封闭图形一周的长度。[S1]',
+        sources: [{ citationLabel: 'S1', documentId: 480, knowledgeBaseId: 65, pageStart: 71, rawSecret: 'do-not-store' }],
+        sequence: 4, session: { userId: ownerId } }),
+      findFirst: async () => ({ id: 21, content: '什么是周长？' }),
+    },
   }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
+  return { owner: new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any),
+    feedback: () => feedbackCreate, revision: () => revisionCreate }
+}
 
-  const result = await owner.submit(feedbackCommand())
-
-  assert.deepEqual(upsertArgs.where, { messageId_userId: { messageId: 22, userId: 9 } })
-  assert.deepEqual(upsertArgs.create, {
-    messageId: 22,
-    userId: 9,
-    sessionId: 7,
-    questionMessageId: 21,
-    rating: 'NOT_HELPFUL',
-    category: 'SOURCE_WRONG',
-    detail: '链接打开后不是对应教材页',
-    correction: '正确来源应为第 71 页“周长”小节。',
-    questionSnapshot: '什么是周长？',
-    answerSnapshot: '周长是封闭图形一周的长度。[S1]',
-    sourcesSnapshot: [{ citationLabel: 'S1', documentId: 480, sectionCode: '5-2', pageStart: 71 }],
-    subject: '数学',
-    knowledgeBaseId: 65,
-    reviewStatus: 'PENDING',
-  })
-  assert.equal(upsertArgs.update.questionSnapshot, '什么是周长？')
-  assert.equal(upsertArgs.update.answerSnapshot, '周长是封闭图形一周的长度。[S1]')
-  assert.deepEqual(result, {
-    feedbackRef: 'tutor-quality-feedback:3',
-    answerRef: 'tutor-answer:22222222-2222-4222-8222-222222222222',
-    rating: 'NOT_HELPFUL',
-    category: 'SOURCE_WRONG',
-    detail: '链接打开后不是对应教材页',
-    correction: '正确来源应为第 71 页“周长”小节。',
-    reviewStatus: 'PENDING',
-    updatedAt: '2026-07-21T10:00:00.000Z',
-  })
+test('学生可把自己的 AI 回答连同问题和来源快照提交到待审核 benchmark', async () => {
+  const fixture = canonicalFeedbackFixture()
+  const result = await fixture.owner.submit(feedbackCommand())
+  assert.deepEqual(fixture.feedback().data, { answerIdentityId: 41, learnerId: 9, rating: 'not_helpful', category: 'SOURCE_WRONG', reviewStatus: 'pending' })
+  assert.equal(fixture.revision().data.questionSnapshot, '什么是周长？')
+  assert.equal(fixture.revision().data.answerSnapshot, '周长是封闭图形一周的长度。[S1]')
+  assert.deepEqual(fixture.revision().data.sourcesSnapshot, [{ citationLabel: 'S1', documentRef: 'document:480', contentRef: 'knowledge-base:65', chapter: null, pageStart: 71, pageEnd: null, fileHash: null }])
+  assert.equal(JSON.stringify(fixture.revision()).includes('do-not-store'), false)
+  assert.equal(result.feedbackRef, 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333')
+  assert.equal(result.answerRef, feedbackCommand().answerRef)
+  assert.equal(result.rating, 'NOT_HELPFUL')
+  assert.equal(result.category, 'SOURCE_WRONG')
+  assert.equal(result.detail, feedbackCommand().detail)
+  assert.equal(result.correction, feedbackCommand().correction)
+  assert.equal(result.reviewStatus, 'PENDING')
+  assert.equal(result.stateVersion, 1)
+  assert.equal(result.revisionRef, 'tutor-quality-feedback-revision:44444444-4444-4444-8444-444444444444')
 })
 
 test('不能提交其他用户的 AI 回答', async () => {
-  let writeCount = 0
-  const prisma: any = {
-    chatMessageV2: {
-      findUnique: async () => ({
-        id: 22,
-        sessionId: 7,
-        role: 'assistant',
-        content: '回答',
-        sources: [],
-        sequence: 4,
-        session: { userId: 10, subject: '数学', knowledgeBaseId: 65 },
-      }),
-    },
-    chatMessageFeedbackV2: {
-      upsert: async () => { writeCount++; return {} },
-    },
-  }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
-
-  await assert.rejects(
-    () => owner.submit(feedbackCommand({ rating: 'HELPFUL', category: undefined, detail: undefined, correction: undefined })),
-    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
-  )
-  assert.equal(writeCount, 0)
+  const fixture = canonicalFeedbackFixture(10)
+  await assert.rejects(() => fixture.owner.submit(feedbackCommand({ rating: 'HELPFUL', category: undefined, detail: undefined, correction: undefined })),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
+  assert.equal(fixture.feedback(), undefined)
+  assert.equal(fixture.revision(), undefined)
 })
 
 test('V2 兼容 Adapter 将核心反馈错误映射为稳定 HTTP 错误', async () => {
@@ -147,38 +117,13 @@ test('V2 兼容 Adapter 将核心反馈错误映射为稳定 HTTP 错误', async
 })
 
 test('满意反馈不进入待审核 benchmark', async () => {
-  let upsertArgs: any = null
-  const prisma: any = {
-    chatMessageV2: {
-      findUnique: async () => ({
-        id: 22,
-        sessionId: 7,
-        role: 'assistant',
-        content: '回答',
-        sources: [],
-        sequence: 4,
-        session: { userId: 9, subject: '数学', knowledgeBaseId: 65 },
-      }),
-      findFirst: async () => ({ id: 21, content: '问题' }),
-    },
-    chatMessageFeedbackV2: {
-      upsert: async (args: any) => {
-        upsertArgs = args
-        return {
-          id: 3,
-          ...args.create,
-          updatedAt: new Date('2026-07-21T10:00:00.000Z'),
-        }
-      },
-    },
-  }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
-
-  await owner.submit(feedbackCommand({ rating: 'HELPFUL', category: 'OTHER', detail: '不应保存', correction: undefined }))
-
-  assert.equal(upsertArgs.create.reviewStatus, 'NOT_REQUIRED')
-  assert.equal(upsertArgs.create.category, null)
-  assert.equal(upsertArgs.create.detail, null)
+  const fixture = canonicalFeedbackFixture()
+  await fixture.owner.submit(feedbackCommand({ rating: 'HELPFUL', category: 'OTHER', detail: '不应保存', correction: undefined }))
+  assert.equal(fixture.feedback().data.reviewStatus, 'not_required')
+  assert.equal(fixture.feedback().data.category, null)
+  assert.equal(fixture.revision().data.detail, null)
+  assert.equal(fixture.revision().data.questionSnapshot, null)
+  assert.equal(fixture.revision().data.answerSnapshot, null)
 })
 
 test('重新加载会话时返回当前用户已提交的反馈', async () => {

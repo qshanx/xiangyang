@@ -72,7 +72,7 @@ test('parent task summary guards reach the real exceptions filter before the Lea
       assert.equal(response.status, status)
       assert.equal(body.code, status)
       assert.equal(body.data, null)
-      assert.equal(body.errorCode, undefined)
+      assert.equal(body.errorCode, status === 401 ? 'auth_session_invalid' : 'active_role_forbidden')
       assert.equal(response.headers.get('cache-control'), 'private, no-store')
     }
     const parentToken = new JwtService({ secret: jwtSecret }).sign({ sub: 1, username: 'parent1', type: 'access', activeRole: 'parent', tver: 1 })

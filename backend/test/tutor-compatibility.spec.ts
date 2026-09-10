@@ -22,7 +22,7 @@ function createV1ChatSessions(prisma: any) {
 }
 
 function createV2Service(prisma: any) {
-  return new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+  return new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any, undefined, undefined, undefined, undefined, { hardDeleteV2Sessions: async (tx: unknown, input: unknown) => { assert.equal(tx, prisma); assert.deepEqual(input, { learnerId: 8, sessionIds: [32] }) } } as any)
 }
 
 function createV1ConversationPrisma() {
@@ -52,7 +52,9 @@ function createV1ConversationPrisma() {
       },
       findMany: async () => [...messages],
     },
+    knowledgeBase: { findMany: async () => [{ id: 6 }] },
     aiModel: {
+      findMany: async () => [],
       findFirst: async () => null,
     },
   }
@@ -76,7 +78,7 @@ test('TEST-TUTOR-002: V1 keeps soft-delete semantics for one conversation', asyn
   const result = await new StudentChatSessionService(prisma, {
     invalidateConversation: async (_tx: unknown, input: unknown) => { invalidated = input },
     assertClearAllSupported: async () => {},
-  }).delete(31, 8)
+  }, { softDeleteV1Session: async (tx: unknown, input: unknown) => { assert.equal(tx, prisma); assert.deepEqual(input, { learnerId: 8, sessionId: 31 }) } } as any).delete(31, 8)
 
   assert.deepEqual(result, { message: '删除成功' })
   assert.deepEqual(invalidated, { chatSessionId: 31, conversationRef: 'student-v1:31' })
@@ -109,6 +111,7 @@ test('TEST-TUTOR-002: V1 clearAll rejects a bound round stream before deleting m
 test('TEST-TUTOR-002: V2 keeps hard-delete semantics for one conversation', async () => {
   let deleted: any = null
   const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
     chatSessionV2: {
       findUnique: async () => ({ id: 32, userId: 8 }),
       delete: async (args: any) => {
@@ -188,7 +191,7 @@ test('TEST-TUTOR-010: V1 streaming and non-streaming greetings keep the same ans
   assert.deepEqual(completed?.sources, [])
 })
 
-test('TEST-TUTOR-010: V1 streaming greeting bypasses knowledge-base retrieval before its first response', async () => {
+test('TEST-TUTOR-010: V1 guided-learning streaming greeting bypasses knowledge-base retrieval before its first response', async () => {
   const { prisma } = createV1ConversationPrisma()
   prisma.chatSession.findFirst = async () => ({
     id: 41,
@@ -209,14 +212,14 @@ test('TEST-TUTOR-010: V1 streaming greeting bypasses knowledge-base retrieval be
   )
 
   const events: any[] = []
-  for await (const event of service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6] })) events.push(event)
+  for await (const event of service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6], learningMode: 'socratic_guidance' })) events.push(event)
 
   assert.equal(retrievalCalled, false)
   assert.equal(events[0]?.type, 'text_delta')
   assert.equal(events[0]?.text, '你好！我是Seven老师。你可以问我当前教材里的知识点、课文内容或练习题，我会结合已选择的课程资料帮助你。')
 })
 
-test('TEST-TUTOR-010: V1 streaming greeting emits its first response without waiting for learning-evidence replay', async () => {
+test('TEST-TUTOR-010: V1 guided-learning streaming greeting emits its first response without waiting for learning-evidence replay', async () => {
   const { prisma } = createV1ConversationPrisma()
   prisma.chatSession.findFirst = async () => ({
     id: 41,
@@ -227,7 +230,7 @@ test('TEST-TUTOR-010: V1 streaming greeting emits its first response without wai
     selectedModelId: null,
   })
   const service = createV1Service(prisma)
-  const iterator = service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6] }, {
+  const iterator = service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6], learningMode: 'socratic_guidance' }, {
     idempotencyKey: 'greeting-replay-pending',
     query: async () => await new Promise(() => {}),
   } as any)[Symbol.asyncIterator]()

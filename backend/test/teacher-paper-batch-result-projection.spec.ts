@@ -1,7 +1,7 @@
-import assert from 'node:assert/strict'
+import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import test from 'node:test'
+import { test } from 'node:test'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 
 const actor = { actorId: 'teacher:7', role: 'teacher' as const }

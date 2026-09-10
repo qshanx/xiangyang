@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { PaperAssessmentBatchResultAccess } from '../src/learning-core/implementation/paper-assessment-batch-result-access'
 
 const actor = { actorId: 'teacher:7', role: 'teacher' as const }

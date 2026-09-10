@@ -55,7 +55,7 @@
   },
   "backend/src/rag/llm.service.ts": {
     "providerCredentialEnv": 3,
-    "encryptedCredentialDecrypt": 3,
+    "encryptedCredentialDecrypt": 4,
     "providerEndpointLiteral": 2,
     "dynamicProviderFetch": 0
   },
@@ -67,7 +67,7 @@
   },
   "backend/src/student/student-wrong-question-ai-analysis.service.ts": {
     "providerCredentialEnv": 0,
-    "encryptedCredentialDecrypt": 1,
+    "encryptedCredentialDecrypt": 2,
     "providerEndpointLiteral": 0,
     "dynamicProviderFetch": 0
   }

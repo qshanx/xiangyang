@@ -238,7 +238,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
       classTeacher: {
         findMany: async (args: any) => {
           assignmentQueries.push(args)
-          return [{ classId: 5, role: 'head_teacher' }]
+          return [{ classId: 5, role: 'head_teacher', subjectId: null }]
         },
       },
     })),
@@ -285,7 +285,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
         students: { some: { studentId: 8, status: 1 } },
       },
     },
-    select: { classId: true, role: true },
+    select: { classId: true, role: true, subjectId: true },
   })
 })
 
@@ -306,8 +306,8 @@ test('the Prisma-backed public seam lists authorized classes including zero-stud
         findMany: async (args: any) => {
           classQueries.push(args)
           return [
-            { classId: 5, role: 'head_teacher', teacher: { id: 21, status: 1 }, class: { name: '一班', _count: { students: 2 } } },
-            { classId: 9, role: 'head_teacher', teacher: { id: 21, status: 1 }, class: { name: '二班', _count: { students: 0 } } },
+            { classId: 5, role: 'head_teacher', subjectId: null, teacher: { id: 21, status: 1 }, class: { name: '一班', _count: { students: 2 } } },
+            { classId: 9, role: 'head_teacher', subjectId: null, teacher: { id: 21, status: 1 }, class: { name: '二班', _count: { students: 0 } } },
           ]
         },
       },
@@ -337,7 +337,6 @@ test('the Prisma-backed public seam lists authorized classes including zero-stud
   })
   assert.deepEqual(classQueries[0].where, {
     teacherId: 21,
-    role: 'head_teacher',
     teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
     class: { status: 1 },
   })
@@ -397,6 +396,7 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
           return [{
             classId: 5,
             role: 'head_teacher',
+            subjectId: null,
             class: {
               name: '五年级一班',
               students: [{ student: { id: 8, name: '小林', username: 'student8' } }],
@@ -445,12 +445,12 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
   assert.deepEqual(rosterQueries[0], {
     where: {
       teacherId: 21,
-      role: 'head_teacher',
       class: { status: 1 },
     },
     select: {
       classId: true,
       role: true,
+      subjectId: true,
       class: {
         select: {
           name: true,
@@ -493,9 +493,9 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
 
 test('subject instructors and assistants are denied until a class-subject assignment exists', async () => {
   for (const assignment of [
-    { classId: 5, role: 'subject' },
-    { classId: 6, role: 'subject' },
-    { classId: 5, role: 'assistant' },
+    { classId: 5, role: 'subject', subjectId: null },
+    { classId: 6, role: 'subject', subjectId: null },
+    { classId: 5, role: 'assistant', subjectId: null },
   ]) {
     const auditWrites: any[] = []
     const access = new LearningAccessHandler(

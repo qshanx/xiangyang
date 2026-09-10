@@ -1,5 +1,6 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import { learningEvidenceRecordedEvent } from '../src/learning-core/evidence/implementation/learning-evidence-recorded-event'
 import type { LearningEvidenceFact } from '../src/learning-core/evidence/public/v1'

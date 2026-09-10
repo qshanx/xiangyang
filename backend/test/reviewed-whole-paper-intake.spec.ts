@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { ReviewedWholePaperIntake } from '../src/learning-core/implementation/reviewed-whole-paper-intake'
 
 const command = {

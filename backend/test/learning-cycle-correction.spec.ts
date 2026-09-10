@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
@@ -57,6 +58,7 @@ test('a resolved correction records evidence and advances to variant practice th
     correlationId: 'cycle-1',
     stateVersion: 1,
     state: 'checking',
+    effectRef: 'learning-evidence:1',
     correction: {
       wrongQuestionRef: 'wrong-question:9',
       questionRef: 'question:2',

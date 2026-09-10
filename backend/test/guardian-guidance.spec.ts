@@ -47,8 +47,10 @@ test('GuardianGuidance caches one safe authorized summary and stays inert while 
   assert.equal(first.status, 'ready')
   assert.deepEqual(second, first)
   assert.equal(chat.requests.length, 1)
-  assert.deepEqual(JSON.parse(chat.requests[0].messages[1].content), input)
-  assert.doesNotMatch(chat.requests[0].messages[1].content, /latestScore|attempts|displayName/i)
+  const prompt = chat.requests[0].messages[1].content
+  assert.ok(typeof prompt === 'string')
+  assert.deepEqual(JSON.parse(prompt), input)
+  assert.doesNotMatch(prompt, /latestScore|attempts|displayName/i)
 
   const disabledCache = new InMemoryGuardianGuidanceCache()
   const disabledChat = new InMemoryChatCompletionAdapter({ 'guardian-primary': '{}' })

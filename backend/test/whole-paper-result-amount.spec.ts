@@ -1,3 +1,5 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import { WholePaperResultAmountPolicy } from '../src/learning-core/implementation/whole-paper-result-amount'
 
 describe('WholePaperResultAmountPolicy', () => {
@@ -5,11 +7,11 @@ describe('WholePaperResultAmountPolicy', () => {
     const policy = new WholePaperResultAmountPolicy()
     const earned = policy.amount(1n)
     const maximum = policy.amount(6n)
-    expect(policy.score(earned, maximum)).toEqual({ earned, maximum, decimal: '0.166667' })
-    expect(policy.score(policy.amount(5n), policy.amount(8n)).decimal).toBe('0.625000')
-    expect(policy.coverage(1, 6)).toEqual({ numeratorCount: 1, denominatorCount: 6, decimal: '0.166667' })
-    expect(policy.coverage(0, 0)).toEqual({ numeratorCount: 0, denominatorCount: 0, decimal: null })
-    expect(policy.sum([policy.amount(3n), policy.amount(4n)])).toEqual(policy.amount(7n))
+    assert.deepStrictEqual(policy.score(earned, maximum), { earned, maximum, decimal: '0.166667' })
+    assert.strictEqual(policy.score(policy.amount(5n), policy.amount(8n)).decimal, '0.625000')
+    assert.deepStrictEqual(policy.coverage(1, 6), { numeratorCount: 1, denominatorCount: 6, decimal: '0.166667' })
+    assert.deepStrictEqual(policy.coverage(0, 0), { numeratorCount: 0, denominatorCount: 0, decimal: null })
+    assert.deepStrictEqual(policy.sum([policy.amount(3n), policy.amount(4n)]), policy.amount(7n))
   })
 
   it('fails closed for noncanonical amounts, nonpositive score maxima, impossible ratios, and count drift', () => {
@@ -23,7 +25,7 @@ describe('WholePaperResultAmountPolicy', () => {
       () => policy.coverage(2, 1),
       () => policy.coverage(1.5, 2),
     ]) {
-      expect(action).toThrow('整卷结果分值输入不一致')
+      assert.throws(action, new RegExp("整卷结果分值输入不一致"))
     }
   })
 })

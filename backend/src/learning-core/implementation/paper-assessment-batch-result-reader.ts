@@ -55,7 +55,7 @@ export type PaperAssessmentBatchResult = {
 /** Private #95 composition; current LearningAccess decides each batch member's readable status. */
 export class PaperAssessmentBatchResultReader {
   constructor(
-    private readonly batches: PaperAssessmentBatchHandler,
+    private readonly batches: Pick<PaperAssessmentBatchHandler, 'read' | 'readScope'>,
     private readonly outcomes: FinalizedOutcomeSource,
     private readonly access: PaperAssessmentBatchResultAccessPort,
     private readonly aggregator = new PaperAssessmentBatchResultAggregator(),

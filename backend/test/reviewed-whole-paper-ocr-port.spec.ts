@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { normalizeReviewedWholePaperOcrPages } from '../src/learning-core/implementation/reviewed-whole-paper-ocr-port'
 
 test('整卷 OCR 仅接受可证明连续的完整 pages，并保留空页', () => {

@@ -79,13 +79,14 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
     52,
     { content: '二元一次方程组怎么解？', modelId: 7, taskId: 77 },
     {
-      user: { id: 8 },
+      user: { id: 8, activeRole: 'student', roles: ['student'] },
       headers: {
         'x-request-id': 'request-1',
         'idempotency-key': 'ask-1',
         'x-correlation-id': 'cycle-1',
       },
     },
+    {},
   )
 
   const receivedCommand = receivedCommands[0]
@@ -185,7 +186,8 @@ test('TEST-TUTOR-012: V2 HTTP Adapter preserves document-scoped outline sources 
   const result = await controller.sendMessage(
     52,
     { content: '请列出完整目录' },
-    { user: { id: 8 }, headers: {} },
+    { user: { id: 8, activeRole: 'student', roles: ['student'] }, headers: {} },
+    {},
   )
 
   assert.equal(result.assistantMessage.sources[0].chunkId, 0)

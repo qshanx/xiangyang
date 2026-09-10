@@ -79,6 +79,7 @@ test('enabled gateway routing uses only the configured Chat Port alias', async (
   const result = await evaluator.evaluate(request())
 
   const prompt = chat.requests[0].messages[1].content
+  assert.ok(typeof prompt === 'string')
   assert.match(prompt, /代入消元法/)
   assert.match(prompt, /我先把 x 表示出来/)
   assert.equal(chat.requests[0].modelAlias, 'teachback-primary')

@@ -95,6 +95,7 @@ test('安全草稿投影只公开教师核对所需字段，不泄露 owner、�
     pageBlocks: [{ blockRef: 'reviewed-whole-paper-block:abc', pageNumber: 1, text: '待核对 OCR 文本' }],
     items: [{
       itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 1, state: 'active', itemVersion: 2,
+      questionText: '题面', studentAnswer: 'B',
       maxPointsCenti: 100, earnedPointsCenti: 80, followUpDisposition: 'follow_up',
     }],
     summary: { revision: 1, itemCount: 1, totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1 },

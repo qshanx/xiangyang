@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { InMemoryLearningAssessmentStore, LearningAssessmentHandler } from '../src/learning-core/assessment/implementation/learning-assessment-handler'
 
 const selection = {
+  async selectForLessonPostClass() { throw new Error('unexpected lesson-wide selection') },
   async selectForLearningAssessment() {
     return {
       selectionRef: 'learning-assessment-selection:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

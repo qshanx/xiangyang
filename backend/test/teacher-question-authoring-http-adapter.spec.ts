@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { HttpException } from '@nestjs/common'
 import { TeacherQuestionAuthoringController } from '../src/teacher/teacher-question-authoring.controller'
 

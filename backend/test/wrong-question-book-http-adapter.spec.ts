@@ -50,6 +50,7 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
     sourceCourseName: '七年级数学',
     sourceLessonTitle: '有理数',
     knowledgePoints: ['有理数加法'],
+    coachingStarted: false,
     options: [{ label: 'B', content: '4' }],
     userAnswer: 'A',
     correctAnswer: 'B',

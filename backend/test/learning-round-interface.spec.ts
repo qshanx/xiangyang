@@ -170,7 +170,8 @@ test('lesson preview only offers a review when the latest completed lesson was o
 test('teacher task sources fail closed until Intervention exposes an explicit completion proof contract', async () => {
   const taskSource: InterventionLearningRoundTaskSource = {
     async resolveTaskGoalSource({ taskRef }) {
-      return { taskRef, sourceKind: 'teacher_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', sourceVersion: 'a'.repeat(64), completionPolicy: 'proof_required' }
+      // Simulate a stale external task source; this malformed contract must be rejected at runtime.
+      return { taskRef, sourceKind: 'teacher_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', sourceVersion: 'a'.repeat(64), completionPolicy: 'proof_required' } as unknown as Awaited<ReturnType<InterventionLearningRoundTaskSource['resolveTaskGoalSource']>>
     },
   }
   const { handler, store } = createHandler({ taskSource })
@@ -240,7 +241,9 @@ test('answer workspace presents and enforces the 2000-code-point fill-blank limi
       expectedRoundVersion: started.roundVersion,
       workspaceAnswers: workspace.questions.map(question => question.inputKind === 'fill_blank'
         ? { ordinal: question.ordinal, inputKind: 'fill_blank' as const, values: [{ blankRef: question.blanks[0].blankRef, value: 'x'.repeat(2001) }] }
-        : { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: question.options[0].optionRef }),
+        : question.inputKind === 'multiple_choice'
+          ? { ordinal: question.ordinal, inputKind: 'multiple_choice' as const, optionRefs: [question.options[0].optionRef] }
+          : { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: question.options[0].optionRef }),
     }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
   )
@@ -516,7 +519,7 @@ test('a wrong question without a formal knowledge point is correction-only, and 
   await fixture.handler.completeCorrection(command, {
     unitId: lifecycle.wrongQuestionRef, correlationId: command.context.correlationId, stateVersion: 2, state: 'checking',
     correction: { wrongQuestionRef: lifecycle.wrongQuestionRef, questionRef: lifecycle.questionRef, correct: true, correctAnswer: 'A', analysis: null, wrongCount: 0, resolved: true },
-    evidenceRefs: ['learning-evidence:12'], effectRef: 'learning-evidence:12', beforeSourceRevision: 'c'.repeat(64), afterSourceRevision: 'd'.repeat(64), nextAction: 'none',
+    evidenceRefs: ['learning-evidence:12'], effectRef: 'learning-evidence:12', beforeSourceRevision: 'c'.repeat(64), afterSourceRevision: 'd'.repeat(64), nextAction: 'variant_practice',
   })
   const completed = await fixture.handler.read({ view: 'learning_round', actor, context: context('zero-kp-current'), roundRef: started.roundRef })
   assert.equal(completed.round?.phase, 'completed')

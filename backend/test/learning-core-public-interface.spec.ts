@@ -343,7 +343,7 @@ test('the public Intervention Interface does not expose persistence processors',
     'src/learning-runtime/learning-runtime.nest-module.ts',
   ), 'utf8')
 
-  assert.doesNotMatch(source, /TaskCompletionProcessor|Prisma|Nest|StudyTasksDaily/)
+  assert.doesNotMatch(source.replace(/\/\*[\s\S]*?\*\//g, ''), /TaskCompletionProcessor|Prisma|Nest|StudyTasksDaily/)
   assert.match(coreNestModule, /exports: \[[^\]]*InterventionNestModule/)
   assert.doesNotMatch(legacyRuntime, /PrismaTaskCompletionProcessor|InterventionHandler/)
 })

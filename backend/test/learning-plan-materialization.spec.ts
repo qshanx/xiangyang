@@ -428,7 +428,7 @@ function createPrismaMaterializationHarness(failures: { outbox?: boolean } = {})
     store,
     evidence,
     rawTransaction => evidence.inTransaction(rawTransaction),
-    { scope: async () => { throw new Error('not used') }, localDate: async input => ({ localDate: input.occurredAt.slice(0, 10), timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28', periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z', localDayCount: 1, policyVersion: 1 }) },
+    { month: async () => { throw new Error('unexpected month call') }, normalizeClosedPeriod: async () => { throw new Error('unexpected closed period call') }, nextClosedPeriod: async () => { throw new Error('unexpected next period call') }, scope: async () => { throw new Error('not used') }, localDate: async input => ({ localDate: input.occurredAt.slice(0, 10), timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28', periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z', localDayCount: 1, policyVersion: 1 }) },
   )
   return {
     state,

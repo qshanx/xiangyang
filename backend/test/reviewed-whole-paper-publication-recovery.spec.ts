@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { ReviewedWholePaperPublicationRecoveryPump } from '../src/learning-core/implementation/reviewed-whole-paper-publication-recovery-pump'
 import type { ReviewedWholePaperStore } from '../src/learning-core/implementation/reviewed-whole-paper-store'
 

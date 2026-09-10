@@ -62,6 +62,8 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
   const receivedPayloads: unknown[] = []
   const accountView = { username: 'parent1', name: '家长', phone: null, createdAt: '2026-08-28T00:00:00.000Z', accountStateVersion: 'A'.repeat(43) }
   const accounts: IdentitySelfAccount = {
+    changeStudentPassword: async () => assert.fail('unexpected student password change'),
+    updateStudentDisplayName: async () => assert.fail('unexpected student display name change'),
     readSelfAccount: async () => {
       accountCalls += 1
       return accountView

@@ -160,7 +160,15 @@ test('teacher batch-result adapter validates a UUID ref and uses only the public
   assert.equal(calls, 1)
 })
 
-test('teacher whole-paper batch creation adapter accepts only opaque refs and forwards the required idempotency context', async () => {
+test('teacher whole-paper batch creation adapter accepts only opaque refs and forwards the required idempotency context', async (t) => {
+  const previousMode = process.env.TEACHER_WHOLE_PAPER_BATCH_MODE
+  const previousActivation = process.env.TEACHER_WHOLE_PAPER_BATCH_ACTIVATED_AT
+  process.env.TEACHER_WHOLE_PAPER_BATCH_MODE = 'enabled'
+  process.env.TEACHER_WHOLE_PAPER_BATCH_ACTIVATED_AT = '2026-01-01T00:00:00.000Z'
+  t.after(() => {
+    if (previousMode === undefined) delete process.env.TEACHER_WHOLE_PAPER_BATCH_MODE; else process.env.TEACHER_WHOLE_PAPER_BATCH_MODE = previousMode
+    if (previousActivation === undefined) delete process.env.TEACHER_WHOLE_PAPER_BATCH_ACTIVATED_AT; else process.env.TEACHER_WHOLE_PAPER_BATCH_ACTIVATED_AT = previousActivation
+  })
   let received: any
   const batch = {
     batchRef: 'paper-assessment-batch:123e4567-e89b-42d3-a456-426614174000', stateVersion: 1,

@@ -1,3 +1,5 @@
+import { TeacherTaskQuestionsNestModule } from './teacher-task/teacher-task-questions.nest-module'
+import { FiveStepSummaryNestModule } from './five-step/five-step-summary.nest-module'
 import { Module } from '@nestjs/common'
 import { LearningAccessNestModule } from './access/learning-access.nest-module'
 import { LearningEvidenceNestModule } from './evidence/learning-evidence.nest-module'
@@ -28,6 +30,8 @@ import { LearningCoachActionNestModule } from './coach-action/learning-coach-act
 
 @Module({
   imports: [
+    TeacherTaskQuestionsNestModule,
+    FiveStepSummaryNestModule,
     LearningAccessNestModule,
     LearningEvidenceNestModule,
     LearningEventsNestModule,
@@ -56,6 +60,8 @@ import { LearningCoachActionNestModule } from './coach-action/learning-coach-act
     LearningCoachActionNestModule,
   ],
   exports: [
+    TeacherTaskQuestionsNestModule,
+    FiveStepSummaryNestModule,
     LearningAccessNestModule,
     LearningEvidenceNestModule,
     LearningEventsNestModule,

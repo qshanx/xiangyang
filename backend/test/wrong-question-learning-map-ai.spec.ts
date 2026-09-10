@@ -8,7 +8,7 @@ function fixture(value: any) {
 }
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
-test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/完整解题/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
+test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/过程和答案/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
 test('完整学习地图在生成中先推送可展示内容，完成后才确认完整结构', async () => {
  const chunks = ['## 最终答案\n\n$y=2x+1$。\n\n', '## 关键知识\n\n一次函数的斜率。\n\n## 完整解题\n\n### 解题思路\n\n代入已知条件。\n\n', '## 易错点\n\n不要漏掉常数项。\n\n## 怎样检查\n\n把点代回原式。']
  const service = new StudentWrongQuestionAiAnalysisService(
@@ -22,7 +22,7 @@ test('完整学习地图在生成中先推送可展示内容，完成后才确�
  assert.equal(events[0].type, 'first_content')
  assert.equal(events.filter(event => event.type === 'delta').length, chunks.length)
  assert.match(events.find(event => event.type === 'delta').content, /^## 最终答案/)
- assert.match(events.at(-1).content, /## 完整解题/)
+ assert.equal(events.at(-1).content, '### 解题思路\n\n代入已知条件。\n\n不要漏掉常数项。')
 })
 test('变式必要图缺失或无效拒绝，有效图保留',async()=>{assert.deepEqual((await fixture(variant).service.generateSingleVariant({})).diagram,triangle);for(const diagram of [null,{...triangle,segments:[{from:'X',to:'A'}]}])await assert.rejects(()=>fixture({...variant,diagram}).service.generateSingleVariant({}));await assert.rejects(()=>fixture({...variant,requiresDiagram:false,diagram:null}).service.generateSingleVariant({}))})
 test('排版等价直接通过，语义等价使用完整题目评估',async()=>{const f=fixture({verdict:'correct',feedback:'理由相符'});assert.equal((await f.service.assessVariant({type:'fill_blank',correctAnswer:'$(x-4)^{2}$'},'(x-4)²')).correct,true);assert.equal(f.calls.length,0);assert.equal((await f.service.assessVariant({title:'分解因式',type:'fill_blank',correctAnswer:'(x-4)^2'},'(x-4)(x-4)')).correct,true);assert.equal(f.calls.length,1)})
@@ -87,7 +87,11 @@ test('流式简单讲解不要求内层标题，但仍拒绝缺失或空白的�
  for (const body of [content, content.split('## 易错点')[0], content.split('## 易错点')[0] + '## 易错点\n\n']) {
   const service = new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any, {} as any, {async *stream(){yield {content:body}}} as any, {resolve:()=> 'fixture'} as any)
   const run = async () => { const events:any[]=[]; for await (const event of service.learningMapStream({})) events.push(event); return events }
-  if (body === content) assert.equal((await run()).at(-1).content, body)
+  if (body === content) {
+    const events = await run()
+    assert.equal(events.find(event => event.type === 'delta').content, content)
+    assert.equal(events.at(-1).content, '核对平方项与中间项，应用完全平方公式。\n\n原答案展开后的中间项为正，与题目不符。')
+  }
   else await assert.rejects(run)
  }
 })

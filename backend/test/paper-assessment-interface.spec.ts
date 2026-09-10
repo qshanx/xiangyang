@@ -1,3 +1,4 @@
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -12,7 +13,7 @@ import { PaperAssessmentHandler } from '../src/learning-core/implementation/pape
 const context = {
   requestId: 'paper-request-1', idempotencyKey: 'paper-upload-1', correlationId: 'paper-cycle-1', occurredAt: '2026-08-26T08:00:00.000Z',
 }
-const upload = { storageKey: 'paper-101.png', fileName: '数学试卷.png', mimeType: 'image/png', contentHash: 'a'.repeat(64) }
+const upload = { assetRef: '4a60d9d3-02ac-4e92-b674-adbeebdb57cb' }
 
 test('student paper OCR creates a confirmation-required intake but no learning fact', async () => {
   const evidence = new InMemoryLearningEvidence()
@@ -67,7 +68,7 @@ test('student can safely re-read their OCR candidates and lesson-scoped reviewed
   assert.deepEqual(await evidence.query({ learnerRef: 'student:8' }), { records: [] })
   await assert.rejects(
     () => learningUnit.read({ view: 'paper_assessment', actor: { actorId: 'student:9', role: 'student' }, attemptRef: prepared.attemptRef, context: { requestId: 'paper-read-2', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt } }),
-    { message: '无权读取该试卷识别结果' },
+    { code: 'forbidden', message: '学生只能操作自己的试卷' },
   )
 })
 
@@ -93,6 +94,7 @@ test('teacher safe selection delegates to the normal micro-assessment evidence a
     evidence,
     paperQuestionSuggestions: new InMemoryQuestionSupply([1, 2, 3].map(id => ({ questionRef: `question:${id}`, chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3', sourceLabel: '已审核题库', origin: 'manual', analysis: '解析', type: 'choice', difficulty: 1, stem: String(id), options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], correctAnswer: 'A', reviewStatus: 'approved', reviewVersion: 1 }))),
     paperQuestionSelection: new InMemoryQuestionSupply([1, 2, 3].map(id => ({ questionRef: `question:${id}`, chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3', sourceLabel: '已审核题库', origin: 'manual', analysis: '解析', type: 'choice', difficulty: 1, stem: String(id), options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], correctAnswer: 'A', reviewStatus: 'approved', reviewVersion: 1 }))),
+    paperSelectionGrader: { grade: async ({ responses }) => responses.map(response => ({ ...response, correct: response.answer === 'A', correctAnswer: 'A' })) },
     microAssessmentGrader: {
       grade: async request => ({
         items: request.responses.map(response => ({ ...response, correct: response.answer === 'A', correctAnswer: 'A' })),
@@ -181,11 +183,11 @@ test('confirmed paper reads return only the transition state and never re-projec
 test('legacy teacher attempts remain restricted to their original operator before any OCR projection is read', async () => {
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
     paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'failed' }),
-    paperAssessmentAccess: { authorize: async () => 'teacher_class' },
+    paperAssessmentAccess: { authorize: async () => 'teacher_class', authorizeTeacher: async () => assert.fail('unexpected scoped teacher intake'), authorizeStudent: async () => assert.fail('unexpected student intake') },
   })
   const prepared = await learningUnit.execute({
     type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', context,
-    unitRef: 'lesson:41', upload, source: 'teacher_collected_upload',
+    unitRef: 'lesson:41', upload: { storageKey: 'paper-101.png', fileName: '数学试卷.png', mimeType: 'image/png', contentHash: 'a'.repeat(64) }, source: 'teacher_collected_upload',
   })
 
   await assert.rejects(
@@ -210,7 +212,7 @@ test('concurrent confirmation preserves one paper evidence fact', async () => {
     paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }), evidence,
     microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) },
   })
-  const prepared = await learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'upload-concurrent' }, unitRef: 'lesson:41', upload: { ...upload, storageKey: 'concurrent.png', contentHash: 'b'.repeat(64) }, source: 'student_self_upload' })
+  const prepared = await learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'upload-concurrent' }, unitRef: 'lesson:41', upload: upload, source: 'student_self_upload' })
   const command = { type: 'confirm_paper_assessment' as const, actor: { actorId: 'student:8', role: 'student' as const }, context: { ...context, idempotencyKey: 'confirm-concurrent' }, attemptRef: prepared.attemptRef, responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'A' }, { questionRef: 'question:3', answer: 'A' }] }
   await Promise.all([learningUnit.execute(command), learningUnit.execute(command)])
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
@@ -245,7 +247,7 @@ test('legacy confirmation cannot claim after a reviewed selection wins the claim
   const prepared = await learningUnit.execute({
     type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8',
     context: { ...context, idempotencyKey: 'upload-selection-race' }, unitRef: 'lesson:41',
-    upload: { ...upload, storageKey: 'selection-race.png', contentHash: 'd'.repeat(64) }, source: 'student_self_upload',
+    upload: upload, source: 'student_self_upload',
   })
 
   await assert.rejects(
@@ -275,7 +277,7 @@ test('a finalize failure resumes the claimed confirmation without a second evide
     finalizeReviewedRecovery: request => base.finalizeReviewedRecovery(request),
   }
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, { paperAssessmentAttempts: attempts, paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }), evidence, microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) } })
-  const prepared = await learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'upload-finalize' }, unitRef: 'lesson:41', upload: { ...upload, storageKey: 'finalize.png', contentHash: 'c'.repeat(64) }, source: 'student_self_upload' })
+  const prepared = await learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'upload-finalize' }, unitRef: 'lesson:41', upload: upload, source: 'student_self_upload' })
   const command = { type: 'confirm_paper_assessment' as const, actor: { actorId: 'student:8', role: 'student' as const }, context: { ...context, idempotencyKey: 'confirm-finalize' }, attemptRef: prepared.attemptRef, responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'A' }, { questionRef: 'question:3', answer: 'A' }] }
   await assert.rejects(() => learningUnit.execute(command))
   await learningUnit.execute(command)
@@ -376,7 +378,7 @@ test('reviewed selection fixes three server-owned questions and safe confirmatio
   })
   const prepared = await learningUnit.execute({
     type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'reviewed-upload' },
-    unitRef: 'lesson:41', upload: { ...upload, storageKey: 'reviewed.png', contentHash: 'd'.repeat(64) }, source: 'student_self_upload',
+    unitRef: 'lesson:41', upload: upload, source: 'student_self_upload',
   })
   const projection = await learningUnit.read({ view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef, context: { requestId: 'reviewed-read', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt } })
   const command = {

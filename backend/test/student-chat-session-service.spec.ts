@@ -6,6 +6,8 @@ import { ChatGatewayRouting, STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING } from '.
 import { CHAT_COMPLETION_PORT } from '../src/learning-core/ports/chat-completion.port'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { LEARNING_ROUND_STREAM_PARTICIPANT } from '../src/learning-core/round/implementation/learning-round-stream-participant'
+import { TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
 
 test('Student chat session provider resolves the Prisma token', async () => {
   const app = await NestFactory.createApplicationContext({
@@ -13,8 +15,10 @@ test('Student chat session provider resolves the Prisma token', async () => {
     providers: [
       StudentChatSessionService,
       { provide: 'PRISMA', useValue: {} },
+      { provide: LEARNING_ROUND_STREAM_PARTICIPANT, useValue: {} },
+      { provide: TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT, useValue: {} },
     ],
-  }, { logger: false })
+  }, { logger: false, abortOnError: false })
 
   try {
     assert.ok(app.get(StudentChatSessionService))
@@ -36,7 +40,7 @@ test('Student wrong-question analysis starts without a custom fetcher provider',
         useValue: ChatGatewayRouting.fromEnv({}),
       },
     ],
-  }, { logger: false })
+  }, { logger: false, abortOnError: false })
 
   try {
     assert.ok(app.get(StudentWrongQuestionAiAnalysisService))

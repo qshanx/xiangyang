@@ -1,20 +1,18 @@
+import type { Prisma } from '@prisma/client'
 import { LearningCoreError } from '../../public/v1/errors'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
-type BatchRow = {
-  lessonId: number
-  primaryKnowledgePointId: number
-  classificationStatus: string
-  items: Array<{
-    ordinal: number
-    questionContentVersion: number
-    questionContentHash: string
-    question: { id: number; contentVersion: number | null; contentHash: string | null }
-  }>
-}
+const batchSelect = {
+  lessonId: true, primaryKnowledgePointId: true, classificationStatus: true,
+  items: { select: {
+    ordinal: true, questionContentVersion: true, questionContentHash: true,
+    question: { select: { id: true, contentVersion: true, contentHash: true } },
+  }, orderBy: { ordinal: 'asc' } },
+} satisfies Prisma.QuestionImportBatchSelect
 
+type BatchRow = Prisma.QuestionImportBatchGetPayload<{ select: typeof batchSelect }>
 type Store = {
-  questionImportBatch: { findUnique(args: unknown): Promise<BatchRow | null> }
+  questionImportBatch: { findUnique(args: { where: { batchRef: string }; select: typeof batchSelect }): Promise<BatchRow | null> }
 }
 
 /** Resolves only a confirmed five-question import receipt inside an already-authorized teaching scope. */
@@ -30,13 +28,7 @@ export class PrismaQuestionImportBatchPreviewReader {
     if (lessonId === null || knowledgePointId === null) throw new LearningCoreError('invalid_command', '题库导入范围无效')
     const batch = await this.store.questionImportBatch.findUnique({
       where: { batchRef: input.importBatchRef },
-      select: {
-        lessonId: true, primaryKnowledgePointId: true, classificationStatus: true,
-        items: { select: {
-          ordinal: true, questionContentVersion: true, questionContentHash: true,
-          question: { select: { id: true, contentVersion: true, contentHash: true } },
-        }, orderBy: { ordinal: 'asc' } },
-      },
+      select: batchSelect,
     })
     if (!batch || batch.lessonId !== lessonId || batch.primaryKnowledgePointId !== knowledgePointId || batch.classificationStatus !== 'confirmed') {
       throw new LearningCoreError('not_found', '当前授权范围内没有该题库导入批次')

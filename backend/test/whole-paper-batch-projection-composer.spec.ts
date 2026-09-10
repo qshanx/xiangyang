@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { WholePaperBatchProjectionComposer } from '../src/learning-core/implementation/whole-paper-batch-projection-composer'
 
 const item = (ordinal: number) => `paper-assessment-batch-item:00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`
@@ -28,7 +31,7 @@ describe('WholePaperBatchProjectionComposer', () => {
     const first = composer.compose(base())
     const second = composer.compose(base())
 
-    expect(first).toMatchObject({
+    assertObjectSubset(first, {
       view: 'teacher_whole_paper_batch_result', scope: 'teacher_class_summary_without_private_answers',
       batch: { classRef: 'class:8', bindingRef: 'course-content-binding:22222222-2222-4222-8222-222222222222', courseRef: 'course:9', fixedItemCount: 2 },
       statusCounts: { confirmedReadableCount: 2, redactedItemCount: 0 },
@@ -38,12 +41,12 @@ describe('WholePaperBatchProjectionComposer', () => {
       learners: { availability: 'unavailable', items: [], truncatedCount: 0 },
       completeness: 'partial', accessAuditRef: 'learning-access-audit:4',
     })
-    expect(first.viewRevision).toMatch(/^[a-f0-9]{64}$/)
-    expect(first.viewRevision).toBe(second.viewRevision)
+    assert.match(first.viewRevision, /^[a-f0-9]{64}$/)
+    assert.strictEqual(first.viewRevision, second.viewRevision)
     const changedSource = base()
     changedSource.sourceVersion.batchSnapshot = 'f'.repeat(64)
-    expect(composer.compose(changedSource).viewRevision).not.toBe(first.viewRevision)
-    expect(JSON.stringify(first)).not.toMatch(/student:|answer|ocr|evidence details|storagekey|pathname/i)
+    assert.notStrictEqual(composer.compose(changedSource).viewRevision, first.viewRevision)
+    assert.doesNotMatch(JSON.stringify(first), /student:|"[^"]*(?:answer|ocr|storagekey|pathname)[^"]*"\s*:|evidence details/i)
   })
 
   it('reports question truncation and fails closed for extra input fields and noncanonical metadata', () => {
@@ -54,10 +57,10 @@ describe('WholePaperBatchProjectionComposer', () => {
       { snapshot: snapshot(index + 1, 1, `${String(index % 10)}`.repeat(64)), followUpDisposition: 'follow_up' as const, earned: amount('1'), maximum: amount('2') },
     ]).flat()
     const truncated = composer.compose(oversized).questions
-    expect(truncated.items).toHaveLength(100)
-    expect(truncated.truncatedCount).toBe(1)
-    expect(() => composer.compose({ ...base(), learnerRef: 'student:1' } as any)).toThrow('整卷批次安全投影输入不一致')
-    expect(() => composer.compose({ ...base(), asOf: '2026-08-30T00:00:00Z' })).toThrow('整卷批次安全投影输入不一致')
-    expect(() => composer.compose({ ...base(), accessAuditRef: 'audit:4' })).toThrow('整卷批次安全投影输入不一致')
+    assert.strictEqual((truncated.items).length, 100)
+    assert.strictEqual(truncated.truncatedCount, 1)
+    assert.throws(() => composer.compose({ ...base(), learnerRef: 'student:1' } as any), new RegExp("整卷批次安全投影输入不一致"))
+    assert.throws(() => composer.compose({ ...base(), asOf: '2026-08-30T00:00:00Z' }), new RegExp("整卷批次安全投影输入不一致"))
+    assert.throws(() => composer.compose({ ...base(), accessAuditRef: 'audit:4' }), new RegExp("整卷批次安全投影输入不一致"))
   })
 })

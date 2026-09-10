@@ -1,3 +1,6 @@
+import * as assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { assertObjectSubset } from './support/assert-object-subset'
 import { InMemoryTeacherPaperBatchPermitStore } from '../src/learning-core/access/adapters/in-memory/in-memory-teacher-paper-batch-permit-store'
 import { TeacherPaperBatchPermitOwner } from '../src/learning-core/access/implementation/teacher-paper-batch-permit-owner'
 
@@ -18,10 +21,11 @@ describe('TeacherPaperBatchPermitOwner', () => {
     const owner = new TeacherPaperBatchPermitOwner(new InMemoryTeacherPaperBatchPermitStore(), () => new Date('2029-01-01T00:00:00.000Z'))
     const first = await owner.issue({ actor, ...scope })
     const replay = await owner.issue({ actor, ...scope })
-    expect(first.credential).toMatch(/^[A-Za-z0-9_-]+$/)
-    expect(first.permit).not.toHaveProperty('credentialHash')
-    expect(replay).toEqual(expect.objectContaining({ replayed: true }))
-    expect(replay).not.toHaveProperty('credential')
+    assert.ok(typeof first.credential === 'string')
+    assert.match(first.credential, /^[A-Za-z0-9_-]+$/)
+    assert.strictEqual('credentialHash' in (first.permit), false)
+    assertObjectSubset(replay, { replayed: true })
+    assert.strictEqual('credential' in (replay), false)
   })
 
   it('claims only the exact ordered scope, replays it, and recovers without plaintext', async () => {
@@ -31,12 +35,12 @@ describe('TeacherPaperBatchPermitOwner', () => {
     const claim = { actor, permitRef: issued.permit.permitRef, ...scope, credential, expectedVersion: 1 }
     const first = await owner.claim(claim)
     const replay = await owner.claim(claim)
-    expect(first.permit.status).toBe('claimed')
-    expect(replay.replayed).toBe(true)
-    await expect(owner.claim({ ...claim, learnerRefs: [...learners].reverse() })).rejects.toMatchObject({ code: 'idempotency_conflict' })
+    assert.strictEqual(first.permit.status, 'claimed')
+    assert.strictEqual(replay.replayed, true)
+    await assert.rejects(owner.claim({ ...claim, learnerRefs: [...learners].reverse() }), { code: 'idempotency_conflict' })
     const recovery = await owner.recovery(issued.permit.permitRef)
-    expect(recovery).toEqual(expect.objectContaining({ learnerRefs: [...learners], businessKey: scope.businessKey }))
-    expect(recovery).not.toHaveProperty('credentialHash')
+    assertObjectSubset(recovery, { learnerRefs: [...learners], businessKey: scope.businessKey })
+    assert.strictEqual('credentialHash' in (recovery), false)
   })
 
   it('finalizes the claimed permit with a stable consumed replay', async () => {
@@ -44,8 +48,8 @@ describe('TeacherPaperBatchPermitOwner', () => {
     const issued = await owner.issue({ actor, ...scope })
     await owner.claim({ actor, permitRef: issued.permit.permitRef, ...scope, credential: issued.credential!, expectedVersion: 1 })
     const input = { permitRef: issued.permit.permitRef, expectedVersion: 2, batchRef: 'paper-assessment-batch:22222222-2222-4222-8222-222222222222' }
-    expect((await owner.consume(input)).permit.status).toBe('consumed')
-    expect((await owner.consume(input)).replayed).toBe(true)
+    assert.strictEqual((await owner.consume(input)).permit.status, 'consumed')
+    assert.strictEqual((await owner.consume(input)).replayed, true)
   })
 
   it('rejects a replayed claim after the permit expiry', async () => {
@@ -55,6 +59,6 @@ describe('TeacherPaperBatchPermitOwner', () => {
     const claim = { actor, permitRef: issued.permit.permitRef, ...scope, credential: issued.credential!, expectedVersion: 1 }
     await issueOwner.claim(claim)
     const expiredClockOwner = new TeacherPaperBatchPermitOwner(store, () => new Date('2031-01-01T00:00:00.000Z'))
-    await expect(expiredClockOwner.claim(claim)).rejects.toMatchObject({ code: 'invalid_state' })
+    await assert.rejects(expiredClockOwner.claim(claim), { code: 'invalid_state' })
   })
 })

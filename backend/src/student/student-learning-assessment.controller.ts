@@ -1,3 +1,4 @@
+import { ensurePostClassWrongQuestions } from '../learning-core/correction/adapters/prisma/post-class-wrong-questions'
 import { Body, Controller, Get, Inject, Param, Patch, Post, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -59,7 +60,7 @@ export class StudentLearningAssessmentController {
       const result = await this.assessments.submit({ learnerRef: this.learner(req), assessmentRef, answers: body.answers as Array<{ questionRef: string; answer: string }> })
       // Issue #530: post-class wrong answers must enter the correction loop
       // before reflection unlocks; link them to this assessment row.
-      await this.ensurePostClassWrongQuestions(this.learnerId(req), assessmentRef, result.items)
+      await ensurePostClassWrongQuestions(this.prisma, this.learnerId(req), assessmentRef, result.items)
       return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -86,7 +87,7 @@ export class StudentLearningAssessmentController {
         judged.push({ questionRef: item.questionRef, ...verdict })
       }
       const result = await this.assessments.applyRubricReview({ learnerRef: this.learner(req), assessmentRef, judged })
-      await this.ensurePostClassWrongQuestions(learnerId, assessmentRef, result.items)
+      await ensurePostClassWrongQuestions(this.prisma, learnerId, assessmentRef, result.items)
       return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -109,32 +110,6 @@ export class StudentLearningAssessmentController {
     try { decoded = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim()) } catch { throw new LearningCoreError('dependency_unavailable', '简答判定暂时不可用，请稍后重试') }
     if (!decoded || !['correct', 'incorrect'].includes(decoded.status)) throw new LearningCoreError('dependency_unavailable', '简答判定结果无效，请稍后重试')
     return { status: decoded.status, ...(typeof decoded.feedback === 'string' && decoded.feedback.trim() ? { feedback: decoded.feedback.trim().slice(0, 4_000) } : {}) }
-  }
-
-  private async ensurePostClassWrongQuestions(learnerId: number, assessmentRef: string, items: Array<{ questionRef: string; status: string; correctAnswer?: string }>) {
-    const incorrect = items.filter(item => item.status === 'incorrect')
-    if (!incorrect.length) return
-    const row = await this.prisma.learningAssessment.findFirst({ where: { learnerId, assessmentRef }, select: { id: true, kind: true, answerSnapshot: true } })
-    if (!row || row.kind !== 'post_class') return
-    const answers = new Map((Array.isArray(row.answerSnapshot) ? row.answerSnapshot as Array<{ questionRef: string; answer: string }> : []).map(answer => [answer.questionRef, answer.answer]))
-    for (const item of incorrect) {
-      const questionId = Number(/^question:([1-9]\d*)$/.exec(item.questionRef)?.[1] ?? 0)
-      if (!questionId) continue
-      const existing = await this.prisma.wrongQuestion.findFirst({ where: { userId: learnerId, questionId, sourceType: 'learning_assessment', sourceId: row.id }, select: { id: true } })
-      if (existing) continue
-      await this.prisma.wrongQuestion.create({ data: {
-        userId: learnerId,
-        questionId,
-        sourceType: 'learning_assessment',
-        sourceId: row.id,
-        userAnswer: answers.get(item.questionRef) ?? '',
-        correctAnswer: item.correctAnswer ?? '',
-        wrongCount: 1,
-        isMastered: 0,
-        correctionStatus: 'pending',
-        lastWrongAt: new Date(),
-      } })
-    }
   }
 
   private async lessonScope(lessonId: number, knowledgePointId: number) {

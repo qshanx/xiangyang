@@ -28,7 +28,7 @@ test('legacy source chunk preview delegates canonical references to ContentCatal
   assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}` }])
   assert.deepEqual(result, { source: null, content: '授权原文' })
   assert.equal(headers['Cache-Control'], 'private, no-store')
-  assert.equal(Object.hasOwn(StudentService.prototype, 'getSourcePreview'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(StudentService.prototype, 'getSourcePreview'), false)
 })
 
 test('legacy source chunk preview rejects unknown query keys and bodies before ContentCatalog', async () => {

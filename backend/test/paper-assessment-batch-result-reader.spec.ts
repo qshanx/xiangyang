@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { PaperAssessmentBatchResultReader, ReviewedWholePaperBatchResultAccess } from '../src/learning-core/implementation/paper-assessment-batch-result-reader'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
@@ -16,11 +16,11 @@ const context = { requestId: 'request-1', correlationId: 'correlation-1', occurr
 function batch(overrides: Record<string, unknown> = {}): any {
   return {
     batchRef: refs.batch,
-    privacyOwnerRef: 'teacher:7',
-    classRef: 'class:8',
+    privacyOwnerRef: 'teacher:7' as const,
+    classRef: 'class:8' as const,
     assessmentKind: 'micro_3',
     unitRef: 'lesson:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     stateVersion: 5,
     items: [
       { itemRef: refs.expired, learnerRef: 'student:12', ordinal: 3, phase: 'expired', itemVersion: 2 },
@@ -81,8 +81,8 @@ test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps re
   const result = await reader.read({ actor, batchRef: refs.batch, context })
 
   assert.deepEqual(sourceInput, {
-    privacyOwnerRef: 'teacher:7', classRef: 'class:8', unitRef: 'lesson:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    privacyOwnerRef: 'teacher:7' as const, classRef: 'class:8' as const, unitRef: 'lesson:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     items: [{ itemRef: refs.linked, learnerRef: 'student:10', attemptRef: 'paper-assessment:10' }],
   })
   assert.deepEqual(result, {
@@ -117,12 +117,12 @@ test('PaperAssessmentBatchResultReader fails closed when whole-paper support is 
   let outcomeReads = 0
   const wholeScope = {
     batchRef: refs.batch,
-    privacyOwnerRef: 'teacher:7',
-    classRef: 'class:8',
+    privacyOwnerRef: 'teacher:7' as const,
+    classRef: 'class:8' as const,
     assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
-    courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
+    courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     stateVersion: 5,
   }
   const reader = new PaperAssessmentBatchResultReader(
@@ -173,8 +173,8 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
 
   const result = await reader.read({ actor, batchRef: refs.batch, context })
   assert.deepEqual(accessInput, {
-    actor, classRef: 'class:8', unitRef: 'lesson:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    actor, classRef: 'class:8' as const, unitRef: 'lesson:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     learnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'], context,
   })
   assert.equal(outcomeCalls, 1)
@@ -291,12 +291,12 @@ test('PaperAssessmentBatchResultReader returns only reviewed-whole-paper availab
   ]
   const wholeScope = {
     batchRef: refs.batch,
-    privacyOwnerRef: 'teacher:7',
-    classRef: 'class:8',
+    privacyOwnerRef: 'teacher:7' as const,
+    classRef: 'class:8' as const,
     assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
-    courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
+    courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     stateVersion: 6,
   }
   let captures = 0
@@ -351,12 +351,12 @@ test('PaperAssessmentBatchResultReader returns only reviewed-whole-paper availab
 test('ReviewedWholePaperBatchResultAccess requires the current class and exact course binding before returning the current roster', async () => {
   const scope = {
     batchRef: refs.batch,
-    privacyOwnerRef: 'teacher:7',
-    classRef: 'class:8',
+    privacyOwnerRef: 'teacher:7' as const,
+    classRef: 'class:8' as const,
     assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
-    courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
+    courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const,
     stateVersion: 6,
   }
   const access = new ReviewedWholePaperBatchResultAccess(
@@ -382,9 +382,9 @@ test('ReviewedWholePaperBatchResultAccess requires the current class and exact c
 
 test('reviewed-whole-paper scope denial happens before roster or snapshot capture', async () => {
   const scope = {
-    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7' as const, classRef: 'class:8' as const, assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, stateVersion: 6,
   }
   for (const mode of ['class', 'binding'] as const) {
     let rosterCalls = 0
@@ -410,9 +410,9 @@ test('reviewed-whole-paper scope denial happens before roster or snapshot captur
 
 test('reviewed-whole-paper reader discards changed access or snapshot tokens and retries only once', async () => {
   const scope = {
-    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7' as const, classRef: 'class:8' as const, assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, stateVersion: 6,
   }
   const snapshot = {
     batchRef: refs.batch, scopeVersion: 6, snapshotToken: 'a'.repeat(64),
@@ -446,9 +446,9 @@ test('reviewed-whole-paper reader discards changed access or snapshot tokens and
 
 test('ReviewedWholePaperBatchResultAccess rejects an exact course binding duplicated across pages', async () => {
   const scope = {
-    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
-    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
-    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7' as const, classRef: 'class:8' as const, assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, courseRef: 'course:9' as const,
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666' as const, stateVersion: 6,
   }
   let page = 0
   const access = new ReviewedWholePaperBatchResultAccess(

@@ -159,6 +159,7 @@ test('家长端两条路由映射为 guardian_action_candidates 查询与 propos
     {} as any,
     {} as any,
     plan as any,
+    {} as any,
   )
 
   await controller.getActionCandidates(8, reqFor('parent', 3))
@@ -182,7 +183,7 @@ test('家长端两条路由映射为 guardian_action_candidates 查询与 propos
 
 test('GET /parent/children/:childId/family-agreements 只传路径孩子与不透明 cursor', async () => {
   const plan = createPlanSpy()
-  const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any)
+  const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any, {} as any)
   const response = await controller.getGuardianFamilyAgreements(8, 'signed.cursor', reqFor('parent', 3))
   const query = plan.calls[0].argument as any
   assert.equal(query.view, 'guardian_family_agreements')
@@ -197,7 +198,7 @@ test('关闭 #65 家长读取开关时失败关闭且不触达 LearningPlan', as
   const prior = process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED
   process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED = 'false'
   try {
-    const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any)
+    const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any, {} as any)
     await assert.rejects(
       controller.getGuardianFamilyAgreements(8, undefined, reqFor('parent', 3)),
       (error: unknown) => error instanceof HttpException
@@ -234,6 +235,7 @@ test('未授权角色在触达 LearningPlan 前被拒绝，错误形状稳定', 
     {} as any,
     {} as any,
     plan as any,
+    {} as any,
   )
   await assert.rejects(
     parentController.proposeFamilyAgreement(

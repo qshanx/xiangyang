@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run the full regression suite against an ephemeral loopback-only PostgreSQL cluster.
+# Requires installed PostgreSQL binaries and the existing local textbook evidence in backend/reports.
+set -euo pipefail
+if [[ "$#" -gt 1 || ( "$#" == 1 && "$1" != "--database-only" && "$1" != "--ci" ) ]]; then
+  echo 'Usage: bash scripts/test-with-isolated-postgres.sh [--database-only|--ci]' >&2
+  exit 2
+fi
+backend_dir=$(cd "$(dirname "$0")/.." && pwd)
+cd "$backend_dir"
+pg_bin=$(dirname "$(command -v pg_ctl)")
+regression_root=$(mktemp -d "${TMPDIR:-/tmp}/xiangyang-regression-pg.XXXXXX")
+cleanup() {
+  if [[ -f "$regression_root/data/postmaster.pid" ]]; then
+    "$pg_bin/pg_ctl" -D "$regression_root/data" -m fast -w stop >/dev/null
+  fi
+  rm -rf -- "$regression_root"
+}
+trap cleanup EXIT
+regression_port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+regression_url="postgresql://codex@127.0.0.1:$regression_port/xiangyang_regression"
+"$pg_bin/initdb" -D "$regression_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null
+"$pg_bin/pg_ctl" -D "$regression_root/data" -l "$regression_root/postgres.log" -o "-h 127.0.0.1 -p $regression_port -k $regression_root" -w start >/dev/null
+"$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex xiangyang_regression
+# The repository begins with incremental migrations, so use the schema immediately
+# before B1 as its baseline, then apply the actual B1 and #107 guard migrations.
+git show 3f9b0291e6228efd851bb54450f6ef74f809deb1^:backend/prisma/schema.prisma > "$regression_root/pre-b1.prisma"
+DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema "$regression_root/pre-b1.prisma" --skip-generate >/dev/null
+"$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 \
+  -f prisma/migrations/20260828110000_add_document_versioning_b1/migration.sql \
+  -f prisma/migrations/20260828120000_add_document_version_root_compatibility_projection/migration.sql >/dev/null
+# Add later fields required by the current generated client. Never regenerate the client here.
+DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss >/dev/null
+# Prisma represents these as indexes/different relation names. Restore the exact
+# migration-owned constraints after db push, including the composite same-root FK.
+"$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versions_document_generation_key UNIQUE (document_id, generation);
+ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versions_document_idempotency_key UNIQUE (document_id, idempotency_key);
+ALTER TABLE knowledge_documents ADD CONSTRAINT knowledge_documents_ready_pointer_fkey FOREIGN KEY (current_ready_version_document_id, current_ready_version_id) REFERENCES knowledge_document_versions(document_id, id) ON DELETE RESTRICT;
+SQL
+export ISSUE107_DATABASE_URL="$regression_url"
+if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
+  node --test --require ts-node/register test/document-versioning-postgres.integration.spec.ts
+elif [[ "${1:-}" == "--ci" ]]; then
+  npm run test:ci
+else
+  npm test
+fi

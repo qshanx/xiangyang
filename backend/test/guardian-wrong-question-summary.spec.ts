@@ -56,7 +56,7 @@ test('guardian wrong summary asks LearningAccess with its dedicated capability',
   const access = new LearningAccessHandler(relations, { record: async entry => { received = entry; return 'audit:1' } }, relations)
   const handler = new LearningProjectionHandler(access, new LearnerInsightHandler(new InMemoryLearnerInsightStore(), new InMemoryLearningEvidence()), new InMemoryLearningProjectionFreshness(), undefined, undefined, undefined, undefined, undefined, source)
   const result = await handler.read({ view: 'guardian_wrong_question_summary', actor: { actorId: 'parent:3', role: 'parent' }, learnerRef: 'student:8', context })
-  assert.equal(received?.query.capability, 'guardian_wrong_question_summary.read')
+  assert.equal(received?.query?.capability, 'guardian_wrong_question_summary.read')
   assert.equal(result.view, 'guardian_wrong_question_summary')
   assert.equal(result.freshness, 'current')
 })
