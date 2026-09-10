@@ -12,16 +12,21 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-layout-test'))
     await page.setRequestInterception(true)
     const mutations = []
+    let rejectModelSwitch = true
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (!path.startsWith('/api/')) return void request.continue()
       if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method())) mutations.push(path)
+      if (path.endsWith('/model') && request.method() === 'PUT' && rejectModelSwitch) {
+        rejectModelSwitch = false
+        return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '切换模型失败，请重试' }) })
+      }
       let data = []
       if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
       if (path === '/api/student/account') data = { username: 'layout', name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '八年级' } }
       if (path.endsWith('/learning-projects')) data = [1, 2].map(id => ({ id, name: `八年级复习项目${id}`, kbIds: [], requirements: '', version: 1 }))
       if (path.endsWith('/chat-sessions')) data = Array.from({ length: 101 }, (_, i) => ({ id: i + 1, title: i === 1 ? '八年级数学期末复习：三角形的全等判定与辅助线综合练习' : `历史对话${i + 1}`, learningProjectId: i === 100 ? 1 : null, selectedKbIds: '[]', updatedAt: '2026-09-10T00:00:00Z', totalMessages: 0 }))
-      if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'GPT 5.6 (ERGO)' }]
+      if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'DeepSeek 直连' }, { id: 2, label: 'GPT 5.6 (ERGO)' }, { id: 3, label: 'GLM 5.3（智谱）' }, { id: 4, label: 'Kimi', usageTag: '备用模型' }]
       void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
     await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher`)
@@ -44,6 +49,19 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.waitForSelector('.kb-selector-dropdown', { hidden: true })
     await page.click('.model-selector')
     await page.waitForSelector('[role="listbox"]')
+    assert.equal(await page.$$eval('.model-item', es => es.length), 4)
+    assert.deepEqual(await page.$$eval('.model-item-name', es => es.map(el => el.textContent)), ['DeepSeek', 'GPT-5.6', 'GLM-5.3', 'Kimi'])
+    assert.equal(await page.$eval('.teacher-picker-heading h2', el => el.textContent), '切换模型')
+    assert.deepEqual(await page.$$eval('.model-item-tag', es => es.map(el => el.textContent)), ['备用模型'])
+    await page.click('.model-item:nth-child(2)')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    assert.ok(await page.$eval('.model-selector', el => el.textContent.includes('GPT-5.6') && !el.textContent.includes('ERGO')))
+    await page.waitForFunction(() => document.body.innerText.includes('已切换为GPT-5.6'))
+    await page.click('.model-selector')
+    await page.waitForSelector('.model-item.active .model-selected-check')
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.model-item.active'))
+    assert.ok(await page.$eval('.model-item.active', el => el.textContent.includes('GPT-5.6')))
+    if (process.env.CAPTURE_SCREENSHOTS) await (await page.$('.teacher-picker')).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/teacher-picker-desktop.png` })
     await page.focus('.model-item')
     await page.keyboard.press('Escape')
     await page.waitForSelector('[role="listbox"]', { hidden: true })
@@ -99,6 +117,26 @@ test('projects remain visible above long history and composer stays compact', { 
         assert.ok(await page.$eval('.project-expand', el => el.getBoundingClientRect().width >= 44))
         if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-project-sidebar-mobile.png` })
         await page.click('.mobile-history-toggle')
+      }
+      if (width === 390) {
+        await page.click('.model-selector')
+        await page.waitForSelector('.teacher-picker', { visible: true })
+        const dialog = await page.$eval('.teacher-picker', el => el.getBoundingClientRect().toJSON())
+        assert.ok(dialog.left >= 0 && dialog.right <= width && dialog.top > 0 && dialog.bottom < 1000)
+        await page.waitForFunction(() => document.activeElement?.classList.contains('model-item'))
+        await page.keyboard.press('ArrowDown')
+        await page.keyboard.press('Enter')
+        await page.waitForFunction(() => document.body.innerText.includes('切换模型失败，请重试'))
+        assert.ok(await page.$eval('.model-item.active', el => el.textContent.includes('DeepSeek')))
+        await page.click('.model-item:nth-child(2)')
+        await page.waitForSelector('.teacher-picker', { hidden: true })
+        assert.equal(mutations.filter(path => path.endsWith('/model')).length, 2)
+        await page.click('.model-selector')
+        await page.waitForSelector('.teacher-picker', { visible: true })
+        await page.waitForFunction(() => document.activeElement === document.querySelector('.model-item.active'))
+        if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/teacher-picker-mobile.png` })
+        await page.click('[aria-label="关闭模型选择"]')
+        await page.waitForSelector('.teacher-picker', { hidden: true })
       }
       const size = await page.$eval('.composer-shell', el => ({ height: el.getBoundingClientRect().height, right: el.getBoundingClientRect().right, body: document.body.scrollWidth }))
       assert.ok(size.height < 220, JSON.stringify(size))

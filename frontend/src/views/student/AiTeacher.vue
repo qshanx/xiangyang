@@ -507,27 +507,18 @@
               ref="modelSelectorRef"
               type="button"
               class="model-selector"
-              aria-haspopup="listbox"
+              :aria-label="`切换模型，当前${currentModelLabel}`"
+              aria-haspopup="dialog"
               aria-controls="teacher-model-list"
               :aria-expanded="showModelPanel"
               :disabled="modelSwitchPending"
               @click="showModelPanel = !showModelPanel"
               @keydown.down.prevent="openModelPanelFromKeyboard"
             >
-              <span class="model-label">当前老师：</span>
+              <span class="model-label">当前模型：</span>
               <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
               <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
             </button>
-            <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
-              <div class="model-panel-title">选择老师</div>
-              <div class="model-list">
-                <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
-                  <div class="model-item-name">{{ m.displayName || m.label }}</div>
-                  <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
-                </button>
-                <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
-              </div>
-            </div>
           </div>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /></button>
           <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /></button>
@@ -578,6 +569,20 @@
       </div>
     </div>
 
+    <el-dialog v-model="showModelPanel" class="teacher-picker" width="min(420px, calc(100vw - 32px))" align-center append-to-body destroy-on-close :show-close="false" :close-on-click-modal="!modelSwitchPending" :close-on-press-escape="!modelSwitchPending" @opened="focusSelectedModel" @closed="modelSelectorRef?.focus()">
+      <template #header="{ titleId }">
+        <div class="teacher-picker-heading"><h2 :id="titleId">切换模型</h2><button type="button" class="teacher-picker-close" aria-label="关闭模型选择" :disabled="modelSwitchPending" @click="showModelPanel = false"><Close aria-hidden="true" /></button></div>
+        <p class="teacher-picker-description">选择本次对话使用的模型</p>
+      </template>
+      <div id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="可用模型" :aria-busy="modelSwitchPending" @keydown="onModelPanelKeydown">
+        <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
+          <span class="model-item-copy"><span class="model-item-name">{{ coachModelLabel(m.displayName || m.label) }}</span><span v-if="m.usageTag" class="model-item-tag">{{ m.usageTag }}</span></span>
+          <Check v-if="selectedModelId === m.id" class="model-selected-check" aria-hidden="true" />
+        </button>
+        <div v-if="availableModels.length === 0" class="model-empty">暂无可用模型，请联系老师配置AI模型</div>
+      </div>
+      <p v-if="modelSwitchPending" class="teacher-picker-status" role="status">正在切换模型…</p>
+    </el-dialog>
     <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
     <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
@@ -624,7 +629,8 @@ import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
-import { Folder, ArrowRight, Plus, Top, VideoPause } from '@element-plus/icons-vue'
+import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close } from '@element-plus/icons-vue'
+import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import 'katex/dist/katex.min.css'
@@ -1291,7 +1297,7 @@ let sessionSwitchRun = 0
 const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
-    ElMessage.info('请等待上传或教材、老师切换完成')
+    ElMessage.info('请等待上传或教材、模型切换完成')
     return true
   }
   return false
@@ -1525,9 +1531,9 @@ const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
 const currentModelLabel = computed(() => {
-  if (availableModels.value.length === 0) return '暂无可用老师'
   const m = availableModels.value.find(m => m.id === selectedModelId.value)
-  return m ? m.label : (availableModels.value[0]?.label || '暂无可用老师')
+  const current = m || availableModels.value[0]
+  return coachModelLabel(current?.displayName || current?.label)
 })
 
 // ─── Phase26-A: Attachment state ───
@@ -1981,7 +1987,7 @@ async function selectModel(modelId: number) {
   if (!currentSessionId.value) {
     selectedModelId.value = modelId
     showModelPanel.value = false
-    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     modelSelectorRef.value?.focus()
     return
   }
@@ -1990,11 +1996,11 @@ async function selectModel(modelId: number) {
     await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
     selectedModelId.value = modelId
     showModelPanel.value = false
-    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     await nextTick()
     modelSelectorRef.value?.focus()
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || '切换老师失败')
+    ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
   } finally {
     modelSwitchPending.value = false
   }
@@ -2002,11 +2008,18 @@ async function selectModel(modelId: number) {
 async function openModelPanelFromKeyboard() {
   showModelPanel.value = true
   await nextTick()
-  modelPanelRef.value?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')?.focus()
+  focusSelectedModel()
+}
+function focusSelectedModel() {
+  const panel = modelPanelRef.value
+  const option = panel?.querySelector<HTMLButtonElement>('.model-item.active:not(:disabled)') || panel?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')
+  option?.focus()
 }
 function onModelPanelKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
+    if (modelSwitchPending.value) return
     showModelPanel.value = false
     nextTick(() => modelSelectorRef.value?.focus())
     return
@@ -3466,5 +3479,28 @@ onUnmounted(() => {
 }
 @media(prefers-reduced-motion:reduce) {
   .project-expand svg, .row-menu { transition:none; }
+}
+.teacher-picker { border-radius:var(--radius-lg); padding:20px; }
+.teacher-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); }
+.teacher-picker-heading h2 { margin:0; font-size:var(--font-size-xl); font-weight:600; color:var(--color-text-primary); }
+.teacher-picker-close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); color:var(--color-text-secondary); background:transparent; cursor:pointer; }
+.teacher-picker-close svg { width:18px; height:18px; }
+.teacher-picker-close:hover:not(:disabled) { background:var(--color-secondary-bg); }
+.teacher-picker-close:focus-visible { outline:2px solid var(--color-focus-ring); }
+.teacher-picker-description { margin:4px 0 0; font-size:var(--font-size-sm); line-height:1.6; color:var(--color-text-secondary); }
+.teacher-picker .model-panel { position:static; width:100%; margin:0; border:0; border-radius:0; box-shadow:none; background:transparent; display:flex; flex-direction:column; gap:4px; max-height:55dvh; overflow-y:auto; }
+.teacher-picker .model-item { min-height:68px; padding:12px 14px; border:0; border-radius:var(--radius-md); gap:var(--space-md); background:transparent; }
+.teacher-picker .model-item:hover:not(:disabled) { background:var(--color-secondary-bg); }
+.teacher-picker .model-item.active { background:var(--color-bg-secondary); border:0; }
+.teacher-picker .model-item-copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.teacher-picker .model-item-name { font-size:var(--font-size-lg); font-weight:500; overflow-wrap:anywhere; }
+.teacher-picker .model-item-tag { font-size:var(--font-size-sm); line-height:1.5; color:var(--color-text-secondary); overflow-wrap:anywhere; }
+.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:var(--color-brand-ink); }
+.teacher-picker .model-item:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
+.teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:var(--color-text-secondary); }
+@media(max-width:768px) {
+  .teacher-picker { padding:16px; }
+  .teacher-picker-close { width:44px; height:44px; }
+  .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
 }
 </style>
