@@ -27,6 +27,7 @@
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
               <button class="project-title" :title="project.name" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
+              <span class="project-session-count">{{ sessions.filter(s => s.learningProjectId === project.id).length }} 个对话</span>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'教材与学习要求',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
@@ -3516,7 +3517,38 @@ onUnmounted(() => {
   .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
 }
 
-/* 对话页视觉收束：保留学生端品牌色，但将注意力还给项目树和阅读内容。 */
+/* 对话左栏采用单一项目树节奏：根项目、子对话、项目内动作和普通对话不再各自成卡。 */
+.conversation-sidebar { width: 292px; border-color: #dfe6db; background: #fff; }
+.conversation-sidebar .sidebar-header { padding: 14px 14px 8px; border: 0; }
+.conversation-sidebar .new-chat-btn { min-height: 42px; padding: 0 13px; border: 1px solid #cddfc8; border-radius: 8px; background: #f5f9f2; color: #285d35; font-size: 14px; font-weight: 700; text-align: left; }
+.conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color: #93b18b; background: #edf5e8; }
+.conversation-list { gap: 0; padding: 2px 12px 14px; }
+.project-section { flex: 0 0 auto; max-height: 52%; min-height: 0; overflow-y: auto; }
+.ordinary-history { flex: 1 1 0; min-height: 96px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e4e9e1; overflow-y: auto; }
+.project-list-heading { min-height: 34px; height: auto; margin: 0 0 4px; padding: 0 6px; color: #748072; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.project-list-heading > button { color: #356d41; }
+.project-row { min-height: 40px; padding: 0 5px 0 7px; border: 1px solid transparent; border-radius: 7px; }
+.project-row.active { border-color: #d8e7d3; background: #eef6ea; }
+.learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
+.folder-icon { width: 17px; height: 17px; color: #6b816c; }
+.project-session-count { flex: none; margin-left: 8px; color: #8a9588; font-size: 11px; white-space: nowrap; }
+.learning-project-item .project-row .row-menu { margin-left: 5px; }
+.project-children { position: relative; margin: 1px 0 7px 18px; padding: 2px 0 2px 12px; border-left: 1px solid #d8e4d5; }
+.project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
+.learning-project-item .project-conversation { min-height: 32px; padding: 5px 8px; border-radius: 6px; color: #566557; font-size: 13px; }
+.learning-project-item .project-conversation.active { background: #eaf4e5; color: #285d35; font-weight: 650; }
+.learning-project-item .project-new-chat { min-height: 30px; margin-top: 3px; border: 1px dashed #c6d8c1; background: transparent; color: #5e7b61; font-size: 12px; }
+.learning-project-item .project-new-chat:hover:not(:disabled) { border-style: solid; background: #f2f7ef; color: #285d35; }
+.project-row:hover, .project-session-row:hover { background: #f5f8f3; }
+.ordinary-history .conversation-item { height: 38px; min-height: 38px; padding: 0 5px; border-radius: 6px; }
+.ordinary-history .conv-select { height: 38px; min-height: 38px; }
+.ordinary-history .conversation-item.active { border-color: transparent; background: #edf5e9; }
+.conv-title { color: #344936; font-size: 13px; font-weight: 550; }
+.conv-time { color: #8b968a; }
+.conv-icon { display: none; }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background: #f3f7f1; }
+
+/* 主对话区沿用已上线的阅读密度，避免左栏重排牵连右侧会话。 */
 .ai-teacher-page {
   --meadow-bg: #f7f8f4;
   --meadow-panel: #ffffff;
@@ -3532,68 +3564,51 @@ onUnmounted(() => {
   --coach-text: #233329;
   --coach-muted: #6d7b70;
 }
-.ai-teacher-layout { background:var(--meadow-bg); }
-.conversation-sidebar { width:292px; border-color:var(--meadow-line); background:var(--meadow-panel); }
-.conversation-sidebar .sidebar-header { padding:16px 14px 12px; }
-.conversation-sidebar .new-chat-btn { min-height:42px; border:1px solid #d6e4d0; border-radius:10px; background:#f1f7ed; color:#285d35; font-weight:700; }
-.conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color:#a9c7a1; background:#e7f2e2; }
-.conversation-list { padding:4px 10px 16px; }
-.project-list-heading { height:auto; min-height:36px; margin:12px 0 4px; padding:8px; color:#69776b; font-size:12px; font-weight:700; letter-spacing:.04em; }
-.project-list-heading > button { color:#285d35; }
-.project-row { min-height:42px; padding:0 7px; border:1px solid transparent; }
-.project-row.active { border-color:#dce9d6; background:#edf5e8; }
-.learning-project-item .project-row .project-title { color:#314536; font-weight:700; }
-.project-children { margin:2px 0 6px 20px; padding-left:4px; border-left:1px solid #dce7d8; }
-.project-session-row { min-height:34px; padding-left:4px; }
-.learning-project-item .project-conversation { min-height:34px; padding:7px 10px; color:#5b6d5f; }
-.learning-project-item .project-conversation.active { background:#edf5e8; color:#285d35; font-weight:650; }
-.learning-project-item .project-new-chat { color:#638066; }
-.project-row:hover, .project-session-row:hover, .learning-project-item .project-new-chat:hover, .ordinary-history .conversation-item:hover { background:#f3f7f1; }
-.ordinary-history .conversation-item.active { border-color:#dfeade; background:#edf5e8; }
-.conv-icon { opacity:.72; filter:grayscale(1); }
-.conv-title { color:#314536; font-weight:650; }
-.conv-time { color:#89958a; }
+.ai-teacher-layout { background: var(--meadow-bg); }
+.chat-header { min-height: 64px; padding: 12px clamp(28px, 4vw, 72px); border-color: var(--meadow-line); background: var(--meadow-panel); }
+.chat-header-left { gap: 10px; }
+.chat-header-icon { width: 36px; height: 36px; border: 1px solid #dce9d6; border-radius: 10px; background: #f0f6ed; font-size: 18px; }
+.chat-header-title { color: #24352a; font-size: 16px; font-weight: 720; }
+.messages-area { padding: 36px clamp(28px, 5vw, 88px) 40px; gap: 24px; background: var(--meadow-bg); }
+.message-row { width: min(780px, 100%); }
+.msg-avatar { width: 32px; height: 32px; border: 1px solid #dbe8d7; border-radius: 9px; background: #eef5ea; font-size: 16px; }
+.message-row.assistant .msg-bubble { padding: 4px 2px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.message-row.user .msg-bubble { padding: 11px 14px; border-radius: 12px 12px 3px 12px; background: var(--coach-accent-strong); box-shadow: 0 5px 14px rgb(40 93 53 / 14%); }
+.msg-name { margin-bottom: 6px; color: #7a897d; }
+.msg-text { color: #26372a; font-size: 15px; line-height: 1.85; }
+.message-row.user .msg-text { color: #fff; }
+.message-row.assistant .source-section { border-color: #dfe7dd; }
+.message-row.assistant .source-card { background: #fff; }
+.input-area { padding: 12px 0 14px; border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: 0 -8px 22px rgb(39 59 44 / 4%); }
+.composer-shell { width: min(780px, calc(100% - 56px)); border-color: #d9e4d5; border-radius: 14px; box-shadow: 0 7px 18px rgb(39 59 44 / 6%); }
+.composer-shell:focus-within { border-color: #8db488; box-shadow: 0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
+.composer-shell .composer-toolbar { background: #fbfcfa; border-bottom: 1px solid #e4ece1; }
+.composer-shell .chat-input { color: #26372a; }
+.composer-toolbar .send-btn { background: #356d41; }
+.composer-toolbar .send-btn:hover:not(:disabled) { background: #285d35; }
+.project-overview { background: var(--meadow-bg); }
+.project-overview section { border-color: var(--meadow-line); box-shadow: none; }
 
-.chat-header { min-height:64px; padding:12px clamp(28px, 4vw, 72px); border-color:var(--meadow-line); background:var(--meadow-panel); }
-.chat-header-left { gap:10px; }
-.chat-header-icon { width:36px; height:36px; border:1px solid #dce9d6; border-radius:10px; background:#f0f6ed; font-size:18px; }
-.chat-header-title { color:#24352a; font-size:16px; font-weight:720; }
-.messages-area { padding:36px clamp(28px, 5vw, 88px) 40px; gap:24px; background:var(--meadow-bg); }
-.message-row { width:min(780px, 100%); }
-.msg-avatar { width:32px; height:32px; border:1px solid #dbe8d7; border-radius:9px; background:#eef5ea; font-size:16px; }
-.message-row.assistant .msg-bubble { padding:4px 2px; border:0; border-radius:0; background:transparent; box-shadow:none; }
-.message-row.user .msg-bubble { padding:11px 14px; border-radius:12px 12px 3px 12px; background:var(--coach-accent-strong); box-shadow:0 5px 14px rgb(40 93 53 / 14%); }
-.msg-name { margin-bottom:6px; color:#7a897d; }
-.msg-text { color:#26372a; font-size:15px; line-height:1.85; }
-.message-row.user .msg-text { color:#fff; }
-.message-row.assistant .source-section { border-color:#dfe7dd; }
-.message-row.assistant .source-card { background:#fff; }
-
-.input-area { padding:12px 0 14px; border-color:var(--meadow-line); background:var(--meadow-panel); box-shadow:0 -8px 22px rgb(39 59 44 / 4%); }
-.composer-shell { width:min(780px, calc(100% - 56px)); border-color:#d9e4d5; border-radius:14px; box-shadow:0 7px 18px rgb(39 59 44 / 6%); }
-.composer-shell:focus-within { border-color:#8db488; box-shadow:0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
-.composer-shell .composer-toolbar { background:#fbfcfa; border-bottom:1px solid #e4ece1; }
-.composer-shell .chat-input { color:#26372a; }
-.composer-toolbar .send-btn { background:#356d41; }
-.composer-toolbar .send-btn:hover:not(:disabled) { background:#285d35; }
-.project-overview { background:var(--meadow-bg); }
-.project-overview section { border-color:var(--meadow-line); box-shadow:none; }
-
-@media(max-width:768px) {
-  .conversation-sidebar { width:100%; }
-  .conversation-sidebar .sidebar-header { padding:8px 12px; }
-  .chat-header { min-height:58px; padding:10px 14px; }
-  .messages-area { padding:24px 16px 30px; gap:20px; }
-  .message-row { width:100%; }
-  .msg-text { font-size:15px; line-height:1.78; }
-  .composer-shell { width:calc(100% - 28px); }
+@media (max-width: 768px) {
+  .conversation-sidebar { width: 100%; }
+  .conversation-sidebar .sidebar-header { padding: 8px 12px; }
+  .project-section { max-height: 52%; }
+  .ordinary-history { min-height: 80px; }
+  .project-session-count { display: none; }
+  .project-row, .learning-project-item .project-conversation { min-height: 44px; }
+  .ordinary-history .conversation-item, .ordinary-history .conv-select { height: 44px; min-height: 44px; }
+  .chat-header { min-height: 58px; padding: 10px 14px; }
+  .messages-area { padding: 24px 16px 30px; gap: 20px; }
+  .message-row { width: 100%; }
+  .msg-text { font-size: 15px; line-height: 1.78; }
+  .composer-shell { width: calc(100% - 28px); }
 }
 
-@media(prefers-color-scheme:dark) {
-  .ai-teacher-page { --meadow-bg:#182019; --meadow-panel:#202a22; --meadow-top:#202a22; --meadow-line:#344237; --meadow-green-soft:#263b2a; --meadow-green-wash:#223126; --meadow-green-line:#456247; --meadow-avatar:#2a3d2d; --coach-text:#e5eee4; --coach-muted:#aebcad; }
-  .chat-header-title, .conv-title, .msg-text { color:#e5eee4; }
-  .conversation-sidebar .new-chat-btn, .composer-shell, .model-selector, .kb-tag { background:#202a22; }
-  .composer-shell .composer-toolbar { background:#1c261e; }
-  .message-row.assistant .source-card { background:#202a22; }
+@media (prefers-color-scheme: dark) {
+  .ai-teacher-page { --meadow-bg: #182019; --meadow-panel: #202a22; --meadow-top: #202a22; --meadow-line: #344237; --meadow-green-soft: #263b2a; --meadow-green-wash: #223126; --meadow-green-line: #456247; --meadow-avatar: #2a3d2d; --coach-text: #e5eee4; --coach-muted: #aebcad; }
+  .chat-header-title, .conv-title, .msg-text { color: #e5eee4; }
+  .conversation-sidebar .new-chat-btn, .composer-shell, .model-selector, .kb-tag { background: #202a22; }
+  .composer-shell .composer-toolbar { background: #1c261e; }
+  .message-row.assistant .source-card { background: #202a22; }
 }
 </style>
