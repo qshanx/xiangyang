@@ -61,7 +61,7 @@
             <article v-if="busy" class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble fs-typing">AI 教练正在阅读你的回答……</div></article>
             <div class="fs-coach-compose">
               <div class="fs-compose-heading"><label class="fs-label" for="guided-answer">写下你的想法</label><span>卡住也可以直接说</span></div>
-              <textarea id="guided-answer" v-model="guidedAnswer" rows="3" maxlength="2000" placeholder="例如：小丽站在纸盒前面，所以她会看到三角形……" :disabled="busy" />
+              <textarea id="guided-answer" v-model="guidedAnswer" rows="3" maxlength="2000" placeholder="写下你的判断和理由；不懂的地方也可以直接告诉教练。" :disabled="busy" />
               <div class="fs-actions"><button class="fs-secondary" @click="askForHelp" :disabled="busy">给我一个提示</button><button class="fs-primary" @click="submitGuidedTurn" :disabled="busy || !guidedAnswer.trim()">{{ busy ? 'AI 教练正在回应……' : '发送回答' }}</button></div>
             </div>
           </section>
@@ -145,7 +145,7 @@ const guidedReadyToAdvance = computed(() => guidedProgress.value.length === guid
 
 function numericId(value: string, prefix: string) { const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value); if (!match) throw new Error('ref_invalid'); return Number(match[1]) }
 function stateLabel(status: string) { return status === 'completed' ? '已完成' : status === 'not_applicable' ? '不适用' : status === 'in_progress' ? '进行中' : '待开始' }
-function typeLabel(type: string) { return type === 'choice' ? '选择题' : type === 'fill_blank' ? '填空题' : type === 'written_response' ? '简答题' : type }
+function typeLabel(type: string) { return ({ choice: '选择题', single_choice: '单选题', multiple_choice: '多选题', true_false: '判断题', fill_blank: '填空题', written_response: '简答题' } as Record<string, string>)[type] || '练习题' }
 
 async function refresh() {
   busy.value = true
