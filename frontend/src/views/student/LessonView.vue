@@ -250,7 +250,10 @@ const lesson = reactive({
 const lessonContext = computed(() => {
   const normalize = (value: string) => value.replace(/[\s·]/g, '')
   const title = normalize(lesson.title)
-  const values = [lesson.courseName, lesson.chapterTitle]
+  const chapter = lesson.title && lesson.chapterTitle.endsWith(lesson.title)
+    ? lesson.chapterTitle.slice(0, -lesson.title.length).trim()
+    : lesson.chapterTitle
+  const values = [lesson.courseName, chapter]
     .filter(value => value && normalize(value) !== title)
   return [...new Set(values)].join(' · ')
 })
@@ -515,6 +518,8 @@ onUnmounted(() => { stopTimer() })
 .lesson-content-text p { margin: 6px 0; line-height: 1.8; color: var(--color-text-regular); }
 .lesson-content-text strong { font-weight: 600; color: var(--color-text-primary); }
 .lesson-content-text ul, .lesson-content-text ol { padding-left: 20px; margin: 6px 0; }
+.lesson-content-text ul { list-style-type: disc; }
+.lesson-content-text ol { list-style-type: decimal; }
 .lesson-content-text li { margin: 3px 0; line-height: 1.7; }
 .lesson-content-text hr { border: none; border-top: 1px solid #EAF4DA; margin: 12px 0; }
 .lesson-content-text blockquote { border-left: 3px solid #FF9500; padding: 4px 12px; margin: 8px 0; color: var(--color-text-secondary); background: #F3FAE9; border-radius: 0 4px 4px 0; }
