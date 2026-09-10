@@ -21,13 +21,12 @@
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <section class="project-section" aria-label="学习项目">
-          <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /></button></div>
+          <div class="project-list-heading">学习项目<button type="button" class="create-project-button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /><span>新建项目</span></button></div>
           <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
           <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
               <button class="project-title" :title="project.name" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
-              <span class="project-session-count">{{ sessions.filter(s => s.learningProjectId === project.id).length }} 个对话</span>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'教材与学习要求',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
@@ -42,7 +41,8 @@
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading">对话<LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /><span>普通对话</span></button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
         <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
@@ -57,6 +57,7 @@
           <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
         <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
+        </div>
         </section>
       </div>
     </div>
@@ -1286,6 +1287,7 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
 const currentSubject = ref('')
 const learningProjects = ref<LearningProject[]>([])
 const expandedProjects = ref(new Set<number>())
+const ordinaryHistoryOpen = ref(true)
 const conversationMenuItems = [{ label: '重命名', command: 'rename' }, { label: '删除对话', command: 'delete', danger: true }]
 const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
@@ -3398,7 +3400,7 @@ onUnmounted(() => {
 </style>
 <style scoped>
 .conversation-list { display:flex; flex-direction:column; overflow:hidden; padding:8px; gap:8px; }
-.conversation-list.is-empty { display:flex !important; }
+.conversation-list.is-empty { display:block !important; }
 .project-section { flex:0 1 auto; max-height:50%; overflow-y:auto; }
 .ordinary-history { flex:1; min-height:80px; overflow-y:auto; padding-top:12px; }
 .project-list-heading { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 var(--space-sm); margin:var(--space-xs) 0; font-size:var(--font-size-xs); font-weight:500; color:var(--color-text-secondary); }
@@ -3522,23 +3524,27 @@ onUnmounted(() => {
 .conversation-sidebar .sidebar-header { padding: 14px 14px 8px; border: 0; }
 .conversation-sidebar .new-chat-btn { min-height: 42px; padding: 0 13px; border: 1px solid #cddfc8; border-radius: 8px; background: #f5f9f2; color: #285d35; font-size: 14px; font-weight: 700; text-align: left; }
 .conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color: #93b18b; background: #edf5e8; }
-.conversation-list { gap: 0; padding: 2px 12px 14px; }
-.project-section { flex: 0 0 auto; max-height: 52%; min-height: 0; overflow-y: auto; }
-.ordinary-history { flex: 1 1 0; min-height: 96px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e4e9e1; overflow-y: auto; }
+.conversation-sidebar .conversation-list { display: block; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 2px 12px 14px; scrollbar-width: thin; }
+.project-section { max-height: none; overflow: visible; }
+.ordinary-history { min-height: 0; margin-top: 18px; padding-top: 0; border: 0; overflow: visible; }
 .project-list-heading { min-height: 34px; height: auto; margin: 0 0 4px; padding: 0 6px; color: #748072; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
 .project-list-heading > button { color: #356d41; }
-.project-row { min-height: 40px; padding: 0 5px 0 7px; border: 1px solid transparent; border-radius: 7px; }
-.project-row.active { border-color: #d8e7d3; background: #eef6ea; }
+.project-list-heading > .create-project-button { display: inline-flex; gap: 4px; width: auto; padding: 0 6px; font: inherit; font-size: 12px; letter-spacing: 0; }
+.project-list-heading > .history-section-toggle { display: inline-flex; flex: 1; justify-content: flex-start; gap: 6px; width: auto; padding: 0; color: inherit; font: inherit; text-align: left; }
+.history-section-toggle svg { width: 12px; height: 12px; }
+.history-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.project-row { min-height: 40px; padding: 0 5px 0 7px; border: 0; border-radius: 5px; }
+.project-row.active { background: transparent; }
 .learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
 .folder-icon { width: 17px; height: 17px; color: #6b816c; }
-.project-session-count { flex: none; margin-left: 8px; color: #8a9588; font-size: 11px; white-space: nowrap; }
 .learning-project-item .project-row .row-menu { margin-left: 5px; }
-.project-children { position: relative; margin: 1px 0 7px 18px; padding: 2px 0 2px 12px; border-left: 1px solid #d8e4d5; }
+.project-title span { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.project-children { margin: 0 0 10px 24px; padding: 0; border: 0; }
 .project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
 .learning-project-item .project-conversation { min-height: 32px; padding: 5px 8px; border-radius: 6px; color: #566557; font-size: 13px; }
 .learning-project-item .project-conversation.active { background: #eaf4e5; color: #285d35; font-weight: 650; }
-.learning-project-item .project-new-chat { min-height: 30px; margin-top: 3px; border: 1px dashed #c6d8c1; background: transparent; color: #5e7b61; font-size: 12px; }
-.learning-project-item .project-new-chat:hover:not(:disabled) { border-style: solid; background: #f2f7ef; color: #285d35; }
+.learning-project-item .project-new-chat { min-height: 30px; margin-top: 2px; border: 0; background: transparent; color: #5e7b61; font-size: 12px; }
+.learning-project-item .project-new-chat:hover:not(:disabled) { background: #f2f7ef; color: #285d35; }
 .project-row:hover, .project-session-row:hover { background: #f5f8f3; }
 .ordinary-history .conversation-item { height: 38px; min-height: 38px; padding: 0 5px; border-radius: 6px; }
 .ordinary-history .conv-select { height: 38px; min-height: 38px; }
@@ -3592,9 +3598,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .conversation-sidebar { width: 100%; }
   .conversation-sidebar .sidebar-header { padding: 8px 12px; }
-  .project-section { max-height: 52%; }
-  .ordinary-history { min-height: 80px; }
-  .project-session-count { display: none; }
+  .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }
   .project-row, .learning-project-item .project-conversation { min-height: 44px; }
   .ordinary-history .conversation-item, .ordinary-history .conv-select { height: 44px; min-height: 44px; }
   .chat-header { min-height: 58px; padding: 10px 14px; }
