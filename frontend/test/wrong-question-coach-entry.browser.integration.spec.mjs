@@ -50,11 +50,30 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
 
     await page.waitForFunction(() => window.location.pathname === '/student/ai-teacher/wrong-question/12')
     await page.waitForFunction(() => document.body.innerText.includes('错题辅导'))
-    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), true, '当前错题默认展开，学生无需先点击折叠项')
+    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), false, '原题按需展开，默认不挤占讲解空间')
     await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
     assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/wrong-question/12')
+    await page.click('aside.source-panel > details > summary')
+    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), false, '展开原图后仍能收起原题')
+    for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+      await page.setViewport(viewport)
+      if (viewport.width < 768) await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 1)
+      const layout = await page.evaluate(() => {
+        const source = document.querySelector('.source-panel').getBoundingClientRect()
+        const chat = document.querySelector('.conversation').getBoundingClientRect()
+        const input = document.querySelector('#coach-message').getBoundingClientRect()
+        const inputVisible = document.elementFromPoint(input.x + input.width / 2, input.y + input.height / 2)?.closest('#coach-message') !== null
+        return { sourceHeight: source.height, chatHeight: chat.height, inputBottom: input.bottom, inputVisible, viewportHeight: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth }
+      })
+      assert.ok(layout.sourceHeight < 70, '收起的原题保持紧凑')
+      assert.ok(layout.chatHeight > 250, '桌面和手机保留足够的讲解区域')
+      assert.ok(layout.inputBottom <= layout.viewportHeight, '输入框保持可见')
+      assert.ok(layout.inputVisible, '输入框不能被侧栏或其他浮层遮挡')
+      assert.ok(layout.overflow <= 1, '页面不横向溢出')
+      if (process.env.COACH_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.COACH_SCREENSHOT_DIR, `coach-${viewport.width}.png`) })
+    }
   } finally {
     await browser.close()
     await rm(fixtureDir, { recursive: true, force: true })
