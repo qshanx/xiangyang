@@ -931,3 +931,12 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 ### 2026-09-09 普通对话运行时取消（本地未发布）
 
 `LearningUnit.stream(AskLearningCommand, options?: { signal?: AbortSignal })` 新增可选运行参数，既有单参数调用兼容，HTTP 请求体与 SSE 格式不变；信号不属于命令或持久化状态。V1 普通聊天断开取消生成，失败保留 error 终止语义，客户端不得把无 done 的部分文本认作完成或自动重发。正式 CoachLearningCommand 持久流续播语义保持。取消不撤销已提交/提交中的消息事务。
+
+
+### 2026-09-10 普通教练兼容性补充（本地候选）
+
+- AiModule 引用 RagModule 导出的 LlmService。普通附件处理通过 AiRouter → LlmService.recognizeChatImages 将原图一次交给已启用的 zhipu/glm-5.3-flash，再将识别文本交给会话选定的老师。沿用 AdapterRegistry、proxyFetch、V1 网关路由；配置网关但没有 GLM alias 时失败，不绕过网关。普通识图提示词只转写与描述，不走错题卡生成链路。
+- 识图仅接受既有 `/uploads/chat/<数字>-<数字>.(png|jpg|jpeg|webp)` 文件，拒绝软链接、无效文件头、空文件及超过 10MB 的单图。沿用旧上传资产机制，不宣称新增资产 owner 绑定。图片只是对话输入，不写错题或学习事实。
+- 模型总超时优先使用所选模型配置；首字默认 30 秒且不超过总超时，显式 DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS 仍生效。识图使用独立 60 秒直连总期限，停止信号贯穿识图与回答，失败不继续伪装无图回答。
+- 既有 ai_call_metrics 新增 coach_context、coach_recognition、coach_chat 用途。数据仅含模型/路由/用途/耗时/结果，正文和学生身份不入观测；取消独立于失败。管理员原统计页面提供对应中文标签，历史缺失数据不补造。
+- 普通教练 URL 的 chatSubject/chatSession 仅为刷新定位提示。会话内容、所选教材和模型仍通过当前用户授权接口恢复，正式任务/知识点/错题入口忽略这些提示。没有 Schema 迁移。

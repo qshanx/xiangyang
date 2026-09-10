@@ -59,7 +59,7 @@ test('未选教材的普通消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined },
+    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -69,7 +69,7 @@ test('未选教材的问候也交给普通模型，而不是本地教练话术',
   assert.equal(response.content, '这是普通对话回答。')
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '你好', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined },
+    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -81,7 +81,7 @@ test('未选教材的流式消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'stream', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined },
+    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -187,3 +187,22 @@ test('只有空白的流式回复返回失败，不保存空回答', async () =>
   await assert.rejects(async () => { for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '你好' })) {} }, /回答未完成/)
   assert.equal(f.messages.length, 0)
 })
+
+for (const streaming of [false, true]) {
+  test(`识图结果交给选择的老师，识图失败不继续无图回答 streaming=${streaming}`, async () => {
+    const fixture = createFixture()
+    let passedSignal: AbortSignal | undefined
+    ;(fixture.service as any).aiRouter = {
+      parseAttachments: async (_: any, signal: AbortSignal) => { passedSignal = signal; return { parsed: [], textSections: ['原图：x=10'] } },
+      buildEnrichedQuestion: (question: string, _: any, sections: string[]) => sections.join(' ') + question,
+    }
+    const controller = new AbortController()
+    const dto: any = { content: '检查步骤', attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] }
+    const run = async () => { if (streaming) { for await (const _ of fixture.service.streamMessage(41, 8, '测试', dto, undefined, controller.signal)) {} } else await fixture.service.sendMessage(41, 8, dto, '测试') }
+    await run()
+    assert.equal(fixture.calls.length, 1); assert.match(fixture.calls[0].question, /原图：x=10/)
+    if (streaming) assert.equal(passedSignal, controller.signal)
+    ;(fixture.service as any).aiRouter.parseAttachments = async () => { throw new Error('recognition unavailable') }
+    await assert.rejects(run(), /recognition unavailable/); assert.equal(fixture.calls.length, 1)
+  })
+}

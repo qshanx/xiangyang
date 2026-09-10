@@ -7,7 +7,7 @@
       <label>模型<select v-model="model" @change="load"><option value="">全部模型</option><option v-for="item in models" :key="item" :value="item">{{ item }}</option></select></label>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
-    <p class="explanation">当前记录错题模块调用；每次模型选择尝试单独计数，包含失败与重试；旧版辅导的格式修复包含在同次尝试内。耗时不含上传、检索及浏览器渲染；首次正文只统计实际收到正文的流式调用。历史未记录的数据不补算。</p>
+    <p class="explanation">当前记录错题及普通 AI 教练调用；上下文准备单独统计，不计作模型请求。每次模型选择尝试单独计数，包含失败与重试；旧版辅导的格式修复包含在同次尝试内。模型耗时不含上传、上下文准备及浏览器渲染；上下文准备包含历史消息、指令和教材检索。首次正文只统计实际收到正文的流式调用。历史未记录的数据不补算。</p>
     <div v-if="error" role="alert" class="error">{{ error }} <button @click="load">重试</button></div>
     <p v-else-if="loading" role="status">正在读取统计…</p>
     <template v-else-if="data">
@@ -17,7 +17,7 @@
         <p class="explanation">最多展示 200 个分组。P95 表示 95% 的调用在此时间内结束；平均与 P95 包含失败和中断。</p>
         <div class="table-scroll" tabindex="0" aria-label="调用概览，可左右滚动">
           <table><thead><tr><th>用途 / 模型</th><th>通道</th><th>调用数</th><th>成功率</th><th>平均耗时</th><th>P95 耗时</th><th>平均首次正文</th><th>失败 / 中断</th></tr></thead>
-            <tbody><tr v-for="(row, index) in data.groups" :key="index"><td>{{ operationLabel(row.operation) }}<small>{{ row.modelCode }}</small></td><td>{{ routeLabel(row.route) }}<small>{{ row.streaming ? '流式' : '非流式' }}</small></td><td>{{ row.count }}</td><td>{{ (row.succeeded / row.count * 100).toFixed(1) }}%</td><td>{{ duration(row.averageMs) }}</td><td>{{ duration(row.p95Ms) }}</td><td>{{ duration(row.firstContentMs) }}<small>{{ row.firstContentSamples }} 个样本</small></td><td>{{ row.failed }} / {{ row.cancelled }}</td></tr></tbody>
+            <tbody><tr v-for="(row, index) in data.groups" :key="index"><td>{{ operationLabel(row.operation) }}<small>{{ row.modelCode }}</small></td><td>{{ row.provider === 'internal' ? '应用服务' : routeLabel(row.route) }}<small>{{ row.streaming ? '流式' : '非流式' }}</small></td><td>{{ row.count }}</td><td>{{ (row.succeeded / row.count * 100).toFixed(1) }}%</td><td>{{ duration(row.averageMs) }}</td><td>{{ duration(row.p95Ms) }}</td><td>{{ duration(row.firstContentMs) }}<small>{{ row.firstContentSamples }} 个样本</small></td><td>{{ row.failed }} / {{ row.cancelled }}</td></tr></tbody>
           </table>
         </div>
         <h2>最近 50 次调用</h2>
@@ -33,7 +33,7 @@
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
-interface Group { operation: string; modelCode: string; route: string; streaming: boolean; count: number; succeeded: number; failed: number; cancelled: number; averageMs: number; p95Ms: number; firstContentMs: number | null; firstContentSamples: number }
+interface Group { provider: string; operation: string; modelCode: string; route: string; streaming: boolean; count: number; succeeded: number; failed: number; cancelled: number; averageMs: number; p95Ms: number; firstContentMs: number | null; firstContentSamples: number }
 interface Recent { id: number; operation: string; modelCode: string; outcome: string; elapsedMs: number; firstContentMs: number | null; createdAt: string }
 interface Statistics { asOf: string; groups: Group[]; recent: Recent[]; options: Array<{ operation: string; modelCode: string }> }
 const days = ref(7), operation = ref(''), model = ref(''), loading = ref(false), error = ref('')
@@ -41,7 +41,7 @@ const data = ref<Statistics | null>(null), options = ref<Statistics['options']>(
 const operations = computed(() => [...new Set(options.value.map(item => item.operation))])
 const models = computed(() => [...new Set(options.value.map(item => item.modelCode))])
 const duration = (value: number | null) => value == null ? '—' : `${(value / 1000).toFixed(2)} 秒`
-const operationLabel = (value: string) => ({ analysis: '错题分析', llm_chat: '模型问答', recognition: '图片识别', learning_map: '学习地图', guidance: '错题引导', variants: '变式生成', teachback: '费曼复述', assessment: '变式评价' }[value] || value)
+const operationLabel = (value: string) => ({ analysis: '错题分析', llm_chat: '模型问答', coach_chat: 'AI 教练对话', coach_recognition: 'AI 教练识图', coach_context: '对话上下文准备', recognition: '图片识别', learning_map: '学习地图', guidance: '错题引导', variants: '变式生成', teachback: '费曼复述', assessment: '变式评价' }[value] || value)
 const routeLabel = (value: string) => ({ provider_default: '默认服务商地址', configured_endpoint: '配置地址', gateway: 'AI 网关' }[value] || value)
 const outcomeLabel = (value: string) => ({ success: '成功', failed: '失败', cancelled: '中断' }[value] || value)
 let requestVersion = 0

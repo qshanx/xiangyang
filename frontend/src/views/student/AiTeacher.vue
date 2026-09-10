@@ -1282,6 +1282,22 @@ const currentSubject = ref('')
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
+// URL contains only a navigation hint; ownership and conversation data remain server-side.
+let conversationLocationReady = false
+const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
+  ? Number(route.query.chatSession) : null
+const restoreSubject = typeof route.query.chatSubject === 'string' ? route.query.chatSubject : ''
+let restoringConversation = true
+watch([currentSubject, currentSessionId], () => {
+  if (!conversationLocationReady || hasRoutedCoachTarget.value || roundTaskRef.value || roundWrongQuestionRef.value) return
+  const query = { ...route.query }
+  if (currentSubject.value) query.chatSubject = currentSubject.value
+  else delete query.chatSubject
+  if (currentSessionId.value) query.chatSession = String(currentSessionId.value)
+  else delete query.chatSession
+  void router.replace({ query })
+}, { flush: 'post' })
+
 const isNewSessionDraft = ref(false)
 const isCreatingSession = ref(false)
 const isSwitchingSubject = ref(false)
@@ -2118,7 +2134,13 @@ async function loadSessions() {
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
-      await switchSession(sessions.value[0].id)
+      const restored = restoringConversation && restoreSessionId
+        ? sessions.value.find(session => session.id === restoreSessionId) : undefined
+      if (restoringConversation && restoreSessionId && !restored) {
+        ElMessage.warning('原对话暂不可用，请从历史记录重新选择。')
+        return
+      }
+      await switchSession(restored?.id || sessions.value[0].id)
       return
     }
     if (currentSessionId.value) {
@@ -2530,6 +2552,7 @@ onMounted(async () => {
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
+  if (!hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && restoreSubject && subjects.value.includes(restoreSubject)) currentSubject.value = restoreSubject
   if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
   if (currentSubject.value) {
     await loadKBs(currentSubject.value)
@@ -2539,6 +2562,8 @@ onMounted(async () => {
   if (!selectedModelId.value && availableModels.value.length > 0) {
     selectedModelId.value = availableModels.value[0].id
   }
+  restoringConversation = false
+  conversationLocationReady = true
   // Phase26-B: 启动健康检查，后端断连时用户可见
   startHealthCheck()
 })

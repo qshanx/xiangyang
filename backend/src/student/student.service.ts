@@ -398,6 +398,7 @@ export class StudentService {
         const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
+        if (dto.attachments.some(att => att.type === 'image')) throw e
         this.logger.warn(`[sendMessage] 附件解析失败: ${e.message}`)
       }
     }
@@ -471,6 +472,7 @@ export class StudentService {
         const llmStartTime = Date.now()
         try {
           const result = await this.llm.answerWithModel(llmQuestion, [], activeModelId, {
+            ...conversationTurn.options,
             rawConversation: true,
             historyMessages: historyMessages.length > 0 ? historyMessages : undefined,
           })
@@ -1954,11 +1956,12 @@ export class StudentService {
 
     if (hasAttachments) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal)
         attachmentParsedContents = result.parsed
         attachmentTextSections = result.textSections
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
+        if (signal?.aborted || dto.attachments!.some(att => att.type === 'image')) throw e
         this.logger.warn(`[sendMessageStream] 附件解析失败: ${e.message}`)
         llmQuestion = dto.content
       }
