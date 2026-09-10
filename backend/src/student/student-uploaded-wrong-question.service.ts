@@ -1,4 +1,4 @@
-import { dialogueProgress, publicDialoguePractice, type DialoguePractice } from './wrong-question-dialogue-practice'
+import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
@@ -282,8 +282,10 @@ export class StudentUploadedWrongQuestionService {
       if (progress.correctStreak === 1 && nextQuestion.responseMode !== 'open') throw new ServiceUnavailableException('下一题需要检验独立解释或运用，请重试')
       if (practice.rounds.some(round => normalized(round.question.prompt) === normalized(nextQuestion.prompt))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
       // A key hint in this turn also disqualifies the immediately proposed task
-      // from being counted as an independent success.
-      practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: result.hintProvided, closed: false, responses: [] })
+      // from being counted as an independent success. The model flag alone is
+      // not trusted for a newly started practice: explicit guidance in its
+      // displayed preface is also a hint.
+      practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: startsGuidedRound(result, current), closed: false, responses: [] })
     }
     const reply = [result.assessment ? result.assessment.feedback : result.reply, nextQuestion?.prompt, practice.conclusion].filter(Boolean).join('\n\n')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply }]

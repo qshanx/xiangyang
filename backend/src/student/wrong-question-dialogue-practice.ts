@@ -18,7 +18,7 @@ export const DIALOGUE_PRACTICE_PROMPT = `【错题对话中的自适应练习】
 题型可灵活选择，题量由后端停止规则控制，可以辨析、计算、解释或应用；保持适龄、围绕当前目标，不引入无关新难点。题目必须自包含，有图才能判断时改用完整文字条件，不假装存在图片。选项写在题目正文中。
 开始练习时依据学生此前的疑问和解释出题，每次互动呈现一个可作答任务，后续数量由理解表现决定，不预设练满几道。学生回答当前题时，对照已保存的答案和判定依据评估，接受等价答案；学生只是提问或请求提示时 assessment=null，先补讲，不算错答。答错后针对原因解释，可以换角度出题，不无限刷同类题。
 学生要暂停、休息或结束时，提醒使用“暂停练习”，不要以未掌握为由阻拦。学生可继续聊天或主动恢复。不要切换原有变式阶段、不声称长期掌握。
-结束规则由后端执行：连续两道独立答对结束，连续三道答错停止出题转补讲，每轮最多评估五道不同题。暂停和普通追问不清零；使用当前题关键提示或看到答案后答对不计独立正确。hintProvided 仅当本次补讲透露当前题关键解法或答案时为 true，普通概念澄清为 false。不自行宣布通过或长期掌握，只写针对性反馈。达到门槛时不出新题，decision=explain；未达到时可以 ask 给下一题或 explain 补讲。
+结束规则由后端执行：连续两道独立答对结束，连续三道答错停止出题转补讲，每轮最多评估五道不同题。暂停和普通追问不清零；使用当前题关键提示或看到答案后答对不计独立正确。hintProvided 仅当本次补讲透露当前题关键解法或答案时为 true，普通概念澄清为 false。开始练习或换题时，若 reply 已给出方法、公式、计算关系或步骤提示，必须写 hintProvided=true；要让新题计入独立作答时，reply 只能是“请作答”这类不含方法的引导。不自行宣布通过或长期掌握，只写针对性反馈。达到门槛时不出新题，decision=explain；未达到时可以 ask 给下一题或 explain 补讲。
 下一题仍检验同一知识目标，不能只是机械换数字。已有一道独立答对时，下一题使用开放作答或解释理由（responseMode=open），不能再靠猜选择/判断选项达成通过；不要要求每题固定复述。
 只返回 JSON：{"hintProvided":false,"target":"本次具体知识目标","reply":"面向学生的简洁反馈或补讲，不包含新题答案；不要在此重复新题题干","decision":"ask 或 explain 或 finish","reason":"下一步的具体依据","question":{"prompt":"新题正文，使用带定界符的数学公式","answer":"仅后端可见的参考答案","rubric":"判定依据、等价答案与检验目标","responseMode":"choice 或 judgment 或 open"},"assessment":{"verdict":"correct 或 incorrect 或 unclear","quote":"逐字引用本次学生原话中的作答证据","feedback":"针对本题作答的具体反馈"}}。
 reply 与 assessment.feedback 各有作用，不重复同一段话。仅 ask 时 question 非空；仅学生确实回答了尚未关闭的当前题时 assessment 非空。没有当前题不能凭空评估。explain 保留当前题供继续回答；ask 在完成当前评估后给新题；finish 仅兼容旧回复，不能改变后端结束规则；只评估当前题有效原话证据。不得引用老师讲解作为学生证据，无法判断时使用 unclear。target 在本次练习中保持既定目标，除非学生明确要求调整。`
@@ -42,6 +42,17 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
   } else if (value.question != null) return fail()
   if (result.decision === 'finish' && (result.assessment?.verdict !== 'correct' || /^(懂了|明白了|会了|好的|好|知道了|ok)[。！!\s]*$/i.test(message.trim()))) return fail()
   return result
+}
+
+/**
+ * The model's flag is advisory: a first task preceded by explicit method
+ * guidance cannot be an independent check even when the model forgets its
+ * own flag. Be conservative here; an extra question is safer than an early
+ * mastery result.
+ */
+export function startsGuidedRound(turn: DialogueTurn, current?: DialoguePractice['rounds'][number]) {
+  if (turn.hintProvided || current || turn.decision !== 'ask' || !turn.question) return turn.hintProvided
+  return /(思路提示|提示[：:]|先(?:看|找|算|判断|检查|确定)|再(?:看|找|算|判断|检查|确定)|关键(?:是|在)|完全平方|(?:一次|常数|中间)项|系数|展开|代入|因式分解|公式)/.test(turn.reply)
 }
 
 /** Derive progress from distinct assessed questions, never from request/retry counts. */
