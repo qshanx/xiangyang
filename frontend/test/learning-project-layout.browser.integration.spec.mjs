@@ -1,0 +1,112 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+test('projects remain visible above long history and composer stays compact', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-layout-test'))
+    await page.setRequestInterception(true)
+    const mutations = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method())) mutations.push(path)
+      let data = []
+      if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+      if (path === '/api/student/account') data = { username: 'layout', name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '八年级' } }
+      if (path.endsWith('/learning-projects')) data = [1, 2].map(id => ({ id, name: `八年级复习项目${id}`, kbIds: [], requirements: '', version: 1 }))
+      if (path.endsWith('/chat-sessions')) data = Array.from({ length: 101 }, (_, i) => ({ id: i + 1, title: i === 1 ? '八年级数学期末复习：三角形的全等判定与辅助线综合练习' : `历史对话${i + 1}`, learningProjectId: i === 100 ? 1 : null, selectedKbIds: '[]', updatedAt: '2026-09-10T00:00:00Z', totalMessages: 0 }))
+      if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'GPT 5.6 (ERGO)' }]
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher`)
+    await page.waitForSelector('.learning-project-item')
+    assert.ok(await page.$eval('.learning-project-item', el => el.getBoundingClientRect().top < 400), 'projects must not be buried below history')
+    await page.click('.new-chat-btn')
+    assert.equal(await page.$('.input-row .upload-btn'), null)
+    assert.ok(await page.$('.composer-toolbar .upload-btn'))
+    assert.equal(await page.$('.composer-shell .conversation-help'), null, 'quick prompts stay outside the input frame')
+    assert.equal(await page.$eval('.chat-input-field', el => getComputedStyle(el).borderTopWidth), '0px')
+    assert.ok(await page.$eval('.composer-shell', el => el.getBoundingClientRect().height < 120), 'empty desktop composer is a single compact frame')
+    await page.click('.conversation-help .prompts button')
+    assert.ok(await page.$eval('.chat-input', el => el.value.length > 0))
+    await page.$eval('.chat-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+    const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.upload-btn')])
+    await chooser.cancel()
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-selector-dropdown')
+    await page.click('.material-tool')
+    await page.waitForSelector('.kb-selector-dropdown', { hidden: true })
+    await page.click('.model-selector')
+    await page.waitForSelector('[role="listbox"]')
+    await page.focus('.model-item')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    await page.type('.chat-input', '第一行')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Enter')
+    await page.keyboard.up('Shift')
+    assert.equal(await page.$eval('.chat-input', el => el.value), '第一行\n')
+    await page.$eval('.chat-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.click('.project-expand')
+    await page.waitForSelector('.project-conversation')
+    await page.click('.learning-project-item:last-child .project-expand')
+    assert.equal(await page.$$eval('.project-expand[aria-expanded="true"]', es => es.length), 2)
+    assert.equal(await page.$$eval('.ordinary-history .conversation-item', es => es.length), 100)
+    assert.equal(await page.$('.clear-all-btn'), null)
+    assert.ok(await page.$eval('.ordinary-history .conversation-item', el => el.getBoundingClientRect().height <= 44))
+    await page.mouse.move(800, 100)
+    assert.equal(await page.$eval('.conv-time', el => getComputedStyle(el).display), 'none')
+    const chooseMenu = async label => {
+      await page.waitForFunction(value => [...document.querySelectorAll('.el-dropdown-menu__item')].some(el => el.textContent.trim() === value && el.getBoundingClientRect().height > 0), {}, label)
+      await page.evaluate(value => [...document.querySelectorAll('.el-dropdown-menu__item')].find(el => el.textContent.trim() === value && el.getBoundingClientRect().height > 0).click(), label)
+    }
+    await page.hover('.ordinary-history .conversation-item')
+    await page.click('[aria-label="历史对话1的对话菜单"]')
+    await page.mouse.move(800, 100)
+    await page.waitForFunction(() => { const el = document.querySelector('.row-menu.menu-open'); return el && getComputedStyle(el).opacity === '1' })
+    await chooseMenu('重命名')
+    await page.waitForSelector('.rename-input')
+    await page.waitForFunction(() => document.activeElement?.classList.contains('rename-input'))
+    await page.keyboard.press('Escape')
+    await page.click('[aria-label="对话管理"]')
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('对话名称不能为空')), false, 'cancelled rename must not submit on blur')
+    const confirmation = new Promise(resolve => page.once('dialog', async dialog => { assert.match(dialog.message(), /不可恢复/); await dialog.dismiss(); resolve() }))
+    await chooseMenu('清空所有对话')
+    await confirmation
+    assert.deepEqual(mutations, [], 'opening menus and cancelling must not mutate conversations')
+    await page.hover('.project-row')
+    await page.click('[aria-label="八年级复习项目1的项目菜单"]')
+    await chooseMenu('教材与学习要求')
+    await page.waitForSelector('.el-dialog')
+    assert.ok(await page.$eval('.el-dialog', el => el.textContent.includes('学习要求')))
+    await page.click('.el-dialog__headerbtn')
+    await page.waitForSelector('.el-dialog', { hidden: true })
+    await page.mouse.move(800, 100)
+    for (const width of [1440, 1024, 390, 320]) {
+      await page.setViewport({ width, height: 1000 })
+      if (width === 390) {
+        await page.reload()
+        await page.waitForSelector('.input-area')
+        await page.click('.mobile-history-toggle')
+        await page.waitForSelector('.conversation-sidebar.mobile-open')
+        assert.ok(await page.$eval('.learning-project-item', el => el.getBoundingClientRect().top < 400))
+        assert.ok(await page.$eval('.project-expand', el => el.getBoundingClientRect().width >= 44))
+        if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-project-sidebar-mobile.png` })
+        await page.click('.mobile-history-toggle')
+      }
+      const size = await page.$eval('.composer-shell', el => ({ height: el.getBoundingClientRect().height, right: el.getBoundingClientRect().right, body: document.body.scrollWidth }))
+      assert.ok(size.height < 220, JSON.stringify(size))
+      assert.ok(size.right <= width && size.body <= width, JSON.stringify(size))
+      assert.ok(await page.$eval('.composer-toolbar', el => el.scrollWidth <= el.clientWidth), 'long teacher names must not overflow the toolbar')
+      if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-project-layout-${width}.png` })
+      if (process.env.CAPTURE_SCREENSHOTS && width === 1440) await (await page.$('.input-area')).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-composer-light.png` })
+    }
+    assert.deepEqual(pageErrors, [])
+  } finally { await browser.close() }
+})

@@ -20,11 +20,32 @@
         </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
-        <div class="project-list-heading">最近对话 · 全部学科</div>
-        <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
+        <section class="project-section" aria-label="学习项目">
+          <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /></button></div>
+          <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
+          <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
+          <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
+            <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
+              <button class="project-title" :title="project.name" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
+              <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'教材与学习要求',command:'settings'}]" @choose="projectEditor = { project }" />
+              <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
+            </div>
+            <div v-if="expandedProjects.has(project.id)" :id="`project-children-${project.id}`" class="project-children">
+              <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row">
+                <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
+                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)"><span>{{s.title||'新对话'}}</span></button>
+                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
+              </div>
+              <button type="button" class="project-conversation project-new-chat" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 新对话</button>
+            </div>
+          </div>
+        </section>
+        <section class="ordinary-history" aria-label="普通对话">
+        <div class="project-list-heading">对话<LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
-            <button v-else type="button" class="conv-select" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
+            <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
             <span class="conv-icon" aria-hidden="true">💬</span>
             <span class="conv-info">
               <span class="conv-title">{{ session.title || '新对话' }}</span>
@@ -32,24 +53,10 @@
             </span>
             </button>
           </div>
-          <div class="conv-actions">
-            <button class="conv-btn" @click.stop="startRename(session)" title="重命名">✏️</button>
-            <button class="conv-btn del" @click.stop="deleteSession(session.id)" title="删除">🗑️</button>
-          </div>
+          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
-        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
-        <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }">＋</button></div>
-        <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
-        <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
-          <button type="button" :class="{active:activeLearningProjectId===project.id}" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)">▱ {{project.name}}</button>
-          <template v-if="activeLearningProjectId===project.id">
-            <button v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)">{{s.title||'新对话'}}</button>
-            <button type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 项目内对话</button>
-          </template>
-        </div>
-      </div>
-      <div v-if="sessions.length > 0" class="sidebar-footer">
-        <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">🗑️ 清空所有对话</button>
+        <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
+        </section>
       </div>
     </div>
 
@@ -457,7 +464,6 @@
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
-        <div class="composer-shell">
         <CoachConversationHelp
           :starter="!currentSessionId"
           :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
@@ -468,7 +474,7 @@
           :has-draft="Boolean(userInput.trim())"
           @choose="fillConversationPrompt"
         />
-
+        <div class="composer-shell">
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
           <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
@@ -486,19 +492,15 @@
           </div>
         </div>
 
+        <div class="input-row">
+          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
+          <div class="chat-input-field">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+          </div>
+        </div>
         <div class="composer-toolbar">
-          <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
-            <span class="kb-bar-label">教材 · {{ selectedKBs.length }} 本</span>
-            <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
-              <span class="kb-tag-name">{{ kb.name }}</span>
-              <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
-            </span>
-            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '管理教材' }}</button>
-          </div>
-          <div v-else class="selected-kb-bar kb-bar-empty">
-            <span class="kb-bar-label">未引用教材</span>
-            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '选择教材' }}</button>
-          </div>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus aria-hidden="true" /></button>
+          <button type="button" class="material-tool" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
             <button
@@ -527,6 +529,8 @@
               </div>
             </div>
           </div>
+          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /></button>
         </div>
 
         <div v-if="showKbSelector" class="kb-selector-dropdown">
@@ -570,26 +574,6 @@
           </div>
         </div>
 
-        <div class="input-row">
-          <!-- Phase26-A: 上传按钮 -->
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传题目或图片'">
-            <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span v-else class="upload-spinner"></span>
-            <span class="upload-btn-label">{{ isUploading ? '上传中' : '上传题目' }}</span>
-          </button>
-          <!-- Phase26-A: 隐藏的文件输入 -->
-          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <div class="chat-input-field">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
-            <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
-          </div>
-          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
-          </button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-          </button>
-        </div>
         </div>
       </div>
     </div>
@@ -640,6 +624,8 @@ import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
+import { Folder, ArrowRight, Plus, Top, VideoPause } from '@element-plus/icons-vue'
+import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
@@ -1292,8 +1278,11 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
 // ─── Session state ───
 const currentSubject = ref('')
 const learningProjects = ref<LearningProject[]>([])
+const expandedProjects = ref(new Set<number>())
+const conversationMenuItems = [{ label: '重命名', command: 'rename' }, { label: '删除对话', command: 'delete', danger: true }]
 const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
+watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
 const projectOverview = ref(false)
 const projectEditor = ref<{ project: LearningProject | null } | null>(null)
@@ -1328,6 +1317,7 @@ async function loadProjects() {
 }
 async function openLearningProject(project: LearningProject) {
   if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
+  expandedProjects.value.add(project.id)
   saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
   sessionHistoryState.value = 'ready'
   activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
@@ -1854,13 +1844,6 @@ async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   return applyKnowledgeBaseSelection(nextKBs)
 }
 
-async function removeKb(id: number) {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
-  }
-  await showKbSelectorWithDraft(selectedKBs.value.filter(k => k.id !== id))
-}
 async function confirmKbSelection() {
   await requestKnowledgeBaseSelection([...draftSelectedKBs.value])
 }
@@ -2296,9 +2279,15 @@ async function createNewSession(): Promise<boolean> {
     isCreatingSession.value = false
   }
 }
-function startRename(session: any) { editingId.value = session.id; renameTitle.value = session.title || '' }
+async function startRename(session: any) {
+  editingId.value = session.id
+  renameTitle.value = session.title || ''
+  await nextTick()
+  historyPanel.value?.querySelector<HTMLInputElement>('.rename-input')?.select()
+}
 function cancelRename() { editingId.value = null; renameTitle.value = '' }
 async function confirmRename(id: number) {
+  if (editingId.value !== id) return
   const session = sessions.value.find(s => s.id === id)
   if (!session) { cancelRename(); return }
   const newTitle = renameTitle.value.trim()
@@ -3382,14 +3371,100 @@ onUnmounted(() => {
 }
 </style>
 <style scoped>
-.conversation-list.is-empty { display:block; }
+.conversation-list { display:flex; flex-direction:column; overflow:hidden; padding:8px; gap:8px; }
+.conversation-list.is-empty { display:flex !important; }
+.project-section { flex:0 1 auto; max-height:50%; overflow-y:auto; }
+.ordinary-history { flex:1; min-height:80px; overflow-y:auto; padding-top:12px; }
+.project-list-heading { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 var(--space-sm); margin:var(--space-xs) 0; font-size:var(--font-size-xs); font-weight:500; color:var(--color-text-secondary); }
+.project-empty { padding:0 8px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
+.project-row { display:flex; align-items:center; min-height:40px; padding:0 6px; border-radius:8px; }
+.learning-project-item .project-row button { width:auto; margin:0; padding:8px 4px; background:transparent; border:0; color:inherit; }
+.learning-project-item .project-row .project-title { display:flex; align-items:center; gap:var(--space-sm); flex:1; min-width:0; text-align:left; font-size:var(--font-size-md); font-weight:500; color:var(--color-text-primary); }
+.project-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.folder-icon { width:16px; height:16px; flex:none; color:var(--color-text-secondary); }
+.learning-project-item .project-row .project-expand { display:grid; place-items:center; width:32px; height:36px; flex:none; border-radius:var(--radius-sm); }
+.project-expand svg { width:12px; height:12px; transition:transform var(--transition-fast); }
+.project-expand[aria-expanded=true] svg { transform:rotate(90deg); }
+.project-children { margin:0 0 8px 24px; padding-left:0; border:0; }
+.project-session-row { display:flex; align-items:center; min-width:0; }
+.project-session-row .project-conversation { flex:1; min-width:0; }
+.learning-project-item .project-conversation { display:flex; align-items:center; gap:8px; justify-content:space-between; width:100%; min-height:36px; margin:0; padding:6px 10px; border:0; border-radius:6px; background:transparent; font-size:13px; font-weight:400; color:#45513f; }
+.project-conversation span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.learning-project-item .project-new-chat { justify-content:flex-start; margin:0; color:#617458; font-size:12px; }
+.ordinary-history .conversation-item { height:40px; min-height:40px; padding:0 6px; margin:0; border:0; border-radius:7px; }
+.ordinary-history .conv-main { padding:0 4px; }
+.ordinary-history .conv-select { height:40px; min-height:40px; }
+.ordinary-history .conv-info { display:flex; flex-direction:row; align-items:center; gap:8px; }
+.ordinary-history .conv-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ordinary-history .conv-title { font-size:var(--font-size-md); font-weight:400; color:var(--color-text-primary); }
+.ordinary-history .conv-time { display:none; font-size:10px; white-space:nowrap; color:#63705d; }
+.ordinary-history .conversation-item:hover .conv-time, .ordinary-history .conversation-item:focus-within .conv-time { display:block; }
+.row-menu { opacity:0; transition:opacity var(--transition-fast); }
+.row-menu.menu-open { opacity:1; }
+.project-row:hover .row-menu, .project-row:focus-within .row-menu, .project-session-row:hover .row-menu, .project-session-row:focus-within .row-menu, .conversation-item:hover .row-menu, .conversation-item:focus-within .row-menu { opacity:1; }
+.project-row:hover, .project-session-row:hover, .learning-project-item .project-new-chat:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
+.project-row.active, .ordinary-history .conversation-item.active, .learning-project-item .project-conversation.active { background:var(--color-bg-secondary); color:var(--color-text-primary); }
+.project-session-row { border-radius:var(--radius-sm); }
+.project-title:focus-visible, .project-expand:focus-visible, .project-conversation:focus-visible, .project-list-heading > button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
+.project-row button:disabled, .project-conversation:disabled { opacity:.5; cursor:default; }
+.conversation-sidebar { background:#fafbf8; }
+.conversation-sidebar .sidebar-header { border:0; padding:12px 12px 8px; }
+.conversation-sidebar .new-chat-btn { text-align:left; padding:10px 12px; border:0; border-radius:8px; background:#e8efdf; font-size:14px; font-weight:500; }
+.project-list-heading > button { display:grid; place-items:center; width:32px; height:32px; padding:var(--space-sm); border-radius:var(--radius-sm); }
+.project-list-heading > button svg { width:16px; height:16px; }
+.project-list-heading > button:hover, .learning-project-item .project-row .project-expand:hover { background:var(--color-bg-secondary); }
+.ordinary-history .conv-icon { display:none; }
+.input-area { border-top:0; background:transparent; box-shadow:none; }
+.composer-shell { border:1px solid var(--color-border); box-shadow:none; border-radius:16px; }
+.composer-shell:focus-within { border-color:var(--color-control-border); box-shadow:none; }
+.input-area > :deep(.conversation-help) { width:min(920px, calc(100% - 48px)); margin:0 auto 6px; }
+.input-area > :deep(.conversation-help .prompts) { padding:0 4px; gap:4px; }
+.input-area > :deep(.conversation-help .prompt-label), .input-area > :deep(.conversation-help .draft-hint) { display:none; }
+.input-area > :deep(.conversation-help .prompts button) { min-height:32px; padding:4px 10px; border:0; border-radius:var(--radius-sm); background:transparent; font-size:13px; font-weight:400; color:var(--color-text-secondary); }
+.input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { background:var(--color-bg-secondary); }
+.composer-shell .composer-toolbar { display:flex; align-items:center; flex-wrap:nowrap; gap:4px; padding:0 10px 8px; background:transparent; border:0; }
+.composer-toolbar .upload-btn, .material-tool, .composer-toolbar .model-selector { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; height:36px; min-width:0; padding:0 8px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--color-text-secondary); font-size:13px; font-weight:400; }
+.composer-toolbar .upload-btn { width:36px; flex:none; }
+.composer-toolbar .upload-btn svg { width:20px; height:20px; }
+.material-tool svg { width:16px; height:16px; }
+.material-tool { flex:none; white-space:nowrap; }
+.composer-toolbar .upload-btn:hover, .material-tool:hover, .composer-toolbar .model-selector:hover { background:var(--color-secondary-bg); }
+.composer-toolbar .send-btn { margin-left:auto; width:32px; height:32px; border-radius:50%; background:var(--color-text-primary); color:var(--color-text-inverse); }
+.composer-toolbar .send-btn:disabled { background:var(--color-secondary-bg); color:var(--color-text-secondary); }
+.composer-toolbar .send-btn svg { width:18px; height:18px; }
+.composer-toolbar .model-selector-row { margin:0; padding:0; min-width:0; }
+.composer-toolbar .model-label { display:none; }
+.composer-toolbar .model-name { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.composer-shell .input-row { padding:8px 6px 0; align-items:flex-end; gap:8px; }
+.composer-shell .chat-input-field, .composer-shell .chat-input-field:focus-within { border:0; background:transparent; box-shadow:none; }
+.composer-shell .chat-input { min-height:48px; padding:8px 10px; font-size:15px; background:transparent; }
+.welcome-message { max-width:480px; padding:24px; }
+.welcome-icon { font-size:36px; }
 .conversation-list.is-empty .no-conv { display:block; }
 @media(max-width:768px) {
+  .learning-project-item .project-row .project-expand, .project-list-heading > button { width:44px; height:44px; }
+  .project-list-heading { height:44px; font-size:var(--font-size-md); }
+  .learning-project-item .project-conversation, .learning-project-item .project-new-chat { font-size:var(--font-size-md); }
+  .row-menu { opacity:1; }
+  .ordinary-history .conversation-item, .ordinary-history .conv-select { height:44px; min-height:44px; }
+  .project-row, .learning-project-item .project-conversation { min-height:44px; }
   .sidebar-header { grid-template-columns:1fr auto; }
   .sidebar-header .new-chat-btn { grid-column:1 / -1; }
   .conversation-sidebar:not(.mobile-open) .conversation-list { display:none; }
-  .conversation-sidebar.mobile-open .conversation-list { display:block; overflow-y:auto; }
+  .conversation-sidebar.mobile-open .conversation-list { display:flex; overflow:hidden; }
+  .conversation-sidebar:not(.mobile-open) .conversation-list.is-empty { display:none !important; }
+  .input-area > :deep(.conversation-help) { width:calc(100% - 28px); }
+  .input-area > :deep(.conversation-help .prompts button) { min-height:44px; }
+  .composer-shell .composer-toolbar { gap:2px; padding:0 6px 6px; }
+  .composer-toolbar .upload-btn, .material-tool, .composer-toolbar .model-selector { padding:0 6px; font-size:13px; min-height:44px; height:44px; }
+  .composer-toolbar .upload-btn { width:44px; }
+  .composer-toolbar .send-btn { width:44px; height:44px; }
+  .composer-toolbar .model-name { max-width:90px; }
+  .composer-shell .input-row { padding:6px 4px 0; }
   .project-overview h1 { font-size:24px; }
   .project-actions { flex-wrap:wrap; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .project-expand svg, .row-menu { transition:none; }
 }
 </style>
