@@ -19,7 +19,7 @@
               <span class="ls-title">{{ sec.title }}</span>
             </div>
             <ol v-if="sec.kind === 'goals'" class="lesson-point-list lesson-goal-list"><li v-for="point in sectionPoints(sec.body)" :key="point">{{ point }}</li></ol>
-            <ol v-else-if="sec.kind === 'summary'" class="lesson-point-list lesson-summary-list"><li v-for="point in sectionPoints(sec.body, 3)" :key="point">{{ point }}</li></ol>
+            <ol v-else-if="sec.kind === 'summary'" class="lesson-point-list lesson-summary-list"><li v-for="point in sectionPoints(sec.body)" :key="point">{{ point }}</li></ol>
             <div v-else class="lesson-content-text" v-html="renderMarkdown(sec.body)"></div>
           </div>
         </div>
@@ -178,7 +178,7 @@ function displaySectionTitle(kind: LessonSectionKind, title: string): string {
   return labels[kind] || title || '学习内容'
 }
 
-function sectionPoints(body: string, limit?: number): string[] {
+function sectionPoints(body: string): string[] {
   const plain = body
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/[`*_#]/g, '')
@@ -186,7 +186,7 @@ function sectionPoints(body: string, limit?: number): string[] {
     .trim()
   const points = plain.split(/(?<=[。；！？])\s*/).map(item => item.trim()).filter(Boolean)
   const result = points.length ? points : [plain]
-  return limit ? result.slice(0, limit) : result
+  return result
 }
 
 function compactLegacyIntroduction(value: string): string {
