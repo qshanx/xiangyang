@@ -1,5 +1,16 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 学生私人学习项目（2026-09-10，发布候选）
+
+- `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`，private/no-store。
+- `POST /student/learning-projects`：`{name}` 与 `idempotency-key`，按学生隔离重放。
+- `PATCH /student/learning-projects/:id`：`{name,kbIds,requirements,version}`，所有权、教材授权与乐观锁复核；名称最多 80 字、教材 20 项、要求 2000 字。
+- V1 创建对话增加可选 `learningProjectId`、`learningProjectVersion`；显式 `kbIds:[]` 不引用教材，同键重放返回原快照，内容变化需新键。
+- V1 会话投影追加 `learningProjectId`、`learningRequirements`；教师 `projectId` 不变。省略 subject 读取全部学科；旧会话不自动归项目。
+- 新页面使用 `?project=`、`?session=`，仍支持旧 `?chatSession=` 链接恢复；URL 不是授权依据。
+
+上线先备份、追加迁移，再发布应用；应用回滚保留新增表列及数据。未部署。
+
 2026-09-09 本地实现（未部署）：`POST /student/wrong-question-uploads/stream` 在 `first_content` 与 `done` 之间可重复发送 `preview`，payload 为 `{title?, userAnswer?, subject?, diagramDescription?}`，值仅为目前已识别的字符串快照。客户端不得以它确认入库；只接收合法完整卡片及 `draftId` 的 `done` 才能进入核对确认。现有非流式接口不变，旧客户端忽略新增事件；新客户端也兼容只发送 first_content/done 的旧后端。无 Schema 迁移，回滚前后端不影响已确认记录。
 
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。

@@ -86,6 +86,7 @@ model User {
 
   // AI 会话（旧版）
   chatSessions ChatSession[]
+  learningProjects StudentLearningProject[]
 
   // AI 会话 V2（新版，完全独立）
   chatSessionsV2        ChatSessionV2[]
@@ -1653,10 +1654,34 @@ model ProjectTeacher {
 // 第八部分：AI 会话体系（2 模型）
 // ═════════════════════════════════════════════════════════════════════
 
+model StudentLearningProject {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  name         String   @db.VarChar(80)
+  kbIds        Int[]    @default([]) @map("kb_ids")
+  requirements String   @default("") @db.VarChar(2000)
+  version      Int      @default(1)
+  requestKey   String   @map("request_key") @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  sessions     ChatSession[]
+  user         User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([id, userId])
+  @@unique([userId, requestKey])
+  @@map("student_learning_projects")
+}
+
 model ChatSession {
   id              Int       @id @default(autoincrement())
   userId          Int       @map("user_id")
   projectId       Int?      @map("project_id")
+  learningProjectId Int?    @map("learning_project_id")
+  learningRequirements String? @map("learning_requirements") @db.VarChar(2000)
+  createRequestKey String? @map("create_request_key") @db.VarChar(120)
+  createFingerprint String? @map("create_fingerprint") @db.Char(64)
+  learningProject StudentLearningProject? @relation(fields: [learningProjectId, userId], references: [id, userId], onDelete: Restrict)
+  @@unique([userId, createRequestKey])
   title           String?   @db.VarChar(200)
   subjectId       Int?      @map("subject_id")
   subject         String?   @db.VarChar(50)

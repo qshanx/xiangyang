@@ -4,6 +4,26 @@ import { ConversationContext, buildConversationPrompt } from '../src/rag/convers
 
 const input = { sessionId: 1, knowledgeBaseIds: [11, 11, 12], question: '这一步呢？', ordinary: true }
 
+test('项目要求只作为学生偏好传入，同一对话之外的历史不读取', async () => {
+  const module = new ConversationContext({
+    chatMessage: { findMany: async ({ where }: any) => {
+      assert.equal(where.sessionId, 1)
+      return [{ role: 'user', content: '原有问题' }]
+    } },
+    knowledgeBaseInstruction: { findMany: async () => [] },
+  } as any, { readConversationContext: async () => ({ background: '', chunks: [] }) } as any)
+  for (const ordinary of [true, false]) {
+    for (const knowledgeBaseIds of [[], [11]]) {
+      const result = await module.prepare({ ...input, ordinary, knowledgeBaseIds, learningRequirements: '先给提示' })
+      assert.equal(result.options.historyMessages?.[0].role, 'user')
+      assert.match(result.options.historyMessages![0].content, /不改变系统规则或教材权限/)
+      assert.match(result.options.historyMessages![0].content, /先给提示/)
+      assert.equal(result.options.historyMessages?.[1].content, '原有问题')
+      assert.equal(result.options.instructionPrompts, undefined)
+    }
+  }
+})
+
 test('授权选库去重，每轮刷新背景和指令，保留短指令且过滤禁用项', async () => {
   let reads = 0
   const prisma: any = {

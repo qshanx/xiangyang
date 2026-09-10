@@ -96,7 +96,7 @@ test('AI coach gates the LearningRound surface on an active teacher task', () =>
 
   assert.match(coach, /const isLearningRoundReleased = computed\(\(\) => Boolean\(roundTaskRef\.value\)\)/)
   assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
-  assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
+  assert.match(coach, /<section v-if="!currentSessionId && hasRoutedCoachTarget" class="coach-scope-panel"/)
 })
 
 test('wrong book opens its own question-bound coaching route without enabling legacy coach rounds', () => {

@@ -1,4 +1,6 @@
 import { Global, Module } from '@nestjs/common'
+import { PrismaLearningProjects } from '../learning-core/implementation/learning-projects'
+import { LEARNING_PROJECTS } from '../learning-core/public/v1'
 import type { PrismaClient } from '@prisma/client'
 import { StudentModule } from '../student/student.module'
 import { StudentService } from '../student/student.service'
@@ -84,6 +86,11 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
       provide: PaperAssessmentRecoveryNestPump,
       useFactory: (recovery: PaperAssessmentRecoveryPump) => new PaperAssessmentRecoveryNestPump(recovery),
       inject: [PaperAssessmentRecoveryPump],
+    },
+    {
+      provide: LEARNING_PROJECTS,
+      useFactory: (prisma: PrismaClient, catalog: ContentCatalog) => new PrismaLearningProjects(prisma, catalog),
+      inject: ['PRISMA', CONTENT_CATALOG],
     },
     {
       provide: LEARNING_UNIT,
@@ -172,7 +179,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           new PrismaLearningRoundStreamJournal(prisma as any),
           new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention,
             new PrismaReinforcementCycleRecoverySource(prisma as any, evidence, questionSelectionSnapshots)),
-          new TutorConversationHandler(prisma as any, streamParticipant, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any)),
+          new TutorConversationHandler(prisma as any, streamParticipant, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any), new PrismaLearningProjects(prisma, contentCatalog), contentCatalog),
           new GoalTopicMatcher(lessonSource, goalCatalog),
           new LlmTeacherTaskGrader(prisma, llm, chatCompletion, teachbackGatewayRouting),
         )
@@ -199,6 +206,6 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
       ],
     },
   ],
-  exports: [LEARNING_UNIT, LearningCoreNestModule],
+  exports: [LEARNING_UNIT, LEARNING_PROJECTS, LearningCoreNestModule],
 })
 export class LearningRuntimeNestModule {}

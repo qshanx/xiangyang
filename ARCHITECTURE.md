@@ -1,5 +1,13 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## 私人学习项目（2026-09-10，发布候选）
+
+`LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 只调用根 public/v1；不复用教师 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
+
+V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材，将项目 ID、教材 ID、学习要求快照写入 `ChatSession`。同学生创建请求键唯一，指纹冲突拒绝；项目更新不改写历史。`StudentService` 将会话快照交给既有 `ConversationContext`，以 user-role 偏好加入普通及流式模型历史，不提升为系统指令、不混入其他对话。AI Gateway 仍无状态。
+
+候选基于最新主分支隔离整理，尚未发布。迁移、回滚与验证见 `docs/specs/ai-coach-learning-projects-verification.md`。
+
 2026-09-09 本地实现（未部署）：错题图片识别服务从上游正文流提取未完成 JSON 中的题干、原作答、学科和图形说明，通过 `preview` SSE 投影逐步展示。预览不是学习事实；完整 JSON 经既有卡片解析后，上传服务才创建私有草稿及原图。页面只显示预览文字，最终 `done` 替换成可编辑核对卡，中断不产生可确认的半成品。模型、识别提示词和确认入库流程不变。
 
 > 本文只写当前可由代码、配置或已接受 ADR 验证的事实。未来目标与迁移阶段见 `docs/可复用学习核心模块改造方案.md`；当前 API 与 V1/V2 兼容边界见 `CONTRACT.md`。

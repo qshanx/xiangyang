@@ -87,6 +87,8 @@ export type UpdateTutorConversationContextCommand = {
 /** Safe V1 compatibility projection; it is not a Prisma ChatSession row. */
 export type TutorConversationRenameOutcome = {
   conversationRef: string
+  learningProjectId?: number | null
+  learningRequirements?: string | null
   projectId: number | null
   title: string | null
   subjectId: number | null
@@ -113,6 +115,8 @@ export type CreateTutorConversationCommand = {
   grade: string
   knowledgeBaseRefs?: string[]
   modelRef?: string
+  learningProjectId?: number
+  learningProjectVersion?: number
 }
 
 /** Safe V1 compatibility projection; numeric identity is restored by the HTTP adapter only. */

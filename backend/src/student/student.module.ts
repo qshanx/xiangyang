@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -44,6 +45,7 @@ import {
 
 @Module({
   controllers: [
+    StudentLearningProjectsController,
     StudentController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,

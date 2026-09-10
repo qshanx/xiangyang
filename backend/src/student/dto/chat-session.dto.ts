@@ -2,6 +2,12 @@ import { IsString, IsOptional, IsInt, Min, MinLength, MaxLength, IsArray, Valida
 import { Type } from 'class-transformer'
 
 export class CreateChatSessionDto {
+  @IsOptional() @IsInt() @Min(1)
+  learningProjectId?: number
+
+  @IsOptional() @IsInt() @Min(1)
+  learningProjectVersion?: number
+
   @IsOptional() @IsString() @MaxLength(200)
   title?: string
 

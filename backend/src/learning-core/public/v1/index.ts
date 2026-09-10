@@ -36,3 +36,5 @@ export type { ClassTeachingReviewReader, ClassTeachingReview, ClassTeachingRevie
 export type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewJobReceipt, ClassTeachingReviewPeriodReadQuery, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 export type { PeriodicSummaryStudentNotifications, StudentPeriodicSummaryNotification } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
 export type { ClassTeachingReviewTeacherNotifications, TeacherClassTeachingReviewNotification } from '../../periodic-summary/public/v1/class-teaching-review-teacher-notification.interface'
+export { LEARNING_PROJECTS } from './learning-projects'
+export type { LearningProjects, LearningProject } from './learning-projects'

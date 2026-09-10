@@ -419,6 +419,7 @@ test('TutorConversation reads only the owner\'s V1 messages with stable keyset p
   const first = await handler.listMessages(query)
   assert.deepEqual(messageQueries[0], {
     where: { sessionId: 41 },
+    include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } },
     orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
     take: 3,
   })
@@ -496,15 +497,15 @@ test('the V1 message GET adapter aggregates the legacy array and exposes explici
 
   const legacy = await controller.getMessages(41, request, {})
   assert.deepEqual(legacy, [
-    { id: 11, sessionId: 41, role: 'user', content: '请解释这道题', attachments: firstMessage.attachments, sources: null, contentType: null, inputTokens: null, outputTokens: null, latencyMs: null, sequence: 1, createdAt: '2026-08-30T00:01:00.000Z' },
-    { id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z' },
+    { id: 11, sessionId: 41, role: 'user', content: '请解释这道题', attachments: firstMessage.attachments, sources: null, contentType: null, inputTokens: null, outputTokens: null, latencyMs: null, sequence: 1, createdAt: '2026-08-30T00:01:00.000Z', feedback: null },
+    { id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z', feedback: null, feedbackUnavailable: true },
   ])
   assert.equal(reads[0].limit, 100)
   assert.equal(reads[1].cursor, 'next-page')
 
   const page = await controller.getMessages(41, request, { limit: '2', cursor: 'next-page' })
   assert.deepEqual(page, {
-    items: [{ id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z' }],
+    items: [{ id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z', feedback: null, feedbackUnavailable: true }],
     nextCursor: null,
   })
   assert.equal(reads[2].limit, 2)
@@ -650,14 +651,14 @@ test('TutorConversation blocks an in-place KB change whenever the conversation h
       updateMany: async () => assert.fail('a message-bearing context must not compare-and-set'),
     },
   }, undefined, undefined, {
-    filterActiveAccessible: async () => ['knowledge-base:73'],
+    filterActiveAccessible: async () => ['knowledge-base:62'],
   })
 
   await assert.rejects(
     () => handler.updateContext({
       type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
       context: { requestId: 'scope-2', idempotencyKey: 'scope-2', correlationId: 'scope-2', occurredAt: '2026-08-30T00:00:00.000Z' },
-      conversationRef: 'student-v1:41', knowledgeBaseRefs: ['knowledge-base:73'],
+      conversationRef: 'student-v1:41', knowledgeBaseRefs: ['knowledge-base:62'],
     }),
     (error: unknown) => error instanceof LearningCoreError
       && error.code === 'invalid_state'

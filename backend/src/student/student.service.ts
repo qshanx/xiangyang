@@ -419,6 +419,7 @@ export class StudentService {
     selectedKbIds = kbList.map(kb => kb.id)
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
+      learningRequirements: session.learningRequirements,
       ordinary: !dto.contentScope && !dto.learningMode,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
@@ -2024,6 +2025,7 @@ export class StudentService {
     const ordinaryConversation = !dto.contentScope && !dto.learningMode
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      learningRequirements: session.learningRequirements,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
     let chunks: ChunkResult[] = conversationTurn.chunks

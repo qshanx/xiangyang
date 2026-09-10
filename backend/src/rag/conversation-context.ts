@@ -10,6 +10,7 @@ type TurnInput = {
   knowledgeBaseIds: number[]
   question: string
   ordinary: boolean
+  learningRequirements?: string | null
   studentName?: string
   subject?: string
   grade?: string
@@ -56,6 +57,7 @@ export class ConversationContext {
       remaining -= clipped.length
       if (remaining < 100) break
     }
+    if (input.learningRequirements) history.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${input.learningRequirements}` })
     if (!ids.length) return {
       options: { ...observation, rawConversation: true, historyMessages: history.length ? history : undefined },
       chunks: [], instructionSource: 'none',

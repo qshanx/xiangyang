@@ -134,6 +134,7 @@ export class StudentController {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
+        ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
         ...(dto.modelId && dto.modelId > 0 ? { modelRef: `model:${dto.modelId}` } : {}),
       })
@@ -187,6 +188,7 @@ export class StudentController {
 
   private toLegacyRenamedSession(id: number, userId: number, outcome: TutorConversationRenameOutcome) {
     return {
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
       id,
       userId,
       projectId: outcome.projectId,
@@ -208,6 +210,7 @@ export class StudentController {
 
   private toLegacyListedSession(userId: number, outcome: TutorConversationsProjection['conversations'][number]) {
     return {
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
       id: Number(outcome.conversationRef.slice('student-v1:'.length)),
       userId,
       projectId: outcome.projectId,
