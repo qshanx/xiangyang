@@ -135,7 +135,7 @@ test('学习地图流在展示片段后才发送已保存的最终快照', async
   assert.match(wire, /"wrongQuestionId":7/)
 })
 
-test('已确认的上传错题直接复用识别卡生成学习地图，不再调用 AI 教练', async () => {
+test('精简识别卡必须由教练生成完整讲解，不能把短提示当解析', async () => {
   let aiCalls = 0
   const row: any = {
     id: 7, userId: 8, correctAnswer: card.correctAnswer, userAnswer: card.userAnswer, errorReason: card.errorReason, difficulty: 2, uploadCoachCard: { ...card, analysis: '' },
@@ -151,14 +151,15 @@ test('已确认的上传错题直接复用识别卡生成学习地图，不再�
     studentWrongQuestionSourceImage: { findFirst: async () => null },
     studentUploadedWrongQuestionTrainingSet: { findFirst: async () => null },
   }
-  const service = new StudentUploadedWrongQuestionService(prisma, { learningMapStream: async function* () { aiCalls += 1 } } as any)
+  const service = new StudentUploadedWrongQuestionService(prisma, { learningMapStream: async function* () { aiCalls += 1; yield { type: 'first_content' }; yield { type: 'delta', content: '## 关键知识\n\n完整公式与定义' }; yield { type: 'completed', content: '## 关键知识\n\n完整公式与定义\n\n### 解题思路\n\n代入并验证中间项' } } } as any)
   const events: any[] = []
   for await (const event of service.prepareLearningMapStream(8, 7)) events.push(event)
-  assert.equal(aiCalls, 0)
+  assert.equal(aiCalls, 1)
   assert.deepEqual(events.map(event => event.type), ['answer_preview', 'first_content', 'delta', 'completed'])
-  assert.match(events[2].content, /## 最终答案/)
-  assert.match(events[2].content, /### 解题思路/)
-  assert.match(events[2].content, /观察二次项/)
+  assert.match(row.coachingState.learningMap.content, /代入并验证中间项/)
+  assert.doesNotMatch(row.coachingState.learningMap.content, /观察二次项/)
+  for await (const _event of service.prepareLearningMapStream(8, 7)) {}
+  assert.equal(aiCalls, 1, '完整讲解保存后应复用，不重复生成')
   assert.equal(row.coachingState.modelMessages.at(-1).role, 'assistant')
 })
 
@@ -287,4 +288,49 @@ test('多选原作答和正确选项标记不会按单选处理', async () => {
   await service.confirm(8, { draftId: 101, userAnswer: 'A,B' })
   assert.deepEqual(writes.questions[0].options.create.map((o: any) => o.isCorrect), [1, 1])
   assert.equal(writes.wrong.userAnswer, 'A,B')
+})
+
+for (const streamed of [false, true]) test(`旧短提示地图重新生成且保留对话与阶段（stream=${streamed}）`, async () => {
+  const oldMap = ['## 最终答案', 'A', '## 关键知识', '因式分解、完全平方公式', '## 完整解题', '### 解题思路', '1. 观察二次项', '## 易错点', '- 中间项符号', '## 怎样检查', '- 观察二次项'].join('\n\n')
+  const messages = [{ role: 'user', content: '常数项是什么意思？' }]
+  const row: any = {
+    id: 7, userId: 8, correctAnswer: 'A', userAnswer: 'B', uploadCoachCard: { ...card, analysis: '' },
+    coachingState: { version: 4, phase: 'practice', messages, learningMap: { content: oldMap, recordedAt: '2026-09-08' } },
+    question: { title: card.title, type: card.type, analysis: null, options: card.options, subject: { name: '数学' }, knowledgePoints: [] },
+  }
+  const prisma: any = {
+    wrongQuestion: { findFirst: async () => row, updateMany: async ({ data }: any) => { row.coachingState = data.coachingState; return { count: 1 } } },
+    studentWrongQuestionSourceImage: { findFirst: async () => null },
+    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => null },
+  }
+  const fullMap = '## 关键知识\n\n常数项是不含字母的项。\n\n## 完整解题\n\n代入并核对公式。'
+  let calls = 0
+  const service = new StudentUploadedWrongQuestionService(prisma, {
+    learningMap: async () => { calls++; return fullMap },
+    learningMapStream: async function* () { calls++; yield { type: 'completed', content: fullMap } },
+  } as any)
+  assert.equal((await service.coaching(8, 7)).learningMap, undefined)
+  assert.equal(row.coachingState.learningMap.content, oldMap, '读取不能改写持久化记录')
+  if (streamed) { for await (const _event of service.prepareLearningMapStream(8, 7)) {} }
+  else await service.prepareLearningMap(8, 7)
+  assert.equal(calls, 1)
+  assert.equal(row.coachingState.learningMap.content, fullMap)
+  assert.equal(row.coachingState.phase, 'practice')
+  assert.deepEqual(row.coachingState.messages, messages)
+  assert.equal(row.coachingState.version, 5)
+})
+
+for (const failure of [false, true]) test(`追问流先展示后保存，断流不改变对话（failure=${failure}）`, async () => {
+  const initial = { version: 2, phase: 'guide', messages: [], learningMap: { content: '完整讲解', recordedAt: '2026-09-09' } }
+  const row:any = { id: 7, userId: 8, userAnswer: 'B', correctAnswer: 'A', coachingState: structuredClone(initial), question: { title: card.title, options: card.options, knowledgePoints: [] } }
+  let calls = 0, writes = 0
+  const service = new StudentUploadedWrongQuestionService({
+    wrongQuestion: { findFirst: async () => row, updateMany: async ({data}:any) => { writes++; row.coachingState=data.coachingState;return {count:1} } },
+    studentWrongQuestionSourceImage: { findFirst: async () => null },
+  } as any, { async *discussLearningStream() { calls++; yield '常数项是'; if (failure) throw new Error('断流'); yield '不含字母的项。' } } as any)
+  const chunks:string[]=[]
+  const body={action:'chat',message:'常数项是什么？',version:2,requestId:'stream-test-001'}
+  const work=service.learningAction(8,7,body,{signal:new AbortController().signal,onDelta:chunk=>{assert.equal(writes,0);chunks.push(chunk)}})
+  if(failure){ await assert.rejects(work,/断流/);assert.deepEqual(row.coachingState,initial) }
+  else { await work;assert.equal(writes,1);assert.equal(row.coachingState.messages.at(-1).content,chunks.join(''));await service.learningAction(8,7,body);assert.equal(calls,1) }
 })

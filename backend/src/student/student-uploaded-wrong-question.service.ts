@@ -149,6 +149,7 @@ export class StudentUploadedWrongQuestionService {
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
     const { evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, ...publicState } = state
     const last = state.evaluations?.at(-1)
+    if (isLegacyHintMap(row, state)) delete publicState.learningMap
     return { wrongQuestionId: id, ...publicState, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' || lastSet?.status === 'retry_required' ? (Array.isArray(lastSet?.submittedAnswers) ? (lastSet!.submittedAnswers as any[]).map(({ requestId: _requestId, version: _version, ...result }) => result) : null) : null }
@@ -160,8 +161,8 @@ export class StudentUploadedWrongQuestionService {
 
   async prepareLearningMap(userId: number, id: number) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
-    if (state.learningMap) return this.coaching(userId, id)
-    const content = savedUploadedLearningMap(row) || await this.coach.learningMap(this.learningReference(row))
+    if (state.learningMap && !isLegacyHintMap(row, state)) return this.coaching(userId, id)
+    const content = await this.coach.learningMap(this.learningReference(row))
     await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString() } })
     return this.coaching(userId, id)
   }
@@ -169,20 +170,12 @@ export class StudentUploadedWrongQuestionService {
   /** Streams uncommitted display text, then saves and publishes the verified map once. */
   async *prepareLearningMapStream(userId: number, id: number): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
-    if (state.learningMap) {
+    if (state.learningMap && !isLegacyHintMap(row, state)) {
       yield { type: 'completed', result: await this.coaching(userId, id) }
       return
     }
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
-    const savedMap = savedUploadedLearningMap(row)
-    if (savedMap) {
-      yield { type: 'first_content' }
-      yield { type: 'delta', content: savedMap }
-      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, savedMap), learningMap: { content: savedMap, recordedAt: new Date().toISOString() } })
-      yield { type: 'completed', result: await this.coaching(userId, id) }
-      return
-    }
     for await (const event of this.coach.learningMapStream(this.learningReference(row))) {
       if (event.type === 'first_content') {
         yield event
@@ -204,7 +197,7 @@ export class StudentUploadedWrongQuestionService {
       practices: sets.filter(set => Array.isArray(set.submittedAnswers)).map(set => ({ attempt: set.attempt, results: (set.submittedAnswers as any[]).map(({ title, answer, correct, correctAnswer, analysis, diagram }) => ({ title, answer, correct, correctAnswer, analysis, diagram })) })) }
   }
 
-  async learningAction(userId: number, id: number, body: any) {
+  async learningAction(userId: number, id: number, body: any, stream?: { onDelta: (content: string) => void; signal: AbortSignal }) {
     learningCommand(body)
     if (!['chat', 'guide', 'explain', 'practice'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
@@ -220,10 +213,19 @@ export class StudentUploadedWrongQuestionService {
     let modelMessages = readModelMessages(state, row)
     if (body.message.trim()) modelMessages.push({ role: 'user', content: body.message.trim() })
     if (body.action === 'chat') {
-      reply = (await this.coach.discussLearning({ mode: next, messages: modelMessages })).reply
+      if (stream) {
+        for await (const chunk of this.coach.discussLearningStream({ mode: next, messages: modelMessages }, stream.signal)) {
+          stream.signal.throwIfAborted()
+          reply += chunk
+          stream.onDelta(chunk)
+        }
+        reply = learningDisplayText(reply.trim())
+        if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
+      } else reply = (await this.coach.discussLearning({ mode: next, messages: modelMessages })).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
+    stream?.signal.throwIfAborted()
     messages.push({ role: 'assistant', content: reply })
     await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages, modelMessages: compactModelMessages(modelMessages), learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
     return this.coaching(userId, id)
@@ -537,6 +539,10 @@ function questionHash(item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | '
 function uploadedQuestionContext(card: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'options' | 'userAnswer' | 'correctAnswer' | 'analysis' | 'knowledgePoints' | 'stepHints' | 'pitfalls' | 'remediation'>): CoachingModelMessage {
   return { role: 'user', content: JSON.stringify({ title: card.title, type: card.type, options: card.options, originalAnswer: card.userAnswer, correctAnswer: card.correctAnswer, analysis: card.analysis, knowledgePoints: card.knowledgePoints, stepHints: card.stepHints, pitfalls: card.pitfalls, remediation: card.remediation }) }
 }
+// Match only the exact old generated template; keep genuine saved AI explanations.
+function isLegacyHintMap(row: any, state: CoachingState): boolean {
+  return !!state.learningMap && state.learningMap.content === savedUploadedLearningMap(row)
+}
 function savedUploadedLearningMap(row: any): string | null {
   const card = row.uploadCoachCard as Partial<UploadedWrongQuestionCard> | null
   const answer = learningDisplayText(String(row.correctAnswer || card?.correctAnswer || '').trim())
@@ -557,7 +563,10 @@ function readModelMessages(state: CoachingState, row: any): CoachingModelMessage
   const source = card ? uploadedQuestionContext({ title: row.question.title, type: row.question.type, options: row.question.options, userAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis || '', knowledgePoints: card.knowledgePoints || [], stepHints: card.stepHints || [], pitfalls: card.pitfalls || [], remediation: card.remediation || '' }) : { role: 'user' as const, content: JSON.stringify({ title: row.question.title, options: row.question.options, correctAnswer: row.correctAnswer }) }
   return state.learningMap?.content ? [source, { role: 'assistant', content: state.learningMap.content }] : [source]
 }
-function appendModelMessages(state: CoachingState, row: any, map: string) { return compactModelMessages([...readModelMessages(state, row), { role: 'assistant', content: map }]) }
+function appendModelMessages(state: CoachingState, row: any, map: string) {
+  const messages = readModelMessages(state, row).filter(message => !isLegacyHintMap(row, state) || message.role !== 'assistant' || message.content !== state.learningMap?.content)
+  return compactModelMessages([...messages, { role: 'assistant', content: map }])
+}
 function compactModelMessages(messages: CoachingModelMessage[]) { return messages.length <= 32 ? messages : [...messages.slice(0, 2), ...messages.slice(-30)] }
 
 function learningCommand(body: any) { if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId)) throw new BadRequestException('学习请求格式不正确') }

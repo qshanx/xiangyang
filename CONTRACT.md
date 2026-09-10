@@ -927,3 +927,14 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 - 标签为唯一 A–H，保留原标签；最多8项，每项非空且内容最多20000字符。选择题需至少2项，单选原作答需一个有效标签，多选以逗号分隔；未作答使用既有 `未填写`。空题干、空原作答、无效标签/重复标签/缺项返回400，不写题库。
 - 识别可返回需用户补齐的选项，不在识别阶段丢弃整张可编辑草稿；确认前必须补齐。旧客户端省略 options 时使用草稿原选项，仍进行确认校验。
 - 修改题面后服务器独立核验标准答案；失败返回503并保留未确认草稿。客户端保留编辑并重试；不接收客户端标准答案或解析。确认成功响应保持 wrongQuestionId/trainingAttempt，导航失败不能再次确认。
+
+## 2026-09-09 错题追问流式增量接口（本地实现，未发布）
+
+- `POST /student/wrong-questions/:id/coaching/action/stream`：沿用学生身份权限，body 为 `{action:"chat", message, version, requestId}`，与 action 的字段限制、CAS 和幂等一致；其他 action 拒绝。
+- `text/event-stream`：`delta` 携带 `{content}`；`done` 携带已持久化的 coaching 快照；`error` 携带安全 message 与 status（冲突为409）。前端只把 done 当成完整成功。断流/取消/校验失败不写对话；保存成功但 done 未被浏览器接收时，相同 requestId 重试返回原快照。
+- 旧 action 和 map 接口兼容保留。地图与追问的兼容模型流缺少完成标记时报错；追问公式未闭合也不保存。原有模型调用统计复用，无 Schema/迁移变更；回滚应用即可退回旧接口，不删除已有记录。
+
+
+### 2026-09-09 普通对话运行时取消（本地未发布）
+
+`LearningUnit.stream(AskLearningCommand, options?: { signal?: AbortSignal })` 新增可选运行参数，既有单参数调用兼容，HTTP 请求体与 SSE 格式不变；信号不属于命令或持久化状态。V1 普通聊天断开取消生成，失败保留 error 终止语义，客户端不得把无 done 的部分文本认作完成或自动重发。正式 CoachLearningCommand 持久流续播语义保持。取消不撤销已提交/提交中的消息事务。

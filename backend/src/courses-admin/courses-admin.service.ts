@@ -397,8 +397,8 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
       '',
       '请严格按照以下JSON格式输出，不要附带其他文字：',
       '{',
-      '  "introduction": "课程导入——从生活案例、问题引导或学习情境切入，200-300字",',
-      '  "learningGoals": ["目标1", "目标2", "目标3", "目标4"],',
+      '  "introduction": "从一个与本课直接相关的具体问题切入，60-100字",',
+      '  "learningGoals": ["可观察的目标1", "可观察的目标2", "可观察的目标3"],',
       '  "knowledgePoints": [',
       '    { "title": "知识点1标题", "content": "详细讲解内容，markdown格式，支持标题/加粗/列表，每个知识点300-500字" },',
       '    { "title": "知识点2标题", "content": "详细讲解内容" }',
@@ -420,19 +420,20 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
       '      "options":[{"label":"A","content":"选项A"},{"label":"B","content":"选项B"},{"label":"C","content":"选项C"},{"label":"D","content":"选项D"}],',
       '      "answer":"A", "analysis":"详细解析", "difficulty":1 }',
       '  ],',
-      '  "summary": "本课总结，100-200字",',
-      '  "nextLessonGuide": "下一课引导或过渡语，50-100字"',
+      '  "summary": "- 关键结论1\\n- 关键结论2\\n- 关键结论3",',
+      '  "nextLessonGuide": "下一步的一个明确行动，30-50字"',
       '}',
       '',
       '约束：',
-      '1. 知识讲解(knowledgePoints)总字数800-1500字，使用markdown格式',
-      '2. 示例(example)至少1个真实案例',
-      '3. 课堂例题(classExercises) 2-3题',
-      '4. 课后练习(homeworkQuestions) 5-10题，至少包含2种题型',
-      '5. 选择题必须有options数组（4个选项）',
-      '6. 每题必须有正确答案(answer)和详细解析(analysis)',
-      '7. 学习目标3-5项',
-      '8. 只输出JSON，不要附带其他文字',
+      '1. introduction 只写一个具体问题或现象，禁止“同学们，今天让我们”“走进”“感受”等空泛开场，禁止复述课名',
+      '2. learningGoals 只保留3项，每项用“能/会 + 动作 + 对象”描述，不写态度口号',
+      '3. 知识讲解(knowledgePoints)总字数800-1500字，使用markdown小标题、短段和列表；每段不超过100字',
+      '4. 示例(example)至少1个真实案例',
+      '5. summary 必须是3条以内的Markdown短条目，每条写“结论 + 怎么判断/使用”，不得写整段复述或下一课预告',
+      '6. nextLessonGuide 只给学生一个可执行的下一步，不使用泛泛过渡语',
+      '7. 课堂例题(classExercises) 2-3题；课后练习(homeworkQuestions) 5-10题，至少包含2种题型',
+      '8. 选择题必须有options数组（4个选项），每题必须有正确答案(answer)和详细解析(analysis)',
+      '9. 只输出JSON，不要附带其他文字',
     ].join('\n')
 
     let result: any
@@ -542,11 +543,11 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
     const parts: string[] = []
 
     if (content.introduction) {
-      parts.push('📌 ' + content.introduction)
+      parts.push('📌 课前想一想\n' + content.introduction)
     }
 
     if (content.learningGoals?.length) {
-      parts.push('\n---\n🎯 学习目标')
+      parts.push('\n---\n🎯 本课目标')
       for (const g of content.learningGoals) {
         parts.push('- ' + g)
       }
@@ -575,12 +576,12 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
     }
 
     if (content.summary) {
-      parts.push('\n---\n📌 本课总结')
+      parts.push('\n---\n📌 关键结论')
       parts.push(content.summary)
     }
 
     if (content.nextLessonGuide) {
-      parts.push('\n---\n👉 下一课预告')
+      parts.push('\n---\n👉 下一步')
       parts.push(content.nextLessonGuide)
     }
 

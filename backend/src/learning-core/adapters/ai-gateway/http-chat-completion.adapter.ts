@@ -61,50 +61,55 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned no response stream')
     }
 
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let receivedContent = false
-    const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
-    while (true) {
-      let readResult: ReadableStreamReadResult<Uint8Array>
-      try {
-        const timeoutMs = receivedContent
-          ? this.streamTimeoutMs()
-          : firstContentDeadline - Date.now()
-        if (timeoutMs <= 0) {
-          void reader.cancel()
-          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
+    try {
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let receivedContent = false
+      const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
+      while (true) {
+        let readResult: ReadableStreamReadResult<Uint8Array>
+        try {
+          const timeoutMs = receivedContent
+            ? this.streamTimeoutMs()
+            : firstContentDeadline - Date.now()
+          if (timeoutMs <= 0) {
+            void reader.cancel()
+            throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
+          }
+          readResult = await this.readStreamChunk(reader, timeoutMs)
+        } catch (error: any) {
+          if (error instanceof ChatCompletionError) throw error
+          if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
+            throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
+          }
+          throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream failed')
         }
-        readResult = await this.readStreamChunk(reader, timeoutMs)
-      } catch (error: any) {
-        if (error instanceof ChatCompletionError) throw error
-        if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
-          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
+        if (readResult.done) break
+        buffer += decoder.decode(readResult.value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          const event = this.parseStreamLine(line)
+          if (event === 'done') return
+          if (event) {
+            receivedContent = true
+            yield event
+          }
         }
-        throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream failed')
       }
-      if (readResult.done) break
-      buffer += decoder.decode(readResult.value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-      for (const line of lines) {
-        const event = this.parseStreamLine(line)
+      if (buffer.trim()) {
+        const event = this.parseStreamLine(buffer)
         if (event === 'done') return
         if (event) {
           receivedContent = true
           yield event
         }
       }
+      throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
+    } finally {
+      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
     }
-    if (buffer.trim()) {
-      const event = this.parseStreamLine(buffer)
-      if (event === 'done') return
-      if (event) {
-        receivedContent = true
-        yield event
-      }
-    }
-    throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
   }
 
   private streamTimeoutMs(): number {
@@ -156,6 +161,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
         }),
         timeout: this.config.timeoutMs || 45000,
         streamResponse: stream,
+        ...(request.signal ? { signal: request.signal } : {}),
       })
     } catch (error: any) {
       if (error instanceof ChatCompletionError) throw error

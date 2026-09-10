@@ -10,16 +10,16 @@
       <section class="learning-panel" aria-label="AI 教练引导">
         <div ref="conversation" class="conversation" aria-label="学习对话">
           <div class="messages" role="log" aria-label="辅导对话">
-            <article class="message assistant learning-map" aria-label="完整解题"><span class="speaker">AI 学习教练 · 完整解题</span><template v-if="snapshot.learningMap || streamedMap || answerPreview"><div v-if="answerPreview && !snapshot.learningMap && !streamedMap" class="answer-preview rich-copy" v-html="renderRichMarkdown('## 最终答案\n\n' + answerPreview)" /><div v-if="snapshot.learningMap || streamedMap" class="rich-copy" v-html="renderRichMarkdown(snapshot.learningMap?.content || streamedMap)" /></template><template v-else><p>{{ busy ? '正在为你整理完整解题思路…' : '先一起看看这道题的完整思路。' }}</p><button v-if="!busy" class="secondary" @click="prepareMap">查看完整解题</button></template></article>
+            <article class="message assistant learning-map" aria-label="完整解题"><span class="speaker">AI 学习教练 · 完整解题</span><template v-if="snapshot.learningMap || streamedMap || answerPreview"><div v-if="answerPreview && !snapshot.learningMap && !streamedMap" class="answer-preview rich-copy" v-html="renderRichMarkdown('## 最终答案\n\n' + answerPreview)" /><div v-if="snapshot.learningMap || streamedMap" class="rich-copy" v-html="snapshot.learningMap ? renderRichMarkdown(snapshot.learningMap.content) : renderStreamingMarkdown(streamedMap)" /></template><template v-else><p>{{ busy ? '正在为你整理完整解题思路…' : '先一起看看这道题的完整思路。' }}</p><button v-if="!busy" class="secondary" @click="prepareMap">查看完整解题</button></template></article>
             <article v-for="(message, index) in snapshot.messages" :key="index" class="message" :class="message.role"><span class="speaker">{{ message.role === 'assistant' ? 'AI 学习教练' : '我' }}</span><div class="rich-copy" v-html="renderRichMarkdown(message.content)" /></article>
+            <article v-if="streamedReply" class="message assistant" aria-label="正在回复"><span class="speaker">AI 学习教练 · 正在回复</span><div class="rich-copy" v-html="renderStreamingMarkdown(streamedReply)" /></article>
           </div>
           <p v-if="historyError" class="history-error" role="alert">之前的练习暂时未能读取。<button class="quiet" @click="loadPracticeHistory">重新读取</button></p>
-          <article v-for="practice in practiceHistory" :key="practice.attempt" class="message practice-record" :aria-label="'第 ' + practice.attempt + ' 次练习记录'"><span class="speaker">AI 学习教练 · 第 {{ practice.attempt }} 次变式</span><section v-for="(result, index) in practice.results" :key="index"><div class="rich-copy" v-html="renderRichMarkdown(result.title || '')" /><WrongQuestionGeometryDiagram v-if="result.diagram" :diagram="result.diagram" /><p class="submitted-answer">我的答案：{{ result.answer }}</p><p>{{ result.correct ? '答对了' : '再检查一下' }}</p><details><summary>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown('参考答案：' + result.correctAnswer + '\n\n' + result.analysis)" /></details></section></article>
+          <article v-for="practice in practiceHistory" :key="practice.attempt" class="message practice-record" :aria-label="'第 ' + practice.attempt + ' 次练习记录'"><span class="speaker">AI 学习教练 · 第 {{ practice.attempt }} 次变式</span><section v-for="(result, index) in practice.results" :key="index"><div class="rich-copy" v-html="renderRichMarkdown(result.title || '')" /><WrongQuestionGeometryDiagram v-if="result.diagram" :diagram="result.diagram" /><div class="submitted-answer rich-copy" v-html="renderRichMarkdown('我的答案：' + result.answer)" /><p>{{ result.correct ? '答对了' : '再检查一下' }}</p><details><summary>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown('参考答案：' + result.correctAnswer + '\n\n' + result.analysis)" /></details></section></article>
           <p v-if="busy" class="thinking" role="status">{{ busyLabel }} 已等待 {{ elapsedSeconds }} 秒</p>
-          <p v-else-if="elapsedSeconds !== null" class="thinking">本次请求耗时 {{ elapsedSeconds }} 秒</p>
           <section v-if="snapshot.phase === 'practice'" class="message assistant practice-panel" aria-label="变式练习">
             <template v-if="!snapshot.training">
-              <section v-if="!practiceHistory.length && snapshot.results?.some(item => !item.correct)" aria-label="上一题反馈"><h2>先看看这次卡在哪里</h2><article v-for="result in snapshot.results" :key="result.questionId"><div class="rich-copy" v-html="renderRichMarkdown(result.title || '')" /><p>你的答案：{{ result.answer }}</p><div class="rich-copy" v-html="renderRichMarkdown('参考答案：' + result.correctAnswer)" /><div class="rich-copy" v-html="renderRichMarkdown(result.analysis)" /></article><p>看过解析后，用一道同类新题再检验一次。</p></section>
+              <section v-if="!practiceHistory.length && snapshot.results?.some(item => !item.correct)" aria-label="上一题反馈"><h2>先看看这次卡在哪里</h2><article v-for="result in snapshot.results" :key="result.questionId"><div class="rich-copy" v-html="renderRichMarkdown(result.title || '')" /><div class="rich-copy" v-html="renderRichMarkdown('你的答案：' + result.answer)" /><div class="rich-copy" v-html="renderRichMarkdown('参考答案：' + result.correctAnswer)" /><div class="rich-copy" v-html="renderRichMarkdown(result.analysis)" /></article><p>看过解析后，用一道同类新题再检验一次。</p></section>
               <template v-else><h2>独立做一道，检验关键方法</h2><p>答对就结束本轮；答错先看解析，再做一道同类新题。</p></template>
               <button class="primary" :disabled="busy" @click="preparePractice">{{ snapshot.results?.length ? '再做一道同类新题' : '开始一道变式' }}</button>
             </template>
@@ -44,7 +44,7 @@ import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiag
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 import { formatWrongQuestionAnswer, wrongQuestionTypeLabel } from '@/modules/wrong-question-correction'
-import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
 type PracticeQuestion = { id: number; title: string; type: string; diagram?: GeometryDiagram; options: Array<{ label: string; content: string }> }
@@ -53,6 +53,8 @@ const router = useRouter(), route = useRoute()
 const uploadConfirmed = window.history.state?.uploadConfirmed === true
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
 const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false), streamedMap = ref(''), answerPreview = ref('')
+const streamedReply = ref('')
+let activeStream: AbortController | null = null
 const loadFailure = ref<WrongQuestionLoadFailure>({ message: '', action: 'retry' })
 const { elapsedSeconds } = useRequestElapsed(busy)
 type PracticeRecord = { attempt: number; results: Array<{ title?: string; answer: string; correct: boolean; correctAnswer: string; analysis: string; diagram?: GeometryDiagram }> }
@@ -104,7 +106,7 @@ async function load() {
   try { if (!Number.isSafeInteger(id) || id < 1) throw new Error('invalid_id'); const response = await request.get(base, { timeout: 30000 }); if (!disposed && isSessionEpochCurrent(epoch)) { apply(response); void loadPracticeHistory().then(() => scrollConversation(snapshot.value?.phase !== 'guide')) } }
   catch (e) { if (!disposed) { loadFailure.value = wrongQuestionLoadFailure(e); error.value = loadFailure.value.message } }
   finally { loadInFlight = false; if (!disposed) loading.value = false }
-  if (!disposed && snapshot.value?.phase === 'guide' && !snapshot.value.learningMap) await prepareMap()
+  if (!disposed && snapshot.value && !snapshot.value.learningMap) await prepareMap()
 }
 async function post(path: string, body: any, label: string) {
   if (busy.value) return false
@@ -117,7 +119,31 @@ async function post(path: string, body: any, label: string) {
 async function send() {
   if (!snapshot.value || !input.value.trim() || busy.value) return
   if (requestText !== input.value.trim() || !requestId) { requestText = input.value.trim(); requestId = crypto.randomUUID() }
-  if (await post('/action', { action: 'chat', message: requestText, requestId, version: snapshot.value.version }, '教练正在看你的思路…')) { input.value = ''; requestId = ''; requestText = '' }
+  busy.value = true; error.value = ''; conflict.value = false; streamedReply.value = ''; busyLabel.value = '教练正在看你的思路…'
+  const epoch = captureSessionEpoch(), cancellation = new AbortController()
+  activeStream = cancellation
+  const timeout = setTimeout(() => cancellation.abort(), 100_000)
+  try {
+    const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
+    const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}${base}/action/stream`, {
+      method: 'POST', signal: cancellation.signal,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ action: 'chat', message: requestText, requestId, version: snapshot.value.version }),
+    })
+    if (!response.ok) throw new Error(await learningMapError(response))
+    const completed = await readLearningMapStream(response, content => {
+      if (!disposed && isSessionEpochCurrent(epoch)) { streamedReply.value += content; busyLabel.value = '教练正在回复…'; void scrollConversation(true) }
+    }, () => {})
+    if (!disposed && isSessionEpochCurrent(epoch)) {
+      apply(completed); input.value = ''; requestId = ''; requestText = ''; await scrollConversation(true)
+    }
+  } catch (e: any) {
+    if (!disposed && isSessionEpochCurrent(epoch)) { conflict.value = e?.status === 409; error.value = cancellation.signal.aborted ? '等待超时，你的输入已保留，请重试。' : e?.message || '回复未完成，你的输入已保留，请重试。' }
+  } finally {
+    clearTimeout(timeout)
+    if (activeStream === cancellation) activeStream = null
+    if (!disposed) { streamedReply.value = ''; busy.value = false }
+  }
 }
 async function advance(action: 'explain' | 'practice') {
   if (!snapshot.value || !isDialogue.value || busy.value || conflict.value) return
@@ -178,7 +204,7 @@ async function learningMapError(response: Response) {
 }
 
 async function readLearningMapStream(response: Response, onDelta: (content: string) => void, onAnswerPreview: (content: string) => void) {
-  if (!response.body) throw new Error('完整解题连接未建立，请重试。')
+  if (!response.body) throw new Error('回复连接未建立，请重试。')
   const reader = response.body.getReader(), decoder = new TextDecoder(); let buffered = '', result: any = null
   const consume = (frame: string) => {
     const lines = frame.split('\n'), event = lines.find(line => line.startsWith('event:'))?.slice(6).trim() || 'message'
@@ -188,8 +214,9 @@ async function readLearningMapStream(response: Response, onDelta: (content: stri
     if (event === 'answer_preview' && typeof payload?.content === 'string') { onAnswerPreview(payload.content); return }
     if (event === 'delta' && typeof payload?.content === 'string') { onDelta(payload.content); return }
     if (event === 'done') { result = payload; return }
-    if (event === 'error') throw new Error(typeof payload?.message === 'string' ? payload.message : '完整解题暂时未生成完成，请重试。')
+    if (event === 'error') throw Object.assign(new Error(typeof payload?.message === 'string' ? payload.message : '回复未完成，请重试。'), { status: payload?.status })
   }
+  try {
   while (true) {
     const next = await reader.read()
     buffered += decoder.decode(next.value || new Uint8Array(), { stream: !next.done }).replace(/\r\n/g, '\n')
@@ -198,8 +225,9 @@ async function readLearningMapStream(response: Response, onDelta: (content: stri
     if (next.done) break
   }
   if (buffered) consume(buffered)
-  if (!result) throw new Error('完整解题未正常完成，请重试。')
+  if (!result) throw new Error('回复未正常完成，你的输入已保留，请重试。')
   return result
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
 }
 async function preparePractice() { await post('/single-practice', {}, '正在准备与你的错因对应的练习…') }
 function selectedOption(label: string) { return !!currentPractice.value && (answers.value[currentPractice.value.id] || '').split(',').includes(label) }
@@ -219,7 +247,7 @@ async function submitPractice() {
 }
 async function saveReflection() { await post('/reflection', { reflection: reflection.value }, '正在保存你的反思…') }
 onMounted(() => { void load() })
-onUnmounted(() => { disposed = true })
+onUnmounted(() => { disposed = true; activeStream?.abort() })
 </script>
 <style scoped>
 .coach-page { box-sizing:border-box; display:flex; flex-direction:column; width:100%; height:100dvh; max-width:1040px; margin:auto; padding:16px 24px; color:#34432e; }button,input,textarea { font:inherit; }button { cursor:pointer; }button:disabled { opacity:.55; cursor:default; }button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }.primary,.secondary,.quiet { border:1px solid transparent; border-radius:9px; padding:10px 15px; font-size:14px; font-weight:600; }.primary { background:#bf6000; color:white; }.primary:hover:not(:disabled) { background:#a64f00; }.secondary { background:white; border-color:#d4dfc8; color:#526740; }.quiet { background:transparent; color:#63715b; }
