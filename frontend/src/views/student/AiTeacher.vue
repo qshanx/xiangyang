@@ -3515,4 +3515,85 @@ onUnmounted(() => {
   .teacher-picker-close { width:44px; height:44px; }
   .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
 }
+
+/* 对话页视觉收束：保留学生端品牌色，但将注意力还给项目树和阅读内容。 */
+.ai-teacher-page {
+  --meadow-bg: #f7f8f4;
+  --meadow-panel: #ffffff;
+  --meadow-top: #fbfcf9;
+  --meadow-line: #e3e7df;
+  --meadow-green-soft: #edf5e8;
+  --meadow-green-wash: #f4f8f1;
+  --meadow-green-line: #cfe0c7;
+  --meadow-green-muted-line: #b9cfb0;
+  --meadow-avatar: #e8f2e3;
+  --coach-accent: #447f4f;
+  --coach-accent-strong: #285d35;
+  --coach-text: #233329;
+  --coach-muted: #6d7b70;
+}
+.ai-teacher-layout { background:var(--meadow-bg); }
+.conversation-sidebar { width:292px; border-color:var(--meadow-line); background:var(--meadow-panel); }
+.conversation-sidebar .sidebar-header { padding:16px 14px 12px; }
+.conversation-sidebar .new-chat-btn { min-height:42px; border:1px solid #d6e4d0; border-radius:10px; background:#f1f7ed; color:#285d35; font-weight:700; }
+.conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color:#a9c7a1; background:#e7f2e2; }
+.conversation-list { padding:4px 10px 16px; }
+.project-list-heading { height:auto; min-height:36px; margin:12px 0 4px; padding:8px; color:#69776b; font-size:12px; font-weight:700; letter-spacing:.04em; }
+.project-list-heading > button { color:#285d35; }
+.project-row { min-height:42px; padding:0 7px; border:1px solid transparent; }
+.project-row.active { border-color:#dce9d6; background:#edf5e8; }
+.learning-project-item .project-row .project-title { color:#314536; font-weight:700; }
+.project-children { margin:2px 0 6px 20px; padding-left:4px; border-left:1px solid #dce7d8; }
+.project-session-row { min-height:34px; padding-left:4px; }
+.learning-project-item .project-conversation { min-height:34px; padding:7px 10px; color:#5b6d5f; }
+.learning-project-item .project-conversation.active { background:#edf5e8; color:#285d35; font-weight:650; }
+.learning-project-item .project-new-chat { color:#638066; }
+.project-row:hover, .project-session-row:hover, .learning-project-item .project-new-chat:hover, .ordinary-history .conversation-item:hover { background:#f3f7f1; }
+.ordinary-history .conversation-item.active { border-color:#dfeade; background:#edf5e8; }
+.conv-icon { opacity:.72; filter:grayscale(1); }
+.conv-title { color:#314536; font-weight:650; }
+.conv-time { color:#89958a; }
+
+.chat-header { min-height:64px; padding:12px clamp(28px, 4vw, 72px); border-color:var(--meadow-line); background:var(--meadow-panel); }
+.chat-header-left { gap:10px; }
+.chat-header-icon { width:36px; height:36px; border:1px solid #dce9d6; border-radius:10px; background:#f0f6ed; font-size:18px; }
+.chat-header-title { color:#24352a; font-size:16px; font-weight:720; }
+.messages-area { padding:36px clamp(28px, 5vw, 88px) 40px; gap:24px; background:var(--meadow-bg); }
+.message-row { width:min(780px, 100%); }
+.msg-avatar { width:32px; height:32px; border:1px solid #dbe8d7; border-radius:9px; background:#eef5ea; font-size:16px; }
+.message-row.assistant .msg-bubble { padding:4px 2px; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.message-row.user .msg-bubble { padding:11px 14px; border-radius:12px 12px 3px 12px; background:var(--coach-accent-strong); box-shadow:0 5px 14px rgb(40 93 53 / 14%); }
+.msg-name { margin-bottom:6px; color:#7a897d; }
+.msg-text { color:#26372a; font-size:15px; line-height:1.85; }
+.message-row.user .msg-text { color:#fff; }
+.message-row.assistant .source-section { border-color:#dfe7dd; }
+.message-row.assistant .source-card { background:#fff; }
+
+.input-area { padding:12px 0 14px; border-color:var(--meadow-line); background:var(--meadow-panel); box-shadow:0 -8px 22px rgb(39 59 44 / 4%); }
+.composer-shell { width:min(780px, calc(100% - 56px)); border-color:#d9e4d5; border-radius:14px; box-shadow:0 7px 18px rgb(39 59 44 / 6%); }
+.composer-shell:focus-within { border-color:#8db488; box-shadow:0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
+.composer-shell .composer-toolbar { background:#fbfcfa; border-bottom:1px solid #e4ece1; }
+.composer-shell .chat-input { color:#26372a; }
+.composer-toolbar .send-btn { background:#356d41; }
+.composer-toolbar .send-btn:hover:not(:disabled) { background:#285d35; }
+.project-overview { background:var(--meadow-bg); }
+.project-overview section { border-color:var(--meadow-line); box-shadow:none; }
+
+@media(max-width:768px) {
+  .conversation-sidebar { width:100%; }
+  .conversation-sidebar .sidebar-header { padding:8px 12px; }
+  .chat-header { min-height:58px; padding:10px 14px; }
+  .messages-area { padding:24px 16px 30px; gap:20px; }
+  .message-row { width:100%; }
+  .msg-text { font-size:15px; line-height:1.78; }
+  .composer-shell { width:calc(100% - 28px); }
+}
+
+@media(prefers-color-scheme:dark) {
+  .ai-teacher-page { --meadow-bg:#182019; --meadow-panel:#202a22; --meadow-top:#202a22; --meadow-line:#344237; --meadow-green-soft:#263b2a; --meadow-green-wash:#223126; --meadow-green-line:#456247; --meadow-avatar:#2a3d2d; --coach-text:#e5eee4; --coach-muted:#aebcad; }
+  .chat-header-title, .conv-title, .msg-text { color:#e5eee4; }
+  .conversation-sidebar .new-chat-btn, .composer-shell, .model-selector, .kb-tag { background:#202a22; }
+  .composer-shell .composer-toolbar { background:#1c261e; }
+  .message-row.assistant .source-card { background:#202a22; }
+}
 </style>
