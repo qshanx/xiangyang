@@ -214,7 +214,7 @@ export class TutorConversationHandler {
     if (!this.store.aiModel?.findMany) throw new LearningCoreError('dependency_unavailable', '会话模型服务暂不可用')
     const rows = await this.store.aiModel.findMany({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true, displayName: true, usageTag: true },
     })
     return { view: 'tutor_conversation_models', models: rows.map(row => this.toAvailableModel(row)) }
@@ -565,7 +565,7 @@ export class TutorConversationHandler {
   private async firstAvailableModel(): Promise<number | null> {
     const model = await this.store.aiModel!.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null

@@ -7,18 +7,18 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 const rows = [
   { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+  { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 19, provider: 'zhipu', modelCode: 'glm-5.3-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 20, provider: 'zhipu', modelCode: 'glm-5.3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
 ]
-test('wrong-question selectors exclude Kimi and non-Flash GLM', async () => {
+test('wrong-question tasks use DeepSeek while image recognition stays on GLM', async () => {
   const select = ({where}: any) => {
-    assert.equal(where.provider, 'zhipu'); assert.equal(where.modelCode, 'glm-5.3-flash')
     return rows.filter(row => Object.entries(where).every(([k,v]) => (row as any)[k] === v))
   }
   for (const row of rows) (row as any).encryptedApiKey = encrypt('private-valid-test-key')
   const prisma = { aiModel: { findMany: async (q: any) => select(q), findFirst: async(q:any) => select(q)[0] || null } }
   const wrong: any = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled())
-  assert.deepEqual((await wrong.uploadedCoachModels()).map((m:any)=>m.id),[19])
+  assert.deepEqual((await wrong.uploadedCoachModels()).map((m:any)=>m.id),[17])
   assert.equal((await wrong.uploadedCoachRecognitionModel()).id,19)
 })
 test('Flash uses low reasoning for connection, chat and streaming while retaining image payload', () => {

@@ -150,7 +150,7 @@ export class StudentChatSessionService {
   private async getFirstAvailableModel(): Promise<number | null> {
     const model = await this.prisma.aiModel.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null

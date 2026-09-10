@@ -554,7 +554,7 @@ test('TutorConversation owns V1 creation defaults and initial authorized KB cont
 
   assert.deepEqual(modelQueries, [
     { where: { id: 9, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 } },
-    { where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 }, orderBy: { sortOrder: 'asc' }, select: { id: true } },
+    { where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }], select: { id: true } },
   ])
   assert.deepEqual(accessInput, { actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] })
   assert.deepEqual(createArgs, {
@@ -789,7 +789,7 @@ test('TutorConversation lists only the V1-safe eligible model projection in lega
 
   assert.deepEqual(modelQuery, {
     where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-    orderBy: { sortOrder: 'asc' },
+    orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true, displayName: true, usageTag: true },
   })
   assert.deepEqual(projection, {

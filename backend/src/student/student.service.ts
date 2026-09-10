@@ -225,7 +225,7 @@ export class StudentService {
         allowStudentSelect: 1,
         connectionStatus: 1,
       },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         name: true,
@@ -248,7 +248,7 @@ export class StudentService {
   private async getFirstAvailableModel(): Promise<number | null> {
     const model = await this.prisma.aiModel.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null
@@ -284,7 +284,7 @@ export class StudentService {
         allowStudentSelect: 1,
         connectionStatus: 1,
       },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true },
     })
     return alternative?.id && alternative.id !== modelId ? alternative.id : null

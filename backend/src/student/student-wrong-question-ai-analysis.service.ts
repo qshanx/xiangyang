@@ -604,11 +604,11 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' })
+    return this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' })
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
-    return this.uploadedCoachModels()
+    return this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' })
   }
 
   private async findUploadedCoachModels(where: Record<string, unknown>): Promise<any[]> {
