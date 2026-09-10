@@ -20,6 +20,7 @@ const question = {
 
 const coachSnapshot = {
   wrongQuestionId: 12, version: 1, phase: 'guide',
+  learningMap: { content: '先核对题目条件，再解释关键关系。', recordedAt: '2026-09-10T00:00:00.000Z' },
   messages: [{ role: 'assistant', content: '先说说你卡在哪一步。' }],
   question: { title: '识别后的错题', type: 'short_answer', subject: '数学', options: [], knowledgePoints: ['全等三角形'], userAnswer: 'BD=CD', diagram: { type: 'geometry', points: [{ id: 'A', label: 'A', x: 70, y: 14, labelPosition: 'ne' }, { id: 'B', label: 'B', x: 22, y: 82, labelPosition: 'sw' }, { id: 'C', label: 'C', x: 88, y: 82, labelPosition: 'se' }, { id: 'D', label: 'D', x: 58, y: 82, labelPosition: 's' }, { id: 'E', label: 'E', x: 64, y: 48, labelPosition: 'e' }, { id: 'F', label: 'F', x: 18, y: 14, labelPosition: 'nw' }], segments: [{ from: 'A', to: 'B' }, { from: 'A', to: 'C' }, { from: 'B', to: 'C' }, { from: 'A', to: 'D' }, { from: 'C', to: 'E' }, { from: 'E', to: 'F', style: 'dashed' }, { from: 'A', to: 'F' }, { from: 'B', to: 'F' }], parallelGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'C' }]], equalGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'D' }]], midpoints: [{ point: 'E', on: { from: 'A', to: 'D' } }] } },
   training: null,
@@ -49,6 +50,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
 
     await page.waitForFunction(() => window.location.pathname === '/student/ai-teacher/wrong-question/12')
     await page.waitForFunction(() => document.body.innerText.includes('错题辅导'))
+    await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
     assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/wrong-question/12')
@@ -70,7 +72,7 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
 
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     const textarea = await page.waitForSelector('#coach-message')
-    const submitRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/wrong-questions/12/coaching/messages', { timeout: 1_000 })
+    const submitRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/wrong-questions/12/coaching/action/stream', { timeout: 1_000 })
       .then(() => true, () => false)
     await textarea.type('2 AB')
     await page.keyboard.press('Enter')
@@ -83,13 +85,13 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
     await page.keyboard.up('Shift')
     await textarea.type('第二行')
     assert.equal(await page.$eval('#coach-message', element => element.value), '第一行\n第二行')
-    assert.equal(requests.filter(request => request.path.endsWith('/coaching/messages')).length, 1, 'Shift+Enter 不应额外发送')
+    assert.equal(requests.filter(request => request.path.endsWith('/coaching/action/stream')).length, 1, 'Shift+Enter 不应额外发送')
   } finally {
     await browser.close()
   }
 })
 
-test('上传错题后完成引导、复述和五题练习，即使有错题也进入反思回顾', { skip: skipReason, timeout: 30_000 }, async () => {
+test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: skipReason, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const fixtureDir = await mkdtemp(join(tmpdir(), 'wrong-question-four-step-'))
   const fixturePath = join(fixtureDir, 'question.png')
@@ -100,35 +102,34 @@ test('上传错题后完成引导、复述和五题练习，即使有错题也�
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-four-step-test'))
     await page.setRequestInterception(true)
-    page.on('request', request => void mockFourStepCoachApi(request))
-
+    page.on('request', createPracticeApi())
     await page.goto(`${baseUrl}/student/wrong-book`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await clickButton(page, '＋ 上传错题')
     await (await page.waitForSelector('input[aria-label="选择错题图片"]')).uploadFile(fixturePath)
     await clickButton(page, '开始识别')
     await page.waitForFunction(() => document.body.innerText.includes('核对题目'))
     await clickButton(page, '确认并开始辅导')
-    await page.waitForSelector('#coach-message')
-
-    await (await page.$('#coach-message')).type('我先看中间项的符号。')
+    await page.waitForSelector('#coach-message:not(:disabled)')
+    await clickButton(page, '我来讲一遍')
+    await page.waitForFunction(() => document.querySelector('.phase-steps .active')?.textContent.includes('费曼'))
+    await (await page.$('#coach-message')).type('先核对中间项的负号，下次展开检查。')
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() => document.body.innerText.includes('费曼复述'))
-    await (await page.$('#coach-message')).type('首尾是平方项，中间项要核对符号；我原来漏看了负号，下次会展开检查。')
-    await page.keyboard.press('Enter')
-    await page.waitForFunction(() => document.body.innerText.includes('开始 5 题练习'))
-    await clickButton(page, '开始 5 题练习')
-    await page.waitForFunction(() => document.body.innerText.includes('变式 1 / 5'))
-    for (const [index, questionId] of [101, 102, 103, 104, 105].entries()) {
-      await page.click(`input[name="practice-${questionId}"][value="${questionId === 102 ? 'B' : 'A'}"]`)
-      if (index < 4) await clickButton(page, '下一题 →')
-    }
-    await clickButton(page, '提交本轮练习')
-    await page.waitForFunction(() => document.body.innerText.includes('本轮练习已完成'))
+    await page.waitForFunction(() => document.body.innerText.includes('已收到你的思路'))
+    await clickButton(page, '开始变式 →')
+    await clickButton(page, '开始一道变式')
+    await page.waitForSelector('input[name="practice-101"]')
+    await page.click('input[name="practice-101"][value="B"]')
+    await clickButton(page, '提交这道题')
+    await page.waitForFunction(() => document.body.innerText.includes('先看看这次卡在哪里'))
+    assert.equal(await page.$('.reflection-panel'), null, '答错后不能宣布本轮通过')
+    await clickButton(page, '再做一道同类新题')
+    await page.waitForSelector('input[name="practice-102"]')
+    await page.click('input[name="practice-102"][value="A"]')
+    await clickButton(page, '提交这道题')
+    await page.waitForFunction(() => document.body.innerText.includes('本轮练习已通过'))
     assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/wrong-question/12')
-    assert.equal(await page.$eval('.phase-steps .active', element => element.textContent?.includes('反思回顾')), true)
-    assert.equal(await page.$('#coach-message'), null, '进入反思回顾后不应返回引导输入框')
-    assert.match(await page.$eval('.reflection-panel', element => element.textContent || ''), /变式 2 · 再巩固/)
-
+    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /反思回顾/)
+    assert.equal(await page.$('#coach-message'), null)
     await (await page.$('.reflection-panel textarea')).type('我漏看了中间项的负号，下次先展开检查。')
     await clickButton(page, '保存反思')
     await page.waitForFunction(() => document.body.innerText.includes('反思已保存，可以返回错题本。'))
@@ -137,6 +138,13 @@ test('上传错题后完成引导、复述和五题练习，即使有错题也�
     await rm(fixtureDir, { recursive: true, force: true })
   }
 })
+
+async function openOriginalPanel(page) {
+  for (const selector of ['aside.source-panel > details', 'details.original-image']) {
+    const details = await page.waitForSelector(selector)
+    if (!await details.evaluate(element => element.open)) await (await details.$('summary')).click()
+  }
+}
 
 async function clickButton(page, label) {
   await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value && getComputedStyle(button).display !== 'none'), {}, label)
@@ -179,6 +187,7 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
     await (await page.waitForSelector('#coach-message')).type('这段思路还没有发送')
+    await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
     if (!initiallyStored) {
@@ -195,11 +204,12 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
     assert.equal(await page.$eval('#coach-message', e => e.value), '这段思路还没有发送')
     assert.equal(await page.$$eval('dialog[open]', els => els.length), 0)
     await page.reload({ waitUntil: 'domcontentloaded' })
+    await openOriginalPanel(page)
     await page.waitForSelector('button[aria-label="放大查看原图"]')
     assert.equal(reads, 2, '刷新重新鉴权读取原图')
     if (process.env.SOURCE_IMAGE_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SOURCE_IMAGE_SCREENSHOT_DIR, `original-${initiallyStored ? 'stored' : 'supplemented'}-desktop.png`) })
     await page.setViewport({ width: 390, height: 844 })
-    await page.click('aside summary')
+    await openOriginalPanel(page)
     await page.click('button[aria-label="放大查看原图"]')
     await page.waitForSelector('dialog[open]')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '手机不横向溢出')
@@ -227,60 +237,66 @@ async function mockApi(request, requests = []) {
   else if (path === '/api/student/wrong-questions') data = [question]
   else if (path === '/api/student/wrong-question-uploads/confirm' && method === 'POST') data = { wrongQuestionId: '12' }
   else if (path === '/api/student/wrong-questions/12/coaching') data = coachSnapshot
-  else if (path === '/api/student/wrong-questions/12/coaching/messages' && method === 'POST') data = {
-    ...coachSnapshot,
-    messages: [...coachSnapshot.messages, { role: 'user', content: '2 AB' }, { role: 'assistant', content: '已收到你的思路' }],
+  else if (path === '/api/student/wrong-questions/12/coaching/history') data = { wrongQuestionId: 12, practices: [] }
+  else if (path === '/api/student/wrong-questions/12/coaching/action/stream' && method === 'POST') {
+    const body = JSON.parse(request.postData())
+    assert.equal(body.action, 'chat')
+    assert.equal(body.message, '2 AB')
+    assert.ok(body.requestId)
+    assert.equal(body.version, 1)
+    return streamReply(request, { ...coachSnapshot, version: 2,
+      messages: [...coachSnapshot.messages, { role: 'user', content: body.message }, { role: 'assistant', content: '已收到你的思路' }],
+    })
   }
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
 
-function mockFourStepCoachApi(request) {
-  const url = new URL(request.url())
-  if (!url.pathname.startsWith('/api/')) return request.continue()
-  const messages = [{ role: 'assistant', content: '先说说你卡在哪一步。' }]
-  const questions = [101, 102, 103, 104, 105].map(id => ({ id, title: `变式题 ${id}`, options: [{ label: 'A', content: '正确选项' }, { label: 'B', content: '另一选项' }] }))
-  const results = questions.map(question => ({ questionId: question.id, correct: question.id !== 102, correctAnswer: 'A', analysis: `变式题 ${question.id} 的解析` }))
-  const snapshot = () => ({
-    wrongQuestionId: 12,
-    version: fourStepState.version,
-    phase: fourStepState.phase,
-    messages,
-    question: { title: '分解因式 x²-6x+9', type: 'single_choice', subject: '数学', options: [], knowledgePoints: ['完全平方公式'], userAnswer: 'B' },
-    training: fourStepState.training ? { attempt: 1, questions } : null,
-    ...(fourStepState.phase === 'review' ? { results, reflection: fourStepState.reflection } : {}),
-  })
-  const reply = () => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: snapshot() }) })
-  const path = url.pathname
-  if (path === '/api/auth/me') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { activeRole: 'student', availableRoles: ['student'] } }) })
-  if (path === '/api/student/wrong-questions') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [question] }) })
-  if (path === '/api/student/wrong-question-uploads/stream') return request.respond({ status: 200, contentType: 'text/event-stream', body: 'event: first_content\ndata: {}\n\nevent: done\ndata: {"draftId":"draft-12","recognized":{"title":"分解因式 x²-6x+9","userAnswer":"B","type":"single_choice","subject":"数学","knowledgePoints":["完全平方公式"],"difficulty":2,"options":[]}}\n\n' })
-  if (path === '/api/student/wrong-question-uploads/confirm') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { wrongQuestionId: '12' } }) })
-  if (path === '/api/student/wrong-questions/12/coaching/messages') {
-    fourStepState.phase = fourStepState.phase === 'guide' ? 'explain' : 'practice'
-    fourStepState.version++
-    return reply()
-  }
-  if (path === '/api/student/wrong-questions/12/coaching/practice') {
-    fourStepState.training = true
-    fourStepState.version++
-    return reply()
-  }
-  if (path === '/api/student/wrong-questions/12/coaching/practice/submit') {
-    fourStepState.phase = 'review'
-    fourStepState.training = false
-    fourStepState.version++
-    return reply()
-  }
-  if (path === '/api/student/wrong-questions/12/coaching/reflection') {
-    fourStepState.reflection = '我漏看了中间项的负号，下次先展开检查。'
-    fourStepState.version++
-    return reply()
-  }
-  if (path === '/api/student/wrong-questions/12/coaching') return reply()
-  return request.respond({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: `unhandled ${path}` }) })
+function streamReply(request, snapshot) {
+  return request.respond({ status: 200, contentType: 'text/event-stream',
+    body: `event: delta\ndata: ${JSON.stringify({ content: '已收到你的思路' })}\n\nevent: done\ndata: ${JSON.stringify(snapshot)}\n\n` })
 }
 
-const fourStepState = { phase: 'guide', training: false, reflection: '', version: 1 }
+function createPracticeApi() {
+  let state = structuredClone(coachSnapshot), attempt = 0
+  return request => {
+    const path = new URL(request.url()).pathname
+    const base = '/api/student/wrong-questions/12/coaching'
+    if (!path.startsWith(base)) return void mockApi(request)
+    const body = request.postData() ? JSON.parse(request.postData()) : {}
+    if (path === base + '/history') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { wrongQuestionId: 12, practices: [] } }) })
+    if (request.method() === 'POST') {
+      if (path === base + '/action/stream') {
+        assert.equal(body.action, 'chat')
+        assert.equal(body.version, state.version)
+        state = { ...state, version: state.version + 1, messages: [...state.messages, { role: 'user', content: body.message }, { role: 'assistant', content: '已收到你的思路' }] }
+        return void streamReply(request, state)
+      }
+      if (path === base + '/action') {
+        assert.ok(['explain', 'practice'].includes(body.action))
+        assert.equal(body.version, state.version)
+        state.phase = body.action
+      } else if (path === base + '/single-practice') {
+        attempt++
+        state.training = { attempt, questions: [{ id: 100 + attempt, type: 'single_choice', title: `变式题 ${attempt}`, options: [{ label: 'A', content: '正确选项' }, { label: 'B', content: '另一选项' }] }] }
+      } else if (path === base + '/single-practice/answer') {
+        assert.equal(body.version, state.version)
+        assert.equal(body.attempt, attempt)
+        assert.equal(body.questionId, 100 + attempt)
+        assert.ok(body.requestId)
+        const correct = body.answer === 'A'
+        state.results = [{ questionId: body.questionId, title: `变式题 ${attempt}`, answer: body.answer, correct, correctAnswer: 'A', analysis: '展开并核对中间项符号。' }]
+        state.phase = correct ? 'review' : 'practice'
+        state.training = null
+      } else if (path === base + '/reflection') {
+        assert.equal(state.phase, 'review')
+        assert.ok(body.reflection)
+        state.reflection = body.reflection
+      } else throw new Error(`Unhandled coaching request: ${path}`)
+      state.version++
+    }
+    return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: state }) })
+  }
+}
 
 for (const cancel of [false, true]) test(`识图${cancel ? '关闭取消' : '超时'}后保留原图并只在手动重试时重新请求`, { skip: skipReason, timeout: 20000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
