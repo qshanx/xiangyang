@@ -604,24 +604,34 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-flash' })
+    const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-flash' }, { allowStaleConnection: true })
+    if (flash.length) return flash
+
+    // Existing deployments stored the provider connection as V4 Pro.  Its
+    // connection probe cannot validate the Flash identifier, but the same
+    // connection must still send every wrong-question text request to Flash.
+    const legacyConnection = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-pro' }, { allowStaleConnection: true })
+    return legacyConnection.map(model => ({ ...model, modelCode: 'deepseek-v4-flash' }))
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
     return this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' })
   }
 
-  private async findUploadedCoachModels(where: Record<string, unknown>): Promise<any[]> {
+  private async findUploadedCoachModels(where: Record<string, unknown>, options: { allowStaleConnection?: boolean } = {}): Promise<any[]> {
+    const allowStaleConnection = options.allowStaleConnection === true
     const query = {
-      where: { ...where, ...(this.gatewayRouting.enabled ? {} : { connectionStatus: 1 }) },
+      where: { ...where, ...(this.gatewayRouting.enabled || allowStaleConnection ? {} : { connectionStatus: 1 }) },
       orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
     }
     const client = this.prisma.aiModel as any
     if (typeof client.findMany === 'function') {
       const models = await client.findMany(query)
+      if (allowStaleConnection) return models
       return models.filter((model: any) => this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode }) || model.connectionStatus === 1 || model.connectionStatus === undefined)
     }
     const model = await client.findFirst(query)
+    if (allowStaleConnection) return model ? [model] : []
     return model && (this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode }) || model.connectionStatus === 1 || model.connectionStatus === undefined) ? [model] : []
   }
 
