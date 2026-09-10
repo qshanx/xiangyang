@@ -281,7 +281,9 @@ export class StudentUploadedWrongQuestionService {
     if (nextQuestion) {
       if (progress.correctStreak === 1 && nextQuestion.responseMode !== 'open') throw new ServiceUnavailableException('下一题需要检验独立解释或运用，请重试')
       if (practice.rounds.some(round => normalized(round.question.prompt) === normalized(nextQuestion.prompt))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
-      practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: false, closed: false, responses: [] })
+      // A key hint in this turn also disqualifies the immediately proposed task
+      // from being counted as an independent success.
+      practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: result.hintProvided, closed: false, responses: [] })
     }
     const reply = [result.assessment ? result.assessment.feedback : result.reply, nextQuestion?.prompt, practice.conclusion].filter(Boolean).join('\n\n')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply }]
