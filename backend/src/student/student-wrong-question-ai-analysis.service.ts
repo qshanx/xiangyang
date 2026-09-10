@@ -604,7 +604,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' })
+    return this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-flash' })
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {

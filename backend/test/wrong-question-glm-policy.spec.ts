@@ -7,12 +7,14 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 const rows = [
   { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-  { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+  { id: 16, provider: 'deepseek', modelCode: 'deepseek-v4-pro', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+  { id: 17, provider: 'deepseek', modelCode: 'deepseek-v4-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 19, provider: 'zhipu', modelCode: 'glm-5.3-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 20, provider: 'zhipu', modelCode: 'glm-5.3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
 ]
-test('wrong-question tasks use DeepSeek while image recognition stays on GLM', async () => {
+test('wrong-question tasks stay on DeepSeek V4.1 Flash while image recognition stays on GLM', async () => {
   const select = ({where}: any) => {
+    if (where.provider === 'deepseek') assert.equal(where.modelCode, 'deepseek-v4-flash')
     return rows.filter(row => Object.entries(where).every(([k,v]) => (row as any)[k] === v))
   }
   for (const row of rows) (row as any).encryptedApiKey = encrypt('private-valid-test-key')
