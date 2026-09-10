@@ -321,6 +321,7 @@ export class StudentWrongQuestionAiAnalysisService {
     return this.learningJson('learning_map', WRONG_QUESTION_LEARNING_MAP_PROMPT, question, value => {
       const sections = [['knowledge', '关键知识'], ['solution', '完整解题'], ['pitfalls', '易错点'], ['check', '怎样检查']]
       if (sections.some(([key]) => typeof value?.[key] !== 'string' || (['solution', 'pitfalls'].includes(key) && !value[key].trim()) || value[key].length > 6000)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
+      if (isSimpleLearningMap(question)) return [value.solution, value.pitfalls].map(item => learningDisplayText(item.trim())).join('\n\n')
       return sections.filter(([key]) => value[key].trim()).map(([key, title]) => `## ${title}\n${learningDisplayText(value[key].trim())}`).join('\n\n')
     })
   }
@@ -350,7 +351,7 @@ export class StudentWrongQuestionAiAnalysisService {
           }
           yield { type: 'delta', content: chunk }
         }
-        const completed = completeLearningMap(content)
+        const completed = completeLearningMap(content, question)
         outcome = 'success'
         yield { type: 'completed', content: completed }
         return
@@ -959,8 +960,21 @@ function textList(value: unknown) { return Array.isArray(value) ? value.filter((
 function isUploadedCoachVisionModel(provider: unknown) { return ['openai', 'moonshot'].includes(String(provider || '').trim().toLowerCase()) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
 
-function completeLearningMap(value: string) {
+function isSimpleLearningMap(question: unknown) {
+  return Number((question as any)?.difficulty) !== 3
+}
+
+function completeLearningMap(value: string, question: unknown) {
   const content = learningDisplayText(value).trim()
+  if (isSimpleLearningMap(question)) {
+    const parts = sectionsByHeading(content)
+    if (parts) {
+      const simple = [parts.get('完整解题'), parts.get('易错点')].filter((part): part is string => !!part).join('\n\n')
+      if (simple) return simple
+    }
+    if (content.length < 20) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
+    return content
+  }
   const headings = ['最终答案', '完整解题', '易错点']
   let offset = 0
   for (const heading of headings) {
@@ -972,6 +986,18 @@ function completeLearningMap(value: string) {
     offset = start
   }
   return content
+}
+
+function sectionsByHeading(content: string) {
+  const headings = [...content.matchAll(/^## (.+?)\s*$/gm)]
+  if (!headings.length) return null
+  const sections = new Map<string, string>()
+  for (const [index, heading] of headings.entries()) {
+    const start = heading.index! + heading[0].length
+    const end = headings[index + 1]?.index ?? content.length
+    sections.set(heading[1], content.slice(start, end).trim())
+  }
+  return sections
 }
 
 // Decode mistakenly doubled line breaks without changing LaTeX commands such as \neq or \nabla.
