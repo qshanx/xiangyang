@@ -59,3 +59,17 @@ test('多位和负指数完整进入上标，不改变数学含义', () => {
   assert.match(html, /<annotation encoding="application\/x-tex">x\^\{12\}<\/annotation>/)
   assert.match(html, /<annotation encoding="application\/x-tex">10\^\{-3\}<\/annotation>/)
 })
+
+test('超过十个公式混排时正文公式不被块级公式前缀替换', async () => {
+  const { renderStreamingMarkdown } = await import('../src/utils/richMarkdown.ts')
+  const source = '首项 $x^2$ 是 x 的平方。\n\n' +
+    Array.from({ length: 12 }, (_, i) => `$$a=${i}$$`).join('\n\n')
+  for (const render of [renderRichMarkdown, renderStreamingMarkdown]) {
+    const html = render(source)
+    const formulas = [...html.matchAll(/<annotation encoding="application\/x-tex">([^<]*)<\/annotation>/g)].map(match => match[1])
+    assert.deepEqual(formulas, ['x^2', ...Array.from({ length: 12 }, (_, i) => `a=${i}`)])
+    assert.doesNotMatch(html, /XY_MATH_EXPRESSION_/)
+    assert.match(html, /<p>首项 <span class="katex">/)
+    assert.match(html, /<\/span> 是 x 的平方。<\/p>/)
+  }
+})

@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
+const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+function fixture() {
+ const row:any = {id:7,userId:8,coachingState:{version:0,phase:'guide',messages:[{role:'user',content:'我以为只看首尾平方就行'}]},userAnswer:'B',correctAnswer:'A',question:{title:'分解因式',type:'single_choice',options:[],knowledgePoints:[],subject:{name:'数学'}}}
+ let failure=false, response:any=ask;const calls:any[]=[]
+ const prisma:any = {wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
+ const ai:any={dialoguePracticeTurn:async(context:any)=>{calls.push(context);assert.ok(row.coachingState.dialoguePending);if(failure)throw new Error('model failed');return validateDialogueTurn(response,context.message,context.practice.rounds.at(-1))}}
+ const service=new StudentUploadedWrongQuestionService(prisma,ai)
+ const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
+ return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
+}
+test('用此前原话出题，答案私有，刷新暂停继续不改变变式',async()=>{
+ const f=fixture();const first=await f.command('dialogue_start')
+ assert.match(JSON.stringify(f.calls[0].messages),/只看首尾平方/)
+ assert.equal(first.dialoguePractice?.rounds.length,1);assert.doesNotMatch(JSON.stringify(first),/rubric|展开后中间项/)
+ assert.equal(first.phase,'guide');assert.equal(f.row.isMastered,undefined)
+ assert.deepEqual((await f.service.coaching(8,7)).dialoguePractice,first.dialoguePractice)
+ await f.command('dialogue_pause');assert.equal(f.calls.length,1)
+ assert.equal((await f.command('dialogue_resume')).dialoguePractice?.status,'active');assert.equal(f.calls.length,1)
+ await assert.rejects(()=>f.service.coaching(9,7))
+})
+test('失败保留回答且可重试，同键幂等，旧版本和改写请求拒绝',async()=>{
+ const f=fixture();await f.command('dialogue_start');f.fail(true)
+ await assert.rejects(()=>f.command('chat','不相等',1,'answer-0001'))
+ assert.equal((await f.service.coaching(8,7)).dialoguePending?.message,'不相等')
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,0)
+ await assert.rejects(()=>f.command('chat','换答案',1,'answer-0001'));await assert.rejects(()=>f.command('chat','不相等',0,'answer-0002'))
+ f.fail(false);f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'unclear',quote:'不相等',feedback:'请检查中间项。'}})
+ const result=await f.command('chat','不相等',1,'answer-0001');assert.equal(result.dialoguePending,undefined)
+ const count=f.calls.length;await f.command('chat','不相等',1,'answer-0001');assert.equal(f.calls.length,count)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
+})
+test('一次答对不能提前结束，连续两题独立答对由后端结束并丢弃下一题',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ f.setResponse({...ask,question:{...ask.question,prompt:'请解释加号公式的中间项。'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确。'}})
+ let result=await f.command('chat','中间项不同');assert.equal(result.dialoguePractice?.status,'active');assert.equal(result.dialoguePractice?.progress.correctStreak,1)
+ f.setResponse({...ask,assessment:{verdict:'correct',quote:'两数乘积的两倍',feedback:'正确。'}})
+ result=await f.command('chat','两数乘积的两倍');assert.equal(result.dialoguePractice?.status,'complete');assert.equal(result.dialoguePractice?.endReason,'passed');assert.equal(result.dialoguePractice?.rounds.length,2)
+ assert.equal(result.phase,'guide');assert.equal(f.row.correctionStatus,undefined)
+})
+test('错误引用及无当前题评估拒绝',()=>{
+ const value={...ask,decision:'finish',question:null,assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确'}}
+ assert.throws(()=>validateDialogueTurn(value,'不知道',{closed:false,hinted:false} as any))
+ assert.throws(()=>validateDialogueTurn(value,'中间项不同'))
+})
+test('取消不提交题目，保留可恢复请求',async()=>{
+ const f=fixture();const cancel=new AbortController();cancel.abort()
+ await assert.rejects(()=>f.service.learningAction(8,7,{action:'dialogue_start',message:'练一下',requestId:'cancel-0001',version:0},{signal:cancel.signal,onDelta:()=>{}}))
+ assert.equal(f.calls.length,0);assert.ok(f.row.coachingState.dialoguePending);assert.equal(f.row.coachingState.dialoguePractice,undefined)
+})
+
+test('评估失败后可暂停，保留未评估回答，恢复后能重新提交',async()=>{
+ const f=fixture();await f.command('dialogue_start');f.fail(true)
+ await assert.rejects(()=>f.command('chat','尚未评估的回答',1,'failed-0001'))
+ const paused=await f.command('dialogue_pause','',1,'pause-0001')
+ assert.equal(paused.dialoguePending,undefined);assert.equal(paused.dialoguePractice?.status,'paused')
+ assert.equal(paused.dialoguePractice?.draftAnswer,'尚未评估的回答')
+ assert.equal(paused.dialoguePractice?.rounds[0].responses.length,0)
+ f.fail(false);const resumed=await f.command('dialogue_resume');assert.equal(resumed.dialoguePractice?.draftAnswer,'尚未评估的回答')
+})
+
+
+test('停止规则按不同题计数：三错、五题上限、提示/追问及重试',()=>{
+ const state:any={status:'active',target:'公式',rounds:[]}
+ const add=(verdict:string,independent=true)=>state.rounds.push({responses:[{verdict,independent}],hinted:false})
+ add('incorrect');add('incorrect');add('incorrect');assert.equal(dialogueProgress(state).stop,'needs_review')
+ state.rounds=[];for(const v of ['correct','incorrect','correct','incorrect','correct'])add(v)
+ assert.deepEqual(dialogueProgress(state),{correctStreak:1,incorrectStreak:0,assessed:5,stop:'needs_review'})
+ state.rounds=[];add('correct');state.rounds.push({responses:[],hinted:false});assert.equal(dialogueProgress(state).correctStreak,1)
+ state.rounds[1].hinted=true;assert.equal(dialogueProgress(state).correctStreak,0)
+ state.rounds[1].responses.push({verdict:'correct',independent:false});assert.equal(dialogueProgress(state).correctStreak,0)
+ state.rounds[1].responses.push({verdict:'correct',independent:true});assert.equal(dialogueProgress(state).assessed,2);assert.equal(dialogueProgress(state).correctStreak,0)
+ state.sessionStart=2;add('correct');assert.equal(dialogueProgress(state).correctStreak,1);assert.equal(dialogueProgress(state).assessed,1)
+})
+
+test('第五题满足两连对优先记通过',()=>{
+ const state:any={rounds:['incorrect','correct','incorrect','correct','correct'].map(verdict=>({responses:[{verdict,independent:true}]}))}
+ assert.equal(dialogueProgress(state).stop,'passed')
+})
+
+test('模型提前建议结束不能代替后端标准，暂停恢复保留一次正确',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ f.setResponse({...ask,decision:'finish',question:null,assessment:{verdict:'correct',quote:'中间项不同',feedback:'判断正确。'}})
+ let result=await f.command('chat','中间项不同');assert.equal(result.dialoguePractice?.status,'active');assert.equal(result.dialoguePractice?.canContinue,true)
+ await f.command('dialogue_pause');result=await f.command('dialogue_resume');assert.equal(result.dialoguePractice?.progress.correctStreak,1)
+})
+
+test('三错或五题后丢弃模型的新题，再开一轮重置计数并保留历史',async()=>{
+ for (const verdicts of [['incorrect','incorrect','incorrect'],['correct','incorrect','correct','incorrect','correct']]) {
+  const f=fixture();await f.command('dialogue_start')
+  for (const [i,verdict] of verdicts.entries()) {
+   f.setResponse({...ask,question:{...ask.question,prompt:`新角度 ${i}`},assessment:{verdict,quote:'我的回答',feedback:'本题反馈。'}})
+   await f.command('chat','我的回答')
+  }
+  let result=await f.service.coaching(8,7);assert.equal(result.dialoguePractice?.endReason,'needs_review')
+  assert.equal(result.dialoguePractice?.rounds.length,verdicts.length)
+  f.setResponse({...ask,question:{...ask.question,prompt:'重新开始的检验'}})
+  result=await f.command('dialogue_start');assert.equal(result.dialoguePractice?.progress.assessed,0)
+  assert.equal(result.dialoguePractice?.rounds.length,verdicts.length+1)
+ }
+})
+
+test('正确作答后的讲解不反向算提示，第一题正确后禁止继续猜选项',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ f.setResponse({...ask,hintProvided:true,question:{...ask.question,prompt:'请选择',responseMode:'choice'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确，展开可核验。'}})
+ await assert.rejects(()=>f.command('chat','中间项不同',1,'open-only-0001'))
+ f.setResponse({...ask,hintProvided:true,question:{...ask.question,prompt:'请写出理由'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确，展开可核验。'}})
+ const result=await f.command('chat','中间项不同',1,'open-only-0001');assert.equal(result.dialoguePractice?.progress.correctStreak,1)
+})
