@@ -926,3 +926,8 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 - `POST /student/wrong-questions/:id/coaching/action/stream`：沿用学生身份权限，body 为 `{action:"chat", message, version, requestId}`，与 action 的字段限制、CAS 和幂等一致；其他 action 拒绝。
 - `text/event-stream`：`delta` 携带 `{content}`；`done` 携带已持久化的 coaching 快照；`error` 携带安全 message 与 status（冲突为409）。前端只把 done 当成完整成功。断流/取消/校验失败不写对话；保存成功但 done 未被浏览器接收时，相同 requestId 重试返回原快照。
 - 旧 action 和 map 接口兼容保留。地图与追问的兼容模型流缺少完成标记时报错；追问公式未闭合也不保存。原有模型调用统计复用，无 Schema/迁移变更；回滚应用即可退回旧接口，不删除已有记录。
+
+
+### 2026-09-09 普通对话运行时取消（本地未发布）
+
+`LearningUnit.stream(AskLearningCommand, options?: { signal?: AbortSignal })` 新增可选运行参数，既有单参数调用兼容，HTTP 请求体与 SSE 格式不变；信号不属于命令或持久化状态。V1 普通聊天断开取消生成，失败保留 error 终止语义，客户端不得把无 done 的部分文本认作完成或自动重发。正式 CoachLearningCommand 持久流续播语义保持。取消不撤销已提交/提交中的消息事务。

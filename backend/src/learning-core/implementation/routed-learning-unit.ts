@@ -94,7 +94,7 @@ type RoutedReinforcementRecheckCommand = Omit<SubmitReinforcementCycleCommand, '
 
 type AskUnit = {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
-  stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
+  stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent>
 }
 
 type TeacherTaskAiGrader = {
@@ -415,7 +415,7 @@ export class RoutedLearningUnit implements LearningUnit {
     return this.teachback.execute(command)
   }
 
-  async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
+  async *stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent> {
     const bound = await this.bindTaskContext(command)
     if (this.isCoachLearningCommand(bound)) {
       if (!this.learningRound || !this.roundStreamJournal) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
@@ -475,7 +475,9 @@ export class RoutedLearningUnit implements LearningUnit {
       }
       return
     }
-    for await (const event of this.askUnit.stream(bound)) {
+    options?.signal?.throwIfAborted()
+    for await (const event of this.askUnit.stream(bound, options)) {
+      options?.signal?.throwIfAborted()
       if (event.type === 'completed' && event.outcome) {
         await this.attachGoalSuggestion(bound, event.outcome)
       }

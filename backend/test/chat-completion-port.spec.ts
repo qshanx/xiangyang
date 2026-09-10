@@ -241,20 +241,12 @@ test('RAG LLM calls ChatCompletionPort with the alias and preserves answer sourc
   assert.deepEqual(adapter.requests[0].messages.map(message => message.role), ['system', 'user'])
 })
 
-test('RAG LLM keeps the legacy empty-or-short answer rejection on the Gateway path', async () => {
-  const adapter = new InMemoryChatCompletionAdapter({
-    'teacher-primary': '回答太短',
-  })
+test('RAG LLM accepts short replies and rejects only empty Gateway answers', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ 'teacher-primary': '你好！' })
   const service = new LlmService({} as any, {} as any, adapter)
-
-  await assert.rejects(
-    () => service.answerWithGatewayModel('请回答这个问题', [], 'teacher-primary', 8192),
-    (error: unknown) => {
-      assert.ok(error instanceof ChatCompletionError)
-      assert.equal(error.code, 'invalid_gateway_response')
-      return true
-    },
-  )
+  assert.equal((await service.answerWithGatewayModel('你好', [], 'teacher-primary', 8192)).content, '你好！')
+  const emptyService = new LlmService({} as any, {} as any, { complete: async () => ({ content: '  ' }) } as any)
+  await assert.rejects(() => emptyService.answerWithGatewayModel('你好', [], 'teacher-primary', 8192), (error: unknown) => error instanceof ChatCompletionError && error.code === 'invalid_gateway_response')
 })
 
 test('V2 Gateway routing is default-off and resolves configured provider:modelCode aliases', () => {

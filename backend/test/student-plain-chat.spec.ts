@@ -1,9 +1,10 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { StudentService } from '../src/student/student.service'
 
-function createFixture(withKb = false) {
+function createFixture(withKb = false, teacherPrompt?: string) {
   const messages: any[] = []
   const session = {
     id: 41, userId: 8, subject: '语文', grade: '七年级', selectedKbIds: withKb ? '[11]' : '[]', selectedModelId: 7,
@@ -13,7 +14,7 @@ function createFixture(withKb = false) {
   const calls: Array<{ kind: 'record' | 'stream'; question: string; chunks: unknown[]; options: any }> = []
   const prisma: any = {
     knowledgeBase: { findMany: async () => [{ id: 11, name: '测试教材' }] },
-    knowledgeBaseInstruction: { findMany: async () => [] },
+    knowledgeBaseInstruction: { findMany: async () => teacherPrompt ? [{ instruction: { id: 1, name: '课堂约定', status: 1, systemPrompt: teacherPrompt } }] : [] },
     knowledgeDocument: { findMany: async () => [{ id: 21, fileName: '测试教材' }] },
     $transaction: async (work: any) => work(prisma),
     chatSession: { findFirst: async () => session, updateMany: async () => ({ count: 1 }), update: async () => session },
@@ -24,7 +25,7 @@ function createFixture(withKb = false) {
         messages.push(message)
         return message
       },
-      findMany: async () => [...messages],
+      findMany: async () => [...messages].reverse().slice(0, 12),
     },
     aiModel: {
       findFirst: async () => ({ id: 7 }),
@@ -48,7 +49,7 @@ function createFixture(withKb = false) {
     llm, { areKnowledgeBasesReady: async () => true } as any, {} as any, { resolve: async () => [], selectForAnswer: () => [] } as any,
   )
   ;(service as any).filterAccessibleKbIds = async (_user: number, ids: number[]) => ids
-  return { service, calls, llm, getRetrievalCalls: () => retrievalCalls }
+  return { service, calls, llm, messages, getRetrievalCalls: () => retrievalCalls }
 }
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
@@ -114,4 +115,75 @@ test('选库连续对话每轮携带背景和上一轮消息', async () => {
   assert.match(f.calls[1].options.conversationBackground, /等式/)
   assert.ok(f.calls[1].options.historyMessages.some((m: any) => m.content === '等式是什么？'))
   assert.ok(f.calls[1].options.historyMessages.some((m: any) => m.content === '这是普通对话回答。'))
+})
+
+for (const streaming of [false, true]) {
+  test(`教师指令和历史在${streaming ? '流式' : '普通'}连续对话中一起传给模型`, async () => {
+    const f = createFixture(true, '解释分数时请使用相同大小的整体。')
+    await f.service.sendMessage(41, 8, { content: '1/2 + 1/3 怎么算？' }, '小满')
+    if (streaming) {
+      for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '为什么不是 2/5？' })) {}
+    } else await f.service.sendMessage(41, 8, { content: '为什么不是 2/5？' }, '小满')
+    const options = f.calls[1].options
+    assert.deepEqual(options.instructionPrompts, ['解释分数时请使用相同大小的整体。'])
+    assert.deepEqual(options.historyMessages.map((m: any) => m.role), ['user', 'assistant'])
+    assert.match(buildConversationPrompt('', options), /课堂约定[\s\S]*相同大小的整体/)
+    assert.equal(f.messages.length, 4)
+  })
+}
+
+test('普通流中途失败不重调模型、不写入半段回答', async () => {
+  const f = createFixture(true)
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield '先通分'; throw new Error('disconnected') })() })
+  f.llm.answerWithModel = async () => assert.fail('不应自动重试')
+  const events: any[] = []
+  await assert.rejects(async () => {
+    for await (const event of f.service.streamMessage(41, 8, '小满', { content: '解释分数' })) events.push(event)
+  }, /回答未完成/)
+  assert.deepEqual(events, [{ type: 'text_delta', text: '先通分' }])
+  assert.equal(f.messages.length, 0)
+})
+
+test('停止传到模型并阻止完成落库', async () => {
+  const f = createFixture(true), abort = new AbortController()
+  const original = f.llm.answerWithModelStream
+  f.llm.answerWithModelStream = async (...args: any[]) => {
+    assert.equal(args[3].signal, abort.signal)
+    return original(...args)
+  }
+  await assert.rejects(async () => {
+    for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '解释分数' }, undefined, abort.signal)) abort.abort()
+  }, { name: 'AbortError' })
+  assert.equal(f.messages.length, 0)
+})
+
+test('HTTP 断开经 LearningUnit 路由与兼容适配传到普通聊天模型，响应不再写完成事件', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { StudentController } = await import('../src/student/student.controller')
+  const { RoutedLearningUnit } = await import('../src/learning-core/implementation/routed-learning-unit')
+  const { LegacyTutorLearningUnit } = await import('../src/learning-core/adapters/legacy/legacy-tutor-learning-unit')
+  const f = createFixture(true)
+  let receivedSignal: AbortSignal | undefined
+  f.llm.answerWithModelStream = async (_q: string, _c: unknown[], _id: number, options: any) => {
+    receivedSignal = options.signal
+    return { stream: (async function* () { yield '刚开始回答'; options.signal.throwIfAborted(); yield '不应发送' })() }
+  }
+  const unit = new RoutedLearningUnit(new LegacyTutorLearningUnit(f.service, {} as any), {} as any)
+  const controller = new StudentController(f.service, {} as any, {} as any, {} as any, unit, {} as any)
+  const response: any = new EventEmitter(), writes: string[] = []
+  response.setHeader = () => undefined
+  response.end = () => assert.fail('断开后不应调用 end')
+  response.write = (chunk: string) => { writes.push(chunk); if (chunk.includes('刚开始回答')) response.emit('close') }
+  await controller.sendMessageStream(41, { content: '普通问题', kbIds: [11] }, { user: { id: 8, name: '小满' }, headers: {} }, response)
+  assert.equal(receivedSignal?.aborted, true)
+  assert.equal(response.listenerCount('close'), 0)
+  assert.equal(writes.some(item => /event: done|event: error|不应发送/.test(item)), false)
+  assert.equal(f.messages.length, 0)
+})
+
+test('只有空白的流式回复返回失败，不保存空回答', async () => {
+  const f = createFixture(true)
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield '  ' })() })
+  await assert.rejects(async () => { for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '你好' })) {} }, /回答未完成/)
+  assert.equal(f.messages.length, 0)
 })
