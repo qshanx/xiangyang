@@ -76,11 +76,18 @@ function createFixture(options?: {
     },
     aiModel: {
       findFirst: async () => ({ id: 17 }),
-      findMany: async ({ select }: any) => {
+      findUnique: async () => ({ fallbackModelId: null }),
+      findMany: async ({ select, where }: any) => {
         if (options?.failIfGreetingTouchesModelOrRag) {
           assert.fail('纯问候不应等待模型选择')
         }
         modelSelect = select
+        if (where?.id === 17) return [{
+          id: 17,
+          provider: 'zhipu',
+          modelCode: 'glm-5.3',
+          maxTokensLimit: 8192,
+        }]
         return [{
           id: 7,
           provider: options?.selectedModel?.provider || 'deepseek',
@@ -278,13 +285,13 @@ test('a formal learning greeting preserves its local fast path', async () => {
   assert.equal(fixture.getDomesticDirectCalls(), 0)
 })
 
-test('an ordinary Gateway failure returns failure without switching providers', async () => {
+test('an ordinary Gateway failure switches to a separate available teacher before reporting failure', async () => {
   const fixture = createFixture({ failGateway: true })
   const events: LearningStreamEvent[] = []
 
   for await (const event of fixture.learningUnit.stream(command)) events.push(event)
 
-  assert.deepEqual(events.map(event => event.type), ['failed'])
-  assert.equal(fixture.getDomesticDirectCalls(), 0)
-  assert.equal(fixture.messages.length, 0)
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.equal(fixture.getDomesticDirectCalls(), 1)
+  assert.equal(fixture.messages.length, 2)
 })

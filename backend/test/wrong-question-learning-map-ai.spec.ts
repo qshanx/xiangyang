@@ -8,7 +8,7 @@ function fixture(value: any) {
 }
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
-test('地图需要四部分，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/完整解题/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
+test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/完整解题/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
 test('完整学习地图在生成中先推送可展示内容，完成后才确认完整结构', async () => {
  const chunks = ['## 最终答案\n\n$y=2x+1$。\n\n', '## 关键知识\n\n一次函数的斜率。\n\n## 完整解题\n\n### 解题思路\n\n代入已知条件。\n\n', '## 易错点\n\n不要漏掉常数项。\n\n## 怎样检查\n\n把点代回原式。']
  const service = new StudentWrongQuestionAiAnalysisService(
@@ -52,7 +52,7 @@ test('原题高效引导不污染费曼阶段，地图仍一次完整呈现',asy
  assert.match(map.calls[0].messages[0].content,/直接给出完整解析和最终答案/)
  assert.match(map.calls[0].messages[0].content,/输出前核对每个等式、展开结果和错误示例/)
  assert.match(map.calls[0].messages[0].content,/不能把合法的等价分组/)
- assert.match(map.calls[0].messages[0].content,/solution 字段必须使用 Markdown 三级、四级标题/)
+ assert.match(map.calls[0].messages[0].content,/简单题不要求三级、四级标题/)
  assert.match(map.calls[0].messages[0].content,/严格写成 \$\$公式\$\$/)
  assert.match(map.calls[0].messages[0].content,/不要只列“回忆公式、比较符号、展开验证”这类提纲/)
  assert.equal(JSON.parse(map.calls[0].messages[1].content).grade,'七年级')
@@ -73,4 +73,21 @@ test('已结束但公式未闭合的追问仍不算完整回复', async () => {
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
  {async *stream(){yield {content:'本题 $9=3^2'}}} as any,{resolve:()=> 'fixture'} as any)
  await assert.rejects(async()=>{for await(const _chunk of service.discussLearningStream({mode:'guide',messages:[{role:'user',content:'为什么'}]})){}},/回复不完整/)
+})
+
+
+test('简单讲解允许省略重复栏目，必要步骤与易错点仍必填', async () => {
+ const value = {knowledge:'', solution:'核对中间项，得到 $(x-3)^2$。', pitfalls:'原答案展开后中间项为正，与题目不符。', check:''}
+ assert.doesNotMatch(await fixture(value).service.learningMap({}), /## 关键知识|## 怎样检查/)
+ for (const key of ['solution', 'pitfalls']) await assert.rejects(() => fixture({...value, [key]:''}).service.learningMap({}))
+})
+
+test('流式简单讲解不要求内层标题，但仍拒绝缺失或空白的必要章节', async () => {
+ const content = '## 最终答案\n\n$(x-3)^2$\n\n## 完整解题\n\n核对平方项与中间项，应用完全平方公式。\n\n## 易错点\n\n原答案展开后的中间项为正，与题目不符。'
+ for (const body of [content, content.split('## 易错点')[0], content.split('## 易错点')[0] + '## 易错点\n\n']) {
+  const service = new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any, {} as any, {async *stream(){yield {content:body}}} as any, {resolve:()=> 'fixture'} as any)
+  const run = async () => { const events:any[]=[]; for await (const event of service.learningMapStream({})) events.push(event); return events }
+  if (body === content) assert.equal((await run()).at(-1).content, body)
+  else await assert.rejects(run)
+ }
 })

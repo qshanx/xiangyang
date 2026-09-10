@@ -29,7 +29,15 @@
           <section v-if="snapshot.phase === 'review'" class="reflection-panel"><h2>{{ hasPracticeMistakes ? '本轮练习已完成' : '本轮练习已通过' }}</h2><p>{{ hasPracticeMistakes ? '先回看需要巩固的题目，再写下这次的卡点和下次检查方法。错题会保持待巩固状态。' : '把这次的收获记下来，下次复习时再独立做一遍。' }}</p><details v-if="!practiceHistory.length && snapshot.results?.length"><summary>查看本轮答案与解析</summary><article v-for="(result, index) in snapshot.results" :key="result.questionId"><h3>变式 {{ index + 1 }} · {{ result.correct ? '正确' : '再巩固' }}</h3><div class="rich-copy" v-html="renderRichMarkdown('答案：' + result.correctAnswer)" /><div class="rich-copy" v-html="renderRichMarkdown(result.analysis)" /></article></details><label class="field">我的反思与下次行动<textarea v-model="reflection" rows="4" maxlength="2000" placeholder="这次错在哪里？下次准备怎样检查？" :disabled="busy" /></label><p v-if="reflectionSaved" class="saved-reflection" role="status">反思已保存，可以返回错题本。</p><div class="practice-actions"><button class="secondary" @click="back">返回错题本</button><button class="primary" :disabled="busy || !reflection.trim() || reflectionSaved" @click="saveReflection">{{ reflectionSaved ? '已保存' : '保存反思' }}</button></div></section>
         </div>
         <div v-if="error" class="error-bar" role="alert">{{ error }} <button v-if="conflict" class="quiet" @click="load">同步进度</button></div>
-        <form v-if="isDialogue" class="composer" @submit.prevent="send"><label class="sr-only" for="coach-message">{{ snapshot.phase === 'explain' ? '用自己的话解释关键理由' : '给教练发消息' }}</label><textarea id="coach-message" ref="composerInput" v-model="input" rows="1" maxlength="4000" :disabled="busy" :placeholder="snapshot.phase === 'explain' ? '用自己的话讲讲为什么这样做…' : '哪里不懂，直接问…'" @input="resizeComposer" @keydown="handleComposerKeydown" /><div class="composer-actions"><button v-if="snapshot.phase === 'guide'" type="button" class="quiet" :disabled="busy || conflict" @click="advance('explain')">我来讲一遍</button><button type="button" class="quiet" :disabled="busy || conflict" @click="advance('practice')">开始变式 →</button><button type="submit" class="primary send-button" :disabled="busy || !input.trim()">{{ busy ? '思考中…' : '发送' }}</button></div></form>
+        <section v-if="isDialogue && snapshot.dialoguePractice" class="message dialogue-status" aria-label="对话练习进度">
+          <strong>{{ snapshot.dialoguePractice.target || '正在准备练习' }}</strong>
+          <p>{{ snapshot.dialoguePractice.status === 'complete' ? snapshot.dialoguePractice.conclusion : snapshot.dialoguePractice.status === 'paused' ? '练习已暂停，可以继续提问。' : '直接在下面回答，也可以说说哪里卡住了。' }}</p>
+          <p v-if="snapshot.dialoguePractice.progress">连续独立答对 {{ snapshot.dialoguePractice.progress.correctStreak }}/2 道 · 本轮已评估 {{ snapshot.dialoguePractice.progress.assessed }}/5 道</p>
+          <button v-if="snapshot.dialoguePractice.canContinue" type="button" class="quiet" :disabled="busy || !!snapshot.dialoguePending" @click="continueDialogue">继续出题</button>
+          <button v-if="snapshot.dialoguePractice.status !== 'complete'" type="button" class="quiet" :disabled="busy" @click="dialogueControl(snapshot.dialoguePractice.status === 'paused' ? 'dialogue_resume' : 'dialogue_pause')">{{ snapshot.dialoguePractice.status === 'paused' ? '继续练习' : '暂停练习' }}</button>
+        </section>
+        <div v-if="snapshot.dialoguePending && !busy" class="error-bar" role="status">上一条练习请求尚未处理完成，回答已保留。<button class="quiet" @click="retryDialogue">重试练习请求</button><button v-if="!snapshot.dialoguePractice" class="quiet" @click="dialogueControl('dialogue_pause')">先暂停</button></div>
+        <form v-if="isDialogue" class="composer" @submit.prevent="send"><label class="sr-only" for="coach-message">{{ snapshot.phase === 'explain' ? '用自己的话解释关键理由' : '给教练发消息' }}</label><textarea id="coach-message" ref="composerInput" v-model="input" rows="1" maxlength="4000" :disabled="busy || !!snapshot.dialoguePending" :placeholder="snapshot.phase === 'explain' ? '用自己的话讲讲为什么这样做…' : '哪里不懂，直接问…'" @input="resizeComposer" @keydown="handleComposerKeydown" /><div class="composer-actions"><button v-if="!snapshot.dialoguePractice || snapshot.dialoguePractice.status === 'complete'" type="button" class="quiet" :disabled="busy || conflict || !!snapshot.dialoguePending" @click="dialogueControl('dialogue_start')">针对这里练一下</button><button v-if="snapshot.phase === 'guide'" type="button" class="quiet" :disabled="busy || conflict" @click="advance('explain')">我来讲一遍</button><button type="button" class="quiet" :disabled="busy || conflict" @click="advance('practice')">开始变式 →</button><button type="submit" class="primary send-button" :disabled="busy || !input.trim()">{{ busy ? '思考中…' : '发送' }}</button></div></form>
       </section>
     </div>
   </div>
@@ -48,7 +56,7 @@ import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdow
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
 type PracticeQuestion = { id: number; title: string; type: string; diagram?: GeometryDiagram; options: Array<{ label: string; content: string }> }
-type Snapshot = { learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
+type Snapshot = { dialoguePractice?: { status: 'active' | 'paused' | 'complete'; target: string; conclusion?: string; draftAnswer?: string; canContinue?: boolean; progress?: { correctStreak: number; assessed: number } }; dialoguePending?: { requestId: string; message: string; action: string }; learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
 const router = useRouter(), route = useRoute()
 const uploadConfirmed = window.history.state?.uploadConfirmed === true
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
@@ -84,6 +92,7 @@ function apply(response: any) {
   if (value.wrongQuestionId !== id || !Array.isArray(value.messages) || !value.question || !steps.some(step => step.phase === value.phase)) throw new Error('invalid_response')
   if (value.training?.attempt !== snapshot.value?.training?.attempt) { answers.value = {} }
   snapshot.value = value
+  if (value.dialoguePending) { input.value = value.dialoguePending.message; requestId = value.dialoguePending.requestId; requestText = value.dialoguePending.message }
   reflection.value = value.reflection || reflection.value
 }
 async function scrollConversation(toEnd = false) { await nextTick(); if (conversation.value) conversation.value.scrollTop = toEnd ? conversation.value.scrollHeight : 0; resizeComposer() }
@@ -112,12 +121,22 @@ async function post(path: string, body: any, label: string) {
   if (busy.value) return false
   busy.value = true; error.value = ''; conflict.value = false; busyLabel.value = label
   const epoch = captureSessionEpoch()
-  try { const response = await request.post(base + path, body); if (disposed || !isSessionEpochCurrent(epoch)) return false; apply(response); if (path === '/single-practice/answer') await loadPracticeHistory(); await scrollConversation(path !== '/map'); return true }
+  try { const response = await request.post(base + path, body, { timeout: 100000 }); if (disposed || !isSessionEpochCurrent(epoch)) return false; apply(response); if (path === '/single-practice/answer') await loadPracticeHistory(); await scrollConversation(path !== '/map'); return true }
   catch (e: any) { if (!disposed && isSessionEpochCurrent(epoch)) { conflict.value = e?.response?.status === 409; error.value = e?.response?.data?.message || '暂时没有收到结果，你的输入已保留，请重试。' }; return false }
   finally { if (!disposed) busy.value = false }
 }
+async function dialogueControl(action: string) {
+  if (!snapshot.value || busy.value) return
+  const pending = snapshot.value.dialoguePending
+  const body = pending && action !== 'dialogue_pause' ? { ...pending, version: snapshot.value.version } : { action, message: action === 'dialogue_start' ? (input.value.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。') : '', requestId: crypto.randomUUID(), version: snapshot.value.version }
+  if (await post('/action', body, '教练正在整理练习…')) { input.value = action === 'dialogue_resume' ? (snapshot.value.dialoguePractice?.draftAnswer || '') : ''; requestId = ''; requestText = '' }
+  else await load()
+}
+async function continueDialogue() { input.value = '继续练习，请换一个角度检验这个知识点。'; await send() }
+async function retryDialogue() { await dialogueControl(snapshot.value?.dialoguePending?.action || 'dialogue_start') }
 async function send() {
   if (!snapshot.value || !input.value.trim() || busy.value) return
+  if (snapshot.value.dialoguePending) { await retryDialogue(); return }
   if (requestText !== input.value.trim() || !requestId) { requestText = input.value.trim(); requestId = crypto.randomUUID() }
   busy.value = true; error.value = ''; conflict.value = false; streamedReply.value = ''; busyLabel.value = '教练正在看你的思路…'
   const epoch = captureSessionEpoch(), cancellation = new AbortController()
@@ -144,6 +163,7 @@ async function send() {
     if (activeStream === cancellation) activeStream = null
     if (!disposed) { streamedReply.value = ''; busy.value = false }
   }
+  if (!disposed && error.value && snapshot.value?.dialoguePractice?.status === 'active') await load()
 }
 async function advance(action: 'explain' | 'practice') {
   if (!snapshot.value || !isDialogue.value || busy.value || conflict.value) return

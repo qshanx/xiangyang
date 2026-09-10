@@ -1,3 +1,4 @@
+import { dialogueProgress, publicDialoguePractice, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
@@ -25,7 +26,7 @@ type CoachingEvaluation = {
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
 type CoachingModelMessage = { role: 'user' | 'assistant'; content: string }
-type CoachingState = { learningMap?: { content: string; recordedAt: string }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
+type CoachingState = { dialoguePractice?: DialoguePractice; dialoguePending?: { requestId: string; fingerprint: string; message: string; action: string }; learningMap?: { content: string; recordedAt: string }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 const newCoaching = (modelMessages: CoachingModelMessage[] = []): CoachingState => ({ version: 0, phase: 'guide', modelMessages, messages: [{ role: 'assistant', content: '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
@@ -147,10 +148,10 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    const { evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, ...publicState } = state
+    const { evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state
     const last = state.evaluations?.at(-1)
     if (isLegacyHintMap(row, state)) delete publicState.learningMap
-    return { wrongQuestionId: id, ...publicState, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    return { wrongQuestionId: id, ...publicState, dialoguePractice: publicDialoguePractice(state.dialoguePractice), dialoguePending: state.dialoguePending ? { requestId: state.dialoguePending.requestId, message: state.dialoguePending.message, action: state.dialoguePending.action } : undefined, manualAdvance: last?.verdict === 'manual' && last.phaseAfter === state.phase, question: { hasSourceImage: !!source, ...(card?.diagram ? { diagram: card.diagram } : {}), title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' || lastSet?.status === 'retry_required' ? (Array.isArray(lastSet?.submittedAnswers) ? (lastSet!.submittedAnswers as any[]).map(({ requestId: _requestId, version: _version, ...result }) => result) : null) : null }
   }
@@ -199,12 +200,16 @@ export class StudentUploadedWrongQuestionService {
 
   async learningAction(userId: number, id: number, body: any, stream?: { onDelta: (content: string) => void; signal: AbortSignal }) {
     learningCommand(body)
-    if (!['chat', 'guide', 'explain', 'practice'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
+    if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     const fingerprint = JSON.stringify([body.version, body.action, body.message.trim()])
     const old = state.learningRequests?.find(item => item.requestId === body.requestId)
     if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('请求内容已变化'); return this.coaching(userId, id) }
     if (state.version !== body.version) throw new ConflictException('学习进度已更新，请同步后继续')
+    if (body.action !== 'dialogue_pause' && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
+    if (body.action.startsWith('dialogue_') || (body.action === 'chat' && state.dialoguePractice?.status === 'active')) {
+      return this.dialogueAction(userId, id, row, state, body, fingerprint, stream)
+    }
     if (state.phase === 'review') throw new BadRequestException('本轮已经结束，可以在错题本回看过程')
     const messages = [...state.messages]
     if (body.message.trim()) messages.push({ role: 'user', content: body.message.trim(), requestId: body.requestId })
@@ -227,7 +232,62 @@ export class StudentUploadedWrongQuestionService {
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
     stream?.signal.throwIfAborted()
     messages.push({ role: 'assistant', content: reply })
-    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages, modelMessages: compactModelMessages(modelMessages), learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages, ...(body.action === 'practice' && state.dialoguePractice?.status === 'active' ? { dialoguePractice: { ...state.dialoguePractice, status: 'paused' as const } } : {}), modelMessages: compactModelMessages(modelMessages), learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+    return this.coaching(userId, id)
+  }
+
+  private async dialogueAction(userId: number, id: number, row: any, state: CoachingState, body: any, fingerprint: string, stream?: { onDelta: (content: string) => void; signal: AbortSignal }) {
+    if (!['guide', 'explain'].includes(state.phase)) throw new BadRequestException('请先返回教练对话')
+    const practice: DialoguePractice = structuredClone(state.dialoguePractice || { status: 'active', target: '', rounds: [] })
+    if (body.action === 'dialogue_pause' || body.action === 'dialogue_resume') {
+      if ((!state.dialoguePractice && !state.dialoguePending) || practice.status === 'complete') throw new BadRequestException('当前没有可暂停或继续的练习')
+      practice.status = body.action === 'dialogue_pause' ? 'paused' : 'active'
+      const pending = state.dialoguePending
+      if (pending) practice.draftAnswer = pending.message
+      await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice,
+        messages: pending?.message ? [...state.messages, { role: 'user', content: pending.message, requestId: pending.requestId }, { role: 'assistant', content: '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。' }] : state.messages,
+        learningRequests: [...(state.learningRequests || []), ...(pending ? [{ requestId: pending.requestId, fingerprint: pending.fingerprint }] : []), { requestId: body.requestId, fingerprint }] })
+      return this.coaching(userId, id)
+    }
+    if (body.action === 'dialogue_start' && state.dialoguePractice && practice.status !== 'complete' && !state.dialoguePending) throw new ConflictException('已有练习，请继续当前练习')
+    if (body.action === 'dialogue_start' && practice.status === 'complete') { practice.sessionStart = practice.rounds.length; practice.target = ''; practice.endReason = undefined }
+    practice.status = 'active'
+    // Persist the original response before model evaluation; retries reuse this exact command.
+    if (!state.dialoguePending) {
+      const pending = { ...state, dialoguePending: { requestId: body.requestId, fingerprint, message: body.message.trim(), action: body.action } }
+      await this.saveCoaching(row, pending)
+      row.coachingState = pending
+      state = pending
+    }
+    stream?.signal.throwIfAborted()
+    const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: state.learningMap?.content,
+      messages: state.messages.slice(-30), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。' })
+    stream?.signal.throwIfAborted()
+    const current = practice.rounds.at(-1)
+    if (result.assessment && current) {
+      const independent = !current.hinted
+      current.responses.push({ ...result.assessment, independent, answer: body.message.trim(), requestId: body.requestId })
+      // A submitted question counts only once; further explanation cannot become a second success.
+      current.closed = true
+    } else if (current && !current.closed && result.hintProvided) current.hinted = true
+    practice.draftAnswer = undefined
+    practice.target ||= result.target
+    const progress = dialogueProgress(practice)
+    practice.endReason = progress.stop || undefined
+    practice.status = progress.stop ? 'complete' : 'active'
+    practice.conclusion = progress.stop === 'passed' ? '已连续独立答对两道，本次检验通过，之后再复习巩固。'
+      : progress.stop === 'needs_review' ? progress.incorrectStreak >= 3 ? '连续三道题需要改正，先暂停出题，回到卡点补讲。' : '本轮已评估五道题，先休息或回看讲解，当前还需巩固。' : undefined
+    const nextQuestion = progress.stop ? null : result.question
+    if (nextQuestion) {
+      if (progress.correctStreak === 1 && nextQuestion.responseMode !== 'open') throw new ServiceUnavailableException('下一题需要检验独立解释或运用，请重试')
+      if (practice.rounds.some(round => normalized(round.question.prompt) === normalized(nextQuestion.prompt))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
+      practice.rounds.push({ id: body.requestId, question: nextQuestion, hinted: false, closed: false, responses: [] })
+    }
+    const reply = [result.assessment ? result.assessment.feedback : result.reply, nextQuestion?.prompt, practice.conclusion].filter(Boolean).join('\n\n')
+    const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply }]
+    await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice, messages,
+      modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
+      learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
     return this.coaching(userId, id)
   }
 
@@ -378,6 +438,7 @@ export class StudentUploadedWrongQuestionService {
   }
 
   private async saveCoaching(row: { id: number; userId: number; coachingState: any }, state: CoachingState) {
+    if (row.coachingState?.dialoguePending && state.dialoguePending && state.version !== row.coachingState.version) throw new ConflictException('请先处理已保存的练习回答')
     const updated = await this.prisma.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { coachingState: state as any } })
     if (updated.count !== 1) throw new ConflictException('学习进度已更新，请刷新后继续')
   }
