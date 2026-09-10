@@ -28,7 +28,7 @@ test('识题等待状态说明正在处理题图，不误报为连接问题', ()
   assert.doesNotMatch(source, /正在连接 AI/)
 })
 
-test('核对卡展示全部选项，旧草稿缺选项时显示重新识别提示', async () => {
+test('核对卡展示全部选项，缺选项时可补齐或重新识别', async () => {
   const { compile, createSSRApp } = await import('vue')
   const { parse } = await import('vue/compiler-sfc')
   const { renderToString } = await import('vue/server-renderer')
@@ -40,8 +40,8 @@ test('核对卡展示全部选项，旧草稿缺选项时显示重新识别提�
   const render = compile(findOptions(descriptor.template.ast).loc.source)
   for (const count of [2, 4, 0]) {
     const options = Array.from({ length: count }, (_, i) => ({ label: 'ABCD'[i], content: `选项内容${i}` }))
-    const output = await renderToString(createSSRApp({ render, data: () => ({ recognized: { type: 'single_choice', options }, renderRichMarkdown: value => value }) }))
+    const output = await renderToString(createSSRApp({ render, data: () => ({ recognized: { type: 'single_choice', options }, isChoice: true, editingOptions: [], loading: false, addOption() {}, toggleOptionEdit() {}, removeOption() {}, renderRichMarkdown: value => value }) }))
     for (const option of options) { assert.ok(output.includes(`${option.label}.`)); assert.ok(output.includes(option.content)) }
-    assert.equal(output.includes('未识别到选项'), count === 0)
+    assert.equal(output.includes('选项未识别完整'), count === 0)
   }
 })

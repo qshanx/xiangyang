@@ -71,15 +71,32 @@ export class StudentUploadedWrongQuestionService {
 
   async confirm(userId: number, body: unknown) {
     const input = confirmation(body)
+    // Read the owned immutable draft first. AI verification must not hold a write transaction.
+    const draftQuery = { where: { id: input.draftId, userId, status: 'recognized', expiresAt: { gt: new Date() } }, include: { sourceImage: { select: { id: true } } } }
+    const initial = await (this.prisma as any).$transaction((tx: any) => tx.studentUploadedWrongQuestionDraft.findFirst(draftQuery))
+    if (!initial) throw new NotFoundException('错题识别卡已失效，请重新上传')
+    const card = validCard(initial.recognized)
+    const originalQuestion = JSON.stringify([card.title, card.options, card.diagramDescription || ''])
+    if (input.title !== undefined) card.title = input.title
+    if (input.options !== undefined) card.options = input.options
+    if (input.userAnswer !== undefined) card.userAnswer = input.userAnswer
+    if (input.diagramDescription !== undefined) card.diagramDescription = input.diagramDescription
+    validateConfirmedQuestion(card)
+    const changed = originalQuestion !== JSON.stringify([card.title, card.options, card.diagramDescription || ''])
+    const answerLabels = String(card.correctAnswer || '').split(/[,，、\s]+/).filter(Boolean)
+    const choiceAnswerInvalid = ['choice', 'single_choice', 'multiple_choice'].includes(card.type) && (!answerLabels.length || (card.type !== 'multiple_choice' && answerLabels.length !== 1) || answerLabels.some(label => !card.options.some(option => option.label === label)))
+    if (changed || !card.correctAnswer || choiceAnswerInvalid) {
+      try { Object.assign(card, await this.coach.reviewUploadedQuestion(card)) }
+      catch { throw new ServiceUnavailableException('暂时无法核验修改后的题目，修改已保留，请检查题干和选项后重试保存') }
+      card.variants = []; card.stepHints = []; card.pitfalls = []; card.errorReason = '待确认'; card.remediation = ''
+    } else if (card.userAnswer !== initial.recognized.userAnswer) {
+      card.errorReason = '待确认'; card.pitfalls = []; card.remediation = ''
+    }
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const draft = await tx.studentUploadedWrongQuestionDraft.findFirst({ where: { id: input.draftId, userId, status: 'recognized', expiresAt: { gt: new Date() } }, include: { sourceImage: { select: { id: true } } } })
-      if (!draft) throw new NotFoundException('错题识别卡已失效，请重新上传')
+      const draft = await tx.studentUploadedWrongQuestionDraft.findFirst({ ...draftQuery, where: { ...draftQuery.where, expiresAt: { gt: new Date() } } })
+      if (!draft || JSON.stringify(draft.recognized) !== JSON.stringify(initial.recognized)) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const claimed = await tx.studentUploadedWrongQuestionDraft.updateMany({ where: { id: draft.id, userId, status: 'recognized', expiresAt: { gt: new Date() } }, data: { status: 'confirming' } })
       if (claimed.count !== 1) throw new NotFoundException('错题识别卡已失效，请重新上传')
-      const card = validCard(draft.recognized)
-      if (input.title) card.title = input.title
-      if (input.userAnswer) card.userAnswer = input.userAnswer
-      if (input.diagramDescription !== undefined) card.diagramDescription = input.diagramDescription
       const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
       const pointCandidates = card.knowledgePoints.length
         ? await tx.knowledgePoint.findMany({ where: { name: { in: card.knowledgePoints }, ...(subject ? { chapter: { subjectId: subject.id } } : {}) }, select: { id: true, name: true, chapterId: true } })
@@ -467,7 +484,7 @@ async function publicBank(tx: any, userId: number, subjectId?: number) {
   return existing || tx.questionBank.create({ data: { name: '学生上传公共题库', description: '仅展示“学生上传”的已确认题目；上传者身份和作答记录不公开。', subjectId: subjectId || null, status: 1, createdById: userId }, select: { id: true } })
 }
 async function createQuestion(tx: any, bankId: number, userId: number, item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'analysis' | 'options'> | UploadedWrongQuestionVariant, meta: { sourceLabel: string; sourceRef: string; subjectId?: number | null; knowledgePointId?: number | null; chapterId?: number | null; knowledgePointLabels?: string[] }) {
-  const optionRows = item.options.map((option, sortOrder) => ({ label: option.label, content: option.content, isCorrect: option.label === item.correctAnswer || option.content === item.correctAnswer ? 1 : 0, sortOrder }))
+  const optionRows = item.options.map((option, sortOrder) => ({ label: option.label, content: option.content, isCorrect: item.correctAnswer.split(/[,，、\s]+/).includes(option.label) || option.content === item.correctAnswer ? 1 : 0, sortOrder }))
   return tx.question.create({ data: {
     questionBankId: bankId, type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis || null, difficulty: item.difficulty, status: 1,
     origin: 'student_uploaded', sourceRef: meta.sourceRef, sourceLabel: meta.sourceLabel, reviewStatus: 'approved', reviewVersion: 1, authoringState: 'published_ready', createdById: userId,
@@ -476,13 +493,44 @@ async function createQuestion(tx: any, bankId: number, userId: number, item: Pic
     ...(meta.knowledgePointId ? { knowledgePoints: { create: [{ knowledgePointId: meta.knowledgePointId }] } } : {}), options: { create: optionRows },
   } })
 }
-function confirmation(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('错题确认信息不正确'); const body = value as Record<string, unknown>; if (!Number.isSafeInteger(body.draftId) || Number(body.draftId) < 1) throw new BadRequestException('错题识别卡已失效，请重新上传'); if (body.diagramDescription !== undefined && (typeof body.diagramDescription !== 'string' || body.diagramDescription.length > 2000)) throw new BadRequestException('图形说明不能超过2000字'); return { draftId: Number(body.draftId), title: boundedText(body.title, 20_000), userAnswer: boundedText(body.userAnswer, 20_000), diagramDescription: typeof body.diagramDescription === 'string' ? body.diagramDescription.trim() : undefined } }
+function confirmation(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('错题确认信息不正确')
+  const body = value as Record<string, unknown>
+  if (!Number.isSafeInteger(body.draftId) || Number(body.draftId) < 1) throw new BadRequestException('错题识别卡已失效，请重新上传')
+  const text = (key: string, max: number, allowEmpty = false) => {
+    if (body[key] === undefined) return undefined
+    if (typeof body[key] !== 'string' || (body[key] as string).length > max || (!allowEmpty && !(body[key] as string).trim())) throw new BadRequestException('请填写完整的题目和当时作答信息')
+    return (body[key] as string).trim()
+  }
+  return { draftId: Number(body.draftId), title: text('title', 20_000), userAnswer: text('userAnswer', 20_000), diagramDescription: text('diagramDescription', 2000, true), options: body.options === undefined ? undefined : confirmedOptions(body.options) }
+}
+function confirmedOptions(value: unknown): Array<{ label: string; content: string }> {
+  if (!Array.isArray(value) || value.length > 8) throw new BadRequestException('选项数量不能超过8个')
+  const options = value.map(option => {
+    if (!option || typeof option.label !== 'string' || !/^[A-H]$/.test(option.label) || typeof option.content !== 'string' || !option.content.trim() || option.content.length > 20_000) throw new BadRequestException('请补全每个选项的标签和内容')
+    return { label: option.label, content: option.content.trim() }
+  })
+  if (new Set(options.map(option => option.label)).size !== options.length) throw new BadRequestException('选项标签不能重复')
+  return options
+}
+function validateConfirmedQuestion(card: UploadedWrongQuestionCard) {
+  if (!card.title?.trim()) throw new BadRequestException('请填写题目')
+  card.options = confirmedOptions(card.options)
+  if (['choice', 'single_choice', 'multiple_choice'].includes(card.type)) {
+    if (card.options.length < 2) throw new BadRequestException('请补齐至少两个选项后保存')
+    if (card.userAnswer !== '未填写') {
+      const labels = card.userAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean)
+      if (!labels.length || new Set(labels).size !== labels.length || (card.type !== 'multiple_choice' && labels.length !== 1) || labels.some(label => !card.options.some(option => option.label === label))) throw new BadRequestException('请重新选择我当时的答案，或选择当时没作答')
+      card.userAnswer = labels.join(',')
+    }
+  }
+}
+
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
-function boundedText(value: unknown, max: number) { return typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined }
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || ![1, 5].includes(value.length) || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
 function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }
-function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || !value.correctAnswer || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
+function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
 function questionHash(item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'options'> | UploadedWrongQuestionVariant) { return createHash('sha256').update(JSON.stringify({ title: item.title, type: item.type, difficulty: item.difficulty, correctAnswer: item.correctAnswer, options: item.options })).digest('hex') }
 

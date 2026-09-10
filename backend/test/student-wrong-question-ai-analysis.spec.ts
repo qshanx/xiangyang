@@ -484,7 +484,7 @@ function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
   return new ReadableStream({ start(controller) { for (const part of parts) controller.enqueue(encoder.encode(part)); controller.close() } })
 }
 
-test('uploaded choice recognition preserves every option and rejects an empty option list', async () => {
+test('uploaded choice recognition preserves available options including incomplete editable drafts', async () => {
   for (const options of [recognizedCard.options, [...recognizedCard.options, { label: 'C', content: '第三项' }, { label: 'D', content: '第四项' }], []]) {
     const service = new StudentWrongQuestionAiAnalysisService(
       { aiModel: { findFirst: async () => ({ provider: 'openai', modelCode: 'vision' }) } } as any,
@@ -493,7 +493,26 @@ test('uploaded choice recognition preserves every option and rejects an empty op
       { resolve: () => 'vision-model' } as any,
     )
     const result = service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
-    if (options.length) assert.deepEqual((await result).options, options)
-    else await assert.rejects(result, /未识别到完整选项/)
+    assert.deepEqual((await result).options, options)
   }
+})
+
+for (const response of [
+  { solvable: true, correctAnswer: 'A', analysis: '重新求解依据' },
+  { solvable: true, correctAnswer: 'Z', analysis: '无效标签' },
+  { solvable: false, correctAnswer: 'A', analysis: '条件不足' },
+]) test(`校正题面的标准答案核验：${JSON.stringify(response)}`, async () => {
+  let sent: any
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findFirst: async () => ({ provider: 'zhipu', modelCode: 'glm-5.3-flash' }) } } as any, {} as any,
+    { complete: async (input: any) => { sent = input; return { content: JSON.stringify(response) } } } as any,
+    { resolve: () => 'vision-model' } as any,
+  )
+  const result = service.reviewUploadedQuestion(recognizedCard as any)
+  if (response.solvable && response.correctAnswer === 'A') {
+    assert.deepEqual(await result, { correctAnswer: 'A', analysis: '重新求解依据' })
+    const input = JSON.parse(sent.messages[1].content)
+    assert.deepEqual(input.options, recognizedCard.options)
+    assert.equal(input.correctAnswer, undefined); assert.equal(input.userAnswer, undefined)
+  } else await assert.rejects(result)
 })

@@ -920,3 +920,10 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 新增只读 GET /ai-models/call-statistics，要求管理员活动身份与 ai_model:view 权限。days=1|7|30，operation/model可选，返回asOf/since/days、groups/recent/options；样本不足时firstContentMs=null，不用0替代。分页显示上限为200分组/50最近记录/500筛选选项，聚合保留全部范围内样本。
 新增独立 ai_call_metrics 表，TIMESTAMPTZ 时间、耗时检查约束及索引；不修改学生事实/原表，不补历史。数据库备份及发布审批仍须在部署前执行。
 识别超时/取消不返回可确认题卡；原前端字段、draftId及人工确认接口保持兼容。取消与完成并发时已提交的私有草稿仍按现有30分钟规则到期，不能保证撤销已完成事务。
+
+## #563 错题上传确认的可编辑选项
+
+- `POST /student/wrong-question-uploads/confirm` 在既有 draftId/title/userAnswer/diagramDescription 外，兼容新增可选 `options: Array<{label:string,content:string}>`。
+- 标签为唯一 A–H，保留原标签；最多8项，每项非空且内容最多20000字符。选择题需至少2项，单选原作答需一个有效标签，多选以逗号分隔；未作答使用既有 `未填写`。空题干、空原作答、无效标签/重复标签/缺项返回400，不写题库。
+- 识别可返回需用户补齐的选项，不在识别阶段丢弃整张可编辑草稿；确认前必须补齐。旧客户端省略 options 时使用草稿原选项，仍进行确认校验。
+- 修改题面后服务器独立核验标准答案；失败返回503并保留未确认草稿。客户端保留编辑并重试；不接收客户端标准答案或解析。确认成功响应保持 wrongQuestionId/trainingAttempt，导航失败不能再次确认。

@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { EventEmitter } from 'node:events'
 import { mkdtemp, writeFile, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,7 +39,7 @@ for (const stream of [false, true]) test(`原图在${stream ? '流式' : '普通
   const f = fixture(), controller = new StudentUploadedWrongQuestionController(f.service)
   const file: any = { path, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: bytes.length }
   try {
-    if (stream) await controller.recognizeStream(file, { user: { id: 8, roles: ['student'] } }, { status() { return this }, setHeader() {}, flushHeaders() {}, write() {}, end() {} } as any)
+    if (stream) await controller.recognizeStream(file, { user: { id: 8, roles: ['student'] } }, Object.assign(new EventEmitter(), { status() { return this }, setHeader() {}, flushHeaders() {}, write() {}, end() {} }) as any)
     else await controller.recognize(file, { user: { id: 8, roles: ['student'] } })
     await assert.rejects(access(path))
     await f.service.confirm(8, { draftId: 1 })

@@ -2,7 +2,7 @@
   <Teleport to="body">
   <div v-if="open" class="mask" @keydown="handleKeydown">
     <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1" @paste="handlePaste">
-      <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading && !!recognized" @click="closeDialog">×</button></header>
+      <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p><button v-if="recognized && previewUrl" type="button" class="text-button mobile-image" @click="openImage">查看原图</button></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading && !!recognized" @click="closeDialog">×</button></header>
       <ol class="steps" aria-label="上传进度"><li :class="{ active: !recognized }">1 上传题图</li><li :class="{ active: recognized }">2 核对识别</li><li>3 开始辅导</li></ol>
       <div class="dialog-body">
       <template v-if="!recognized">
@@ -30,32 +30,51 @@
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
-        <div class="recognition-layout"><aside class="original-image"><h3>错题原图</h3><img v-if="previewUrl" :src="previewUrl" alt="用于核对的错题原图" /><button type="button" class="text-button" :disabled="loading" @click="recognized = null; draftId = ''; error = ''">重新识别</button></aside><div class="recognition-card">
-        <h3>核对题目</h3><p v-if="elapsedSeconds !== null" class="hint">本次请求耗时 {{ elapsedSeconds }} 秒</p><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
+        <div class="recognition-layout"><aside class="original-image"><h3>错题原图</h3><button v-if="previewUrl" type="button" class="image-preview-button" aria-label="放大查看原图" @click="openImage"><img :src="previewUrl" alt="用于核对的错题原图" /><span>点击放大原图</span></button><button type="button" class="text-button" :disabled="loading" @click="upload">{{ loading ? '正在重新识别…' : '重新识别' }}</button></aside><div class="recognition-card">
+        <div class="review-heading"><h3>核对题目</h3></div><p class="hint">请核对题干、全部选项和你当时的作答，识别有误可以直接修改。</p>
         <div class="field-heading"><strong>题目</strong><button type="button" class="text-button" :disabled="loading" :aria-expanded="editingTitle" @click="editingTitle = !editingTitle">{{ editingTitle ? '完成修改' : '修改题目' }}</button></div>
         <label v-if="editingTitle">题目内容<textarea v-model="recognized.title" rows="3" :disabled="loading" /></label>
         <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />
-        <section v-if="recognized.options?.length || ['choice', 'single_choice', 'multiple_choice'].includes(recognized.type)" class="recognized-options" aria-label="题目选项">
-          <strong>选项</strong>
-          <div v-for="option in recognized.options" :key="option.label" class="recognized-option"><strong>{{ option.label }}.</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
-          <p v-if="!recognized.options?.length" class="error" role="alert">未识别到选项，请对照原图重新识别。</p>
+        <section v-if="isChoice || recognized.options?.length" class="recognized-options" aria-label="题目选项">
+          <div class="field-heading"><strong>选项</strong><button type="button" class="text-button" :disabled="loading || recognized.options.length >= 8" @click="addOption">添加选项</button></div>
+          <div v-for="option in recognized.options" :key="option.label" :data-option-label="option.label" class="recognized-option">
+            <div class="option-heading"><strong>{{ option.label }}.</strong><div><button type="button" class="text-button" :disabled="loading" :aria-label="`修改选项 ${option.label}`" :aria-expanded="editingOptions.includes(option.label)" @click="toggleOptionEdit(option.label)">{{ editingOptions.includes(option.label) ? '完成修改' : '修改' }}</button><button type="button" class="text-button delete-option" :disabled="loading" :aria-label="`删除选项 ${option.label}`" @click="removeOption(option.label)">删除</button></div></div>
+            <label v-if="editingOptions.includes(option.label)">{{ option.label }} 选项内容<textarea v-model="option.content" rows="2" maxlength="20000" :disabled="loading" /></label>
+            <div class="rich-copy" v-html="renderRichMarkdown(option.content)" />
+          </div>
+          <p v-if="recognized.options.length < 2" class="error" role="alert">选项未识别完整，请添加并补齐至少两个选项，也可以重新识别。</p>
         </section>
         <WrongQuestionGeometryDiagram v-if="recognized.diagram" :diagram="recognized.diagram" />
         <p v-if="recognized.diagram" class="hint">示意图只用于核对点线关系；与原图不一致时，请重新识别，以原图和题干为准。</p>
-        <label>我的答案<input v-model="recognized.userAnswer" :disabled="loading" /></label>
-        <label>图形说明（可补充或修改，无图可留空）<textarea v-model="recognized.diagramDescription" rows="2" maxlength="2000" placeholder="对照原图核对点、线和标注关系" :disabled="loading" /></label>
+        <section class="original-response" aria-label="我当时的答案">
+          <strong>我当时的答案</strong><p class="hint">填写原来的作答，方便分析错因，不是在这里重新答题。</p>
+          <div v-if="isChoice" class="original-answer-buttons" role="group" :aria-label="recognized.type === 'multiple_choice' ? '选择当时勾选的所有选项' : '选择当时的选项'">
+            <button v-for="option in recognized.options" :key="option.label" type="button" :disabled="loading" :aria-pressed="originalLabels.includes(option.label)" @click="chooseOriginal(option.label)">{{ option.label }}</button>
+          </div>
+          <label v-else>当时的作答内容<textarea v-model="recognized.userAnswer" rows="2" :disabled="loading || recognized.userAnswer === '未填写'" /></label>
+          <button type="button" class="text-button unanswered" :disabled="loading" :aria-pressed="recognized.userAnswer === '未填写'" @click="toggleUnanswered">{{ recognized.userAnswer === '未填写' ? '已选择：当时没作答（点击取消）' : '当时没作答' }}</button>
+          <p v-if="isChoice && originalAnswerInvalid" class="error" role="alert">请重新选择当时的答案，或选择“当时没作答”。{{ recognized.userAnswer ? `原识别：${recognized.userAnswer}` : '' }}</p>
+        </section>
+        <details class="more-information"><summary>更多题目信息</summary>
+        <label>图形说明（无图可留空）<textarea v-model="recognized.diagramDescription" rows="2" maxlength="2000" placeholder="对照原图核对点、线和标注关系" :disabled="loading" /></label>
         <dl><div><dt>题型</dt><dd>{{ wrongQuestionTypeLabel(recognized.type) }}</dd></div><div><dt>学科</dt><dd>{{ recognized.subject || '待确认' }}</dd></div><div><dt>知识点</dt><dd>{{ recognized.knowledgePoints?.join('、') || '待确认' }}</dd></div><div><dt>难度</dt><dd>{{ ['基础', '中档', '拔高'][recognized.difficulty - 1] || '待确认' }}</dd></div></dl>
+        <p v-if="elapsedSeconds !== null" class="hint">识别耗时 {{ elapsedSeconds }} 秒</p>
+        </details>
         <p class="hint">核对好后，先查看完整学习地图；哪里不懂再追问，也可以直接做一道变式检验。</p>
         </div></div>
       </template>
       </div>
-      <footer><p v-if="error" class="error" role="alert">{{ error }}</p><div class="footer-actions"><p>{{ recognized ? '确认后题目进入公共题库，你的作答与辅导记录仅自己可见。' : '确认入库前，你都可以核对识别结果。' }}</p><button v-if="!recognized" type="button" class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : error ? '重试识别' : '开始识别' }}</button><template v-else><button type="button" class="text-button save-later" :disabled="loading || !recognized.title?.trim()" @click="confirm(false)">先保存，稍后学</button><button type="button" class="primary" :disabled="loading || !recognized.title?.trim()" @click="confirm(true)">{{ loading ? '正在保存…' : '确认并开始辅导' }}</button></template></div></footer>
+      <footer><p v-if="validationError && recognized" class="error" role="status">{{ validationError }}</p><p v-if="loading && recognized" class="hint" role="status">{{ uploadController ? '正在重新识别，原来的修改会保留到识别成功。' : '正在核对改动并保存，请稍候。' }}</p><p v-if="error" class="error" role="alert">{{ error }}</p><div class="footer-actions"><p>{{ recognized ? '题干和选项会进入公共题库；你当时的答案、原图和辅导记录仅自己可见。' : '确认入库前，你都可以核对识别结果。' }}</p><button v-if="!recognized" type="button" class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : error ? '重试识别' : '开始识别' }}</button><template v-else><button type="button" class="text-button save-later" :disabled="loading || !!validationError" @click="confirm(false)">先保存，稍后学</button><button type="button" class="primary" :disabled="loading || !!validationError" @click="confirm(true)">{{ loading ? '正在保存…' : '确认并开始辅导' }}</button></template></div></footer>
+      <dialog ref="imageViewer" class="image-viewer" aria-label="错题原图放大查看" @close="imageExpanded = false" @cancel.prevent="closeImage" @click="closeImageBackdrop">
+        <div class="image-viewer-toolbar"><button type="button" @click="imageActualSize = !imageActualSize">{{ imageActualSize ? '适应屏幕' : '查看原始大小' }}</button><button type="button" autofocus @click="closeImage">关闭原图</button></div>
+        <div class="image-viewer-body"><img v-if="previewUrl" :src="previewUrl" :class="{ 'actual-size': imageActualSize }" alt="错题原图，可查看公式和标注细节" /></div>
+      </dialog>
     </section>
   </div>
   </Teleport>
 </template>
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
@@ -67,6 +86,45 @@ const file = ref<File | null>(null); const loading = ref(false); const error = r
 const { elapsedSeconds } = useRequestElapsed(loading)
 const previewUrl = ref('')
 const editingTitle = ref(false)
+const editingOptions = ref<string[]>([])
+const imageViewer = ref<HTMLDialogElement | null>(null), imageExpanded = ref(false), imageActualSize = ref(false)
+const isChoice = computed(() => ['choice', 'single_choice', 'multiple_choice'].includes(recognized.value?.type))
+const originalLabels = computed<string[]>(() => String(recognized.value?.userAnswer || '').toUpperCase().split(/[,，、\s]+/).filter(Boolean))
+const originalAnswerInvalid = computed(() => recognized.value?.userAnswer !== '未填写' && (!originalLabels.value.length || (recognized.value?.type !== 'multiple_choice' && originalLabels.value.length !== 1) || originalLabels.value.some(label => !recognized.value?.options?.some((option: any) => option.label === label))))
+const validationError = computed(() => {
+  const card = recognized.value
+  if (!card) return ''
+  if (!card.title?.trim()) return '请填写题目。'
+  if (isChoice.value && card.options.length < 2) return '请补齐至少两个选项后保存。'
+  if (card.options.some((option: any) => !option.content?.trim())) return '请补全每个选项的内容。'
+  if (new Set(card.options.map((option: any) => option.label)).size !== card.options.length) return '选项标签不能重复。'
+  if ((isChoice.value && originalAnswerInvalid.value) || !String(card.userAnswer || '').trim()) return '请确认我当时的答案，或选择当时没作答。'
+  return ''
+})
+function toggleOptionEdit(label: string) { editingOptions.value = editingOptions.value.includes(label) ? editingOptions.value.filter(item => item !== label) : [...editingOptions.value, label] }
+async function addOption() {
+  const label = [...'ABCDEFGH'].find(label => !recognized.value.options.some((option: any) => option.label === label))
+  if (!label) return
+  recognized.value.options.push({ label, content: '' }); recognized.value.options.sort((a: any, b: any) => a.label.localeCompare(b.label)); editingOptions.value.push(label)
+  await nextTick(); dialog.value?.querySelector<HTMLTextAreaElement>(`[data-option-label="${label}"] textarea`)?.focus()
+}
+function removeOption(label: string) {
+  recognized.value.options = recognized.value.options.filter((option: any) => option.label !== label)
+  editingOptions.value = editingOptions.value.filter(item => item !== label)
+  if (originalLabels.value.includes(label)) recognized.value.userAnswer = ''
+}
+function chooseOriginal(label: string) {
+  if (recognized.value.type !== 'multiple_choice') recognized.value.userAnswer = label
+  else {
+    const selected = originalLabels.value.filter(value => recognized.value.options.some((option: any) => option.label === value))
+    recognized.value.userAnswer = (selected.includes(label) ? selected.filter(value => value !== label) : [...selected, label]).join(',')
+  }
+}
+function toggleUnanswered() { recognized.value.userAnswer = recognized.value.userAnswer === '未填写' ? '' : '未填写' }
+function openImage() { imageActualSize.value = false; imageExpanded.value = true; imageViewer.value?.showModal() }
+function closeImage() { imageViewer.value?.close(); imageExpanded.value = false }
+function closeImageBackdrop(event: MouseEvent) { if (event.target === imageViewer.value) closeImage() }
+
 const recognitionStage = ref<'uploading' | 'connecting' | 'recognizing'>('uploading')
 const recognitionPreview = ref<Record<string, string>>({})
 const previewFields = [{ key: 'title', label: '题目' }, { key: 'userAnswer', label: '我的作答' }, { key: 'subject', label: '学科' }, { key: 'diagramDescription', label: '图形说明' }]
@@ -77,12 +135,13 @@ let returnFocus: HTMLElement | null = null
 let uploadController: AbortController | null = null
 let uploadVersion = 0
 function cancelUpload() { uploadVersion++; uploadController?.abort(); uploadController = null; if (!recognized.value) loading.value = false }
-function closeDialog() { if (loading.value && recognized.value) return; cancelUpload(); emit('close') }
+function closeDialog() { if (loading.value && recognized.value) return; closeImage(); cancelUpload(); emit('close') }
 watch(() => props.open, async open => {
   if (open) { returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
-  else { cancelUpload(); returnFocus?.focus() }
+  else { closeImage(); cancelUpload(); returnFocus?.focus() }
 })
 function handleKeydown(event: KeyboardEvent) {
+  if (imageExpanded.value) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeImage() }; return }
   if (event.key === 'Escape') { event.preventDefault(); closeDialog(); return }
   if (event.key !== 'Tab') return
   const items = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary') || [])].filter(item => item.getClientRects().length)
@@ -150,7 +209,7 @@ async function upload() {
     const payload = await readRecognitionStream(response, () => { if (current === uploadVersion) recognitionStage.value = 'recognizing' }, preview => { if (current === uploadVersion) recognitionPreview.value = preview }, () => { if (current === uploadVersion) recognitionStage.value = 'connecting' })
     if (current !== uploadVersion) return
     if (!payload?.draftId || !payload?.recognized) throw new Error('识别结果不完整，请重新上传。')
-    draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false
+    draftId.value = payload.draftId; recognized.value = { ...payload.recognized, options: payload.recognized.options || [] }; editingTitle.value = false; editingOptions.value = []
   } catch (e: any) {
     if (current !== uploadVersion) return
     error.value = timedOut ? '识别等待较久，已停止本次请求。原图已保留，请重试。' : e instanceof Error && e.message ? e.message + ' 原图已保留，可重试。' : '识别失败，原图已保留，请重试。'
@@ -194,7 +253,7 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
   return result
   } finally { await reader.cancel().catch(() => {}) }
 }
-async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer, diagramDescription: recognized.value.diagramDescription }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
+async function confirm(startCoaching: boolean) { if (!draftId.value || validationError.value || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, options: recognized.value.options, userAnswer: recognized.value.userAnswer, diagramDescription: recognized.value.diagramDescription }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>
 <style scoped>
 .stream-preview { margin-top:16px; padding:16px; border:1px solid #dbeafe; border-radius:12px; background:#f8fbff; }
@@ -203,7 +262,7 @@ async function confirm(startCoaching: boolean) { if (!draftId.value || !recogniz
 .preview-field .rich-copy { margin:6px 0; overflow-wrap:anywhere; line-height:1.7; }
 .mask { position:fixed; inset:0; z-index:2000; display:grid; place-items:center; padding:20px; background:#18231888; }
 .dialog { width:min(880px,100%); max-height:calc(100dvh - 40px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border-radius:16px; background:#fff; color:#34432e; box-shadow:0 20px 80px #14201033; outline:none; }
-button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabled { opacity:.55; cursor:default; } button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }
+button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabled { opacity:.55; cursor:default; } button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }
 .dialog header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:22px 26px 16px; }.dialog h2 { margin:0; font-size:21px; color:#36581f; }.dialog header p { margin:6px 0 0; font-size:13px; color:#63715b; }.close { border:0; background:#f3f5ef; border-radius:8px; width:36px; height:36px; font-size:25px; color:#5f6f52; flex-shrink:0; }
 .steps { display:flex; gap:24px; padding:0 26px 16px; margin:0; list-style:none; border-bottom:1px solid #e6eadf; font-size:12px; color:#68755f; }.steps .active { font-weight:600; color:#945000; }
 .dialog-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:24px 26px; }.dialog-body h3 { font-size:14px; margin:14px 0 8px; }.dialog-body h3:first-child { margin-top:0; }.dialog-body p,.dialog-body li { font-size:13px; line-height:1.8; }.dialog-body li { margin-bottom:10px; }
@@ -211,9 +270,11 @@ button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabl
 .recognition-layout { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:26px; }.original-image { position:sticky; top:0; align-self:start; }.original-image img { width:100%; max-height:350px; object-fit:contain; border:1px solid #e2e8d9; border-radius:8px; }.text-button { border:0; background:transparent; color:#607c44; font-size:13px; padding:10px 0; }.recognition-card { min-width:0; }
 .field-heading { display:flex; align-items:center; justify-content:space-between; font-size:13px; }.title-preview { padding:12px; margin-bottom:14px; background:#f8faf5; border:1px solid #e2e8d9; border-radius:8px; font-size:15px; line-height:1.8; }
 .save-later { white-space:nowrap; flex-shrink:0; }
-.dialog label { display:grid; gap:7px; margin:14px 0; font-size:13px; font-weight:600; }.dialog textarea,.dialog input:not([type=file]) { box-sizing:border-box; width:100%; padding:10px 12px; border:1px solid #cad5bf; border-radius:8px; color:#34432e; background:#fff; line-height:1.6; font-size:14px; font-weight:400; }.dialog textarea { resize:vertical; }.recognized-options { display:grid; gap:10px; margin:16px 0; font-size:14px; }.recognized-option { display:flex; align-items:baseline; gap:12px; padding:10px 12px; border:1px solid #e0e6d8; border-radius:8px; background:#f7f9f3; }.recognized-option > strong { flex:none; }.recognized-option .rich-copy { min-width:0; overflow-wrap:anywhere; }
+.dialog label { display:grid; gap:7px; margin:14px 0; font-size:13px; font-weight:600; }.dialog textarea,.dialog input:not([type=file]) { box-sizing:border-box; width:100%; padding:10px 12px; border:1px solid #cad5bf; border-radius:8px; color:#34432e; background:#fff; line-height:1.6; font-size:14px; font-weight:400; }.dialog textarea { resize:vertical; }.recognized-options { display:grid; gap:10px; margin:16px 0; font-size:14px; }.recognized-option { display:grid; gap:8px; padding:10px 12px; border:1px solid #e0e6d8; border-radius:8px; background:#f7f9f3; }.recognized-option > strong { flex:none; }.recognized-option .rich-copy { min-width:0; overflow-wrap:anywhere; }
 .dialog dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:14px; border-radius:8px; background:#f6f8f1; }.dialog dt { font-size:11px; color:#66755d; }.dialog dd { margin:4px 0 0; font-size:13px; }.dialog details { border-top:1px solid #e6eadf; margin-top:12px; }.dialog summary { cursor:pointer; padding:14px 0; font-size:13px; font-weight:600; }.dialog summary span { margin-left:8px; color:#65755c; font-size:11px; font-weight:400; }
 .rich-copy { overflow-wrap:anywhere; min-width:0; }.rich-copy :deep(p) { margin:0 0 6px; }.rich-copy :deep(img) { max-width:100%; }.rich-copy :deep(.katex-display),.rich-copy :deep(pre) { overflow-x:auto; max-width:100%; }
 .dialog footer { padding:16px 26px; border-top:1px solid #e6eadf; background:#fff; }.footer-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; }.footer-actions p { margin:0; max-width:420px; font-size:12px; color:#63715b; line-height:1.6; }.primary { flex-shrink:0; border:0; padding:11px 18px; border-radius:8px; background:#bf6000; color:#fff; font-size:14px; font-weight:600; }.primary:hover:not(:disabled) { background:#a64f00; }.error { color:#b13c2a; font-size:13px; margin:0 0 12px; }
 @media (max-width:640px) { .mask { padding:10px; }.dialog { max-height:calc(100dvh - 20px); }.dialog header { padding:18px 16px 14px; }.dialog header p { line-height:1.6; }.steps { padding:0 16px 14px; gap:16px; }.dialog-body { padding:18px 16px; }.recognition-layout { display:block; }.original-image { position:static; margin-bottom:18px; }.original-image img { max-height:170px; }.dialog footer { padding:12px 16px; }.footer-actions { flex-direction:column; align-items:stretch; gap:10px; }.footer-actions p { font-size:11px; }.primary { width:100%; }.dialog .image-picker { min-height:200px; padding:14px; }.picker-actions { width:100%; }.picker-action { flex:1 1 92px; } }
+.option-heading,.review-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }.option-heading .text-button { min-height:44px; padding:8px; }.delete-option { color:#9b4539; }.original-response { margin:20px 0; font-size:14px; }.original-answer-buttons { display:flex; flex-wrap:wrap; gap:10px; }.original-answer-buttons button { min-width:44px; min-height:44px; border:1px solid #78925f; border-radius:8px; background:#fff; color:#34432e; }.original-answer-buttons button[aria-pressed=true],.unanswered[aria-pressed=true] { background:#e5eed9; color:#284615; font-weight:700; }.unanswered { min-height:44px; }.image-preview-button { width:100%; border:0; background:none; padding:0; color:#496331; font-size:12px; }.image-preview-button span { display:block; padding:8px; }.mobile-image { display:none; }.image-viewer { padding:0; width:calc(100vw - 32px); max-width:1100px; max-height:90dvh; border:0; border-radius:12px; background:white; }.image-viewer::backdrop { background:#17220ddd; }.image-viewer-toolbar { display:flex; justify-content:space-between; gap:12px; padding:12px; }.image-viewer-toolbar button { min-height:44px; padding:8px 12px; border:1px solid #9ab280; border-radius:8px; background:#f7f9f3; color:#34432e; }.image-viewer-body { overflow:auto; max-height:calc(90dvh - 80px); text-align:center; }.image-viewer-body img { max-width:100%; max-height:calc(90dvh - 90px); object-fit:contain; }.image-viewer-body img.actual-size { max-width:none; max-height:none; }.text-button { color:#496331; }.picker-action:first-child { background:#e9f0dc; }
+@media (max-width:640px) { .original-image { display:none; }.mobile-image { display:block; min-height:44px; }.review-heading { background:#fff; }.review-heading h3 { margin:0; }.image-viewer { width:calc(100vw - 16px); } }
 </style>
