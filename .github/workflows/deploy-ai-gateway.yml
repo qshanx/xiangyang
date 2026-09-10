@@ -83,7 +83,7 @@ jobs:
           set +e
           ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/foreign_deploy \
             -p "$PORT" "$USER@$HOST" \
-            "sudo -n /usr/local/sbin/xiangyang-release-ai-gateway invalid" >/dev/null 2>&1
+            "sudo -n /usr/local/sbin/xiangyang-release-ai-gateway invalid"
           status=$?
           set -e
           test "$status" -eq 2
