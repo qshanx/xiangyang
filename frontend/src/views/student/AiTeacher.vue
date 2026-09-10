@@ -15,9 +15,6 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession || isLoading" @click="startNewSessionDraft()">
-          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
-        </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <section class="project-section" aria-label="学习项目">
@@ -26,7 +23,7 @@
           <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
-              <button class="project-title" :title="project.name" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
+              <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'教材与学习要求',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
@@ -36,12 +33,11 @@
                 <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)"><span>{{s.title||'新对话'}}</span></button>
                 <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
               </div>
-              <button type="button" class="project-conversation project-new-chat" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 新对话</button>
             </div>
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading"><button type="button" class="history-section-toggle" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /><span>普通对话</span></button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
         <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
         <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
@@ -62,13 +58,7 @@
       </div>
     </div>
 
-    <div v-if="projectOverview && activeLearningProject" class="chat-main project-overview" :inert="mobileHistoryOpen">
-      <small>我的学习项目</small><h1>{{activeLearningProject.name}}</h1><p>把同一个学习目标下的对话放在一起。</p>
-      <div class="project-actions"><button class="new-chat-btn" @click="startNewSessionDraft(activeLearningProject)">＋ 项目内对话</button><button @click="editLearningProject">管理教材与要求</button></div>
-      <section><h3>项目教材</h3><span v-for="id in activeLearningProject.kbIds" :key="id" class="project-book">{{availableKBs.find(k=>k.id===id)?.name||'教材暂不可用'}}</span><p v-if="!activeLearningProject.kbIds.length">未选教材，也可以直接开始对话。</p><p>{{activeLearningProject.requirements||'尚未添加学习要求'}}</p><small>用于之后的新对话，已有对话保留原范围。</small></section>
-      <h3>项目对话</h3><button v-for="s in sessions.filter(s=>s.learningProjectId===activeLearningProjectId)" :key="s.id" class="project-history" @click="switchSession(s.id)">{{s.title||'新对话'}} →</button>
-    </div>
-    <div v-else class="chat-main" :inert="mobileHistoryOpen">
+    <div class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
           <span class="chat-header-icon">🤖</span>
@@ -77,6 +67,9 @@
             <div class="chat-header-sub">{{ currentSubject || '学习教练' }}<template v-if="currentGrade"> / {{ currentGrade }}</template></div>
           </div>
         </div>
+        <button type="button" class="new-chat-btn" :disabled="isCreatingSession || isLoading" @click="startNewSessionDraft(activeLearningProject)">
+          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+        </button>
       </div>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
@@ -1293,7 +1286,6 @@ const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
 watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
-const projectOverview = ref(false)
 const projectEditor = ref<{ project: LearningProject | null } | null>(null)
 const draftProjectVersion = ref<number>()
 let sessionSwitchRun = 0
@@ -1308,7 +1300,7 @@ function contextMutationPending() {
 const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
 function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
 function saveComposerDraft() {
-  if (!projectOverview.value) composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
+  composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
 }
 function restoreComposerDraft() {
   const draft = composerDrafts.get(draftKey())
@@ -1324,18 +1316,6 @@ async function loadProjects() {
   try { const res = await learningProjectsApi.list(); learningProjects.value = res.data }
   catch { projectsError.value = true }
 }
-async function openLearningProject(project: LearningProject) {
-  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
-  expandedProjects.value.add(project.id)
-  saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
-  sessionHistoryState.value = 'ready'
-  activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
-  await router.replace({ query: { project: String(project.id) } })
-}
-async function editLearningProject() {
-  await Promise.all([loadKBs(), loadProjects()])
-  if (activeLearningProject.value) projectEditor.value = { project: activeLearningProject.value }
-}
 function savedLearningProject(project: LearningProject) {
   learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
   const draft = composerDrafts.get(`project:${project.id}`)
@@ -1344,7 +1324,7 @@ function savedLearningProject(project: LearningProject) {
     draft.version = project.version
   }
   projectEditor.value = null
-  void openLearningProject(project)
+  void startNewSessionDraft(project)
 }
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
@@ -2186,7 +2166,7 @@ async function loadSessions() {
     if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
     sessions.value = res.data || []
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
-    if (!currentSessionId.value && requestedProject) { await openLearningProject(requestedProject); return }
+    if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
     if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
       invalidateGoalSuggestion()
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
@@ -2225,7 +2205,6 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
-  projectOverview.value = false
   restoreComposerDraft()
   selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
@@ -2250,7 +2229,6 @@ async function startNewSessionDraft(project?: LearningProject) {
   saveComposerDraft(); ++sessionSwitchRun
   sessionHistoryState.value = 'ready'
   activeLearningProjectId.value = project?.id ?? null
-  projectOverview.value = false
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
@@ -2262,7 +2240,11 @@ async function startNewSessionDraft(project?: LearningProject) {
   messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
-  await router.replace({ query: {} })
+  if (project) expandedProjects.value.add(project.id)
+  else ordinaryHistoryOpen.value = true
+  await router.replace({ query: project ? { project: String(project.id) } : {} })
+  await nextTick()
+  chatInput.value?.focus()
 }
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
@@ -2287,7 +2269,7 @@ async function createNewSession(): Promise<boolean> {
       if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
       currentSessionId.value = session.id
       currentSubject.value = session.subject || ''
-      await router.replace({ query: { ...route.query, session: String(session.id) } })
+      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       isNewSessionDraft.value = false
       messages.value = []
       showKbSelector.value = false
@@ -2631,14 +2613,6 @@ onUnmounted(() => {
 .learning-project-item button.active { background:#e1eccf; }
 .learning-project-item button:hover { background:#edf3e5; }
 .learning-project-item .project-conversation { padding-left:24px; font-size:13px; }
-.project-overview { padding:clamp(24px,5vw,64px); overflow-y:auto!important; background:#fbfcf8; }
-.project-overview h1 { margin:12px 0; font-size:30px; }
-.project-overview p,.project-overview small { color:#68785e; }
-.project-overview section { margin:24px 0; padding:22px; border:1px solid #dce6d0; border-radius:14px; background:white; }
-.project-actions { display:flex; gap:12px; }
-.project-actions button { width:auto; border:1px solid #cfddc0; border-radius:10px; padding:10px 16px; cursor:pointer; }
-.project-book { display:inline-block; margin:4px; padding:6px 10px; background:#eef4e5; border-radius:8px; }
-.project-history { text-align:left; border:0; border-bottom:1px solid #e1e8d7; background:transparent; padding:16px 0; cursor:pointer; }
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
@@ -3418,7 +3392,6 @@ onUnmounted(() => {
 .project-session-row .project-conversation { flex:1; min-width:0; }
 .learning-project-item .project-conversation { display:flex; align-items:center; gap:8px; justify-content:space-between; width:100%; min-height:36px; margin:0; padding:6px 10px; border:0; border-radius:6px; background:transparent; font-size:13px; font-weight:400; color:#45513f; }
 .project-conversation span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.learning-project-item .project-new-chat { justify-content:flex-start; margin:0; color:#617458; font-size:12px; }
 .ordinary-history .conversation-item { height:40px; min-height:40px; padding:0 6px; margin:0; border:0; border-radius:7px; }
 .ordinary-history .conv-main { padding:0 4px; }
 .ordinary-history .conv-select { height:40px; min-height:40px; }
@@ -3430,7 +3403,7 @@ onUnmounted(() => {
 .row-menu { opacity:0; transition:opacity var(--transition-fast); }
 .row-menu.menu-open { opacity:1; }
 .project-row:hover .row-menu, .project-row:focus-within .row-menu, .project-session-row:hover .row-menu, .project-session-row:focus-within .row-menu, .conversation-item:hover .row-menu, .conversation-item:focus-within .row-menu { opacity:1; }
-.project-row:hover, .project-session-row:hover, .learning-project-item .project-new-chat:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
 .project-row.active, .ordinary-history .conversation-item.active, .learning-project-item .project-conversation.active { background:var(--color-bg-secondary); color:var(--color-text-primary); }
 .project-session-row { border-radius:var(--radius-sm); }
 .project-title:focus-visible, .project-expand:focus-visible, .project-conversation:focus-visible, .project-list-heading > button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
@@ -3472,7 +3445,7 @@ onUnmounted(() => {
 @media(max-width:768px) {
   .learning-project-item .project-row .project-expand, .project-list-heading > button { width:44px; height:44px; }
   .project-list-heading { height:44px; font-size:var(--font-size-md); }
-  .learning-project-item .project-conversation, .learning-project-item .project-new-chat { font-size:var(--font-size-md); }
+  .learning-project-item .project-conversation { font-size:var(--font-size-md); }
   .row-menu { opacity:1; }
   .ordinary-history .conversation-item, .ordinary-history .conv-select { height:44px; min-height:44px; }
   .project-row, .learning-project-item .project-conversation { min-height:44px; }
@@ -3489,8 +3462,6 @@ onUnmounted(() => {
   .composer-toolbar .send-btn { width:44px; height:44px; }
   .composer-toolbar .model-name { max-width:90px; }
   .composer-shell .input-row { padding:6px 4px 0; }
-  .project-overview h1 { font-size:24px; }
-  .project-actions { flex-wrap:wrap; }
 }
 @media(prefers-reduced-motion:reduce) {
   .project-expand svg, .row-menu { transition:none; }
@@ -3530,7 +3501,8 @@ onUnmounted(() => {
 .project-list-heading { min-height: 34px; height: auto; margin: 0 0 4px; padding: 0 6px; color: #748072; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
 .project-list-heading > button { color: #356d41; }
 .project-list-heading > .create-project-button { display: inline-flex; gap: 4px; width: auto; padding: 0 6px; font: inherit; font-size: 12px; letter-spacing: 0; }
-.project-list-heading > .history-section-toggle { display: inline-flex; flex: 1; justify-content: flex-start; gap: 6px; width: auto; padding: 0; color: inherit; font: inherit; text-align: left; }
+.project-list-heading > .history-section-toggle { display: inline-flex; flex: none; justify-content: center; width: 28px; padding: 0; color: inherit; }
+.project-list-heading > .ordinary-scope-button { flex: 1; width: auto; justify-content: flex-start; padding: 0 4px; color: inherit; font: inherit; text-align: left; }
 .history-section-toggle svg { width: 12px; height: 12px; }
 .history-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 .project-row { min-height: 40px; padding: 0 5px 0 7px; border: 0; border-radius: 5px; }
@@ -3543,8 +3515,6 @@ onUnmounted(() => {
 .project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
 .learning-project-item .project-conversation { min-height: 32px; padding: 5px 8px; border-radius: 6px; color: #566557; font-size: 13px; }
 .learning-project-item .project-conversation.active { background: #eaf4e5; color: #285d35; font-weight: 650; }
-.learning-project-item .project-new-chat { min-height: 30px; margin-top: 2px; border: 0; background: transparent; color: #5e7b61; font-size: 12px; }
-.learning-project-item .project-new-chat:hover:not(:disabled) { background: #f2f7ef; color: #285d35; }
 .project-row:hover, .project-session-row:hover { background: #f5f8f3; }
 .ordinary-history .conversation-item { height: 38px; min-height: 38px; padding: 0 5px; border-radius: 6px; }
 .ordinary-history .conv-select { height: 38px; min-height: 38px; }
@@ -3572,7 +3542,11 @@ onUnmounted(() => {
 }
 .ai-teacher-layout { background: var(--meadow-bg); }
 .chat-header { min-height: 64px; padding: 12px clamp(28px, 4vw, 72px); border-color: var(--meadow-line); background: var(--meadow-panel); }
-.chat-header-left { gap: 10px; }
+.chat-header-left { gap: 10px; min-width: 0; }
+.chat-header-left > div { min-width: 0; }
+.chat-header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-header-icon { flex-shrink: 0; }
+.chat-header .new-chat-btn { flex: none; width: auto; min-height: 40px; margin-left: 16px; padding: 8px 12px; }
 .chat-header-icon { width: 36px; height: 36px; border: 1px solid #dce9d6; border-radius: 10px; background: #f0f6ed; font-size: 18px; }
 .chat-header-title { color: #24352a; font-size: 16px; font-weight: 720; }
 .messages-area { padding: 36px clamp(28px, 5vw, 88px) 40px; gap: 24px; background: var(--meadow-bg); }
@@ -3592,8 +3566,10 @@ onUnmounted(() => {
 .composer-shell .chat-input { color: #26372a; }
 .composer-toolbar .send-btn { background: #356d41; }
 .composer-toolbar .send-btn:hover:not(:disabled) { background: #285d35; }
-.project-overview { background: var(--meadow-bg); }
-.project-overview section { border-color: var(--meadow-line); box-shadow: none; }
+@media (min-width: 769px) {
+  .conversation-sidebar .sidebar-header { display: none; }
+  .conversation-sidebar .conversation-list { padding-top: 16px; }
+}
 
 @media (max-width: 768px) {
   .conversation-sidebar { width: 100%; }
@@ -3602,6 +3578,10 @@ onUnmounted(() => {
   .project-row, .learning-project-item .project-conversation { min-height: 44px; }
   .ordinary-history .conversation-item, .ordinary-history .conv-select { height: 44px; min-height: 44px; }
   .chat-header { min-height: 58px; padding: 10px 14px; }
+  .chat-header .new-chat-btn { min-height: 44px; margin-left: 8px; padding: 7px 9px; font-size: 12px; }
+  .chat-header-icon { display: none; }
+  .chat-header-title { font-size: 14px; }
+  .project-list-heading > .history-section-toggle { width: 44px; }
   .messages-area { padding: 24px 16px 30px; gap: 20px; }
   .message-row { width: 100%; }
   .msg-text { font-size: 15px; line-height: 1.78; }
