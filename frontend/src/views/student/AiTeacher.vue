@@ -1527,6 +1527,8 @@ const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
 const modelSwitchPending = ref(false)
+let modelSelectionVersion = 0
+let sessionsLoadRun = 0
 const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
@@ -1985,6 +1987,7 @@ async function selectModel(modelId: number) {
     return
   }
   if (!currentSessionId.value) {
+    ++modelSelectionVersion
     selectedModelId.value = modelId
     showModelPanel.value = false
     ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
@@ -1992,9 +1995,13 @@ async function selectModel(modelId: number) {
     return
   }
   modelSwitchPending.value = true
+  ++modelSelectionVersion
+  const sessionId = currentSessionId.value
   try {
-    await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
-    selectedModelId.value = modelId
+    await request.put('/student/chat-sessions/' + sessionId + '/model', { modelId })
+    const session = sessions.value.find(item => item.id === sessionId)
+    if (session) session.selectedModel = { ...model, id: modelId }
+    if (currentSessionId.value === sessionId) selectedModelId.value = modelId
     showModelPanel.value = false
     ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     await nextTick()
@@ -2002,6 +2009,7 @@ async function selectModel(modelId: number) {
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
   } finally {
+    ++modelSelectionVersion
     modelSwitchPending.value = false
   }
 }
@@ -2167,8 +2175,12 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
+  const run = ++sessionsLoadRun
+  const modelVersion = modelSelectionVersion
   try {
     const res = await getChatSessions()
+    // A refresh started before/during a model change must not restore its old snapshot.
+    if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
     sessions.value = res.data || []
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
     if (!currentSessionId.value && requestedProject) { await openLearningProject(requestedProject); return }
@@ -2207,6 +2219,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   isNewSessionDraft.value = false
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   const session = sessions.value.find(s => s.id === id)
+  if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
   projectOverview.value = false
@@ -2220,7 +2233,6 @@ async function switchSession(id: number, preserveRouteContext = false) {
     messages.value = Array.isArray(res.data)
       ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
       : []
-    if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     scrollToBottom(true)
   } catch {
     if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
