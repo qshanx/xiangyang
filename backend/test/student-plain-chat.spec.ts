@@ -49,7 +49,7 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     llm, { areKnowledgeBasesReady: async () => true } as any, {} as any, { resolve: async () => [], selectForAnswer: () => [] } as any,
   )
   ;(service as any).filterAccessibleKbIds = async (_user: number, ids: number[]) => ids
-  return { service, calls, llm, messages, getRetrievalCalls: () => retrievalCalls }
+  return { service, calls, llm, messages, prisma, getRetrievalCalls: () => retrievalCalls }
 }
 
 test('未选教材的普通消息直接调用模型，不检索教材也不附加教练提示词', async () => {
@@ -106,6 +106,22 @@ test('选库对话模型失败返回可重试提示，不冒充教材无内容',
   f.llm.answerWithModel = async () => { throw new Error('upstream unavailable') }
   const response = await f.service.sendMessage(41, 8, { content: '你好' }, '小满')
   assert.equal(response.content, '当前老师暂时无法回答，请稍后再试。')
+})
+
+test('普通对话主模型过载时切换到下一位可用老师，并保存新的选择', async () => {
+  const f = createFixture()
+  f.prisma.aiModel.findFirst = async () => ({ id: 19 })
+  f.llm.answerWithModel = async (_question: string, _chunks: unknown[], modelId: number) => {
+    if (modelId === 7) throw new Error('primary overloaded')
+    assert.equal(modelId, 19)
+    return { content: '我是备用老师，已经接手回答。', sources: [] }
+  }
+
+  const response = await f.service.sendMessage(41, 8, { content: '你好老师' }, '小满')
+
+  assert.equal(response.content, '我是备用老师，已经接手回答。')
+  assert.equal(response.debug?.fallbackUsed, true)
+  assert.equal(response.debug?.selectedModelId, 19)
 })
 
 test('选库连续对话每轮携带背景和上一轮消息', async () => {

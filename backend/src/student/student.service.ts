@@ -277,7 +277,41 @@ export class StudentService {
       const available = await this.isModelAvailableForStudent(model.fallbackModelId)
       if (available) return model.fallbackModelId
     }
-    return this.getFirstAvailableModel()
+    const alternative = await this.prisma.aiModel.findFirst({
+      where: {
+        id: { not: modelId },
+        isActive: 1,
+        allowStudentSelect: 1,
+        connectionStatus: 1,
+      },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true },
+    })
+    return alternative?.id && alternative.id !== modelId ? alternative.id : null
+  }
+
+  private async answerWithFallbackModel(
+    sessionId: number,
+    modelId: number,
+    question: string,
+    chunks: ChunkResult[],
+    options: Parameters<LlmService['answerWithModel']>[3],
+  ) {
+    try {
+      return { result: await this.llm.answerWithModel(question, chunks, modelId, options), modelId, fallbackUsed: false }
+    } catch (primaryError: any) {
+      const fallbackModelId = await this.getFallbackModel(modelId)
+      if (!fallbackModelId) throw primaryError
+      try {
+        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, options)
+        await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
+        this.logger.warn(`[sendMessage] 模型 ${modelId} 调用失败，已切换备用模型 ${fallbackModelId}`)
+        return { result, modelId: fallbackModelId, fallbackUsed: true }
+      } catch (fallbackError: any) {
+        this.logger.warn(`[sendMessage] 备用模型 ${fallbackModelId} 也不可用: ${fallbackError?.message || '未知错误'}`)
+        throw primaryError
+      }
+    }
   }
 
   // LearningRuntime 的 V1 兼容 Adapter 仍以 StudentService 作为入口；会话读取本身由深模块拥有。
@@ -446,10 +480,12 @@ export class StudentService {
       const { options, chunks } = conversationTurn
       const llmStartTime = Date.now()
       try {
-        const result = activeModelId
-          ? await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
-          : await this.llm.answer(llmQuestion, chunks, options)
-        answer = result.content
+        const response = activeModelId
+          ? await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, chunks, options)
+          : { result: await this.llm.answer(llmQuestion, chunks, options), modelId: null, fallbackUsed: true }
+        activeModelId = response.modelId
+        fallbackUsed = response.fallbackUsed
+        answer = response.result.content
         llmCalled = true
         responseLength = answer.length
       } catch (e: any) {
@@ -471,14 +507,16 @@ export class StudentService {
       } else {
         const llmStartTime = Date.now()
         try {
-          const result = await this.llm.answerWithModel(llmQuestion, [], activeModelId, {
+          const response = await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, [], {
             ...conversationTurn.options,
             rawConversation: true,
             historyMessages: historyMessages.length > 0 ? historyMessages : undefined,
           })
-          answer = result.content
+          activeModelId = response.modelId
+          fallbackUsed = response.fallbackUsed
+          answer = response.result.content
           llmCalled = true
-          responseLength = result.content.length
+          responseLength = answer.length
           llmLatencyMs = Date.now() - llmStartTime
         } catch (e: any) {
           llmLatencyMs = Date.now() - llmStartTime
@@ -2085,8 +2123,39 @@ export class StudentService {
       } catch (e: any) {
         this.logger.warn(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=stream_failed elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
         signal?.throwIfAborted()
-        // Ordinary chat reports a failed turn; never append a second model answer to a partial stream.
-        if (ordinaryConversation) throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
+        let recoveredWithFallback = false
+        // 没有输出任何正文时可以换备用老师；已有半段正文时绝不重试，避免学生看到两份回答。
+        if (!fullAnswer.trim()) {
+          const fallbackModelId = await this.getFallbackModel(activeModelId)
+          if (fallbackModelId) {
+            try {
+              const fallbackGateway = this.streamGatewayRouting.enabled
+                ? await this.findGatewayStreamModel(fallbackModelId)
+                : null
+              const fallback = fallbackGateway
+                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options)
+                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, options)
+              for await (const token of fallback.stream) {
+                signal?.throwIfAborted()
+                fullAnswer += token
+                yield { type: 'text_delta', text: token }
+              }
+              if (!fullAnswer.trim()) throw new Error('备用模型未返回正文')
+              await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
+              this.logger.warn(`[sendMessageStream] 模型 ${activeModelId} 流式失败，已切换备用模型 ${fallbackModelId}`)
+              recoveredWithFallback = true
+            } catch (fallbackError: any) {
+              this.logger.warn(`[sendMessageStream] 备用模型 ${fallbackModelId} 流式调用失败: ${fallbackError?.message || '未知错误'}`)
+            }
+          }
+        }
+        if (fullAnswer.trim() && !recoveredWithFallback) {
+          throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
+        } else if (recoveredWithFallback) {
+          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=fallback_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length}`)
+        } else if (ordinaryConversation) {
+          throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
+        } else {
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
           const fallbackStartedAt = Date.now()
@@ -2118,6 +2187,7 @@ export class StudentService {
           }
         }
         yield { type: 'text_delta', text: fullAnswer }
+        }
       }
     } else {
       fullAnswer = '暂无可用老师，请联系老师配置AI模型。'

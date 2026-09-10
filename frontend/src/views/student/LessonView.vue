@@ -4,7 +4,7 @@
 
     <div class="lesson-header">
       <h2>{{ lesson.title }}</h2>
-      <p class="lesson-meta">{{ lesson.courseName }} · {{ lesson.chapterTitle }}</p>
+      <p v-if="lessonContext" class="lesson-meta">{{ lessonContext }}</p>
       <p class="lesson-timer" v-if="elapsedSeconds > 0">⏱ 已学习 {{ formatTime(elapsedSeconds) }}</p>
     </div>
 
@@ -13,12 +13,14 @@
       <div class="lesson-main">
         <!-- 按模块切分的课时内容 -->
         <div v-if="contentSections.length > 0" class="lesson-section-list">
-          <div v-for="(sec, i) in contentSections" :key="i" class="lesson-section-card" :id="'sec-' + i">
+          <div v-for="(sec, i) in contentSections" :key="i" :class="['lesson-section-card', `is-${sec.kind}`]" :id="'sec-' + i">
             <div class="ls-header">
               <span class="ls-icon">{{ sec.icon }}</span>
               <span class="ls-title">{{ sec.title }}</span>
             </div>
-            <div class="lesson-content-text" v-html="renderMarkdown(sec.body)"></div>
+            <ol v-if="sec.kind === 'goals'" class="lesson-point-list lesson-goal-list"><li v-for="point in sectionPoints(sec.body)" :key="point">{{ point }}</li></ol>
+            <ol v-else-if="sec.kind === 'summary'" class="lesson-point-list lesson-summary-list"><li v-for="point in sectionPoints(sec.body, 3)" :key="point">{{ point }}</li></ol>
+            <div v-else class="lesson-content-text" v-html="renderMarkdown(sec.body)"></div>
           </div>
         </div>
         <div v-else class="lesson-card lesson-content-card">
@@ -149,9 +151,53 @@ function removePrefix(title: string): string {
 }
 
 // 将 markdown 内容按标题切分为模块卡片
-function parseSections(content: string): { icon: string; title: string; body: string }[] {
+type LessonSectionKind = 'intro' | 'goals' | 'knowledge' | 'example' | 'interaction' | 'summary' | 'next' | 'default'
+type LessonSection = { icon: string; title: string; body: string; kind: LessonSectionKind }
+
+function sectionKind(title: string): LessonSectionKind {
+  if (title.includes('导入') || title.includes('想一想')) return 'intro'
+  if (title.includes('目标')) return 'goals'
+  if (title.includes('知识讲解')) return 'knowledge'
+  if (title.includes('示例') || title.includes('案例')) return 'example'
+  if (title.includes('互动')) return 'interaction'
+  if (title.includes('总结') || title.includes('结论')) return 'summary'
+  if (title.includes('预告') || title.includes('下一步')) return 'next'
+  return 'default'
+}
+
+function displaySectionTitle(kind: LessonSectionKind, title: string): string {
+  const labels: Partial<Record<LessonSectionKind, string>> = {
+    intro: '课前想一想',
+    goals: '本课目标',
+    knowledge: '知识讲解',
+    example: '示例',
+    interaction: '想一想',
+    summary: '关键结论',
+    next: '下一步',
+  }
+  return labels[kind] || title || '学习内容'
+}
+
+function sectionPoints(body: string, limit?: number): string[] {
+  const plain = body
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/[`*_#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const points = plain.split(/(?<=[。；！？])\s*/).map(item => item.trim()).filter(Boolean)
+  const result = points.length ? points : [plain]
+  return limit ? result.slice(0, limit) : result
+}
+
+function compactLegacyIntroduction(value: string): string {
+  const withoutGreeting = value.replace(/^同学们[，,]?\s*/, '').replace(/^今天是几月几日？\s*/, '').trim()
+  const sentences = withoutGreeting.split(/(?<=[。！？])\s*/).map(item => item.trim()).filter(Boolean)
+  return sentences.slice(0, 2).join('') || withoutGreeting
+}
+
+function parseSections(content: string): LessonSection[] {
   if (!content) return []
-  const sections: { icon: string; title: string; body: string }[] = []
+  const sections: LessonSection[] = []
   const parts = content.split(/\n---+\n/)
   for (const part of parts) {
     const trimmed = part.trim()
@@ -162,18 +208,22 @@ function parseSections(content: string): { icon: string; title: string; body: st
     const emojiMatch = firstLine.match(/^([\u{1F000}-\u{1FFFF}]|[✀-➿]|[☀-⛿]|[\u{2B50}])\s*(.*)$/u)
     if (emojiMatch) {
       const rest = lines.slice(1).join('\n').trim()
-      // 如果标题行之后没有内容，标题行本身就是内容（如 📌 后直接跟正文）
+      const isLegacyIntroduction = sections.length === 0 && emojiMatch[1] === '📌' && !rest
+      const rawTitle = isLegacyIntroduction ? '课前想一想' : (rest ? emojiMatch[2] : '')
+      const body = isLegacyIntroduction ? compactLegacyIntroduction(emojiMatch[2]) : (rest || emojiMatch[2] || '')
+      const kind = sectionKind(rawTitle)
       sections.push({
         icon: emojiMatch[1],
-        title: rest ? emojiMatch[2] : '',
-        body: rest || emojiMatch[2] || '',
+        title: displaySectionTitle(kind, rawTitle),
+        body,
+        kind,
       })
     } else {
       // 没有 emoji 标题，追加到上一节或作为独立节
       if (sections.length > 0 && !firstLine.startsWith('#')) {
         sections[sections.length - 1].body += '\n\n' + trimmed
       } else {
-        sections.push({ icon: '📄', title: '', body: trimmed })
+        sections.push({ icon: '📄', title: '学习内容', body: trimmed, kind: 'default' })
       }
     }
   }
@@ -196,6 +246,13 @@ const lesson = reactive({
   progress: { totalLessons: 0, completedLessons: 0, percent: 0 },
   prevLesson: null as { id: number; title: string; index?: number } | null,
   nextLesson: null as { id: number; title: string; index?: number } | null,
+})
+const lessonContext = computed(() => {
+  const normalize = (value: string) => value.replace(/[\s·]/g, '')
+  const title = normalize(lesson.title)
+  const values = [lesson.courseName, lesson.chapterTitle]
+    .filter(value => value && normalize(value) !== title)
+  return [...new Set(values)].join(' · ')
 })
 const submitting = ref(false)
 const justCompleted = ref(false)
@@ -344,14 +401,14 @@ onUnmounted(() => { stopTimer() })
 </script>
 
 <style scoped>
-.lesson-page { max-width: 1200px; margin: 0 auto; }
+.lesson-page { max-width: 1200px; margin: 0 auto; padding: 8px 0 32px; }
 
 /* ─── 顶部 ─── */
 .back-btn { background: none; border: 1px solid var(--color-border); padding: 6px 16px; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; color: var(--color-text-secondary); margin-bottom: var(--space-lg); }
 .back-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
 .lesson-header { margin-bottom: var(--space-lg); }
-.lesson-header h2 { font-size: 22px; color: var(--color-text-primary); margin: 0 0 4px; font-weight: 700; }
-.lesson-meta { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin: 0 0 4px; }
+.lesson-header h2 { font-size: 24px; line-height: 1.35; color: var(--color-text-primary); margin: 0 0 6px; font-weight: 700; overflow-wrap: anywhere; }
+.lesson-meta { font-size: 13px; line-height: 1.55; color: var(--color-text-secondary); margin: 0 0 4px; }
 .lesson-timer { font-size: var(--font-size-xs); color: var(--color-primary); font-weight: 500; margin: 0; }
 
 /* ─── 双栏布局 ─── */
@@ -390,14 +447,23 @@ onUnmounted(() => { stopTimer() })
 .sc-link:hover { background: #E8F5FD; color: #1E9BE0; }
 
 /* ─── 主内容卡片 ─── */
-.lesson-card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.lesson-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 .lesson-card h3 { font-size: 15px; margin-bottom: 12px; color: var(--color-text-primary); }
-.lesson-content-text { line-height: 1.8; color: var(--color-text-regular); font-size: 14px; }
+.lesson-content-text { line-height: 1.85; color: var(--color-text-regular); font-size: 15px; }
 .lesson-section-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
-.lesson-section-card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.ls-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #EAF4DA; }
-.ls-icon { font-size: 18px; line-height: 1; }
-.ls-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.lesson-section-card { background: #fff; border: 1px solid #e5eee1; border-radius: 14px; padding: 20px; box-shadow: 0 5px 16px rgba(41, 72, 35, 0.045); }
+.ls-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e7eee4; }
+.ls-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: #edf6e9; font-size: 13px; line-height: 1; }
+.ls-title { font-size: 15px; font-weight: 700; color: var(--color-text-primary); }
+.is-intro { border-left: 3px solid #94bc88; background: #fbfdf9; }
+.is-intro .lesson-content-text { max-width: 680px; }
+.is-goals { background: #fff; }
+.is-summary { border-color: #d8e9d1; background: #f8fcf6; }
+.is-next { background: #fffaf0; border-color: #f2dfb5; }
+.lesson-point-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: lesson-point; }
+.lesson-point-list li { position: relative; min-height: 24px; padding: 8px 10px 8px 40px; border-radius: 9px; color: var(--color-text-regular); font-size: 15px; line-height: 1.7; background: #f7faf5; }
+.lesson-point-list li::before { counter-increment: lesson-point; content: counter(lesson-point); position: absolute; left: 10px; top: 9px; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: #4d7542; background: #e1f0db; font-size: 12px; font-weight: 700; }
+.lesson-summary-list li { background: #fff; }
 
 /* ─── 练习 ─── */
 .lesson-practice-card { border: 1px dashed #FF9500; background: #FFF6E0; }
@@ -428,6 +494,16 @@ onUnmounted(() => { stopTimer() })
   .sidebar-sticky { position: static; }
   .lesson-main { max-width: 100%; }
   .lesson-page { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .lesson-page { padding: 2px 0 24px; }
+  .back-btn { margin-bottom: 18px; }
+  .lesson-header h2 { font-size: 21px; }
+  .lesson-header { margin-bottom: 18px; }
+  .lesson-section-list { gap: 10px; }
+  .lesson-section-card, .lesson-card { padding: 16px; border-radius: 12px; }
+  .lesson-content-text, .lesson-point-list li { font-size: 15px; line-height: 1.8; }
+  .lesson-point-list { gap: 8px; }
 }
 </style>
 
