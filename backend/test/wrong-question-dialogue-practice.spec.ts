@@ -107,6 +107,16 @@ test('正确作答后的讲解不反向算提示，第一题正确后禁止继�
  const f=fixture();await f.command('dialogue_start')
  f.setResponse({...ask,hintProvided:true,question:{...ask.question,prompt:'请选择',responseMode:'choice'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确，展开可核验。'}})
  await assert.rejects(()=>f.command('chat','中间项不同',1,'open-only-0001'))
- f.setResponse({...ask,hintProvided:true,question:{...ask.question,prompt:'请写出理由'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确，展开可核验。'}})
+ f.setResponse({...ask,hintProvided:false,question:{...ask.question,prompt:'请写出理由'},assessment:{verdict:'correct',quote:'中间项不同',feedback:'正确，展开可核验。'}})
  const result=await f.command('chat','中间项不同',1,'open-only-0001');assert.equal(result.dialoguePractice?.progress.correctStreak,1)
+})
+
+test('同次关键提示后给出的新题答对不算独立正确',async()=>{
+ const f=fixture();f.setResponse({...ask,hintProvided:true})
+ let result=await f.command('dialogue_start')
+ assert.equal(result.dialoguePractice?.rounds[0].hinted,true)
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'不相等',feedback:'答对了。'}})
+ result=await f.command('chat','不相等')
+ assert.equal(result.dialoguePractice?.progress.correctStreak,0)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses[0].independent,false)
 })
