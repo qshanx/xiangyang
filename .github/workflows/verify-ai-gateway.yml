@@ -1,0 +1,37 @@
+name: 德国 AI 中转验证
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "要验证的 main 分支 40 位 commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 验证德国中转版本
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 确认 SHA 属于 main
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
+          git checkout --detach "$REQUESTED_SHA"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 验证网关路由与流式契约
+        run: node prototypes/ai-gateway-prototype/verify.mjs

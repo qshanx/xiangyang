@@ -1,0 +1,112 @@
+name: 德国 AI 中转发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "已通过德国 AI 中转验证的 main 分支 40 位 commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: xiangyang-germany-ai-gateway
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: 校验发布版本
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: ref
+        name: 确认 SHA 属于 main
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
+          echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: 确认该 SHA 已通过中转验证
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ steps.ref.outputs.sha }}
+        run: |
+          success_count="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "德国 AI 中转验证" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
+          test "$success_count" -ge 1
+
+  preflight:
+    name: 德国服务器发布通道预检
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: 校验必需参数
+        env:
+          SSH_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.FOREIGN_SSH_HOST }}
+          PORT: ${{ vars.FOREIGN_SSH_PORT }}
+          USER: ${{ vars.FOREIGN_SSH_USER }}
+        run: |
+          for name in SSH_KEY KNOWN_HOSTS HOST PORT USER; do
+            test -n "${!name}" || { echo "缺少德国中转发布参数: $name" >&2; exit 1; }
+          done
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$PORT" =~ ^[0-9]+$ ]]
+          [[ "$USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+
+      - name: 确认受限发布入口
+        env:
+          SSH_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.FOREIGN_SSH_HOST }}
+          PORT: ${{ vars.FOREIGN_SSH_PORT }}
+          USER: ${{ vars.FOREIGN_SSH_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/foreign_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/foreign_deploy ~/.ssh/known_hosts
+          set +e
+          ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/foreign_deploy \
+            -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release-ai-gateway invalid" >/dev/null 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 2
+
+  deploy:
+    name: 发布德国 AI 中转
+    needs: [validate, preflight]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: 按 Git SHA 发布并验证服务器内模型请求
+        env:
+          SSH_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.FOREIGN_SSH_HOST }}
+          PORT: ${{ vars.FOREIGN_SSH_PORT }}
+          USER: ${{ vars.FOREIGN_SSH_USER }}
+          DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/foreign_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/foreign_deploy ~/.ssh/known_hosts
+          ssh -i ~/.ssh/foreign_deploy -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release-ai-gateway '$DEPLOY_SHA'"
