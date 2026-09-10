@@ -48,3 +48,13 @@ test('invalid ranges are rejected before database query', async () => {
   await assert.rejects(service.read({ days: '365' }))
   await assert.rejects(service.read({ days: 'NaN' }))
 })
+
+test('主动停止信号与上游异常分开统计，即使读取中抛出 AbortError', async () => {
+  const { prisma, rows } = store(), abort = new AbortController()
+  await assert.rejects(async () => {
+    for await (const _ of measureAiStream(prisma, identity, async function* () {
+      yield '正文'; abort.abort(); abort.signal.throwIfAborted()
+    }, abort.signal)) {}
+  })
+  assert.equal(rows[0][5], 'cancelled')
+})

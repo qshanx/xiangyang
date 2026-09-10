@@ -7,13 +7,13 @@ import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gate
 
 const textFrame = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
 
-async function fixture(handler: (res: ServerResponse) => void) {
+async function fixture(handler: (res: ServerResponse) => void, requestTimeout?: number) {
   const server = createServer((req, res) => { req.resume(); res.writeHead(200, { 'Content-Type': 'text/event-stream' }); handler(res) })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as any).port}/v1/chat/completions`
   const service = new LlmService({ aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'synthetic', apiEndpoint: url, maxTokensLimit: 100, timeoutMs: 2000, encryptedApiKey: '' }) } } as any, {
     get: () => ({ displayName: '本地测试', supportsStreaming: () => true,
-      buildStreamRequest: () => ({ url, method: 'POST', headers: {}, body: {} }),
+      buildStreamRequest: () => ({ url, method: 'POST', headers: {}, body: {}, timeout: requestTimeout }),
       parseStreamLine: (line: string) => line === 'data: [DONE]' ? { done: true }
         : line.startsWith('data: ') ? { content: JSON.parse(line.slice(6)).choices[0].delta.content } : null,
     }),
@@ -67,5 +67,18 @@ test('上游半段后关闭，不能作为完整回答返回', async () => {
     const received: string[] = []
     await assert.rejects(async () => { for await (const text of stream) received.push(text) }, /ended unexpectedly/)
     assert.deepEqual(received, ['半段答案'])
+  } finally { await f.close() }
+})
+
+test('配置总期限较长时，首正文不能被适配器默认短期限提前截断', async () => {
+  const f = await fixture(res => {
+    const timer = setTimeout(() => res.end(textFrame('完整回复') + 'data: [DONE]\n\n'), 150)
+    res.on('close', () => clearTimeout(timer))
+  }, 40)
+  try {
+    const { stream } = await f.service.answerWithModelStream('你好', [], 7, { rawConversation: true })
+    const received: string[] = []
+    for await (const text of stream) received.push(text)
+    assert.deepEqual(received, ['完整回复'])
   } finally { await f.close() }
 })

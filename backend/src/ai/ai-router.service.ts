@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { LlmService } from '../rag/llm.service'
+import { Injectable, Logger, BadRequestException } from '@nestjs/common'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -19,38 +20,36 @@ export interface ParsedContent {
   name?: string
 }
 
-/**
- * AiRouterService — 统一AI路由中心
- *
- * 职责：
- * - 统一入口：student.service → AiRouterService → LLM
- * - 附件解析：文档/表格/图片的统一处理入口
- * - 模型路由：按附件类型自动选择处理链路
- * - 降级策略：增强模型不可用时，静默降级到 DeepSeek
- *
- * 核心原则：
- * - DeepSeek 是唯一必需模型
- * - 视觉模型（Gemini/GPT-4o/Qwen-VL）均为可选
- * - 任何增强模型缺失或异常时，自动降级且对用户透明
- */
+/** Parses documents locally and passes original chat images to GLM. */
 @Injectable()
 export class AiRouterService {
   private readonly logger = new Logger(AiRouterService.name)
 
-  constructor() {}
+  constructor(private readonly llm: LlmService) {}
 
   /**
    * 解析附件并构建富文本 user message
-   * 不依赖任何外部模型。文档/表格离线解析，图片降级为文字引导。
+   * 文档离线解析；原图交给 GLM，识别失败不能伪装成已读图片。
    */
-  async parseAttachments(attachments: AttachmentInfo[]): Promise<{
+  async parseAttachments(attachments: AttachmentInfo[], signal?: AbortSignal): Promise<{
     parsed: ParsedContent[]
     textSections: string[]
   }> {
     const parsed: ParsedContent[] = []
     const textSections: string[] = []
 
+    signal?.throwIfAborted()
+    const images = attachments.filter(att => att.type === 'image')
+    if (images.length) {
+      const inputs = images.map(att => this.readChatImage(att))
+      const recognition = await this.llm.recognizeChatImages(inputs, signal)
+      const content = `【图片识别结果】\n${recognition}`
+      parsed.push({ type: 'image', content })
+      textSections.push(content)
+    }
+
     for (const att of attachments) {
+      signal?.throwIfAborted()
       const filePath = this.resolveFilePath(att.url)
 
       switch (att.type) {
@@ -75,27 +74,7 @@ export class AiRouterService {
           textSections.push(`用户上传了一份表格文件（${att.fileName}）。表格解析功能需要安装依赖后启用。`)
           break
         }
-        case 'image': {
-          // Phase26-B-1: OCR 提取图片文字
-          let imageText = ''
-          let imageWarnings: string[] = []
-          try {
-            const result = await this.analyzeImage(att)
-            if (result.text && result.text.trim().length > 0) {
-              imageText = result.text
-              imageWarnings = result.warnings
-            } else {
-              imageWarnings = ['未能识别出图片中的文字内容']
-            }
-          } catch (e: any) {
-            this.logger.warn(`[AiRouter] 图片OCR失败: ${e.message}`)
-            imageWarnings = ['图片文字识别失败']
-          }
-          const questionPrompt = this.buildImageQuestionText(imageText, imageWarnings, att.fileName)
-          parsed.push({ type: 'image', content: questionPrompt, name: att.fileName })
-          textSections.push(questionPrompt)
-          break
-        }
+        case 'image': break // Already recognized together, preserving image order.
         case 'pdf': {
           // PDF — 本阶段暂不支持解析，仅回显
           parsed.push({ type: 'pdf', content: '', name: att.fileName })
@@ -106,6 +85,25 @@ export class AiRouterService {
     }
 
     return { parsed, textSections }
+  }
+
+  private readChatImage(att: AttachmentInfo): { mimeType: string; data: Buffer } {
+    // Only legacy chat-upload filenames; never turn arbitrary attachment URLs into local file reads.
+    if (!/^\/uploads\/chat\/\d+-\d+\.(png|jpe?g|webp)$/i.test(att.url)) {
+      throw new BadRequestException('请重新上传 PNG、JPEG 或 WebP 图片。')
+    }
+    const filePath = path.join(__dirname, '../../', att.url.slice(1))
+    let data: Buffer
+    try {
+      const stat = fs.lstatSync(filePath)
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0 || stat.size > 10 * 1024 * 1024) throw new Error('invalid_image')
+      data = fs.readFileSync(filePath)
+    } catch { throw new BadRequestException('图片不存在或超过 10MB，请重新上传。') }
+    const mimeType = data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'image/png'
+      : data[0] === 255 && data[1] === 216 && data[2] === 255 ? 'image/jpeg'
+      : data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : ''
+    if (!mimeType) throw new BadRequestException('图片格式无效，请重新上传 PNG、JPEG 或 WebP 图片。')
+    return { mimeType, data }
   }
 
   /**

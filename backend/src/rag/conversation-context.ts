@@ -1,3 +1,4 @@
+import { measureAiCall } from '../ai-models/ai-call-metrics'
 import type { PrismaClient } from '@prisma/client'
 import type { RetrievalService, ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
@@ -14,11 +15,17 @@ type TurnInput = {
   grade?: string
 }
 
-/** Read-only assembly shared by ordinary chat and SSE; persistence stays with StudentService. */
+/** Shared context assembly; conversation writes stay with StudentService, timings use AiCallMetrics. */
 export class ConversationContext {
   constructor(private readonly prisma: PrismaClient, private readonly retrieval: RetrievalService) {}
 
   async prepare(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+    if (!input.ordinary) return this.prepareTurn(input)
+    return measureAiCall(this.prisma, { operation: 'coach_context', modelCode: 'context', provider: 'internal', route: 'provider_default' }, () => this.prepareTurn(input))
+  }
+
+  private async prepareTurn(input: TurnInput): Promise<{ options: AnswerOptions; chunks: ChunkResult[]; instructionSource: string }> {
+    const observation = input.ordinary ? { observationOperation: 'coach_chat' as const } : {}
     const ids = [...new Set(input.knowledgeBaseIds)]
     const [rows, bindings] = await Promise.all([
       this.prisma.chatMessage.findMany({
@@ -50,7 +57,7 @@ export class ConversationContext {
       if (remaining < 100) break
     }
     if (!ids.length) return {
-      options: { rawConversation: true, historyMessages: history.length ? history : undefined },
+      options: { ...observation, rawConversation: true, historyMessages: history.length ? history : undefined },
       chunks: [], instructionSource: 'none',
     }
     const seen = new Set<number>()
@@ -64,6 +71,7 @@ export class ConversationContext {
     const context = input.ordinary ? await this.retrieval.readConversationContext(input.question, ids, history) : undefined
     return {
       options: {
+        ...observation,
         ...(context ? { conversationBackground: context.background } : {}),
         historyMessages: history.length ? history : undefined,
         instructionPrompts: instructionPrompts.length ? instructionPrompts : undefined,

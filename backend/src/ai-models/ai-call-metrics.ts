@@ -17,14 +17,14 @@ export function callIdentity(operation: string, model: { modelCode: string; prov
   return { operation, modelCode: model.modelCode, provider: model.provider, route: gateway ? 'gateway' : model.apiEndpoint ? 'configured_endpoint' : 'provider_default' }
 }
 
-export async function measureAiCall<T>(prisma: PrismaClient, identity: CallIdentity, work: () => Promise<T>): Promise<T> {
+export async function measureAiCall<T>(prisma: PrismaClient, identity: CallIdentity, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const started = performance.now()
   let outcome: CallObservation['outcome'] = 'failed'
   try { const result = await work(); outcome = typeof result === 'string' && (!result.trim() || result === '（模型返回为空）') ? 'failed' : 'success'; return result }
-  finally { await recordAiCall(prisma, { ...identity, streaming: false, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs: null }) }
+  finally { if (signal?.aborted) outcome = 'cancelled'; await recordAiCall(prisma, { ...identity, streaming: false, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs: null }) }
 }
 
-export async function* measureAiStream(prisma: PrismaClient, identity: CallIdentity, work: () => AsyncIterable<string>): AsyncGenerator<string> {
+export async function* measureAiStream(prisma: PrismaClient, identity: CallIdentity, work: () => AsyncIterable<string>, signal?: AbortSignal): AsyncGenerator<string> {
   const started = performance.now()
   let outcome: CallObservation['outcome'] = 'cancelled'
   let firstContentMs: number | null = null
@@ -34,6 +34,6 @@ export async function* measureAiStream(prisma: PrismaClient, identity: CallIdent
       yield content
     }
     outcome = firstContentMs === null ? 'failed' : 'success'
-  } catch (error) { outcome = 'failed'; throw error }
+  } catch (error) { outcome = signal?.aborted ? 'cancelled' : 'failed'; throw error }
   finally { await recordAiCall(prisma, { ...identity, streaming: true, outcome, elapsedMs: Math.round(performance.now() - started), firstContentMs }) }
 }

@@ -481,6 +481,14 @@ API 兼容新增 options 字段；部署需后端先兼容再切前端。回滚�
 
 新增 `POST /student/wrong-questions/:id/coaching/action/stream` 仅接收 chat，复用 learningAction 的所有权、版本和 requestId 检查；delta 是临时显示，done 仅在完整回复保存后发送。旧 action JSON 接口和阶段切换保持兼容。讨论模型输出 Markdown；兼容流的地图和追问必须收到结束标志，追问公式必须闭合，失败不保存；首段/总耗时继续进入既有统计。前端仅临时隐藏未闭合公式，不修改原始作答或判分；断流保留输入，成功后用权威快照替换预览。未新增数据库字段或改变状态所有权。
 
+
+### 2026-09-10 普通教练可靠性候选（本地，尚未发布）
+
+- AiModule 引用 RagModule 导出的 LlmService。普通附件处理通过 AiRouter → LlmService.recognizeChatImages 将原图一次交给已启用的 zhipu/glm-5.3-flash，再将识别文本交给会话选定的老师。沿用 AdapterRegistry、proxyFetch、V1 网关路由；配置网关但没有 GLM alias 时失败，不绕过网关。普通识图提示词只转写与描述，不走错题卡生成链路。
+- 识图仅接受既有 `/uploads/chat/<数字>-<数字>.(png|jpg|jpeg|webp)` 文件，拒绝软链接、无效文件头、空文件及超过 10MB 的单图。沿用旧上传资产机制，不宣称新增资产 owner 绑定。图片只是对话输入，不写错题或学习事实。
+- 模型总超时优先使用所选模型配置；首字默认 30 秒且不超过总超时，显式 DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS 仍生效。识图使用独立 60 秒直连总期限，停止信号贯穿识图与回答，失败不继续伪装无图回答。
+- 既有 ai_call_metrics 新增 coach_context、coach_recognition、coach_chat 用途。数据仅含模型/路由/用途/耗时/结果，正文和学生身份不入观测；取消独立于失败。管理员原统计页面提供对应中文标签，历史缺失数据不补造。
+- 普通教练 URL 的 chatSubject/chatSession 仅为刷新定位提示。会话内容、所选教材和模型仍通过当前用户授权接口恢复，正式任务/知识点/错题入口忽略这些提示。没有 Schema 迁移。
 2026-09-10 #564 对话自适应练习（本地实现，未部署）：错题页复用 `StudentUploadedWrongQuestionService` 会话所有权与 `StudentWrongQuestionAiAnalysisService` 模型适配。私有 `wrong-question-dialogue-practice.ts` 定义出题/评估协议、学生引文校验和安全投影；既有 `coachingState` 增加可选 dialoguePractice 与 dialoguePending，无新表或公共题库写入。出题上下文包含原题、学习地图、近期师生原话与已保存练习轮次；模型决定题型、后续题数及下一步，后端保存提示使用和作答证据，拒绝无当前题的评估、伪造引文及提示后直接声称独立通过。回答先 CAS 保存为待评估命令，完成后 CAS 同步消息、结果和请求回执；失败刷新可重试或暂停保留未评估草稿。独立的 active/paused/complete 不替代原有变式阶段、订正或长期掌握。参考答案与 rubric 不投影给客户端；结构化回复完成校验后展示，普通自由追问继续 SSE 增量输出。旧 JSON 缺省兼容，但旧服务不消费新增练习状态；回滚不等于完成未评估请求。
 
 2026-09-10 #564 停止规则补充（替代上一条模型决定结束的描述）：`dialogueProgress` 从本轮不同题目的首次评估推导计数，后端以连续两道独立正确→passed、连续三道错误或累计五道评估→needs_review 停止；两连对优先于五题上限。AI 仅供题目/评估，finish 建议不拥有状态权，门槛达到后丢弃候选新题。关键提示影响该题独立性，普通追问和暂停不清零；正确回答后的解释不反向算作提示。首次独立正确后下一题限定开放作答或理由解释以避免连续猜选项，但不固定每题复述。可选 sessionStart 保留历史并界定新一轮计数；endReason 区分通过与需巩固；旧响应没有独立性标记时保守不算独立正确。不改变原变式、订正或长期掌握状态。
