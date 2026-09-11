@@ -4,7 +4,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavail
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
@@ -268,6 +268,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async learningJson<T>(operation: string, instruction: string, data: unknown, validate: (value: any) => T): Promise<T> {
+    let lastValidationError: WrongQuestionAnalysisUnavailableError | null = null
     for (const model of await this.uploadedCoachModels()) {
       try {
         return await measureAiCall(this.prisma, callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), async () => {
@@ -278,10 +279,11 @@ export class StudentWrongQuestionAiAnalysisService {
         return validate(parseJson(content))
         })
       } catch (error) {
+        if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
       }
     }
-    throw new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
+    throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
   }
 
   /**
@@ -289,6 +291,7 @@ export class StudentWrongQuestionAiAnalysisService {
    * flatten the question and every earlier turn into a new JSON user message.
    */
   private async learningJsonMessages<T>(operation: string, instruction: string, messages: ChatCompletionMessage[], validate: (value: any) => T): Promise<T> {
+    let lastValidationError: WrongQuestionAnalysisUnavailableError | null = null
     for (const model of await this.uploadedCoachModels()) {
       try {
         return await measureAiCall(this.prisma, callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), async () => {
@@ -299,10 +302,11 @@ export class StudentWrongQuestionAiAnalysisService {
         return validate(parseJson(content))
         })
       } catch (error) {
+        if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
       }
     }
-    throw new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
+    throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
   }
 
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
@@ -455,8 +459,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async generateSingleVariant(input: unknown): Promise<UploadedWrongQuestionVariant> {
-    const diagramSchema = FIXED_WRONG_QUESTION_RECOGNITION.systemPrompt.split('有可确认的平面几何图时')[1]?.split('\n')[0] || ''
-    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干，不把布局坐标当长度，不沿用改变条件的原题图。图形结构参考：${diagramSchema}`, input, value => {
+    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干，不把布局坐标当长度，不沿用改变条件的原题图。${WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA}`, input, value => {
       const variant = uploadVariant(value)
       if (!variant.analysis || !['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(value?.type)) throw new WrongQuestionAnalysisUnavailableError('变式题答案解析不完整')
       if (['single_choice', 'multiple_choice'].includes(variant.type) && (variant.options.length < 2 || new Set(variant.options.map(option => option.label)).size !== variant.options.length || !variant.correctAnswer.split(/[,，、\s]+/).every(label => variant.options.some(option => option.label === label)))) throw new WrongQuestionAnalysisUnavailableError('变式选项或答案不完整')
@@ -464,6 +467,7 @@ export class StudentWrongQuestionAiAnalysisService {
       const diagram = geometryDiagram(value.diagram)
       if ((value.requiresDiagram || /如图|下图|图中/.test(variant.title)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式题缺少必要图形')
       if (value.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式图形无效')
+      if (diagram && !geometryRelationsMatch(diagram)) throw new WrongQuestionAnalysisUnavailableError('变式图形与标注关系不一致')
       return { ...variant, requiresDiagram: value.requiresDiagram, ...(diagram ? { diagram } : {}) }
     })
   }
@@ -953,6 +957,34 @@ function geometryDiagram(value: unknown): UploadedWrongQuestionGeometryDiagram |
   }) : undefined
   if (item.midpoints !== undefined && (!midpoints || midpoints.some(value => !value))) return undefined
   return { type: 'geometry', points: points as UploadedWrongQuestionGeometryDiagram['points'], segments: confirmedSegments, ...(parallelGroups.length ? { parallelGroups } : {}), ...(equalGroups.length ? { equalGroups } : {}), ...(midpoints?.length ? { midpoints: midpoints as NonNullable<UploadedWrongQuestionGeometryDiagram['midpoints']> } : {}) }
+}
+function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
+  const points = new Map(diagram.points.map(item => [item.id, item]))
+  const vector = ({ from, to }: { from: string; to: string }) => {
+    const start = points.get(from)!, end = points.get(to)!
+    return { x: end.x - start.x, y: end.y - start.y }
+  }
+  const length = (segment: { from: string; to: string }) => {
+    const item = vector(segment)
+    return Math.hypot(item.x, item.y)
+  }
+  const close = (left: number, right: number, tolerance = 0.04) => Math.abs(left - right) <= tolerance * Math.max(1, Math.abs(left), Math.abs(right))
+  for (const midpoint of diagram.midpoints || []) {
+    const item = points.get(midpoint.point)!, start = points.get(midpoint.on.from)!, end = points.get(midpoint.on.to)!
+    if (!close(item.x, (start.x + end.x) / 2, 0.015) || !close(item.y, (start.y + end.y) / 2, 0.015)) return false
+  }
+  for (const group of diagram.parallelGroups || []) {
+    const baseline = vector(group[0])
+    if (!group.slice(1).every(segment => {
+      const item = vector(segment)
+      return Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, Math.hypot(baseline.x, baseline.y) * Math.hypot(item.x, item.y))
+    })) return false
+  }
+  for (const group of diagram.equalGroups || []) {
+    const baseline = length(group[0])
+    if (!group.slice(1).every(segment => close(length(segment), baseline))) return false
+  }
+  return true
 }
 function segmentId(from: string, to: string) { return [from, to].sort().join(':') }
 function uploadVariant(value: unknown, allowIncomplete = false): UploadedWrongQuestionVariant {
