@@ -54,10 +54,16 @@ test('wrong-question transport records the gateway and direct failure categories
  )
  service.logger = { log: (line: string) => logs.push(JSON.parse(line)) }
 
- await assert.rejects(
-  () => service.completeGuidance(model, [{ role: 'user', content: 'private-question-content' }], 6000),
-  /连接或响应异常/,
- )
+ let received: any
+ try {
+  await service.completeGuidance(model, [{ role: 'user', content: 'private-question-content' }], 6000)
+  assert.fail('expected the direct fallback to fail')
+ } catch (error) { received = error }
+ assert.match(received.message, /连接或响应异常/)
+ assert.deepEqual(received.getResponse().errors, {
+  failure: 'connection_or_response',
+  transportFailure: 'connection_reset',
+ })
 
  const diagnostics = logs.filter(log => log.debugTag === 'DEBUG-wqsp-9c42')
  assert.deepEqual(diagnostics.map(log => [log.route, log.outcome, log.failure, log.fallback]), [

@@ -33,7 +33,11 @@ class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException 
     readonly upstreamStatus?: number,
     readonly transportFailure?: string,
   ) {
-    super({ code: 'wrong_question_ai_unavailable', message, errors: { failure } })
+    super({
+      code: 'wrong_question_ai_unavailable',
+      message,
+      errors: { failure, ...(transportFailure ? { transportFailure } : {}) },
+    })
   }
 }
 
