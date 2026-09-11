@@ -1,25 +1,13 @@
 <template>
   <div class="login-page">
-    <div class="auth-brand">
-      <img class="auth-brand-logo" :src="logoFull" alt="向阳学力 · 让成绩向上，让少年向阳" />
-    </div>
-
-    <RoleSelector v-model="selectedRole" />
-
-    <PasswordLoginForm
-      ref="passwordFormRef"
-      :role="selectedRole"
-      @clear-error="errorMsg = ''"
-      @login="handlePasswordLogin"
-    />
-
-    <div class="register-entry">
-      还没有账号？
-      <router-link to="/register" class="register-link">立即注册</router-link>
-    </div>
-    <div class="admin-entry">
-      <router-link to="/admin/login" class="admin-link">管理员登录</router-link>
-    </div>
+    <div class="auth-brand"><BrandLogo /></div>
+    <h1>欢迎回到向阳学力</h1>
+    <p class="auth-subtitle">开启今天的学习成长之旅</p>
+    <RoleSelector v-model="selectedRole" :disabled="submitting" />
+    <p class="role-hint" aria-live="polite">{{ selectedRole === 'parent' ? '家长请使用学生账号，以家长身份登录' : '请选择你的身份，使用账号或手机号和密码登录' }}</p>
+    <PasswordLoginForm ref="passwordFormRef" :role="selectedRole" @login="handlePasswordLogin" />
+    <p class="register-entry">还没有账号？ <router-link to="/register">立即注册</router-link></p>
+    <router-link to="/admin/login" class="admin-entry">管理员登录 →</router-link>
   </div>
 </template>
 
@@ -28,7 +16,7 @@ import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { loginErrorMessage } from '@/utils/loginError'
-import logoFull from '@/assets/brand/logo.png'
+import BrandLogo from '@/components/BrandLogo.vue'
 import type { UserRole } from '@/types'
 import RoleSelector from './components/RoleSelector.vue'
 import PasswordLoginForm from './components/PasswordLoginForm.vue'
@@ -38,15 +26,18 @@ const route_ = useRoute()
 const authStore = useAuthStore()
 
 const selectedRole = ref<UserRole>('student')
-const errorMsg = ref('')
+const submitting = ref(false)
 
 const passwordFormRef = ref<InstanceType<typeof PasswordLoginForm> | null>(null)
 
 /** 根据角色和 redirect 参数计算登录后跳转地址 */
 function getRedirectPath(role: string): string {
   // 优先使用 redirect 查询参数
-  const redirect = route_.query.redirect as string | undefined
-  if (redirect && redirect.startsWith('/')) return redirect
+  const redirect = route_.query.redirect
+  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.includes('\\')) {
+    const target = router.resolve(redirect)
+    if (target.matched.length && !target.matched.some(record => record.meta.isPublic)) return redirect
+  }
   // 回退到角色默认首页
   const defaults: Record<string, string> = {
     student: '/student/dashboard',
@@ -62,6 +53,8 @@ async function handlePasswordLogin(params: {
   role: UserRole
   remember: boolean
 }) {
+  if (submitting.value) return
+  submitting.value = true
   try {
     await authStore.login({
       account: params.account,
@@ -69,9 +62,11 @@ async function handlePasswordLogin(params: {
       role: params.role,
       remember: params.remember,
     })
-    router.push(getRedirectPath(authStore.activeRole))
-  } catch (error) {
+    await router.push(getRedirectPath(authStore.activeRole))
+  } catch (error: unknown) {
     passwordFormRef.value?.setError(loginErrorMessage(error))
+  } finally {
+    submitting.value = false
     passwordFormRef.value?.setLoading(false)
   }
 }
@@ -79,69 +74,12 @@ async function handlePasswordLogin(params: {
 </script>
 
 <style scoped>
-.login-page {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.auth-brand {
-  text-align: center;
-  margin-bottom: var(--space-xl);
-}
-
-.auth-brand-logo {
-  width: 210px;
-  height: auto;
-  display: inline-block;
-}
-
-.auth-brand-icon {
-  font-size: 40px;
-  margin-bottom: var(--space-sm);
-}
-
-.auth-brand-title {
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-xs);
-}
-
-.auth-brand-slogan {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.register-entry {
-  text-align: center;
-  margin-top: var(--space-lg);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.register-link {
-  color: var(--color-primary);
-  font-weight: var(--font-weight-medium);
-  transition: color var(--transition-fast);
-}
-
-.register-link:hover {
-  color: var(--color-primary-dark);
-  text-decoration: underline;
-}
-
-.admin-entry {
-  margin-top: var(--space-md);
-  text-align: center;
-  font-size: var(--font-size-sm);
-}
-
-.admin-link {
-  color: var(--color-text-secondary);
-}
-
-.admin-link:hover {
-  color: var(--color-primary);
-}
+.login-page { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.auth-brand { --brand-logo-size: 43px; margin-bottom: 21px; }
+h1 { color: #0b3375; font-size: 30px; font-weight: 750; letter-spacing: 1px; margin-bottom: 8px; }
+.auth-subtitle { color: #748199; font-size: 16px; margin-bottom: 27px; }
+.role-hint { font-size: 12px; color: #748199; text-align: center; margin: 16px 0 23px; }
+.register-entry { font-size: 14px; color: #738199; margin-top: 22px; }.register-entry a { color: #e86d00; font-weight: 600; }.register-entry a:hover { text-decoration: underline; }
+.admin-entry { font-size: 12px; color: #617da0; margin-top: 15px; }.admin-entry:hover { color: #0678f4; }
+@media (max-width: 640px) { .auth-brand { --brand-logo-size: 33px; margin-bottom: 23px; } h1 { font-size: 24px; }.auth-subtitle { font-size: 14px; margin-bottom: 23px; }.role-hint { font-size: 11px; margin: 14px 0 20px; } }
 </style>

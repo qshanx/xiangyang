@@ -1,21 +1,14 @@
 <template>
   <header class="navbar" :class="{ 'navbar-scrolled': isScrolled }">
     <div class="navbar-inner">
-      <router-link to="/" class="navbar-brand">
-        <img class="brand-logo" :src="logoMark" alt="向阳学力" />
-        <span class="brand-text">
-          <span class="brand-name">向阳学力</span>
-          <span class="brand-slogan">让成绩向上，让少年向阳</span>
-        </span>
-      </router-link>
-
-      <nav class="navbar-menu">
+      <router-link to="/" class="navbar-brand" aria-label="向阳学力首页"><BrandLogo /></router-link>
+      <nav class="navbar-menu" aria-label="官网导航">
+        <a href="#hero-title" class="nav-link nav-home" aria-current="page">首页</a>
         <a href="#features" class="nav-link">产品介绍</a>
         <a href="#method" class="nav-link">教学理念</a>
         <a href="#grades" class="nav-link">适合学段</a>
         <a href="#about" class="nav-link">关于我们</a>
       </nav>
-
       <div class="navbar-actions">
         <router-link to="/login" class="nav-btn-login">登录</router-link>
         <router-link to="/register" class="nav-btn-register">注册</router-link>
@@ -26,152 +19,29 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
-import logoMark from '@/assets/brand/logo-mark.png'
-
+import BrandLogo from '@/components/BrandLogo.vue'
 const isScrolled = ref(false)
-
-function handleScroll() {
-  isScrolled.value = window.scrollY > 20
-}
-
+function handleScroll() { isScrolled.value = window.scrollY > 20 }
 onMounted(() => {
+  handleScroll()
   window.addEventListener('scroll', handleScroll, { passive: true })
 })
-
-onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll)
-})
+onUnmounted(() => window.removeEventListener('scroll', handleScroll))
 </script>
 
 <style scoped>
-.navbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--navbar-height);
-  background: rgba(255, 253, 248, 0.95);
-  backdrop-filter: blur(10px);
-  z-index: var(--z-navbar);
-  transition: box-shadow var(--transition-normal);
-}
-
-.navbar-scrolled {
-  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.06);
-}
-
-.navbar-inner {
-  max-width: var(--max-content-width);
-  height: 100%;
-  margin: 0 auto;
-  padding: 0 var(--space-lg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.navbar-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  text-decoration: none;
-}
-
-.brand-logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  object-fit: cover;
-  box-shadow: 0 3px 10px rgba(255, 149, 0, 0.25);
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.brand-name {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-brand-ink);
-}
-
-.brand-slogan {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  letter-spacing: 0.5px;
-}
-
-.navbar-menu { display: flex; gap: var(--space-xl); }
-
-.nav-link {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-regular);
-  transition: color var(--transition-fast);
-  position: relative;
-}
-
-.nav-link::after {
-  content: '';
-  position: absolute;
-  bottom: -4px;
-  left: 0;
-  width: 0;
-  height: 2px;
-  background: var(--color-primary);
-  transition: width var(--transition-normal);
-}
-
-.nav-link:hover { color: var(--color-primary); }
-.nav-link:hover::after { width: 100%; }
-
-.navbar-actions {
-  display: flex;
-  gap: var(--space-md);
-  align-items: center;
-}
-
-.nav-btn-login {
-  padding: 8px 20px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-regular);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-button);
-  transition: all var(--transition-fast);
-}
-
-.nav-btn-login:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--color-primary-bg);
-}
-
-.nav-btn-register {
-  padding: 8px 22px;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-inverse);
-  background: linear-gradient(120deg, var(--color-primary), var(--color-primary-dark));
-  border-radius: 999px;
-  box-shadow: 0 4px 12px rgba(255, 149, 0, 0.3);
-  transition: all var(--transition-fast);
-}
-
-.nav-btn-register:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(255, 149, 0, 0.4);
-}
-
-/* ════ 响应式 ════ */
-@media (max-width: 900px) {
-  .navbar-menu { display: none; }
-  .navbar-inner { padding: 0 var(--space-md); }
-  .brand-slogan { display: none; }
-}
-
-@media (max-width: 480px) {
-  .nav-btn-login { padding: 7px 14px; }
-  .nav-btn-register { padding: 7px 16px; }
-}
+.navbar { position: fixed; top: 12px; left: 12px; right: 12px; max-width: 1600px; margin: auto; height: 92px; background: #fffffff0; border: 1px solid #fff; border-radius: 25px; z-index: var(--z-navbar); transition: box-shadow .2s; }
+.navbar-scrolled { box-shadow: 0 6px 25px #1b62931f; background: #fffffff7; }
+.navbar-inner { height: 100%; padding: 0 36px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.navbar-brand { flex-shrink: 0; --brand-logo-size: 31px; }
+.navbar-menu { display: flex; align-items: center; gap: clamp(20px, 2.7vw, 42px); }
+.nav-link { color: #18315f; font-size: 14px; font-weight: 600; padding: 12px 0; position: relative; white-space: nowrap; }
+.nav-link:hover, .nav-home { color: #087aff; }.nav-home::after { content: ''; position: absolute; bottom: 2px; left: 0; right: 0; height: 3px; border-radius: 3px; background: #087aff; }
+.navbar-actions { display: flex; gap: 16px; align-items: center; }.nav-btn-login,.nav-btn-register { padding: 9px 27px; border-radius: 99px; font-size: 14px; font-weight: 600; white-space: nowrap; transition: transform .2s, box-shadow .2s; }
+.nav-btn-login { color: #0675f6; border: 1px solid #4b97ff; background: #f5fbff; }.nav-btn-register { color: #fff; background: linear-gradient(110deg,#ffb200,#ff6500); box-shadow: 0 4px 10px #ff960032; }.nav-btn-login:hover,.nav-btn-register:hover { transform: translateY(-2px); box-shadow: 0 5px 14px #2c79cb1f; }
+a:focus-visible { outline: 3px solid #087aff; outline-offset: 4px; }
+@media (max-width: 1100px) { .navbar-inner { padding-inline: 24px; gap: 20px; }.navbar-brand { --brand-logo-size: 26px; }.navbar-menu { gap: 22px; }.nav-link { font-size: 12px; }.navbar-actions { gap: 10px; }.nav-btn-login,.nav-btn-register { padding: 8px 20px; } }
+@media (max-width: 900px) { .navbar { height: 108px; }.navbar-inner { height: 65px; }.navbar-menu { position: absolute; bottom: 8px; left: 18px; right: 18px; display: flex; justify-content: center; gap: 30px; }.nav-link { padding: 5px 0; font-size: 12px; }.nav-home::after { bottom: 0; } }
+@media (max-width: 480px) { .navbar { height: 108px; top: 10px; left: 10px; right: 10px; border-radius: 18px; }.navbar-inner { padding-inline: 12px; gap: 10px; }.navbar-menu { gap: 22px; }.nav-link { font-size: 11px; }.navbar-brand { --brand-logo-size: 21px; }.navbar-actions { gap: 8px; }.nav-btn-login,.nav-btn-register { padding: 7px 15px; font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) { .navbar,a { transition: none; } }
 </style>
