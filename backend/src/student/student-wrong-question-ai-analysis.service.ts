@@ -9,7 +9,7 @@ import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-tea
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
-import { LlmService } from '../rag/llm.service'
+import { LlmService, ModelCompletionError } from '../rag/llm.service'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import {
   ChatGatewayRouting,
@@ -36,7 +36,7 @@ class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException 
     super({
       code: 'wrong_question_ai_unavailable',
       message,
-      errors: { failure },
+      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}) },
     })
   }
 }
@@ -560,8 +560,12 @@ export class StudentWrongQuestionAiAnalysisService {
     if (this.llm && Number.isInteger(model.id)) {
       try {
         return await this.llm.completeWithModelMessages(model.id, messages, maxTokens, 0.3, model.modelCode)
-      } catch {
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', 'connection_or_response')
+      } catch (error) {
+        const failure = error instanceof ModelCompletionError ? error.failure
+          : error instanceof SyntaxError ? 'invalid_provider_response'
+          : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'
+          : 'connection_or_response'
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined)
       }
     }
     return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)

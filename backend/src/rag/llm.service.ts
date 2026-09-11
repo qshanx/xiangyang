@@ -17,6 +17,13 @@ import {
 } from '../learning-core/ports/chat-completion.port'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
+export class ModelCompletionError extends Error {
+  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured', message: string, readonly upstreamStatus?: number) {
+    super(message)
+    this.name = 'ModelCompletionError'
+  }
+}
+
 export interface AnswerResult {
   content: string
   sources: Array<{
@@ -644,17 +651,17 @@ export class LlmService {
     modelCodeOverride?: string,
   ): Promise<string> {
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
-    if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
+    if (!model) throw new ModelCompletionError('model_unconfigured', '模型未配置')
 
     const apiKey = decrypt(model.encryptedApiKey)
     if (model.provider !== 'ollama' && (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder'))) {
-      throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
+      throw new ModelCompletionError('model_unconfigured', '模型凭据无效')
     }
 
     const effectiveModel = modelCodeOverride ? { ...model, modelCode: modelCodeOverride } : model
     const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, undefined, messages)
     if (!content.trim() || content === '（模型返回为空）') {
-      throw new Error(`模型 ${model.name} (ID=${modelId}) 返回内容为空`)
+      throw new ModelCompletionError('empty_content', '模型返回内容为空')
     }
     return content
   }
@@ -1401,7 +1408,7 @@ ${context}`)
 
     if (!res.ok) {
       const errText = await res.text()
-      throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 200)}`)
+      throw new ModelCompletionError('upstream_http', `${adapter.displayName} API ${res.status}: ${errText.substring(0, 200)}`, res.status)
     }
 
     const data = await res.json()
