@@ -23,6 +23,25 @@ test('live DeepSeek Flash configuration reaches the real streamed explanation re
  assert.equal(requests[0].model, 'deepseek-flash')
  assert.equal(requests[0].thinking.type, 'disabled')
 })
+test('wrong-question coaching falls back to the verified direct Flash route when its gateway alias fails', async () => {
+ const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
+ const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] } }
+ const requests: any[] = []
+ const service = new StudentWrongQuestionAiAnalysisService(
+  prisma as any,
+  { get: () => new DeepSeekAdapter() } as any,
+  { complete: async () => { throw new Error('gateway unavailable') } } as any,
+  { resolve: () => 'wrong-question-flash' } as any,
+  async (_url, options) => {
+   requests.push(JSON.parse(options!.body as string))
+   return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ knowledge: '整式', solution: '合并同类项。', pitfalls: '不要漏项。', check: '逐项核对。' }) } }] }))
+  },
+ )
+ const result = await service.learningMap({ title: '合并同类项', difficulty: 1 })
+ assert.match(result, /合并同类项/)
+ assert.equal(requests.length, 1)
+ assert.equal(requests[0].model, 'deepseek-flash')
+})
 const rows = [
   { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 16, provider: 'deepseek', modelCode: 'deepseek-v4-pro', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },

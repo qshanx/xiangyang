@@ -536,9 +536,12 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async completeGuidance(model: any, messages: ChatCompletionMessage[], maxTokens: number) {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    return alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
-      : this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    if (!alias) return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    try {
+      return (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
+    } catch {
+      return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    }
   }
 
   private guidanceResponse(content: string, phase: string, responses: string[] = []): GuidanceResponse {
