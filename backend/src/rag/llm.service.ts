@@ -631,6 +631,34 @@ export class LlmService {
     throw new Error(`模型 ${model.name} (ID=${modelId}) 返回内容为空`)
   }
 
+  /**
+   * Runs a pre-built message list through the same provider route as ordinary
+   * student chat. Callers that own their prompt must not rebuild a second
+   * compatibility client just to preserve their system messages.
+   */
+  async completeWithModelMessages(
+    modelId: number,
+    messages: ChatCompletionMessage[],
+    maxTokens: number,
+    temperature = 0.3,
+    modelCodeOverride?: string,
+  ): Promise<string> {
+    const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
+    if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
+
+    const apiKey = decrypt(model.encryptedApiKey)
+    if (model.provider !== 'ollama' && (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder'))) {
+      throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
+    }
+
+    const effectiveModel = modelCodeOverride ? { ...model, modelCode: modelCodeOverride } : model
+    const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, undefined, messages)
+    if (!content.trim() || content === '（模型返回为空）') {
+      throw new Error(`模型 ${model.name} (ID=${modelId}) 返回内容为空`)
+    }
+    return content
+  }
+
   async answerWithGatewayModel(
     question: string,
     chunks: ChunkResult[],

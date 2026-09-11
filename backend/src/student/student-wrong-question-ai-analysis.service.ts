@@ -9,6 +9,7 @@ import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-tea
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
+import { LlmService } from '../rag/llm.service'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import {
   ChatGatewayRouting,
@@ -31,12 +32,11 @@ class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException 
     message: string,
     readonly failure = 'invalid_response',
     readonly upstreamStatus?: number,
-    readonly transportFailure?: string,
   ) {
     super({
       code: 'wrong_question_ai_unavailable',
       message,
-      errors: { failure, ...(transportFailure ? { transportFailure } : {}) },
+      errors: { failure },
     })
   }
 }
@@ -120,6 +120,7 @@ export class StudentWrongQuestionAiAnalysisService {
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
     @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
+    @Optional() private readonly llm?: Pick<LlmService, 'completeWithModelMessages'>,
   ) {}
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {
@@ -545,32 +546,25 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async completeGuidance(model: any, messages: ChatCompletionMessage[], maxTokens: number) {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    const traceId = randomUUID()
     if (!alias) {
-      try {
-        const content = await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
-        this.recordTransportDiagnostic(traceId, model, 'direct', 'success', false)
-        return content
-      } catch (error) {
-        this.recordTransportDiagnostic(traceId, model, 'direct', 'failed', false, error)
-        throw error
-      }
+      return this.completeWithStandardChat(model, messages, maxTokens)
     }
     try {
-      const content = (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
-      this.recordTransportDiagnostic(traceId, model, 'gateway', 'success', false)
-      return content
-    } catch (error) {
-      this.recordTransportDiagnostic(traceId, model, 'gateway', 'failed', false, error)
+      return (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
+    } catch {
+      return this.completeWithStandardChat(model, messages, maxTokens)
+    }
+  }
+
+  private async completeWithStandardChat(model: any, messages: ChatCompletionMessage[], maxTokens: number): Promise<string> {
+    if (this.llm && Number.isInteger(model.id)) {
       try {
-        const content = await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
-        this.recordTransportDiagnostic(traceId, model, 'direct', 'success', true)
-        return content
-      } catch (fallbackError) {
-        this.recordTransportDiagnostic(traceId, model, 'direct', 'failed', true, fallbackError)
-        throw fallbackError
+        return await this.llm.completeWithModelMessages(model.id, messages, maxTokens, 0.3, model.modelCode)
+      } catch {
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', 'connection_or_response')
       }
     }
+    return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
   }
 
   private guidanceResponse(content: string, phase: string, responses: string[] = []): GuidanceResponse {
@@ -745,12 +739,9 @@ export class StudentWrongQuestionAiAnalysisService {
       return content
     } catch (error) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
-      const transportFailure = wrongQuestionTransportFailure(error)
       throw new WrongQuestionAnalysisUnavailableError(
         'AI 分析暂时不可用（连接或响应异常）',
-        transportFailure === 'timeout' ? 'timeout' : 'connection_or_response',
-        undefined,
-        transportFailure,
+        error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response',
       )
     }
   }
@@ -847,48 +838,6 @@ export class StudentWrongQuestionAiAnalysisService {
     return this.fetcher(url, options)
   }
 
-  /** Temporary, content-free production probe for intermittent single-practice failures. */
-  private recordTransportDiagnostic(
-    traceId: string,
-    model: any,
-    route: 'gateway' | 'direct',
-    outcome: 'success' | 'failed',
-    fallback: boolean,
-    error?: unknown,
-  ) {
-    this.logger.log(JSON.stringify({
-      event: 'wrong_question_ai_transport',
-      debugTag: 'DEBUG-wqsp-9c42',
-      traceId,
-      modelId: Number.isSafeInteger(model?.id) ? model.id : null,
-      route,
-      outcome,
-      fallback,
-      ...(error ? { failure: wrongQuestionTransportFailure(error) } : {}),
-    }))
-  }
-}
-
-function wrongQuestionTransportFailure(error: unknown): string {
-  if (error instanceof WrongQuestionAnalysisUnavailableError) return error.transportFailure || error.failure
-  if (error instanceof ChatCompletionError) return error.code
-  const networkFailures: Record<string, string> = {
-    ECONNRESET: 'connection_reset', ECONNREFUSED: 'connection_refused', ECONNABORTED: 'connection_aborted',
-    EHOSTUNREACH: 'host_unreachable', ENETUNREACH: 'network_unreachable', ENOTFOUND: 'host_not_found',
-  }
-  const seen = new Set<unknown>()
-  let candidate: { name?: unknown; code?: unknown; status?: unknown; message?: unknown; cause?: unknown } | null = error as any
-  for (let depth = 0; candidate && depth < 3 && !seen.has(candidate); depth += 1) {
-    seen.add(candidate)
-    const code = String(candidate.code || '').toUpperCase()
-    if (networkFailures[code]) return networkFailures[code]
-    if (['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)
-      || ['AbortError', 'TimeoutError'].includes(String(candidate.name || ''))
-      || /(?:timed?\s*out|超时)/i.test(String(candidate.message || ''))) return 'timeout'
-    if (Number.isInteger(candidate.status)) return `http_${candidate.status}`
-    candidate = candidate.cause as typeof candidate
-  }
-  return 'connection_or_response'
 }
 
 function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstruction): number {

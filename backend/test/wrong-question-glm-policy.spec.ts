@@ -42,38 +42,32 @@ test('wrong-question coaching falls back to the verified direct Flash route when
  assert.equal(requests.length, 1)
  assert.equal(requests[0].model, 'deepseek-flash')
 })
-test('wrong-question transport records the gateway and direct failure categories without logging learning content', async () => {
- const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('private-valid-test-key') }
- const logs: any[] = []
- const service: any = new StudentWrongQuestionAiAnalysisService(
+test('single-practice reuses the standard student chat completion path', async () => {
+ const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, connectionStatus: 1 }
+ const calls: any[] = []
+ const service: any = new (StudentWrongQuestionAiAnalysisService as any)(
+  { aiModel: { findMany: async () => [model] } },
   {} as any,
-  { get: () => new DeepSeekAdapter() } as any,
-  { complete: async () => { throw Object.assign(new Error('gateway unavailable'), { code: 'ECONNRESET' }) } } as any,
-  { resolve: () => 'wrong-question-flash' } as any,
-  async () => {
-   const cause = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
-   throw Object.assign(new Error('fetch failed'), { cause })
+  {} as any,
+  ChatGatewayRouting.disabled(),
+  async () => assert.fail('single-practice should not use the compatibility fetcher'),
+  {
+   completeWithModelMessages: async (modelId: number, messages: any[], maxTokens: number, temperature: number, modelCodeOverride: string) => {
+    calls.push({ modelId, messages, maxTokens, temperature, modelCodeOverride })
+    return JSON.stringify({ title: '变式题', type: 'fill_blank', difficulty: 1, correctAnswer: '2', analysis: '解析', options: [], requiresDiagram: false, diagram: null })
+   },
   },
  )
- service.logger = { log: (line: string) => logs.push(JSON.parse(line)) }
 
- let received: any
- try {
-  await service.completeGuidance(model, [{ role: 'user', content: 'private-question-content' }], 6000)
-  assert.fail('expected the direct fallback to fail')
- } catch (error) { received = error }
- assert.match(received.message, /连接或响应异常/)
- assert.deepEqual(received.getResponse().errors, {
-  failure: 'connection_or_response',
-  transportFailure: 'connection_reset',
- })
+ const variant = await service.generateSingleVariant({ question: { title: '1+1=（ ）' } })
 
- const diagnostics = logs.filter(log => log.debugTag === 'DEBUG-wqsp-9c42')
- assert.deepEqual(diagnostics.map(log => [log.route, log.outcome, log.failure, log.fallback]), [
-  ['gateway', 'failed', 'connection_reset', false],
-  ['direct', 'failed', 'connection_reset', true],
- ])
- assert.doesNotMatch(JSON.stringify(diagnostics), /private-question-content|private-valid-test-key|socket hang up/)
+ assert.equal(variant.correctAnswer, '2')
+ assert.equal(calls.length, 1)
+ assert.equal(calls[0].modelId, 17)
+ assert.equal(calls[0].maxTokens, 6000)
+ assert.equal(calls[0].temperature, 0.3)
+ assert.equal(calls[0].modelCodeOverride, 'deepseek-flash')
+ assert.match(calls[0].messages[0].content, /只输出合法 JSON/)
 })
 const rows = [
   { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
