@@ -1,6 +1,6 @@
 <template>
   <div class="coach-page" :style="{ height: viewportHeight + 'px' }">
-    <header class="coach-header"><button class="quiet" @click="back">← 错题本</button><h1>和教练一起，把这道题学会</h1><span class="saved-note">对话自动保存</span></header>
+    <header class="coach-header"><div><button class="quiet return-link" @click="back">← 错题本</button><p class="coach-kicker">这道题的学习书</p><h1>和教练一起，把这道题学会</h1></div><span class="saved-note">已自动保存</span></header>
     <p v-if="uploadConfirmed" class="upload-confirmed">题目已存入错题本，可以随时回来。</p>
     <nav class="phase-steps" aria-label="四步学习目录">
       <button class="quiet" aria-label="上一学习阶段" :disabled="busy || phaseIndex === 0" @click="navigateStage(steps[phaseIndex - 1].phase)">‹</button>
@@ -10,7 +10,7 @@
     <div v-if="loading" class="page-status" role="status">正在恢复学习记录…</div>
     <div v-else-if="!snapshot" class="page-status" role="alert"><p>{{ error }}</p><button class="primary" @click="recoverLoad">重新加载</button></div>
     <div v-else class="coach-workspace">
-      <aside class="source-panel"><details :open="wideScreen"><summary>查看原题</summary><div class="source-content">
+      <aside class="source-panel"><details :open="wideScreen"><summary><span>原题与我的答案</span><small>随时对照</small></summary><div class="source-content">
         <small>{{ snapshot.question.subject }} · {{ wrongQuestionTypeLabel(snapshot.question.type) }}</small>
         <div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title)" />
         <div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
@@ -18,10 +18,12 @@
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(snapshot.question.userAnswer, snapshot.question.options))" /></div>
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话">
+        <header class="dialogue-header"><div class="coach-avatar" aria-hidden="true">✦</div><div><strong>AI 学习教练</strong><span>{{ currentStageHint }}</span></div><button v-if="viewPhase !== 'guide'" type="button" class="text-action" :disabled="busy" @click="navigateStage('guide')">回看讲解</button></header>
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
-          <article v-if="viewPhase === 'guide'" class="message assistant"><span class="speaker">AI 学习教练</span><div v-if="snapshot.learningMap || streamedMap" class="rich-copy" v-html="snapshot.learningMap ? renderRichMarkdown(snapshot.learningMap.content) : renderStreamingMarkdown(streamedMap)" /><button v-else class="secondary" :disabled="busy" @click="prepareMap">查看讲解</button></article>
-          <p v-if="viewPhase === 'explain'" class="stage-intro">试着用自己的话讲讲关键理由。也可以跳过，直接练习。</p>
-          <article v-for="(message, index) in snapshot.messages" :key="index" class="message" :class="message.role">
+          <article v-if="viewPhase === 'guide'" class="message assistant current-turn"><span class="turn-label">这一页 · 讲清楚错在哪</span><div v-if="snapshot.learningMap || streamedMap" class="rich-copy map-copy" :class="{ expanded: mapExpanded }" v-html="snapshot.learningMap ? renderRichMarkdown(snapshot.learningMap.content) : renderStreamingMarkdown(streamedMap)" /><button v-if="snapshot.learningMap && !mapExpanded" type="button" class="text-action expand-map" @click="mapExpanded = true">展开完整讲解</button><button v-else-if="!snapshot.learningMap && !streamedMap" class="secondary" :disabled="busy" @click="prepareMap">查看讲解</button></article>
+          <article v-if="activeDialogueMessage" class="message" :class="activeDialogueMessage.role"><span v-if="activeDialogueMessage.role === 'assistant'" class="turn-label">当前对话</span><div class="rich-copy" v-html="renderRichMarkdown(activeDialogueMessage.content)" /><WrongQuestionSourceImage v-if="activeDialogueMessage.imageId" :wrong-question-id="id" :coaching-image-id="activeDialogueMessage.imageId" /><section v-if="roundFor(activeDialogueMessage.roundId)" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(roundFor(activeDialogueMessage.roundId)!.prompt)" /><CoachAnswerOptions v-if="roundFor(activeDialogueMessage.roundId)!.options.length" v-model="dialogueAnswers[activeDialogueMessage.roundId!]" :options="roundFor(activeDialogueMessage.roundId)!.options" :multiple="roundFor(activeDialogueMessage.roundId)!.multiple" :disabled="busy || roundFor(activeDialogueMessage.roundId)!.closed" /><template v-if="!roundFor(activeDialogueMessage.roundId)!.closed"><template v-if="roundFor(activeDialogueMessage.roundId)!.responseMode !== 'open' && !roundFor(activeDialogueMessage.roundId)!.options.length"><p>这道旧题缺少结构化选项，原文已保留。</p><button class="secondary" :disabled="busy" @click="adjustQuestion('换一道')">换一道完整题目</button></template><template v-else><p v-if="!roundFor(activeDialogueMessage.roundId)!.options.length">在下方输入答案或解题过程，再提交。</p><button class="primary" :disabled="busy || !dialogueAnswer(activeDialogueMessage.roundId)" @click="submitDialogueAnswer(activeDialogueMessage.roundId!)">提交答案</button></template></template><p v-else>{{ roundFor(activeDialogueMessage.roundId)!.responses.length ? '已作答，反馈见下方对话' : '已换题，未计作答' }}</p></section></article>
+          <p v-if="viewPhase === 'explain'" class="stage-intro">用自己的话说说你是怎么判断的。卡住时，直接告诉教练你卡在哪一步。</p>
+          <details v-if="historyMessages.length" class="conversation-history"><summary>查看本题已有对话（{{ historyMessages.length }} 条）</summary><div class="history-messages"><article v-for="(message, index) in historyMessages" :key="index" class="message" :class="message.role">
             <span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span>
             <div class="rich-copy" v-html="renderRichMarkdown(message.content)" />
             <WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" />
@@ -34,7 +36,7 @@
               </template></template>
               <p v-else>{{ roundFor(message.roundId)!.responses.length ? '已作答，反馈见下方对话' : '已换题，未计作答' }}</p>
             </section>
-          </article>
+          </article></div></details>
           <article v-if="streamedReply" class="message assistant"><span class="speaker">教练正在回复</span><div class="rich-copy" v-html="renderStreamingMarkdown(streamedReply)" /></article>
           <section v-if="viewPhase === 'practice' && !snapshot.dialoguePractice && !snapshot.training" class="message"><p>用一道题检验刚才的方法。你可以随时调难度或换题。</p><button class="primary" :disabled="busy" @click="dialogueControl('dialogue_start')">开始练习</button></section>
           <section v-if="viewPhase === 'practice' && currentPractice" class="question-card"><small>之前未完成的变式</small><div class="rich-copy" v-html="renderRichMarkdown(currentPractice.title)" /><WrongQuestionGeometryDiagram v-if="currentPractice.diagram" :diagram="currentPractice.diagram" /><CoachAnswerOptions v-if="currentPractice.options.length" v-model="answers[currentPractice.id]" :options="currentPractice.options" :multiple="currentPractice.type === 'multiple_choice'" :disabled="busy" /><p v-else>在下方输入答案，再点击提交。</p><button class="primary" :disabled="busy || !(answers[currentPractice.id] || input).trim()" @click="submitLegacyAnswer">提交这道题</button></section>
@@ -50,6 +52,7 @@
           <div v-if="imagePreview" class="image-draft"><img :src="imagePreview" alt="待发送解题图片" /><button type="button" class="quiet" :disabled="busy" @click="clearImage">移除图片</button></div><div class="input-row"><button type="button" class="quiet" aria-label="上传解题图片" :disabled="busy" @click="imageInput?.click()">＋</button><input ref="imageInput" type="file" accept="image/*" hidden @change="uploadImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :disabled="busy" placeholder="说说你的想法，或上传解题过程…" @input="resizeComposer" @keydown="handleComposerKeydown" /><button class="primary" type="submit" :disabled="busy || (!input.trim() && !pendingImage)">发送</button></div>
         </form>
       </section>
+      <aside class="next-panel" aria-label="本步学习操作"><p class="next-eyebrow">现在做什么</p><strong>{{ nextActionTitle }}</strong><p>{{ nextActionCopy }}</p><div class="next-actions"><button v-if="viewPhase === 'guide'" type="button" class="primary" :disabled="busy" @click="navigateStage('explain')">我想讲一讲</button><button v-if="viewPhase === 'guide'" type="button" class="secondary" :disabled="busy" @click="navigateStage('practice')">直接练习</button><button v-if="viewPhase === 'explain'" type="button" class="primary" :disabled="busy" @click="navigateStage('practice')">去做一题</button><button v-if="viewPhase === 'practice'" type="button" class="secondary" :disabled="busy" @click="quickMessage('给我一点提示')">先给提示</button><button v-if="viewPhase === 'review'" type="button" class="secondary" :disabled="busy" @click="navigateStage('practice')">再练一题</button></div><dl class="learning-status"><div><dt>已作答</dt><dd>{{ answeredCount }} 次</dd></div><div><dt>当前步骤</dt><dd>{{ phaseIndex + 1 }} / 4</dd></div></dl></aside>
     </div>
   </div>
 </template>
@@ -67,6 +70,7 @@ import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdow
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
 import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
+import './wrong-question-coach-workspace.css'
 type PracticeQuestion = { id: number; title: string; type: string; diagram?: GeometryDiagram; options: Array<{ label: string; content: string }> }
 type DialogueRound = { responseMode?: 'choice' | 'judgment' | 'open'; id: string; prompt: string; options: Array<{label:string;content:string}>; multiple: boolean; closed: boolean; responses: Array<{answer:string}> }
 type Snapshot = { viewPhase?: Phase; dialoguePractice?: { rounds: DialogueRound[]; status: 'active' | 'paused' | 'complete'; target: string; conclusion?: string; draftAnswer?: string; canContinue?: boolean; progress?: { correctStreak: number; assessed: number } }; dialoguePending?: { requestId: string; message: string; action: string; questionId?: string }; learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string; imageId?: number; roundId?: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; difficulty: number; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
@@ -90,6 +94,17 @@ const viewPhase = ref<Phase>('guide')
 const steps: Array<{phase: Phase; label: string}> = [{ phase: 'guide', label: '学习地图' }, { phase: 'explain', label: '费曼（可选）' }, { phase: 'practice', label: '变式练习' }, { phase: 'review', label: '反思回顾' }]
 const phaseIndex = computed(() => steps.findIndex(step => step.phase === viewPhase.value))
 const currentPractice = computed(() => snapshot.value?.training?.questions[0])
+const mapExpanded = ref(false)
+const activeDialogueMessage = computed(() => {
+  const messages = snapshot.value?.messages || []
+  return [...messages].reverse().find(message => message.roundId && !roundFor(message.roundId)?.closed) || messages[messages.length - 1]
+})
+const historyMessages = computed(() => (snapshot.value?.messages || []).filter(message => message !== activeDialogueMessage.value))
+const answeredCount = computed(() => (snapshot.value?.dialoguePractice?.rounds || []).reduce((total, round) => total + round.responses.length, 0) + (snapshot.value?.results?.length || 0))
+const currentStageHint = computed(() => ({ guide: '先把关键关系看明白', explain: '轮到你说说理由', practice: '用一道题检验方法', review: '收好这次学会的内容' })[viewPhase.value])
+const nextActionTitle = computed(() => ({ guide: '看懂后，再说一遍', explain: '把理由讲给教练听', practice: '只练当前关键方法', review: '把这次收获留下来' })[viewPhase.value])
+const nextActionCopy = computed(() => ({ guide: '不必一次记住全部。先告诉教练，哪一步还不明白。', explain: '可以用自己的话讲，也可以直接问“这一步怎么来的？”。', practice: '题目会随你的回答调整；想换题或改难度，直接说就行。', review: '写下一句你下次会检查什么，之后也能随时回来继续。' })[viewPhase.value])
+watch(viewPhase, () => { mapExpanded.value = false })
 
 const viewportHeight = ref(window.visualViewport?.height || window.innerHeight)
 function resizeViewport() { viewportHeight.value = window.visualViewport?.height || window.innerHeight }
