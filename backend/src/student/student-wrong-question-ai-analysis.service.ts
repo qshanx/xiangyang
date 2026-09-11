@@ -120,7 +120,7 @@ export class StudentWrongQuestionAiAnalysisService {
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
     @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
-    @Optional() private readonly llm?: Pick<LlmService, 'completeWithModelMessages'>,
+    @Optional() @Inject(LlmService) private readonly llm?: Pick<LlmService, 'completeWithModelMessages'>,
   ) {}
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {

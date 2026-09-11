@@ -5,7 +5,14 @@ import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/provid
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { encrypt } from '../src/common/crypto.util'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { LlmService } from '../src/rag/llm.service'
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
+
+test('single-practice explicitly injects the standard student chat service', () => {
+ const injections = Reflect.getMetadata('self:paramtypes', StudentWrongQuestionAiAnalysisService) || []
+ assert.ok(injections.some((injection: { index: number; param: unknown }) => injection.index === 5 && injection.param === LlmService))
+})
+
 test('live DeepSeek Flash configuration reaches the real streamed explanation request', async () => {
  const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
  const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] } }
