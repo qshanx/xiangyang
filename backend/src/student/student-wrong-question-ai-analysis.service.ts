@@ -24,7 +24,7 @@ import {
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
-const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 1200
+const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
   constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
@@ -156,7 +156,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const model = await this.uploadedCoachRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     const traceId = randomUUID()
-    return this.measureAttempt('recognition', traceId, 1, model, () => this.recognizeWithModel(model, instruction, image))
+    return this.measureAttempt('recognition', traceId, 1, model, () => this.recognizeWithRetry(model, instruction, image))
   }
 
   /**
@@ -192,7 +192,13 @@ export class StudentWrongQuestionAiAnalysisService {
         }
       }
       if (!content.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content')
-      const recognized = { ...uploadCardBase(parseJson(content)), variants: [] }
+      let recognized: UploadedWrongQuestionCard
+      try {
+        recognized = { ...uploadCardBase(parseJson(content)), variants: [] }
+      } catch (error) {
+        if (!isRecoverableRecognitionFormatError(error)) throw error
+        recognized = await this.recognizeWithModel(model, instruction, image, true)
+      }
       outcome = 'success'
       yield { type: 'completed', recognized }
     } catch (error) {
@@ -205,9 +211,18 @@ export class StudentWrongQuestionAiAnalysisService {
     }
   }
 
-  private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
+  private async recognizeWithRetry(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
+    try {
+      return await this.recognizeWithModel(model, instruction, image)
+    } catch (error) {
+      if (!isRecoverableRecognitionFormatError(error)) throw error
+      return this.recognizeWithModel(model, instruction, image, true)
+    }
+  }
+
+  private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false): Promise<UploadedWrongQuestionCard> {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    const messages = this.recognitionMessages(instruction, image)
+    const messages = this.recognitionMessages(instruction, image, retry)
     const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
@@ -235,11 +250,13 @@ export class StudentWrongQuestionAiAnalysisService {
     yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature, 15_000, 45_000, signal)
   }
 
-  private recognitionMessages(instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): ChatCompletionMessage[] {
+  private recognitionMessages(instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false): ChatCompletionMessage[] {
     return [
       { role: 'system', content: instruction.systemPrompt },
       { role: 'user', content: [
-        { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
+        { type: 'text', text: retry
+          ? '上一轮识别结果无法形成完整结构化卡。请重新阅读这张题图，只输出一行完整合法 JSON；不要输出思考、解释、Markdown 或代码围栏。严格按提示词约定的 JSON Schema 输出。'
+          : '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
         { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
       ] },
     ]
@@ -819,6 +836,9 @@ function parseJson(content: string): unknown {
   }
   if (parsed.length > 0) return parsed.sort((left, right) => jsonResultScore(right) - jsonResultScore(left))[0]
   throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词')
+}
+function isRecoverableRecognitionFormatError(error: unknown): error is WrongQuestionAnalysisUnavailableError {
+  return error instanceof WrongQuestionAnalysisUnavailableError && error.failure === 'invalid_response'
 }
 function readableGuidanceReply(content: string): string | null {
   const reply = content

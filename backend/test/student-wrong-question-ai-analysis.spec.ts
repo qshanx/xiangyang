@@ -359,6 +359,29 @@ test('uploaded image recognition accepts a valid JSON card wrapped in model pros
   assert.equal(card.variants.length, 0)
 })
 
+test('uploaded image recognition retries once with a compact JSON instruction after an incomplete model reply', async () => {
+  const requests: any[] = []
+  let calls = 0
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ provider: 'zhipu', modelCode: 'glm-5.3-flash' }] } } as any,
+    {} as any,
+    {
+      complete: async (request: any) => {
+        requests.push(request)
+        calls += 1
+        return { content: calls === 1 ? '{"title":"没有结束' : JSON.stringify(recognizedCard) }
+      },
+    } as any,
+    { resolve: () => 'vision-model' } as any,
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.equal(calls, 2)
+  assert.match(requests[1].messages[1].content[0].text, /一行完整合法 JSON/)
+})
+
 test('uploaded image recognition returns the reviewable card without waiting for variant generation', async () => {
   const responses = [
     JSON.stringify({ ...recognizedCard, variants: undefined }),
@@ -411,7 +434,7 @@ test('uploaded image recognition prefers the complete card over an earlier reaso
   assert.equal(card.correctAnswer, recognizedCard.correctAnswer)
 })
 
-test('uploaded image recognition selects GLM Flash directly and caps its recognition output at 1200 tokens', async () => {
+test('uploaded image recognition selects GLM Flash directly and leaves enough output for a complete card', async () => {
   const aliases: string[] = []
   const maxTokens: number[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
@@ -440,7 +463,7 @@ test('uploaded image recognition selects GLM Flash directly and caps its recogni
 
   assert.equal(card.title, recognizedCard.title)
   assert.deepEqual(aliases, ['kimi-vision'])
-  assert.deepEqual(maxTokens, [1200])
+  assert.deepEqual(maxTokens, [4096])
 })
 
 test('uploaded image recognition sends a real first-content signal before the final validated card', async () => {
@@ -476,6 +499,26 @@ test('uploaded image recognition sends a real first-content signal before the fi
   assert.ok(events[1].preview.title.length < recognizedCard.title.length)
   assert.deepEqual(events.at(-1).recognized, { ...recognizedCard, variants: [] })
   assert.equal('content' in events[0], false)
+})
+
+test('streaming recognition retries once when the streamed JSON is incomplete', async () => {
+  let completeCalls = 0
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ provider: 'zhipu', modelCode: 'glm-5.3-flash' }] } } as any,
+    {} as any,
+    {
+      stream: async function* () { yield { content: '{"title":"中途结束' } },
+      complete: async () => { completeCalls += 1; return { content: JSON.stringify(recognizedCard) } },
+    } as any,
+    { resolve: () => 'vision-model' } as any,
+  )
+
+  const events: any[] = []
+  for await (const event of service.recognizeUploadedQuestionImageStream({ mimeType: 'image/png', data: Buffer.from('fixture') })) events.push(event)
+
+  assert.equal(completeCalls, 1)
+  assert.equal(events.at(-1).type, 'completed')
+  assert.equal(events.at(-1).recognized.title, recognizedCard.title)
 })
 
 test('uploaded image recognition turns empty provider content into a safe 503 instead of a 500', async () => {
