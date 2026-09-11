@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xiangyang-domestic-production
+  group: xiangyang-domestic-release
   cancel-in-progress: false
 
 jobs:
@@ -39,9 +39,10 @@ jobs:
             release_tag="$INPUT_RELEASE_TAG"
           fi
           [[ "$release_tag" =~ ^release-[A-Za-z0-9._-]+$ ]]
+          git fetch --force origin main
           git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
           release_sha="$(git rev-parse "$release_tag^{commit}")"
-          git merge-base --is-ancestor "$release_sha" origin/main
+          test "$(git rev-parse origin/main)" = "$release_sha"
           echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
 
