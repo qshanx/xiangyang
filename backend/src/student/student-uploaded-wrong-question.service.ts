@@ -255,7 +255,23 @@ export class StudentUploadedWrongQuestionService {
     if (body.action !== 'dialogue_pause' && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
     if (body.action === 'navigate') {
       if (!['guide', 'explain', 'practice', 'review'].includes(body.viewPhase)) throw new BadRequestException('请选择学习步骤')
-      await this.saveCoaching(row, { ...state, viewPhase: body.viewPhase, version: state.version + 1,
+      if (body.viewPhase === 'practice' && !state.dialoguePractice && ['guide', 'explain'].includes(state.phase)) {
+        return this.dialogueAction(userId, id, row, state, body, fingerprint, stream)
+      }
+      const entering = state.viewPhase !== body.viewPhase
+      let messages = state.messages
+      let modelMessages = readModelMessages(state, row)
+      if (entering && ['explain', 'review'].includes(body.viewPhase)) {
+        const reply = (await this.coach.discussLearning({ mode: body.viewPhase, messages: [
+          ...modelMessages,
+          { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: state.dialoguePractice, reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
+        ] })).reply
+        messages = [...messages, { role: 'assistant', content: reply }]
+        modelMessages = compactModelMessages([...modelMessages, { role: 'assistant', content: reply }])
+      }
+      await this.saveCoaching(row, { ...state, viewPhase: body.viewPhase, messages, modelMessages,
+        ...(body.viewPhase === 'practice' && state.dialoguePractice?.status === 'paused' ? { dialoguePractice: { ...state.dialoguePractice, status: 'active' as const } } : {}),
+        ...(body.viewPhase !== 'practice' && state.dialoguePractice?.status === 'active' ? { dialoguePractice: { ...state.dialoguePractice, status: 'paused' as const } } : {}), version: state.version + 1,
         learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
       return this.coaching(userId, id)
     }
@@ -273,14 +289,14 @@ export class StudentUploadedWrongQuestionService {
       // Re-read only the grade for every turn; never forward the student's profile object.
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
-        for await (const chunk of this.coach.discussLearningStream({ mode: (state.viewPhase || next) === 'explain' ? 'explain' : 'guide', messages: discussionMessages }, stream.signal)) {
+        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages }, stream.signal)) {
           stream.signal.throwIfAborted()
           reply += chunk
           stream.onDelta(chunk)
         }
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
-      } else reply = (await this.coach.discussLearning({ mode: (state.viewPhase || next) === 'explain' ? 'explain' : 'guide', messages: discussionMessages })).reply
+      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages })).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
@@ -318,7 +334,7 @@ export class StudentUploadedWrongQuestionService {
     practice.status = 'active'
     // Persist the original response before model evaluation; retries reuse this exact command.
     if (!state.dialoguePending) {
-      const pending = { ...state, dialoguePending: { ...(body.questionId ? { questionId: body.questionId } : {}), requestId: body.requestId, fingerprint, message: body.message.trim(), action: body.action } }
+      const pending = { ...state, dialoguePending: { ...(body.viewPhase ? { viewPhase: body.viewPhase } : {}), ...(body.questionId ? { questionId: body.questionId } : {}), requestId: body.requestId, fingerprint, message: body.message.trim(), action: body.action } }
       await this.saveCoaching(row, pending)
       row.coachingState = pending
       state = pending
@@ -364,7 +380,7 @@ export class StudentUploadedWrongQuestionService {
     }
     const reply = [result.assessment ? result.assessment.feedback : result.reply, practice.conclusion].filter(Boolean).join('\n\n')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply, ...(nextQuestion ? { roundId: body.requestId } : {}) }]
-    await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice, messages,
+    await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice, messages,
       modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
       learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
     return this.coaching(userId, id)
@@ -562,7 +578,7 @@ export class StudentUploadedWrongQuestionService {
     if (typeof body?.reflection !== 'string' || !body.reflection.trim() || body.reflection.length > 2000) throw new BadRequestException('请填写本次反思和下次行动')
     const row = await this.ownedQuestion(userId, id)
     const snapshot = await this.coaching(userId, id)
-    if (snapshot.phase !== 'review') throw new BadRequestException('请先完成本轮练习')
+    if (snapshot.phase !== 'review' && snapshot.viewPhase !== 'review') throw new BadRequestException('请先进入反思回顾')
     const state = readCoaching(row.coachingState)
     await this.saveCoaching(row, { ...state, version: state.version + 1, reflection: body.reflection.trim() })
     return this.coaching(userId, id)

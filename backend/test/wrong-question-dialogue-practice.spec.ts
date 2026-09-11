@@ -2,7 +2,18 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('对话变式保存有效几何图，拒绝缺图和引用不存在的点',async()=>{
+ const ai:any=Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ const diagram={type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:20,y:80},{id:'C',label:'C',x:80,y:80}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
+ let value:any={...ask,question:{...ask.question,prompt:'如图，写出三角形的三条边。',requiresDiagram:true,diagram}}
+ ai.learningJsonMessages=async(_name:any,_prompt:any,_messages:any,validate:any)=>validate(value)
+ const context={message:'开始练习',practice:{status:'active',target:'',rounds:[]}}
+ const result=await ai.dialoguePracticeTurn(context);assert.equal(result.question.diagram.points.length,3)
+ value={...value,question:{...value.question,diagram:null}};await assert.rejects(()=>ai.dialoguePracticeTurn(context))
+ value={...value,question:{...value.question,diagram:{...diagram,segments:[{from:'A',to:'Z'}]}}};await assert.rejects(()=>ai.dialoguePracticeTurn(context))
+})
 function fixture() {
  const row:any = {id:7,userId:8,coachingState:{version:0,phase:'guide',messages:[{role:'user',content:'我以为只看首尾平方就行'}]},userAnswer:'B',correctAnswer:'A',question:{title:'分解因式',type:'single_choice',options:[],knowledgePoints:[],subject:{name:'数学'}}}
  let failure=false, response:any=ask;const calls:any[]=[]
@@ -11,6 +22,7 @@ function fixture() {
  prisma.wrongQuestionCoachingImage={create:async({data}:any)=>{const image={id:images.length+1,...data};images.push(image);return image},findFirst:async({where}:any)=>images.find(image=>image.id===where.id&&image.wrongQuestionId===where.wrongQuestionId)}
  prisma.$transaction=async(run:any)=>run(prisma)
  const ai:any={readCoachingImage:async()=>({transcription:'学生手写步骤',reply:'请确认识别内容。'}),dialoguePracticeTurn:async(context:any)=>{calls.push(context);assert.ok(row.coachingState.dialoguePending);if(failure)throw new Error('model failed');return validateDialogueTurn(response,context.message,context.practice.rounds.at(-1))}}
+ ai.discussLearning=async(context:any)=>{calls.push(context);if(failure)throw new Error('model failed');return {reply:'请结合刚才的解题，说说下次怎样检查。'}}
  const service=new StudentUploadedWrongQuestionService(prisma,ai)
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
@@ -133,11 +145,22 @@ test('模型漏报首题方法提示时服务端仍不把答对算独立正确',
  assert.equal(result.dialoguePractice?.progress.correctStreak,0)
 })
 
-test('翻页仅保存浏览阶段，不修改完成状态，不调用模型', async () => {
+test('进入反思调用阶段提示词，保存对话且不修改掌握事实，重试不重复提问', async () => {
  const f=fixture()
  const result=await f.service.learningAction(8,7,{action:'navigate',viewPhase:'review',message:'',version:0,requestId:'navigate-0001'})
- assert.equal(result.viewPhase,'review');assert.equal(result.phase,'guide');assert.equal(f.calls.length,0)
+ assert.equal(result.viewPhase,'review');assert.equal(result.phase,'guide');assert.equal(f.calls.length,1)
+ assert.equal(f.calls[0].mode,'review');assert.match(result.messages.at(-1)!.content,/怎样检查/)
+ await f.service.learningAction(8,7,{action:'navigate',viewPhase:'review',message:'',version:0,requestId:'navigate-0001'})
+ assert.equal(f.calls.length,1)
  assert.equal((await f.service.coaching(8,7)).viewPhase,'review');assert.equal(f.row.isMastered,undefined)
+})
+test('进入变式自动出题，离开暂停，返回恢复同题',async()=>{
+ const f=fixture()
+ const navigate=(viewPhase:string)=>f.service.learningAction(8,7,{action:'navigate',viewPhase,message:'',version:f.row.coachingState.version,requestId:`stage-request-${f.row.coachingState.version}`})
+ const first=await navigate('practice');assert.equal(first.viewPhase,'practice');assert.equal(first.dialoguePractice?.rounds.length,1)
+ await navigate('guide');assert.equal(f.row.coachingState.dialoguePractice.status,'paused')
+ const resumed=await navigate('practice');assert.equal(resumed.dialoguePractice?.status,'active');assert.equal(resumed.dialoguePractice?.rounds.length,1)
+ assert.equal(f.calls.length,1)
 })
 test('调题保留旧题但不评估，失败重试保留原题',async()=>{
  const f=fixture();await f.command('dialogue_start');f.fail(true)

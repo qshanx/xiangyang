@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common'
+import type { UploadedWrongQuestionGeometryDiagram } from './student-wrong-question-ai-analysis.service'
 
-export type DialogueQuestion = { prompt: string; answer: string; rubric: string; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean }
+export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean }
 export type DialogueAssessment = { verdict: 'correct' | 'incorrect' | 'unclear'; quote: string; feedback: string; independent?: boolean }
 export type DialogueTurn = { hintProvided: boolean; target: string; reply: string; decision: 'ask' | 'explain' | 'finish'; reason: string; question: DialogueQuestion | null; assessment: DialogueAssessment | null }
 export type DialoguePractice = {
@@ -84,6 +85,6 @@ export function dialogueProgress(state: DialoguePractice) {
 export function publicDialoguePractice(state?: DialoguePractice) {
   if (!state) return undefined
   return { status: state.status, canContinue: state.status === 'active' && (!state.rounds.length || !!state.rounds.at(-1)?.closed), target: state.target, endReason: state.endReason, progress: dialogueProgress(state), conclusion: state.conclusion, draftAnswer: state.draftAnswer,
-    rounds: state.rounds.map(round => ({ id: round.id, prompt: round.question.prompt, responseMode: round.question.responseMode, options: round.question.options || [], multiple: round.question.multiple === true, hinted: round.hinted, closed: round.closed,
+    rounds: state.rounds.map(round => ({ id: round.id, prompt: round.question.prompt, diagram: round.question.diagram, responseMode: round.question.responseMode, options: round.question.options || [], multiple: round.question.multiple === true, hinted: round.hinted, closed: round.closed,
       responses: round.responses.map(({ answer, verdict, feedback }) => ({ answer, verdict, feedback })) })) }
 }

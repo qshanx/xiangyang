@@ -10,6 +10,7 @@ const prisma:any={aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:
 let failOnce = true
 const ai=new StudentWrongQuestionAiAnalysisService(prisma,{} as any,{async complete(input:any) {
  const reference=JSON.parse(input.messages[1].content), message=input.messages.at(-1).content
+ if (!input.messages[0].content.includes('自适应练习')) return {content:JSON.stringify({reply:input.messages[0].content.includes('反思回顾')?'下次你会怎样检查中间项的符号？':'为什么中间项是负的？试着用自己的话解释。'})}
  if (message.includes('失败测试') && failOnce) { failOnce=false; throw new Error('fixture model failed') }
  const current=reference.practice.rounds.at(-1)
  const correct=message.includes('中间项不同')

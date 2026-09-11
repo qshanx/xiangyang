@@ -350,10 +350,17 @@ export class StudentWrongQuestionAiAnalysisService {
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
     const current = context.practice.rounds.at(-1)
     const { messages, message, ...reference } = context
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: message }],
       value => {
         const result = validateDialogueTurn(value, message, current)
+        if (result.question) {
+          const diagram = geometryDiagram(value.question?.diagram)
+          if (value.question?.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习图形无效，请重试')
+          if ((value.question?.requiresDiagram === true || /如图|下图|图中/.test(result.question.prompt)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习缺少必要图形，请重试')
+          if (diagram && !geometryRelationsMatch(diagram)) throw new WrongQuestionAnalysisUnavailableError('练习图形与条件不一致，请重试')
+          if (diagram) result.question.diagram = diagram
+        }
         if ([result.reply, result.question?.prompt, result.assessment?.feedback].some(text => text && hasUnclosedMath(text))) throw new WrongQuestionAnalysisUnavailableError('练习公式不完整，请重试')
         return result
       })
@@ -434,7 +441,9 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private discussionContext(input: { mode?: unknown; messages?: unknown }) {
     const isGuide = input && typeof input === 'object' && 'mode' in input && input.mode === 'guide'
-    const instruction = isGuide
+    const instruction = input?.mode === 'review'
+      ? '你正在引导本题的反思回顾。结合原题、解析、学生真实作答、提示与练习记录，先简短指出一项有证据的收获或卡点，然后只问一个具体问题，帮助学生说清原来哪里错了或下次如何检查。没有学生证据时不要编造错因或判断掌握；不出新练习、不要求机械填写栏目。已回答的内容不重复追问，直接回应当前疑问。输出 {"reply":"面向学生的反思引导"}。'
+      : isGuide
       ? `${WRONG_QUESTION_FREE_DISCUSSION_PROMPT}\n只输出 {"reply":"面向学生的回复，长度以讲清当前问题为准"}。`
       : '学习地图已经提供完整解题，学生可以按需追问或费曼解释。直接回应当前问题，不强制一步一答。结合全部已给学生原话，已经解释正确的理由不要重问。费曼模式只核对本题关键理由；讲清即可具体确认并提示可点进入变式，禁止强制凑齐步骤/错因/自检三项、背术语或重述整题。发现实质错误针对该处解释并邀请纠正。学生问怎么继续时说明可直接点进入变式。你不改变阶段、不声称系统已经通过。输出 {"reply":"面向学生的回复，通常80到400字"}。'
     const messages: ChatCompletionMessage[] = Array.isArray(input?.messages)
