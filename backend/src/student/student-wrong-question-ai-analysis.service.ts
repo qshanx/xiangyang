@@ -698,12 +698,11 @@ export class StudentWrongQuestionAiAnalysisService {
       topP: 1,
     })
     try {
-      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
         method: request.method,
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
         timeout: timeoutMs,
-        bypassProxy: true,
       })
       if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status)
       const content = adapter.parseChatResponse(await response.json())
@@ -738,13 +737,12 @@ export class StudentWrongQuestionAiAnalysisService {
     const request = adapter.buildStreamRequest(apiKey, { model: model.modelCode, messages: messages as any, maxTokens, temperature, topP: 1 })
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
-      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
         method: request.method,
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
         timeout: totalTimeoutMs,
         signal,
-        bypassProxy: true,
         streamResponse: true,
       })
       if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status) }
@@ -804,6 +802,16 @@ export class StudentWrongQuestionAiAnalysisService {
       if (reader) await reader.cancel().catch(() => {})
     }
   }
+
+  /** Prefer the lower-latency direct route, then use the configured proxy only when it cannot connect. */
+  private async fetchCompatibilityEndpoint(url: string, options: ProxyFetchOptions): Promise<Response> {
+    try {
+      return await this.fetcher(url, { ...options, bypassProxy: true })
+    } catch (error) {
+      if (!isNetworkTransportError(error)) throw error
+      return this.fetcher(url, options)
+    }
+  }
 }
 
 function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstruction): number {
@@ -811,6 +819,12 @@ function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstructio
   return /^kimi-k3(?:\.|$)/.test(String(model.modelCode || ''))
     ? Math.max(configured, 16384)
     : configured
+}
+
+function isNetworkTransportError(error: unknown) {
+  if (!(error instanceof Error)) return false
+  return error.name === 'AbortError' || error.name === 'TimeoutError'
+    || /fetch failed|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|socket hang up/i.test(error.message)
 }
 
 function parseJson(content: string): unknown {

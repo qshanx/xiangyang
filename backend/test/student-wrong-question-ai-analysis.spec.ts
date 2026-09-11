@@ -302,6 +302,33 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
   assert.match(providerRequest.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
 })
 
+test('uploaded coach retries through the configured proxy only after a direct transport failure', async () => {
+  const attempts: any[] = []
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{
+      id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('private-test-deepseek-key'),
+      apiEndpoint: 'https://deepseek.example/v1/chat/completions', isActive: 1,
+    }] } } as any,
+    { get: () => ({
+      buildChatRequest: (_apiKey: string, request: any) => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: request }),
+      parseChatResponse: (data: any) => data.choices[0].message.content,
+    }) } as any,
+    {} as any,
+    ChatGatewayRouting.disabled(),
+    async (_url: string, options?: any) => {
+      attempts.push(options)
+      if (attempts.length === 1) throw Object.assign(new Error('fetch failed'), { name: 'TypeError' })
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ knowledge: '整式', solution: '合并同类项。', pitfalls: '不要漏项。', check: '逐项核对。' }) } }] }), { status: 200 })
+    },
+  )
+
+  await service.learningMap({ difficulty: 2 })
+
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].bypassProxy, true)
+  assert.equal(attempts[1].bypassProxy, undefined)
+})
+
 test('uploaded image recognition exposes a safe 503 diagnostic when the model endpoint rejects the request', async () => {
   const service = new StudentWrongQuestionAiAnalysisService(
     {
