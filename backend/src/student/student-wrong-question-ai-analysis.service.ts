@@ -27,7 +27,12 @@ const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_A
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 1200
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
-  constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
+  constructor(
+    message: string,
+    readonly failure = 'invalid_response',
+    readonly upstreamStatus?: number,
+    readonly transportFailure?: string,
+  ) {
     super({ code: 'wrong_question_ai_unavailable', message, errors: { failure } })
   }
 }
@@ -536,11 +541,31 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async completeGuidance(model: any, messages: ChatCompletionMessage[], maxTokens: number) {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (!alias) return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    const traceId = randomUUID()
+    if (!alias) {
+      try {
+        const content = await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+        this.recordTransportDiagnostic(traceId, model, 'direct', 'success', false)
+        return content
+      } catch (error) {
+        this.recordTransportDiagnostic(traceId, model, 'direct', 'failed', false, error)
+        throw error
+      }
+    }
     try {
-      return (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
-    } catch {
-      return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+      const content = (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
+      this.recordTransportDiagnostic(traceId, model, 'gateway', 'success', false)
+      return content
+    } catch (error) {
+      this.recordTransportDiagnostic(traceId, model, 'gateway', 'failed', false, error)
+      try {
+        const content = await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+        this.recordTransportDiagnostic(traceId, model, 'direct', 'success', true)
+        return content
+      } catch (fallbackError) {
+        this.recordTransportDiagnostic(traceId, model, 'direct', 'failed', true, fallbackError)
+        throw fallbackError
+      }
     }
   }
 
@@ -716,7 +741,13 @@ export class StudentWrongQuestionAiAnalysisService {
       return content
     } catch (error) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response')
+      const transportFailure = wrongQuestionTransportFailure(error)
+      throw new WrongQuestionAnalysisUnavailableError(
+        'AI 分析暂时不可用（连接或响应异常）',
+        transportFailure === 'timeout' ? 'timeout' : 'connection_or_response',
+        undefined,
+        transportFailure,
+      )
     }
   }
 
@@ -811,6 +842,42 @@ export class StudentWrongQuestionAiAnalysisService {
   private async fetchCompatibilityEndpoint(url: string, options: ProxyFetchOptions): Promise<Response> {
     return this.fetcher(url, options)
   }
+
+  /** Temporary, content-free production probe for intermittent single-practice failures. */
+  private recordTransportDiagnostic(
+    traceId: string,
+    model: any,
+    route: 'gateway' | 'direct',
+    outcome: 'success' | 'failed',
+    fallback: boolean,
+    error?: unknown,
+  ) {
+    this.logger.log(JSON.stringify({
+      event: 'wrong_question_ai_transport',
+      debugTag: 'DEBUG-wqsp-9c42',
+      traceId,
+      modelId: Number.isSafeInteger(model?.id) ? model.id : null,
+      route,
+      outcome,
+      fallback,
+      ...(error ? { failure: wrongQuestionTransportFailure(error) } : {}),
+    }))
+  }
+}
+
+function wrongQuestionTransportFailure(error: unknown): string {
+  if (error instanceof WrongQuestionAnalysisUnavailableError) return error.transportFailure || error.failure
+  if (error instanceof ChatCompletionError) return error.code
+  const candidate = error as { name?: unknown; code?: unknown; status?: unknown; message?: unknown } | null
+  const code = String(candidate?.code || '').toUpperCase()
+  const networkFailures: Record<string, string> = {
+    ECONNRESET: 'connection_reset', ECONNREFUSED: 'connection_refused', ECONNABORTED: 'connection_aborted',
+    EHOSTUNREACH: 'host_unreachable', ENETUNREACH: 'network_unreachable', ENOTFOUND: 'host_not_found',
+  }
+  if (networkFailures[code]) return networkFailures[code]
+  if (['AbortError', 'TimeoutError'].includes(String(candidate?.name || '')) || /(?:timed?\s*out|超时)/i.test(String(candidate?.message || ''))) return 'timeout'
+  if (Number.isInteger(candidate?.status)) return `http_${candidate!.status}`
+  return 'connection_or_response'
 }
 
 function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstruction): number {

@@ -42,6 +42,30 @@ test('wrong-question coaching falls back to the verified direct Flash route when
  assert.equal(requests.length, 1)
  assert.equal(requests[0].model, 'deepseek-flash')
 })
+test('wrong-question transport records the gateway and direct failure categories without logging learning content', async () => {
+ const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('private-valid-test-key') }
+ const logs: any[] = []
+ const service: any = new StudentWrongQuestionAiAnalysisService(
+  {} as any,
+  { get: () => new DeepSeekAdapter() } as any,
+  { complete: async () => { throw Object.assign(new Error('gateway unavailable'), { code: 'ECONNRESET' }) } } as any,
+  { resolve: () => 'wrong-question-flash' } as any,
+  async () => { throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) },
+ )
+ service.logger = { log: (line: string) => logs.push(JSON.parse(line)) }
+
+ await assert.rejects(
+  () => service.completeGuidance(model, [{ role: 'user', content: 'private-question-content' }], 6000),
+  /连接或响应异常/,
+ )
+
+ const diagnostics = logs.filter(log => log.debugTag === 'DEBUG-wqsp-9c42')
+ assert.deepEqual(diagnostics.map(log => [log.route, log.outcome, log.failure, log.fallback]), [
+  ['gateway', 'failed', 'connection_reset', false],
+  ['direct', 'failed', 'connection_reset', true],
+ ])
+ assert.doesNotMatch(JSON.stringify(diagnostics), /private-question-content|private-valid-test-key|socket hang up/)
+})
 const rows = [
   { id: 6, provider: 'moonshot', modelCode: 'kimi-k3', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
   { id: 16, provider: 'deepseek', modelCode: 'deepseek-v4-pro', isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
