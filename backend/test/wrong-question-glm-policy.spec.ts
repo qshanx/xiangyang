@@ -50,7 +50,10 @@ test('wrong-question transport records the gateway and direct failure categories
   { get: () => new DeepSeekAdapter() } as any,
   { complete: async () => { throw Object.assign(new Error('gateway unavailable'), { code: 'ECONNRESET' }) } } as any,
   { resolve: () => 'wrong-question-flash' } as any,
-  async () => { throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) },
+  async () => {
+   const cause = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+   throw Object.assign(new Error('fetch failed'), { cause })
+  },
  )
  service.logger = { log: (line: string) => logs.push(JSON.parse(line)) }
 

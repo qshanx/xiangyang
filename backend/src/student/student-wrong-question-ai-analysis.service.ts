@@ -872,15 +872,22 @@ export class StudentWrongQuestionAiAnalysisService {
 function wrongQuestionTransportFailure(error: unknown): string {
   if (error instanceof WrongQuestionAnalysisUnavailableError) return error.transportFailure || error.failure
   if (error instanceof ChatCompletionError) return error.code
-  const candidate = error as { name?: unknown; code?: unknown; status?: unknown; message?: unknown } | null
-  const code = String(candidate?.code || '').toUpperCase()
   const networkFailures: Record<string, string> = {
     ECONNRESET: 'connection_reset', ECONNREFUSED: 'connection_refused', ECONNABORTED: 'connection_aborted',
     EHOSTUNREACH: 'host_unreachable', ENETUNREACH: 'network_unreachable', ENOTFOUND: 'host_not_found',
   }
-  if (networkFailures[code]) return networkFailures[code]
-  if (['AbortError', 'TimeoutError'].includes(String(candidate?.name || '')) || /(?:timed?\s*out|超时)/i.test(String(candidate?.message || ''))) return 'timeout'
-  if (Number.isInteger(candidate?.status)) return `http_${candidate!.status}`
+  const seen = new Set<unknown>()
+  let candidate: { name?: unknown; code?: unknown; status?: unknown; message?: unknown; cause?: unknown } | null = error as any
+  for (let depth = 0; candidate && depth < 3 && !seen.has(candidate); depth += 1) {
+    seen.add(candidate)
+    const code = String(candidate.code || '').toUpperCase()
+    if (networkFailures[code]) return networkFailures[code]
+    if (['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)
+      || ['AbortError', 'TimeoutError'].includes(String(candidate.name || ''))
+      || /(?:timed?\s*out|超时)/i.test(String(candidate.message || ''))) return 'timeout'
+    if (Number.isInteger(candidate.status)) return `http_${candidate.status}`
+    candidate = candidate.cause as typeof candidate
+  }
   return 'connection_or_response'
 }
 
