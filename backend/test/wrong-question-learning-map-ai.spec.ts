@@ -25,6 +25,12 @@ test('完整学习地图在生成中先推送可展示内容，完成后才确�
  assert.equal(events.at(-1).content, '### 解题思路\n\n代入已知条件。\n\n不要漏掉常数项。')
 })
 test('变式必要图缺失或无效拒绝，有效图保留',async()=>{assert.deepEqual((await fixture(variant).service.generateSingleVariant({})).diagram,triangle);for(const diagram of [null,{...triangle,segments:[{from:'X',to:'A'}]}])await assert.rejects(()=>fixture({...variant,diagram}).service.generateSingleVariant({}));await assert.rejects(()=>fixture({...variant,requiresDiagram:false,diagram:null}).service.generateSingleVariant({}))})
+test('几何变式漏图时复用已验证的原题关系骨架', async () => {
+ const missingDiagram = { ...variant, diagram: null }
+ const result = await fixture(missingDiagram).service.generateSingleVariant({ question: { savedCard: { diagram: triangle } } })
+ assert.equal(result.requiresDiagram, true)
+ assert.deepEqual(result.diagram, triangle)
+})
 test('几何变式提示提供完整的受限图形协议', async () => {
  const f = fixture(variant)
  await f.service.generateSingleVariant({})

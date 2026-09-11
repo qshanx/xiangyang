@@ -459,12 +459,13 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async generateSingleVariant(input: unknown): Promise<UploadedWrongQuestionVariant> {
-    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干，不把布局坐标当长度，不沿用改变条件的原题图。${WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA}`, input, value => {
+    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。输入中的 savedCard.diagram 仅可作为关系骨架：只有变式题所有图形条件均未改变时才能沿用，不能把布局坐标当长度。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干。${WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA}`, input, value => {
       const variant = uploadVariant(value)
       if (!variant.analysis || !['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(value?.type)) throw new WrongQuestionAnalysisUnavailableError('变式题答案解析不完整')
       if (['single_choice', 'multiple_choice'].includes(variant.type) && (variant.options.length < 2 || new Set(variant.options.map(option => option.label)).size !== variant.options.length || !variant.correctAnswer.split(/[,，、\s]+/).every(label => variant.options.some(option => option.label === label)))) throw new WrongQuestionAnalysisUnavailableError('变式选项或答案不完整')
       if (typeof value?.requiresDiagram !== 'boolean') throw new WrongQuestionAnalysisUnavailableError('缺少题图完整性判断')
       const diagram = geometryDiagram(value.diagram)
+        || (value?.diagram === null || value?.diagram === undefined ? savedGeometryDiagram(input) : undefined)
       if ((value.requiresDiagram || /如图|下图|图中/.test(variant.title)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式题缺少必要图形')
       if (value.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式图形无效')
       if (diagram && !geometryRelationsMatch(diagram)) throw new WrongQuestionAnalysisUnavailableError('变式图形与标注关系不一致')
@@ -971,6 +972,15 @@ function geometryDiagram(value: unknown): UploadedWrongQuestionGeometryDiagram |
   }) : undefined
   if (item.midpoints !== undefined && (!midpoints || midpoints.some(value => !value))) return undefined
   return { type: 'geometry', points: points as UploadedWrongQuestionGeometryDiagram['points'], segments: confirmedSegments, ...(parallelGroups.length ? { parallelGroups } : {}), ...(equalGroups.length ? { equalGroups } : {}), ...(midpoints?.length ? { midpoints: midpoints as NonNullable<UploadedWrongQuestionGeometryDiagram['midpoints']> } : {}) }
+}
+function savedGeometryDiagram(input: unknown): UploadedWrongQuestionGeometryDiagram | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const question = (input as { question?: unknown }).question
+  if (!question || typeof question !== 'object' || Array.isArray(question)) return undefined
+  const savedCard = (question as { savedCard?: unknown }).savedCard
+  if (!savedCard || typeof savedCard !== 'object' || Array.isArray(savedCard)) return undefined
+  const diagram = geometryDiagram((savedCard as { diagram?: unknown }).diagram)
+  return diagram && geometryRelationsMatch(diagram) ? diagram : undefined
 }
 function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
   const points = new Map(diagram.points.map(item => [item.id, item]))
