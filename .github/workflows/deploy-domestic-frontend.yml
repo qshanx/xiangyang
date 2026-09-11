@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xiangyang-domestic-frontend-production
+  group: xiangyang-domestic-release
   cancel-in-progress: false
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           git fetch --force origin main
           test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
-          git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+          test "$(git rev-parse origin/main)" = "$DEPLOY_SHA"
           echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
       - name: 锁定依赖并构建前端
