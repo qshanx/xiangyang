@@ -807,14 +807,9 @@ export class StudentWrongQuestionAiAnalysisService {
     }
   }
 
-  /** Prefer the lower-latency direct route, then use the configured proxy only when it cannot connect. */
+  /** Use the same proxy-aware route as ordinary student chat. */
   private async fetchCompatibilityEndpoint(url: string, options: ProxyFetchOptions): Promise<Response> {
-    try {
-      return await this.fetcher(url, { ...options, bypassProxy: true })
-    } catch (error) {
-      if (!isNetworkTransportError(error)) throw error
-      return this.fetcher(url, options)
-    }
+    return this.fetcher(url, options)
   }
 }
 
@@ -823,12 +818,6 @@ function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstructio
   return /^kimi-k3(?:\.|$)/.test(String(model.modelCode || ''))
     ? Math.max(configured, 16384)
     : configured
-}
-
-function isNetworkTransportError(error: unknown) {
-  if (!(error instanceof Error)) return false
-  return error.name === 'AbortError' || error.name === 'TimeoutError'
-    || /fetch failed|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|socket hang up/i.test(error.message)
 }
 
 function parseJson(content: string): unknown {

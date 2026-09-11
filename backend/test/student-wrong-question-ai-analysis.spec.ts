@@ -288,7 +288,7 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
     ChatGatewayRouting.disabled(),
     async (url: string, options?: any) => {
       requestedUrl = url
-      assert.equal(options?.bypassProxy, true)
+      assert.equal(options?.bypassProxy, undefined)
       assert.equal(options?.timeout, 45000)
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(recognizedCard) } }] }), { status: 200 })
     },
@@ -302,7 +302,7 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
   assert.match(providerRequest.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
 })
 
-test('uploaded coach retries through the configured proxy only after a direct transport failure', async () => {
+test('uploaded coach uses the standard proxy-aware transport used by ordinary student chat', async () => {
   const attempts: any[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [{
@@ -317,16 +317,14 @@ test('uploaded coach retries through the configured proxy only after a direct tr
     ChatGatewayRouting.disabled(),
     async (_url: string, options?: any) => {
       attempts.push(options)
-      if (attempts.length === 1) throw Object.assign(new Error('fetch failed'), { name: 'TypeError' })
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ knowledge: '整式', solution: '合并同类项。', pitfalls: '不要漏项。', check: '逐项核对。' }) } }] }), { status: 200 })
     },
   )
 
   await service.learningMap({ difficulty: 2 })
 
-  assert.equal(attempts.length, 2)
-  assert.equal(attempts[0].bypassProxy, true)
-  assert.equal(attempts[1].bypassProxy, undefined)
+  assert.equal(attempts.length, 1)
+  assert.equal(attempts[0].bypassProxy, undefined)
 })
 
 test('uploaded image recognition exposes a safe 503 diagnostic when the model endpoint rejects the request', async () => {
