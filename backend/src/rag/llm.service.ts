@@ -18,7 +18,7 @@ import {
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
-  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other') {
+  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
     super(message)
     this.name = 'ModelCompletionError'
   }
@@ -1416,7 +1416,9 @@ ${context}`)
     try { data = JSON.parse(body) } catch {
       const text = body.trimStart()
       const format = !text ? 'empty' : text.startsWith('<') ? 'html' : /^(?:data:|event:|:)/.test(text) ? 'sse' : /^[{[]/.test(text) ? 'json' : 'other'
-      throw new ModelCompletionError('invalid_provider_response', '模型接口响应格式无效', res.status, format)
+      const htmlCategory = format !== 'html' ? undefined : /captcha|challenge|cloudflare|人机|验证|waf|拦截|blocked|forbidden/i.test(text) ? 'challenge'
+        : /404|not found/i.test(text) ? 'not_found' : /login|登录|signin/i.test(text) ? 'login' : 'other'
+      throw new ModelCompletionError('invalid_provider_response', '模型接口响应格式无效', res.status, format, htmlCategory)
     }
     this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_body elapsedMs=${Date.now() - requestStartedAt}`)
     const content = adapter.parseChatResponse(data)

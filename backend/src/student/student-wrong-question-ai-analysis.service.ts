@@ -33,11 +33,12 @@ class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException 
     readonly failure = 'invalid_response',
     readonly upstreamStatus?: number,
     readonly responseFormat?: ModelCompletionError['responseFormat'],
+    readonly modelDiagnostic?: { modelId: number; endpointKind: 'chat_completions' | 'other'; htmlCategory?: ModelCompletionError['htmlCategory'] },
   ) {
     super({
       code: 'wrong_question_ai_unavailable',
       message,
-      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}) },
+      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}), ...(modelDiagnostic ? { modelDiagnostic } : {}) },
     })
   }
 }
@@ -566,7 +567,8 @@ export class StudentWrongQuestionAiAnalysisService {
           : error instanceof SyntaxError ? 'invalid_provider_response'
           : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'
           : 'connection_or_response'
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined, error instanceof ModelCompletionError ? error.responseFormat : undefined)
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined, error instanceof ModelCompletionError ? error.responseFormat : undefined,
+          { modelId: model.id, endpointKind: !model.apiEndpoint || /\/chat\/completions\/?$/.test(model.apiEndpoint) ? 'chat_completions' : 'other', ...(error instanceof ModelCompletionError && error.htmlCategory ? { htmlCategory: error.htmlCategory } : {}) })
       }
     }
     return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
