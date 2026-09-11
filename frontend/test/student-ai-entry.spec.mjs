@@ -56,6 +56,16 @@ test('AI coach keeps one readable desktop column and one visible mobile composer
   assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
 })
 
+test('学习项目提供直达的 AI 教练指令设置，并把项目指令作为受限偏好说明', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+  const editor = source('../src/views/student/components/LearningProjectEditor.vue')
+  assert.match(coach, /class="project-prompt-shortcut"/)
+  assert.match(coach, /focus: 'instruction'/)
+  assert.match(editor, /AI 教练指令（选填）/)
+  assert.match(editor, /教材范围、答题和学习流程仍以系统规则为准/)
+  assert.match(editor, /props\.focus === 'instruction'/)
+})
+
 test('AI coach collapses mobile history into a dismissible drawer', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 

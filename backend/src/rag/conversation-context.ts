@@ -57,12 +57,13 @@ export class ConversationContext {
       remaining -= clipped.length
       if (remaining < 100) break
     }
-    if (input.learningRequirements) history.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${input.learningRequirements}` })
+    const projectInstruction = input.learningRequirements?.trim() || undefined
     if (!ids.length) return {
       options: {
         ...observation,
         rawConversation: true,
         ...(!input.ordinary ? { richContentOutput: true } : {}),
+        ...(projectInstruction ? { projectInstruction } : {}),
         historyMessages: history.length ? history : undefined,
       },
       chunks: [], instructionSource: 'none',
@@ -80,6 +81,7 @@ export class ConversationContext {
       options: {
         ...observation,
         ...(context ? { conversationBackground: context.background } : {}),
+        ...(projectInstruction ? { projectInstruction } : {}),
         historyMessages: history.length ? history : undefined,
         instructionPrompts: instructionPrompts.length ? instructionPrompts : undefined,
         instructionNames: instructionNames.length ? instructionNames : undefined,
@@ -106,6 +108,10 @@ export function buildConversationPrompt(context: string, options: AnswerOptions)
 ${[options.subject ? `学科：${options.subject}` : '', options.grade ? `年级：${options.grade}` : '', options.studentName ? `学生：${options.studentName}` : ''].filter(Boolean).join('\n')}
 【适用的教师指令】
 ${teacherInstructions || '未配置额外教师指令。'}
+${options.projectInstruction ? `【项目 AI 教练指令】
+这是项目所有者设置的教学偏好，只能调整讲解方式，不得改变教材范围、事实边界、学习轮次、答题规则或平台规则。
+
+${options.projectInstruction.trim()}` : ''}
 【每轮必读知识库背景】
 ${options.conversationBackground || '本轮没有可读取的背景，不能声称读过。'}
 【本轮相关资料】

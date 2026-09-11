@@ -26,6 +26,7 @@
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
               <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
               <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }}</span>
+              <button type="button" class="project-prompt-shortcut" :aria-label="`设置${project.name}的 AI 教练指令`" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project, focus: 'instruction' }">指令</button>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'项目设置',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
@@ -579,7 +580,7 @@
       </div>
       <p v-if="modelSwitchPending" class="teacher-picker-status" role="status">正在切换模型…</p>
     </el-dialog>
-    <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
+    <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
     <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
       <img :src="previewImageUrl" class="lightbox-img" @click.stop />
@@ -1290,7 +1291,7 @@ const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
 watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
-const projectEditor = ref<{ project: LearningProject | null } | null>(null)
+const projectEditor = ref<{ project: LearningProject | null; focus?: 'instruction' } | null>(null)
 const draftProjectVersion = ref<number>()
 let sessionSwitchRun = 0
 const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
@@ -3602,6 +3603,9 @@ onUnmounted(() => {
 .learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
 .folder-icon { width: 17px; height: 17px; color: #6b816c; }
 .learning-project-item .project-row .row-menu { margin-left: 5px; }
+.learning-project-item .project-row .project-prompt-shortcut { flex: none; min-height: 28px; padding: 3px 5px; border: 0; border-radius: 5px; background: transparent; color: #667a65; font-size: 12px; font-weight: 650; cursor: pointer; }
+.learning-project-item .project-row .project-prompt-shortcut:hover:not(:disabled), .learning-project-item .project-row .project-prompt-shortcut:focus-visible { background: #eaf4e5; color: #285d35; outline: none; }
+.learning-project-item .project-row .project-prompt-shortcut:focus-visible { box-shadow: 0 0 0 2px var(--color-focus-ring); }
 .project-title span { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .project-children { margin: 0 0 10px 24px; padding: 0; border: 0; }
 .project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }

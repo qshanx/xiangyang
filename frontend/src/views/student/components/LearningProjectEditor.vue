@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="true" :title="project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="nameInput?.focus()" @close="$emit('close')">
+  <el-dialog :model-value="true" :title="project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="focusEditor" @close="$emit('close')">
     <template #header="{ titleId }"><div class="editor-heading"><h2 :id="titleId">{{project ? '项目设置' : '创建学习项目'}}</h2><button type="button" :aria-label="project ? '关闭项目设置' : '关闭创建项目'" :disabled="saving" @click="$emit('close')">×</button></div></template>
     <form @submit.prevent="save">
       <label>项目名称<input ref="nameInput" v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
@@ -9,8 +9,8 @@
         <div class="books"><label v-for="b in filtered" :key="b.id"><input v-model="kbIds" type="checkbox" :value="b.id" :disabled="saving" />{{b.name}}</label></div>
         <p v-if="!filtered.length">没有匹配教材。</p>
         <label v-for="id in kbIds.filter(id=>!materials.some(b=>b.id===id))" :key="id"><input v-model="kbIds" type="checkbox" :value="id" />教材已不可用（{{id}}），请取消选择</label>
-        <label>学习要求（选填）<textarea v-model="requirements" rows="3" maxlength="2000" :disabled="saving" placeholder="例如：先给提示，让我自己思考" /></label>
-        <p class="hint">修改用于之后的新对话，已有对话保留原教材与要求。</p>
+        <label for="project-instruction">AI 教练指令（选填）<textarea id="project-instruction" ref="instructionInput" v-model="requirements" rows="5" maxlength="2000" :disabled="saving" aria-describedby="project-instruction-help" placeholder="例如：每次先让我说出思路；答错时只给一个提示，不直接公布答案。" /></label>
+        <p id="project-instruction-help" class="hint">用来约定本项目的讲解方式。教材范围、答题和学习流程仍以系统规则为准；保存后用于本项目之后新建的对话。</p>
       </template><p v-else class="hint">先起个名字，教材和学习要求可以稍后添加。</p>
       <p v-if="error" role="alert">{{error}}</p>
       <footer><button type="button" :disabled="saving" @click="$emit('close')">取消</button><button type="submit" :disabled="saving||!name.trim()">{{saving?'正在保存…':project?'保存':'创建项目'}}</button></footer>
@@ -20,14 +20,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
-const props = defineProps<{ project: LearningProject | null; materials: any[] }>()
+const props = defineProps<{ project: LearningProject | null; materials: any[]; focus?: 'instruction' }>()
 const emit = defineEmits<{ close: []; saved: [LearningProject] }>()
 const nameInput = ref<HTMLInputElement>()
+const instructionInput = ref<HTMLTextAreaElement>()
 const name=ref(props.project?.name||''), requirements=ref(props.project?.requirements||''), kbIds=ref<number[]>([...(props.project?.kbIds||[])])
 const search=ref(''), subject=ref(''), saving=ref(false), error=ref('')
 const subjects=computed(()=>[...new Set(props.materials.map(b=>b.subjectName))].filter(Boolean))
 const filtered=computed(()=>props.materials.filter(b=>(!subject.value||b.subjectName===subject.value)&&`${b.name} ${b.gradeName} ${b.subjectName}`.includes(search.value.trim())))
 let key=crypto.randomUUID(), previousName=name.value
+function focusEditor() { (props.focus === 'instruction' ? instructionInput.value : nameInput.value)?.focus() }
 async function save(){
   if(saving.value||!name.value.trim())return
   if(previousName!==name.value){ key=crypto.randomUUID(); previousName=name.value }

@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
+import { buildConversationPrompt } from '../src/rag/conversation-context'
 import { LlmService } from '../src/rag/llm.service'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 
@@ -15,7 +16,7 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
     [{ knowledgeBaseId: 1, documentId: 1, chunkId: 1, fileName: '鲁教版七年级上册.pdf', content: '有理数。', score: 1 }],
     'student-coach',
     8192,
-    { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach' },
+    { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach', projectInstruction: '先让我写出思路，再给提示。' },
   )
   const systemPrompt = adapter.requests[0].messages[0].content
   assert.ok(typeof systemPrompt === 'string')
@@ -49,6 +50,9 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /归纳结束后只能询问“是否开始课后小测？”，然后等待学生答复/)
   assert.match(systemPrompt, /题型归纳结束后明确说“开始课后小测”“可以测验”“要小测”等肯定意思时/)
   assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
+  assert.match(systemPrompt, /【项目 AI 教练指令】/)
+  assert.match(systemPrompt, /先让我写出思路，再给提示。/)
+  assert.match(systemPrompt, /不得改变教材范围、事实边界、学习轮次、答题规则/)
 })
 
 test('学生端直连流式模型实际收到完整 AI 学习教练提示词', async () => {
@@ -176,6 +180,13 @@ test('普通选库对话包含背景和历史，不强制教学', async () => {
   assert.doesNotMatch(messages[0].content, /每节前自动问|只能使用当前【参考资料】/)
   assert.ok(messages.some(message => message.content === '你好，我们来聊聊。'))
   assert.equal(messages.at(-1)?.content, '这么快')
+})
+
+test('项目指令在普通对话中作为受限教学偏好，而不是伪造的学生消息', () => {
+  const prompt = buildConversationPrompt('测试资料', { projectInstruction: '每次最多给一个提示。' })
+  assert.match(prompt, /【项目 AI 教练指令】/)
+  assert.match(prompt, /每次最多给一个提示。/)
+  assert.match(prompt, /不得改变教材范围、事实边界、学习轮次、答题规则或平台规则/)
 })
 
 
