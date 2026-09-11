@@ -4190,6 +4190,7 @@ model LearnerInsightProcessedEvent {
 
 /// 错题本（四级权限隔离）
 model WrongQuestion {
+  coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
   questionId        Int       @map("question_id")
@@ -4655,4 +4656,16 @@ model AiCallMetric {
   @@index([createdAt])
   @@index([operation, modelCode, createdAt])
   @@map("ai_call_metrics")
+}
+
+/// Private message attachment; deleting the owning wrong question deletes its images.
+model WrongQuestionCoachingImage {
+  id Int @id @default(autoincrement())
+  wrongQuestionId Int @map("wrong_question_id")
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  @@index([wrongQuestionId])
+  @@map("wrong_question_coaching_images")
 }

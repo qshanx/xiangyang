@@ -369,3 +369,9 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | Calendar 公共 seam | `learning-calendar-policy.spec.ts` | ISO 周、严格 Gregorian 自然月与含首含尾 range 共享本地零点算法；Shanghai 与 DST/整日跳过回归；内部固定 Clock 在 `periodEnd === now` 关闭，未关闭或畸形 selector 失败关闭。 |
 | 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
 | 阶段总结消费 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-nest.spec.ts` | Stage summary 仅把日期映射为 `normalizeClosedPeriod(range)`；Calendar 独占关闭判定，Summary 保留 366 天、授权、幂等与 job/revision 行为。 |
+
+### #589 四步错题对话
+
+后端：`node --test --require ts-node/register test/wrong-question-dialogue-practice.spec.ts test/student-uploaded-wrong-question.spec.ts test/student-wrong-question-ai-analysis.spec.ts`。
+前端：`node --experimental-strip-types --test test/ai-coach-question.spec.mjs test/wrong-question-coach-route.spec.mjs test/wrong-question-load-failure.spec.mjs test/wrong-book-answer-visibility.spec.mjs`。
+Computer Use 和迁移隔离验证范围见 `docs/specs/589-wrong-book-dialogue.md`，不能替代真实模型/生产验收。

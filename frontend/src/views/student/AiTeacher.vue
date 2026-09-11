@@ -352,16 +352,7 @@
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
               <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
-                <div class="ai-coach-options">
-                  <button
-                    v-for="option in coachChoiceOptions(msg)"
-                    :key="option.label"
-                    type="button"
-                    :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
-                    :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
-                    @click="setCoachAnswerDraft(i, msg, option.label)"
-                  ><span>{{ option.label }}.</span><span v-html="renderQuestionMath(option.text)"></span></button>
-                </div>
+                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
                 <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
               <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
@@ -650,6 +641,7 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'

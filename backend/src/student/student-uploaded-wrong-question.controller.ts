@@ -140,6 +140,23 @@ export class StudentUploadedWrongQuestionController {
     }
   }
 
+  @Get('wrong-questions/:id/coaching/images/:imageId')
+  async coachingMessageImage(@Param('id', ParseIntPipe) id: number, @Param('imageId', ParseIntPipe) imageId: number, @Req() req: any, @Res() res: Response) {
+    const image = await this.uploads.coachingMessageImage(req.user.id, id, imageId)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', image.mimeType)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.end(image.data)
+  }
+
+  @Post('wrong-questions/:id/coaching/image')
+  @UseInterceptors(upload)
+  @Header('Cache-Control', 'private, no-store')
+  async coachingImage(@Param('id', ParseIntPipe) id: number, @UploadedFile() file: Express.Multer.File, @Req() req: any, @Body() body: any) {
+    if (!file) throw new BadRequestException('请选择解题图片')
+    try { return await this.uploads.coachingImage(req.user.id, id, file, body) } finally { try { unlinkSync(file.path) } catch {} }
+  }
+
   @Post('wrong-questions/:id/coaching/action')
   @Header('Cache-Control', 'private, no-store')
   action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }

@@ -321,6 +321,15 @@ export class StudentWrongQuestionAiAnalysisService {
     throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
   }
 
+  async readCoachingImage(image: { mimeType: string; data: Buffer }, reference: unknown) {
+    return this.learningJsonMessages('coaching_image', '核对学生上传的解题过程。只返回 JSON {"transcription":"图片中实际可辨认的学生步骤，不补写看不清的内容","reply":"结合上下文解释或追问；不能凭图片宣布掌握，要求学生确认识别文字再提交作答"}。', [
+      { role: 'user', content: [{ type: 'text', text: JSON.stringify(reference) }, { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } }] },
+    ], value => {
+      if (typeof value?.transcription !== 'string' || typeof value?.reply !== 'string' || !value.reply.trim() || value.reply.length > 6000 || value.transcription.length > 4000) throw new WrongQuestionAnalysisUnavailableError('图片内容暂未识别完整，请重试')
+      return { transcription: value.transcription, reply: value.reply }
+    })
+  }
+
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
     const current = context.practice.rounds.at(-1)
     const { messages, message, ...reference } = context

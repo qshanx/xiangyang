@@ -7,7 +7,10 @@ function fixture() {
  const row:any = {id:7,userId:8,coachingState:{version:0,phase:'guide',messages:[{role:'user',content:'我以为只看首尾平方就行'}]},userAnswer:'B',correctAnswer:'A',question:{title:'分解因式',type:'single_choice',options:[],knowledgePoints:[],subject:{name:'数学'}}}
  let failure=false, response:any=ask;const calls:any[]=[]
  const prisma:any = {wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
- const ai:any={dialoguePracticeTurn:async(context:any)=>{calls.push(context);assert.ok(row.coachingState.dialoguePending);if(failure)throw new Error('model failed');return validateDialogueTurn(response,context.message,context.practice.rounds.at(-1))}}
+ const images:any[]=[]
+ prisma.wrongQuestionCoachingImage={create:async({data}:any)=>{const image={id:images.length+1,...data};images.push(image);return image},findFirst:async({where}:any)=>images.find(image=>image.id===where.id&&image.wrongQuestionId===where.wrongQuestionId)}
+ prisma.$transaction=async(run:any)=>run(prisma)
+ const ai:any={readCoachingImage:async()=>({transcription:'学生手写步骤',reply:'请确认识别内容。'}),dialoguePracticeTurn:async(context:any)=>{calls.push(context);assert.ok(row.coachingState.dialoguePending);if(failure)throw new Error('model failed');return validateDialogueTurn(response,context.message,context.practice.rounds.at(-1))}}
  const service=new StudentUploadedWrongQuestionService(prisma,ai)
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
@@ -128,4 +131,79 @@ test('模型漏报首题方法提示时服务端仍不把答对算独立正确',
  f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'不相等',feedback:'答对了。'}})
  result=await f.command('chat','不相等')
  assert.equal(result.dialoguePractice?.progress.correctStreak,0)
+})
+
+test('翻页仅保存浏览阶段，不修改完成状态，不调用模型', async () => {
+ const f=fixture()
+ const result=await f.service.learningAction(8,7,{action:'navigate',viewPhase:'review',message:'',version:0,requestId:'navigate-0001'})
+ assert.equal(result.viewPhase,'review');assert.equal(result.phase,'guide');assert.equal(f.calls.length,0)
+ assert.equal((await f.service.coaching(8,7)).viewPhase,'review');assert.equal(f.row.isMastered,undefined)
+})
+test('调题保留旧题但不评估，失败重试保留原题',async()=>{
+ const f=fixture();await f.command('dialogue_start');f.fail(true)
+ await assert.rejects(()=>f.command('dialogue_adjust','简单一点',1,'adjust-0001'))
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].closed,false)
+ f.fail(false);f.setResponse({...ask,question:{...ask.question,prompt:'新的基础题'}})
+ const result=await f.command('dialogue_adjust','简单一点',1,'adjust-0001')
+ assert.equal(result.dialoguePractice?.rounds[0].closed,true)
+ assert.equal(result.dialoguePractice?.progress.assessed,0)
+ assert.equal(result.dialoguePractice?.rounds.length,2)
+})
+test('选择题提供结构化选项，答案不泄露，拒绝过期题目提交',async()=>{
+ const f=fixture();f.setResponse({...ask,question:{...ask.question,responseMode:'choice',prompt:'选择正确式子',answer:'A',options:[{label:'A',content:'减号'},{label:'B',content:'加号'}]}})
+ const first=await f.command('dialogue_start')
+ assert.equal(first.dialoguePractice?.rounds[0].options.length,2)
+ assert.doesNotMatch(JSON.stringify(first.dialoguePractice),/rubric|"answer":"A"/)
+ await assert.rejects(()=>f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'stale',message:'A',requestId:'answer-stale',version:1}))
+ assert.equal(f.calls.length,1)
+})
+test('新选择题不能缺选项或重复编号，多选可超过四项',()=>{
+ const q={...ask.question,responseMode:'choice',answer:'A'}
+ assert.throws(()=>validateDialogueTurn({...ask,question:q},''))
+ assert.throws(()=>validateDialogueTurn({...ask,question:{...q,options:[{label:'A',content:'a'},{label:'A',content:'b'}]}},''))
+ const options=['A','B','C','D','E'].map(label=>({label,content:label}))
+ const result=validateDialogueTurn({...ask,question:{...q,multiple:true,options}},'')
+ assert.equal(result.question?.options?.length,5);assert.equal(result.question?.multiple,true)
+})
+
+test('客观题按已保存答案核验，重复提交不重复计数',async()=>{
+ const f=fixture();f.setResponse({...ask,question:{...ask.question,responseMode:'choice',prompt:'选择',answer:'A',options:[{label:'A',content:'减号'},{label:'B',content:'加号'}]}})
+ const first=await f.command('dialogue_start');const questionId=first.dialoguePractice!.rounds[0].id
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'incorrect',quote:'A',feedback:'模型误判'}})
+ const body={action:'dialogue_answer',questionId,message:'A',version:1,requestId:'objective-answer'}
+ const result=await f.service.learningAction(8,7,body)
+ assert.equal(result.dialoguePractice?.rounds[0].responses[0].verdict,'correct')
+ await f.service.learningAction(8,7,body)
+ assert.equal((await f.service.coaching(8,7)).dialoguePractice?.progress.assessed,1)
+})
+
+test('解题图片保存后能恢复且不作为独立作答，重复请求幂等',async()=>{
+ const { mkdtemp, writeFile, rm } = await import('node:fs/promises')
+ const { tmpdir } = await import('node:os')
+ const { join } = await import('node:path')
+ const dir=await mkdtemp(join(tmpdir(),'coach-image-test-'))
+ try {
+  const path=join(dir,'test.png');await writeFile(path,Buffer.from([137,80,78,71,13,10,26,10]))
+  const f=fixture();await f.command('dialogue_start')
+  const file={path,filename:'test.png',originalname:'test.png',mimetype:'image/png',size:8}
+  const body={version:'1',requestId:'image-request-1'}
+  const result=await f.service.coachingImage(8,7,file,body)
+  assert.equal(result.dialoguePractice?.progress.assessed,0)
+  assert.equal(result.dialoguePractice?.rounds[0].hinted,true)
+  const imageId=result.messages.find(message=>message.imageId)?.imageId!
+  assert.ok(imageId);assert.doesNotMatch(JSON.stringify(result),/base64/)
+  assert.equal((await f.service.coachingMessageImage(8,7,imageId)).mimeType,'image/png')
+  await assert.rejects(()=>f.service.coachingMessageImage(9,7,imageId))
+  await f.service.coachingImage(8,7,file,body)
+  assert.equal((await f.service.coaching(8,7)).messages.length,result.messages.length)
+  await assert.rejects(()=>f.service.coachingImage(9,7,file,body))
+ } finally {await rm(dir,{recursive:true,force:true})}
+})
+
+test('新版普通对话不作为提交，即使模型给评估也不累计作答',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'incorrect',quote:'我没懂',feedback:'错误'}})
+ const result=await f.command('dialogue_chat','我没懂')
+ assert.equal(result.dialoguePractice?.progress.assessed,0)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,false)
 })
