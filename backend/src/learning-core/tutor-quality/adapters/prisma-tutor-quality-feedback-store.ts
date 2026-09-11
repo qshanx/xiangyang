@@ -108,7 +108,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
     if (input.answerPublicIds.length === 0) return new Map()
     const rows = await this.prisma.tutorResponseFeedback.findMany({
       where: { learnerId: input.learnerId, answerIdentity: { publicId: { in: input.answerPublicIds }, availability: 'active', deletedAt: null } },
-      select: { publicId: true, rating: true, category: true, reviewStatus: true, stateVersion: true, updatedAt: true,
+      select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, stateVersion: true, updatedAt: true,
         answerIdentity: { select: { publicId: true } }, currentRevision: { select: { publicId: true, detail: true, correction: true } } },
     } as any) as any[]
     const result = new Map<string, TutorQualityFeedbackHistory | null>()
@@ -209,7 +209,8 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
       })
       const feedback: any = existing || await tx.tutorResponseFeedback.create({
         data: { answerIdentityId, learnerId: input.learnerId, rating: next.rating, category: next.category, reviewStatus: next.reviewStatus },
-        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, detail: true, correction: true, payloadHash: true } } },
+        // The deferred FK is satisfied by the revision created below, not at this insert.
+        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true },
       })
       let revision = feedback.currentRevision
       if (!existing || next.revisionVersion !== feedback.currentRevisionVersion) {

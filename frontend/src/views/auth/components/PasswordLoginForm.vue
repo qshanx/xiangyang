@@ -4,7 +4,7 @@
       <input
         v-model="form.account"
         type="text"
-        placeholder="手机号"
+        placeholder="账号或手机号"
         class="form-input"
         @focus="emit('clearError')"
       />
@@ -19,7 +19,7 @@
       />
     </div>
 
-    <div v-if="errorMsg" class="form-error">
+    <div v-if="errorMsg" class="form-error" role="alert">
       <span>⚠️</span> {{ errorMsg }}
     </div>
 
@@ -62,7 +62,7 @@ const form = reactive({
 
 async function handleLogin() {
   if (!form.account || !form.password) {
-    errorMsg.value = '账号信息需要再确认一下'
+    errorMsg.value = '请输入账号和密码'
     return
   }
   loading.value = true

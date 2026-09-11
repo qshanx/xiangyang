@@ -1,5 +1,10 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## 对话几何图示（2026-09-11，本地接入，未部署）
+
+`LlmService` 的输出协议允许受限 `geometry` 代码块；原教学指令、模型路由和 `math-diagram` JSON 协议保留。消息正文仍由既有聊天存储持有，无 Schema/API 变化。
+前端 `richMarkdown` 通过 `geometryDiagram` 调用固定 Geometry DSL 源码快照，限制操作、长度、嵌套和对象数，计算中点/投影/交点并验证显式几何标记。校验通过才输出隔离的 SVG data image；失败只展示提示，不执行模型 HTML/JS，也不把图形渲染成功当作题意一致或证明正确。流式未闭合图块显示等待，历史正文按相同协议回放。无额外模型调用或自动修复回路；真实模型生成稳定性尚待验收。详见 `docs/specs/ai-coach-geometry-integration.md`。
+
 ## 私人学习项目（2026-09-10，发布候选）
 
 `LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 只调用根 public/v1；不复用教师 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。

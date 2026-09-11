@@ -69,7 +69,7 @@ async function bootstrap() {
   })
 
   const port = process.env.APP_PORT || process.env.PORT || 3001
-  await app.listen(port, '0.0.0.0')
+  await app.listen(port, process.env.APP_HOST || '0.0.0.0')
   Logger.log(`☀️ 向阳学力后端服务已启动: http://0.0.0.0:${port}`, 'Bootstrap')
   Logger.log(`📡 API 基础路径: http://0.0.0.0:${port}/api`, 'Bootstrap')
   Logger.log(`🌐 局域网访问: http://<本机IP>:${port}`, 'Bootstrap')

@@ -27,6 +27,7 @@
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { loginErrorMessage } from '@/utils/loginError'
 import logoFull from '@/assets/brand/logo.png'
 import type { UserRole } from '@/types'
 import RoleSelector from './components/RoleSelector.vue'
@@ -69,8 +70,8 @@ async function handlePasswordLogin(params: {
       remember: params.remember,
     })
     router.push(getRedirectPath(authStore.activeRole))
-  } catch {
-    passwordFormRef.value?.setError('账号信息需要再确认一下')
+  } catch (error) {
+    passwordFormRef.value?.setError(loginErrorMessage(error))
     passwordFormRef.value?.setLoading(false)
   }
 }

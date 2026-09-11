@@ -39,6 +39,7 @@
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { loginErrorMessage } from '@/utils/loginError'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -56,8 +57,8 @@ async function handleLogin() {
   try {
     await authStore.login({ account: form.account, password: form.password, role: 'admin' })
     router.push('/teacher/management')
-  } catch {
-    errorMsg.value = '账号信息需要再确认一下'
+  } catch (error) {
+    errorMsg.value = loginErrorMessage(error)
   } finally { loading.value = false }
 }
 </script>

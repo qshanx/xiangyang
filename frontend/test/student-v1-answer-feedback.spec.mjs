@@ -6,7 +6,8 @@ const source = readFileSync(new URL('../src/views/student/AiTeacher.vue', import
 const v2Source = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
 
 test('V1 AI 教练仅对具有 canonical answerRef 的 assistant 回答显示最小反馈并提交安全载荷', () => {
-  assert.match(source, /msg\.role === 'assistant' && msg\.answerRef/)
+  assert.match(source, /msg\.role === 'assistant' && !msg\.streaming/)
+  assert.match(source, /v-if="msg\.answerRef"/)
   assert.match(source, /submitAnswerFeedback\(msg, 'HELPFUL'\)/)
   assert.match(source, /submitAnswerFeedback\(msg, 'NOT_HELPFUL'\)/)
   assert.match(source, /request\.post\('\/student\/tutor-answers\/feedback'/)
