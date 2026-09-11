@@ -32,11 +32,12 @@ class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException 
     message: string,
     readonly failure = 'invalid_response',
     readonly upstreamStatus?: number,
+    readonly responseFormat?: ModelCompletionError['responseFormat'],
   ) {
     super({
       code: 'wrong_question_ai_unavailable',
       message,
-      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}) },
+      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}) },
     })
   }
 }
@@ -565,7 +566,7 @@ export class StudentWrongQuestionAiAnalysisService {
           : error instanceof SyntaxError ? 'invalid_provider_response'
           : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'
           : 'connection_or_response'
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined)
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined, error instanceof ModelCompletionError ? error.responseFormat : undefined)
       }
     }
     return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)

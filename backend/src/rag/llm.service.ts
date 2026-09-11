@@ -18,7 +18,7 @@ import {
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
-  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured', message: string, readonly upstreamStatus?: number) {
+  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other') {
     super(message)
     this.name = 'ModelCompletionError'
   }
@@ -1411,7 +1411,13 @@ ${context}`)
       throw new ModelCompletionError('upstream_http', `${adapter.displayName} API ${res.status}: ${errText.substring(0, 200)}`, res.status)
     }
 
-    const data = await res.json()
+    const body = await res.text()
+    let data: any
+    try { data = JSON.parse(body) } catch {
+      const text = body.trimStart()
+      const format = !text ? 'empty' : text.startsWith('<') ? 'html' : /^(?:data:|event:|:)/.test(text) ? 'sse' : /^[{[]/.test(text) ? 'json' : 'other'
+      throw new ModelCompletionError('invalid_provider_response', '模型接口响应格式无效', res.status, format)
+    }
     this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_body elapsedMs=${Date.now() - requestStartedAt}`)
     const content = adapter.parseChatResponse(data)
     return content || '（模型返回为空）'
