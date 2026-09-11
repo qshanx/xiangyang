@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { LlmService } from '../src/rag/llm.service'
+import { LlmService, ModelCompletionError } from '../src/rag/llm.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -35,3 +35,39 @@ for (const { status, body, failure, format } of cases) {
     } finally { globalThis.fetch = original }
   })
 }
+
+const validVariant = { title: '计算 2+3', type: 'fill_blank', difficulty: 1, correctAnswer: '5', analysis: '相加得5', options: [], requiresDiagram: false, diagram: null }
+function variantCoach(complete: (id: number, messages: any[]) => Promise<string>) {
+  return new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ id: 17, provider: 'deepseek', modelCode: 'deepseek-flash' }, { id: 10, provider: 'deepseek', modelCode: 'deepseek-flash' }] } } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled(), undefined,
+    { completeWithModelMessages: complete } as any,
+  )
+}
+test('single variant repairs invalid structured output once on the responding model before trying an old connection', async () => {
+  const calls: any[] = []
+  const coach = variantCoach(async (id, messages) => {
+    calls.push({ id, messages })
+    if (id !== 17) throw new ModelCompletionError('invalid_provider_response', 'bad envelope', 200, 'html')
+    return JSON.stringify(calls.length === 1 ? { ...validVariant, type: 'single_choice' } : validVariant)
+  })
+  const result = await coach.generateSingleVariant({ question: { title: '合成原题' } })
+  assert.equal(result.correctAnswer, '5')
+  assert.deepEqual(calls.map(call => call.id), [17, 17])
+  assert.match(calls[1].messages.at(-1).content, /变式选项或答案不完整/)
+  assert.equal(calls[1].messages.at(-2).role, 'assistant')
+})
+test('a later HTML connection error does not hide a completed model response that failed variant validation', async () => {
+  const calls: number[] = []
+  const coach = variantCoach(async id => {
+    calls.push(id)
+    if (id === 10) throw new ModelCompletionError('invalid_provider_response', 'bad envelope', 200, 'html')
+    return JSON.stringify({ ...validVariant, requiresDiagram: true })
+  })
+  await assert.rejects(coach.generateSingleVariant({}), (error: any) => {
+    assert.equal(error.getResponse().errors.failure, 'invalid_response')
+    assert.match(error.message, /变式题缺少必要图形/)
+    return true
+  })
+  assert.deepEqual(calls, [17, 17, 10], 'repair has a single bounded budget')
+})
