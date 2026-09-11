@@ -971,3 +971,7 @@ single-practice 新图形随 Question.content 保存，刷新从相同记录恢�
 - 模型总超时优先使用所选模型配置；首字默认 30 秒且不超过总超时，显式 DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS 仍生效。识图使用独立 60 秒直连总期限，停止信号贯穿识图与回答，失败不继续伪装无图回答。
 - 既有 ai_call_metrics 新增 coach_context、coach_recognition、coach_chat 用途。数据仅含模型/路由/用途/耗时/结果，正文和学生身份不入观测；取消独立于失败。管理员原统计页面提供对应中文标签，历史缺失数据不补造。
 - 普通教练 URL 的 chatSubject/chatSession 仅为刷新定位提示。会话内容、所选教材和模型仍通过当前用户授权接口恢复，正式任务/知识点/错题入口忽略这些提示。没有 Schema 迁移。
+
+## #589 错题教练增量契约
+
+`POST /student/wrong-questions/:id/coaching/action` 新增 navigate（viewPhase）、dialogue_chat、dialogue_adjust、dialogue_answer（questionId）；沿用 version/requestId。快照增加可选 viewPhase，消息可带 roundId/imageId；公开题卡包含 options/multiple/responseMode，不含 answer/rubric。`POST .../coaching/image` 接收 multipart file/version/requestId/message；`GET .../coaching/images/:imageId` 为当前学生私有图片。旧 action 保留兼容。新增表迁移先于应用发布，见 #589 实施说明。

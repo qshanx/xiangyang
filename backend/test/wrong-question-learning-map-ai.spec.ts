@@ -25,6 +25,25 @@ test('完整学习地图在生成中先推送可展示内容，完成后才确�
  assert.equal(events.at(-1).content, '### 解题思路\n\n代入已知条件。\n\n不要漏掉常数项。')
 })
 test('变式必要图缺失或无效拒绝，有效图保留',async()=>{assert.deepEqual((await fixture(variant).service.generateSingleVariant({})).diagram,triangle);for(const diagram of [null,{...triangle,segments:[{from:'X',to:'A'}]}])await assert.rejects(()=>fixture({...variant,diagram}).service.generateSingleVariant({}));await assert.rejects(()=>fixture({...variant,requiresDiagram:false,diagram:null}).service.generateSingleVariant({}))})
+test('几何变式漏图时复用已验证的原题关系骨架', async () => {
+ const missingDiagram = { ...variant, diagram: null }
+ const result = await fixture(missingDiagram).service.generateSingleVariant({ question: { savedCard: { diagram: triangle } } })
+ assert.equal(result.requiresDiagram, true)
+ assert.deepEqual(result.diagram, triangle)
+})
+test('几何变式提示提供完整的受限图形协议', async () => {
+ const f = fixture(variant)
+ await f.service.generateSingleVariant({})
+ const prompt = f.calls[0].messages[0].content
+ assert.match(prompt, /"type":"geometry"/)
+ assert.match(prompt, /"midpoints"/)
+ assert.match(prompt, /中点坐标必须是两端点坐标的平均值/)
+})
+test('几何图不能把错误坐标标成中点或把不平行线标成平行', async () => {
+ const midpointOff = { ...triangle, points: [...triangle.points, { id: 'M', label: 'M', x: 35, y: 85 }], segments: [...triangle.segments, { from: 'A', to: 'M' }], midpoints: [{ point: 'M', on: { from: 'B', to: 'C' } }] }
+ const notParallel = { ...triangle, parallelGroups: [[{ from: 'A', to: 'B' }, { from: 'B', to: 'C' }]] }
+ for (const diagram of [midpointOff, notParallel]) await assert.rejects(() => fixture({ ...variant, diagram }).service.generateSingleVariant({}), /变式图形与标注关系不一致/)
+})
 test('排版等价直接通过，语义等价使用完整题目评估',async()=>{const f=fixture({verdict:'correct',feedback:'理由相符'});assert.equal((await f.service.assessVariant({type:'fill_blank',correctAnswer:'$(x-4)^{2}$'},'(x-4)²')).correct,true);assert.equal(f.calls.length,0);assert.equal((await f.service.assessVariant({title:'分解因式',type:'fill_blank',correctAnswer:'(x-4)^2'},'(x-4)(x-4)')).correct,true);assert.equal(f.calls.length,1)})
 test('指数括号不能错误消除，不确定不能记学生错',async()=>{const f=fixture({verdict:'uncertain',feedback:'需核对'});await assert.rejects(()=>f.service.assessVariant({type:'fill_blank',correctAnswer:'x^{1+2}'},'x^1+2'));assert.equal(f.calls.length,1)})
 test('多选乱序一致，选择题不调用模型',async()=>{const f=fixture({});assert.equal((await f.service.assessVariant({type:'single_choice',correctAnswer:'A'},'B')).correct,false);assert.equal((await f.service.assessVariant({type:'multiple_choice',correctAnswer:'A,C'},'C,A')).correct,true);assert.equal(f.calls.length,0)})

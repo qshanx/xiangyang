@@ -1,7 +1,8 @@
 <template>
-  <el-dialog :model-value="true" :title="project ? '项目教材与学习要求' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving" @close="$emit('close')">
+  <el-dialog :model-value="true" :title="project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="nameInput?.focus()" @close="$emit('close')">
+    <template #header="{ titleId }"><div class="editor-heading"><h2 :id="titleId">{{project ? '项目设置' : '创建学习项目'}}</h2><button type="button" :aria-label="project ? '关闭项目设置' : '关闭创建项目'" :disabled="saving" @click="$emit('close')">×</button></div></template>
     <form @submit.prevent="save">
-      <label>项目名称<input v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
+      <label>项目名称<input ref="nameInput" v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
       <template v-if="project">
         <label>选择教材<input v-model="search" placeholder="搜索教材、学科或年级" /></label>
         <select v-model="subject" aria-label="按学科筛选教材"><option value="">全部学科</option><option v-for="s in subjects" :key="s">{{s}}</option></select>
@@ -21,6 +22,7 @@ import { computed, ref } from 'vue'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 const props = defineProps<{ project: LearningProject | null; materials: any[] }>()
 const emit = defineEmits<{ close: []; saved: [LearningProject] }>()
+const nameInput = ref<HTMLInputElement>()
 const name=ref(props.project?.name||''), requirements=ref(props.project?.requirements||''), kbIds=ref<number[]>([...(props.project?.kbIds||[])])
 const search=ref(''), subject=ref(''), saving=ref(false), error=ref('')
 const subjects=computed(()=>[...new Set(props.materials.map(b=>b.subjectName))].filter(Boolean))
@@ -35,5 +37,6 @@ async function save(){
 }
 </script>
 <style scoped>
+.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.editor-heading h2{margin:0;font-size:18px}.editor-heading button{min-width:40px;min-height:40px;padding:4px;background:transparent;color:#356442;font-size:24px;border:0}
 label{display:block;margin:12px 0;color:#33472d}input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #ccdcbc;border-radius:8px;padding:10px;font:inherit}input[type=checkbox]{margin-right:10px;accent-color:#48662f}.books{max-height:220px;overflow:auto}.books label{padding:10px;border:1px solid #e1e8da;border-radius:8px}.hint{color:#677660;font-size:13px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}button{padding:10px 18px;border:1px solid #cbdabf;border-radius:8px;cursor:pointer}button[type=submit]{background:#426329;color:white}button:disabled{opacity:.6;cursor:default}
 </style>

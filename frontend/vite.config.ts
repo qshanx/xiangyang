@@ -15,13 +15,13 @@ export default defineConfig({
     open: false,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: process.env.VITE_LOCAL_API_TARGET || 'http://localhost:3001',
         changeOrigin: true,
         proxyTimeout: 600000,
         timeout: 600000,
       },
       '/uploads': {
-        target: 'http://localhost:3001',
+        target: process.env.VITE_LOCAL_API_TARGET || 'http://localhost:3001',
         changeOrigin: true,
       },
     },

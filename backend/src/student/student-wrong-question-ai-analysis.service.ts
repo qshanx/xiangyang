@@ -4,11 +4,12 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavail
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
+import { LlmService, ModelCompletionError } from '../rag/llm.service'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import {
   ChatGatewayRouting,
@@ -27,8 +28,18 @@ const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_A
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
 
 class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
-  constructor(message: string, readonly failure = 'invalid_response', readonly upstreamStatus?: number) {
-    super({ code: 'wrong_question_ai_unavailable', message, errors: { failure } })
+  constructor(
+    message: string,
+    readonly failure = 'invalid_response',
+    readonly upstreamStatus?: number,
+    readonly responseFormat?: ModelCompletionError['responseFormat'],
+    readonly modelDiagnostic?: { modelId: number; endpointKind: 'chat_completions' | 'other'; htmlCategory?: ModelCompletionError['htmlCategory'] },
+  ) {
+    super({
+      code: 'wrong_question_ai_unavailable',
+      message,
+      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}), ...(modelDiagnostic ? { modelDiagnostic } : {}) },
+    })
   }
 }
 
@@ -111,6 +122,7 @@ export class StudentWrongQuestionAiAnalysisService {
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
     @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
+    @Optional() @Inject(LlmService) private readonly llm?: Pick<LlmService, 'completeWithModelMessages'>,
   ) {}
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {
@@ -285,6 +297,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async learningJson<T>(operation: string, instruction: string, data: unknown, validate: (value: any) => T): Promise<T> {
+    let lastValidationError: WrongQuestionAnalysisUnavailableError | null = null
     for (const model of await this.uploadedCoachModels()) {
       try {
         return await measureAiCall(this.prisma, callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), async () => {
@@ -295,10 +308,11 @@ export class StudentWrongQuestionAiAnalysisService {
         return validate(parseJson(content))
         })
       } catch (error) {
+        if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
       }
     }
-    throw new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
+    throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
   }
 
   /**
@@ -306,6 +320,7 @@ export class StudentWrongQuestionAiAnalysisService {
    * flatten the question and every earlier turn into a new JSON user message.
    */
   private async learningJsonMessages<T>(operation: string, instruction: string, messages: ChatCompletionMessage[], validate: (value: any) => T): Promise<T> {
+    let lastValidationError: WrongQuestionAnalysisUnavailableError | null = null
     for (const model of await this.uploadedCoachModels()) {
       try {
         return await measureAiCall(this.prisma, callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), async () => {
@@ -316,10 +331,20 @@ export class StudentWrongQuestionAiAnalysisService {
         return validate(parseJson(content))
         })
       } catch (error) {
+        if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
       }
     }
-    throw new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
+    throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
+  }
+
+  async readCoachingImage(image: { mimeType: string; data: Buffer }, reference: unknown) {
+    return this.learningJsonMessages('coaching_image', '核对学生上传的解题过程。只返回 JSON {"transcription":"图片中实际可辨认的学生步骤，不补写看不清的内容","reply":"结合上下文解释或追问；不能凭图片宣布掌握，要求学生确认识别文字再提交作答"}。', [
+      { role: 'user', content: [{ type: 'text', text: JSON.stringify(reference) }, { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } }] },
+    ], value => {
+      if (typeof value?.transcription !== 'string' || typeof value?.reply !== 'string' || !value.reply.trim() || value.reply.length > 6000 || value.transcription.length > 4000) throw new WrongQuestionAnalysisUnavailableError('图片内容暂未识别完整，请重试')
+      return { transcription: value.transcription, reply: value.reply }
+    })
   }
 
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
@@ -472,15 +497,16 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async generateSingleVariant(input: unknown): Promise<UploadedWrongQuestionVariant> {
-    const diagramSchema = FIXED_WRONG_QUESTION_RECOGNITION.systemPrompt.split('有可确认的平面几何图时')[1]?.split('\n')[0] || ''
-    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干，不把布局坐标当长度，不沿用改变条件的原题图。图形结构参考：${diagramSchema}`, input, value => {
+    return this.learningJson('variants', `只生成一道针对原题关键错因、难度相当的独立新题。参考历史练习及错误，禁止重复原题或历史题干；不是固定五题或递增拔高。输出 {"title":"完整题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","difficulty":1,"correctAnswer":"答案","analysis":"完整解析和关键错因提醒","options":[],"requiresDiagram":false,"diagram":null}。选择题给完整选项。几何题或题干依赖图时 requiresDiagram=true，必须给与本题条件一致的 diagram，不能只写如图、不配图。输入中的 savedCard.diagram 仅可作为关系骨架：只有变式题所有图形条件均未改变时才能沿用，不能把布局坐标当长度。图的点名/线段/关系与题干一致，所有数值和角度条件必须也写入题干。${WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA}`, input, value => {
       const variant = uploadVariant(value)
       if (!variant.analysis || !['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(value?.type)) throw new WrongQuestionAnalysisUnavailableError('变式题答案解析不完整')
       if (['single_choice', 'multiple_choice'].includes(variant.type) && (variant.options.length < 2 || new Set(variant.options.map(option => option.label)).size !== variant.options.length || !variant.correctAnswer.split(/[,，、\s]+/).every(label => variant.options.some(option => option.label === label)))) throw new WrongQuestionAnalysisUnavailableError('变式选项或答案不完整')
       if (typeof value?.requiresDiagram !== 'boolean') throw new WrongQuestionAnalysisUnavailableError('缺少题图完整性判断')
       const diagram = geometryDiagram(value.diagram)
+        || (value?.diagram === null || value?.diagram === undefined ? savedGeometryDiagram(input) : undefined)
       if ((value.requiresDiagram || /如图|下图|图中/.test(variant.title)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式题缺少必要图形')
       if (value.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('变式图形无效')
+      if (diagram && !geometryRelationsMatch(diagram)) throw new WrongQuestionAnalysisUnavailableError('变式图形与标注关系不一致')
       return { ...variant, requiresDiagram: value.requiresDiagram, ...(diagram ? { diagram } : {}) }
     })
   }
@@ -548,9 +574,30 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async completeGuidance(model: any, messages: ChatCompletionMessage[], maxTokens: number) {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    return alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
-      : this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    if (!alias) {
+      return this.completeWithStandardChat(model, messages, maxTokens)
+    }
+    try {
+      return (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
+    } catch {
+      return this.completeWithStandardChat(model, messages, maxTokens)
+    }
+  }
+
+  private async completeWithStandardChat(model: any, messages: ChatCompletionMessage[], maxTokens: number): Promise<string> {
+    if (this.llm && Number.isInteger(model.id)) {
+      try {
+        return await this.llm.completeWithModelMessages(model.id, messages, maxTokens, 0.3, model.modelCode)
+      } catch (error) {
+        const failure = error instanceof ModelCompletionError ? error.failure
+          : error instanceof SyntaxError ? 'invalid_provider_response'
+          : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'
+          : 'connection_or_response'
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined, error instanceof ModelCompletionError ? error.responseFormat : undefined,
+          { modelId: model.id, endpointKind: !model.apiEndpoint || /\/chat\/completions\/?$/.test(model.apiEndpoint) ? 'chat_completions' : 'other', ...(error instanceof ModelCompletionError && error.htmlCategory ? { htmlCategory: error.htmlCategory } : {}) })
+      }
+    }
+    return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
   }
 
   private guidanceResponse(content: string, phase: string, responses: string[] = []): GuidanceResponse {
@@ -621,14 +668,15 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async uploadedCoachModels(): Promise<any[]> {
-    const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-flash' }, { allowStaleConnection: true })
+    const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }, { allowStaleConnection: true })
     if (flash.length) return flash
 
-    // Existing deployments stored the provider connection as V4 Pro.  Its
-    // connection probe cannot validate the Flash identifier, but the same
-    // connection must still send every wrong-question text request to Flash.
-    const legacyConnection = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-v4-pro' }, { allowStaleConnection: true })
-    return legacyConnection.map(model => ({ ...model, modelCode: 'deepseek-v4-flash' }))
+    // Reuse legacy credentials, never the retired model identifiers.
+    for (const modelCode of ['deepseek-v4-flash', 'deepseek-v4-pro']) {
+      const connections = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode }, { allowStaleConnection: true })
+      if (connections.length) return connections.map(model => ({ ...model, modelCode: 'deepseek-flash' }))
+    }
+    return []
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
@@ -710,12 +758,11 @@ export class StudentWrongQuestionAiAnalysisService {
       topP: 1,
     })
     try {
-      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
         method: request.method,
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
         timeout: timeoutMs,
-        bypassProxy: true,
       })
       if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status)
       const content = adapter.parseChatResponse(await response.json())
@@ -725,7 +772,10 @@ export class StudentWrongQuestionAiAnalysisService {
       return content
     } catch (error) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response')
+      throw new WrongQuestionAnalysisUnavailableError(
+        'AI 分析暂时不可用（连接或响应异常）',
+        error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response',
+      )
     }
   }
 
@@ -750,13 +800,12 @@ export class StudentWrongQuestionAiAnalysisService {
     const request = adapter.buildStreamRequest(apiKey, { model: model.modelCode, messages: messages as any, maxTokens, temperature, topP: 1 })
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
-      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
         method: request.method,
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
         timeout: totalTimeoutMs,
         signal,
-        bypassProxy: true,
         streamResponse: true,
       })
       if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status) }
@@ -816,6 +865,12 @@ export class StudentWrongQuestionAiAnalysisService {
       if (reader) await reader.cancel().catch(() => {})
     }
   }
+
+  /** Use the same proxy-aware route as ordinary student chat. */
+  private async fetchCompatibilityEndpoint(url: string, options: ProxyFetchOptions): Promise<Response> {
+    return this.fetcher(url, options)
+  }
+
 }
 
 function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstruction): number {
@@ -972,6 +1027,43 @@ function geometryDiagram(value: unknown): UploadedWrongQuestionGeometryDiagram |
   }) : undefined
   if (item.midpoints !== undefined && (!midpoints || midpoints.some(value => !value))) return undefined
   return { type: 'geometry', points: points as UploadedWrongQuestionGeometryDiagram['points'], segments: confirmedSegments, ...(parallelGroups.length ? { parallelGroups } : {}), ...(equalGroups.length ? { equalGroups } : {}), ...(midpoints?.length ? { midpoints: midpoints as NonNullable<UploadedWrongQuestionGeometryDiagram['midpoints']> } : {}) }
+}
+function savedGeometryDiagram(input: unknown): UploadedWrongQuestionGeometryDiagram | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const question = (input as { question?: unknown }).question
+  if (!question || typeof question !== 'object' || Array.isArray(question)) return undefined
+  const savedCard = (question as { savedCard?: unknown }).savedCard
+  if (!savedCard || typeof savedCard !== 'object' || Array.isArray(savedCard)) return undefined
+  const diagram = geometryDiagram((savedCard as { diagram?: unknown }).diagram)
+  return diagram && geometryRelationsMatch(diagram) ? diagram : undefined
+}
+function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
+  const points = new Map(diagram.points.map(item => [item.id, item]))
+  const vector = ({ from, to }: { from: string; to: string }) => {
+    const start = points.get(from)!, end = points.get(to)!
+    return { x: end.x - start.x, y: end.y - start.y }
+  }
+  const length = (segment: { from: string; to: string }) => {
+    const item = vector(segment)
+    return Math.hypot(item.x, item.y)
+  }
+  const close = (left: number, right: number, tolerance = 0.04) => Math.abs(left - right) <= tolerance * Math.max(1, Math.abs(left), Math.abs(right))
+  for (const midpoint of diagram.midpoints || []) {
+    const item = points.get(midpoint.point)!, start = points.get(midpoint.on.from)!, end = points.get(midpoint.on.to)!
+    if (!close(item.x, (start.x + end.x) / 2, 0.015) || !close(item.y, (start.y + end.y) / 2, 0.015)) return false
+  }
+  for (const group of diagram.parallelGroups || []) {
+    const baseline = vector(group[0])
+    if (!group.slice(1).every(segment => {
+      const item = vector(segment)
+      return Math.abs(baseline.x * item.y - baseline.y * item.x) <= 0.04 * Math.max(1, Math.hypot(baseline.x, baseline.y) * Math.hypot(item.x, item.y))
+    })) return false
+  }
+  for (const group of diagram.equalGroups || []) {
+    const baseline = length(group[0])
+    if (!group.slice(1).every(segment => close(length(segment), baseline))) return false
+  }
+  return true
 }
 function segmentId(from: string, to: string) { return [from, to].sort().join(':') }
 function uploadVariant(value: unknown, allowIncomplete = false): UploadedWrongQuestionVariant {

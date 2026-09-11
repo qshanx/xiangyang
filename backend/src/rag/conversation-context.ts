@@ -59,7 +59,12 @@ export class ConversationContext {
     }
     if (input.learningRequirements) history.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${input.learningRequirements}` })
     if (!ids.length) return {
-      options: { ...observation, rawConversation: true, historyMessages: history.length ? history : undefined },
+      options: {
+        ...observation,
+        rawConversation: true,
+        ...(!input.ordinary ? { richContentOutput: true } : {}),
+        historyMessages: history.length ? history : undefined,
+      },
       chunks: [], instructionSource: 'none',
     }
     const seen = new Set<number>()

@@ -62,7 +62,7 @@ echo "============================================"
 run_step "仓库安全检查" bash "$PROJECT_DIR/scripts/repository-safety-check.sh"
 run_step "生成 Prisma Client" bash -c "cd '$BACKEND_DIR' && npx prisma generate"
 if [[ "$MODE" == "--ci" ]]; then
-  run_step "后端 CI 代码回归（不上传教材/对话数据）" bash -c "cd '$BACKEND_DIR' && npm run test:ci"
+  run_step "后端 CI 代码回归（不上传教材/对话数据）" bash "$BACKEND_DIR/scripts/test-with-isolated-postgres.sh" --ci
 else
   run_step "后端全量回归测试（含本地教材数据验收）" bash -c "cd '$BACKEND_DIR' && npm test"
 fi

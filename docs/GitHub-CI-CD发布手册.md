@@ -44,14 +44,14 @@ GitHub 不对日常推送运行 CI。发布工作流只负责国内业务服务�
 3. 在服务器生成只读仓库 Key，私钥固定为 `/root/.ssh/xiangyang-github-read`，公钥登记为 GitHub read-only Deploy key。
 4. 将 `deploy/server-bootstrap/domestic-release.sh` 安装为 root:root `0750` 的 `/usr/local/sbin/xiangyang-release`。
 5. sudoers 只放行 `xiangyang-deploy ALL=(root) NOPASSWD: /usr/local/sbin/xiangyang-release domestic *`，用 `visudo -cf` 验证后设为 root:root `0440`。
-6. 验证非法目标、非 40 位 SHA 和非 main 提交都会被拒绝；此阶段不执行真实发布。
+6. 验证非法目标、非 40 位 SHA、非 main 提交和不是当前 `origin/main` 最新提交的 SHA 都会被拒绝；此阶段不执行真实发布。
 7. 将受限 SSH 私钥和主机指纹写入 GitHub `production` Secrets，将主机、端口、用户写入 Variables。
 
 国内服务器只从 `/data/xiangyang-source` 读取已验证的 main SHA；GitHub Actions 不再经 SSH 输入任意脚本。
 
 ### 仅前端静态发布
 
-`国内前端静态发布` 工作流只接受一个已在 `main` 的完整 SHA。它在 GitHub 先锁定依赖、运行前端回归并构建，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器只归档该 SHA 的 `frontend/` 目录，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
+`国内前端静态发布` 工作流只接受当前 `main` 的最新完整 SHA。它与全量国内发布共用一个发布队列；在 GitHub 先锁定依赖、运行前端回归并构建，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器也会再次核对 SHA 仍等于当前 `origin/main`，因此历史提交和旧标签不能覆盖已上线的新版本。服务器只归档该 SHA 的 `frontend/` 目录，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
 
 该通道的信任前提是：受保护 `main` 上、经 `production` 审批的发布源码可信；它隔离业务运行时操作，不把已获仓库维护权限的恶意代码视为可防御的攻击者。首次启用必须由服务器管理员将仓库内更新后的 `deploy/server-bootstrap/domestic-release.sh` 安装到固定路径，并在 sudoers 中仅额外放行 `xiangyang-deploy` 对 `xiangyang-release domestic-frontend *` 的调用；不得把 GitHub 或部署账号扩展为通用 root Shell。发布失败时脚本只恢复前端静态文件恢复点。
 

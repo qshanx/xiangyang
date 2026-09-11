@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { renderGeometryDiagram } from '../src/utils/geometryDiagram.ts'
+import { renderRichMarkdown, renderStreamingMarkdown } from '../src/utils/richMarkdown.ts'
+import { evaluate } from '../src/vendor/geometry-dsl/index.ts'
+
+const triangle = 'A = point(0,3)\nB = point(0,0)\nC = point(4,0)\nAB = line(A,B)\nBC = line(B,C)\nCA = line(C,A)\nM = along(B,C,0.5)\nAM = line(A,M,dashed=true)\nmark(right,A,B,C)'
+const fence = source => '```geometry\n' + source + '\n```'
+
+test('midpoints, projections and intersections are computed from geometry', () => {
+  const scene = evaluate(triangle + '\nH = project(B, CA)\nL = line(A,M,kind=infinite)\nF = intersect(L,BC,pick=0)')
+  const points = scene.objects.filter(o => o.type === 'Point')
+  assert.ok(points.some(p => p.x === 2 && p.y === 0))
+  assert.ok(points.some(p => Math.abs(p.x - 1.44) < 1e-8 && Math.abs(p.y - 1.92) < 1e-8))
+  assert.match(renderGeometryDiagram(triangle), /data:image\/svg\+xml/)
+})
+
+test('known lengths, auxiliary lines and equal midpoint marks render safely together', () => {
+  const source = triangle + '\nBM=line(B,M)\nMC=line(M,C)\nmark(equal,BM,MC)\nL= text(-0.35,1.5,"3")\nK=text(2,-0.4,"4")'
+  const html = renderGeometryDiagram(source)
+  const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  assert.match(svg, />3<\/text>/)
+  assert.match(svg, />4<\/text>/)
+  assert.match(svg, /data-kind="equal"/)
+  assert.match(svg, /stroke-dasharray/)
+  const escaped = renderGeometryDiagram('A=point(0,0)\nT=text(1,1,"<script>alert(1)</script>")')
+  assert.match(escaped, /data:image/)
+  assert.doesNotMatch(decodeURIComponent(escaped.match(/src="data:image\/svg\+xml,([^"]+)"/)[1]), /<script>/)
+})
+
+test('mixed answer renders SVG image, formula and following explanation; replay is stable', () => {
+  const source = '中点满足 $BM=MC$。\n\n' + fence(triangle) + '\n\n接下来观察辅助线。'
+  const html = renderRichMarkdown(source)
+  assert.match(html, /class="katex"/)
+  assert.match(html, /geometry-diagram/)
+  assert.match(html, /接下来观察辅助线/)
+  assert.doesNotMatch(html, /language-geometry|A = point/)
+  assert.equal(html, renderRichMarkdown(source))
+  const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  assert.match(svg, /data-kind="right"/)
+  assert.match(svg, /stroke-dasharray/)
+})
+
+test('invalid right angles, parallel marks and degenerate lines fail closed', () => {
+  for (const source of [triangle.replace('mark(right,A,B,C)', 'mark(right,B,A,C)'), triangle + '\nmark(parallel,AB,BC)', 'A=point(0,0)\nL=line(A,A)', triangle + '\nmark(equal,AB,BC)']) {
+    assert.doesNotMatch(renderGeometryDiagram(source), /<img/)
+    assert.match(renderGeometryDiagram(source), /未通过校验/)
+  }
+})
+
+test('unfinished streaming geometry never exposes its source, final failure is explicit', () => {
+  assert.match(renderStreamingMarkdown('先看图。\n```geometry\nA=point(0,'), /正在绘制图示/)
+  assert.doesNotMatch(renderStreamingMarkdown('```geometry\nA=point(0,'), /A=point/)
+  assert.match(renderRichMarkdown('```geometry\nA=point(0,'), /图示未完成/)
+  assert.match(renderStreamingMarkdown(fence(triangle)), /data:image\/svg\+xml/)
+})
+
+test('rejects executable input, unsafe colors, deep or oversized input', () => {
+  for (const source of ['fetch("https://example.com")', 'A=point(0,0,color="url(https://example.com)")', 'A=point(' + '('.repeat(20) + '1' + ')'.repeat(20) + ',0)', 'x'.repeat(8001), 'A=point(1e300,0)']) {
+    assert.doesNotMatch(renderGeometryDiagram(source), /<img/)
+  }
+  const html = renderGeometryDiagram('A=point(0,0,label="<script>alert(1)</script>")')
+  assert.doesNotMatch(html, /<script/)
+  assert.doesNotMatch(renderRichMarkdown('<svg onload="alert(1)"></svg>'), /<svg/)
+})

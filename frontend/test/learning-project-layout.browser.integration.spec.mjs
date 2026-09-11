@@ -1,6 +1,82 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+test('one header action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage()
+      await page.setViewport({ width, height: 1000 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-project-scope-test'))
+      const projects = [{ id: 2, name: '六年级', kbIds: [], requirements: '', version: 7 }, { id: 3, name: '七年级数学', kbIds: [], requirements: '', version: 4 }]
+      const sessions = []
+      const creations = []
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        if (path.endsWith('/messages/stream')) return void request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"已收到问题"}\n\nevent: done\ndata: {}\n\n' })
+        let data = []
+        if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+        if (path === '/api/student/account') data = { name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:6', gradeName: '六年级' } }
+        if (path.endsWith('/learning-projects')) data = projects
+        if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'DeepSeek' }]
+        if (path.endsWith('/chat-sessions')) {
+          if (request.method() === 'POST') {
+            const payload = JSON.parse(request.postData())
+            creations.push(payload)
+            data = { ...payload, id: 100 + creations.length, selectedKbIds: '[]', updatedAt: '2026-09-10T00:00:00Z' }
+            sessions.unshift(data)
+          } else data = sessions
+        }
+        void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      })
+      await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher?project=2`)
+      await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('六年级'))
+      assert.equal(await page.$('.project-overview'), null)
+      assert.equal(await page.$('.project-new-chat'), null)
+      assert.equal(await page.$$eval('.new-chat-btn', es => es.length), 1)
+      assert.ok(await page.$('.chat-header .new-chat-btn'))
+      await page.click('.new-chat-btn')
+      assert.equal(creations.length, 0, 'opening drafts must not create empty sessions')
+      const send = async text => {
+        await page.type('.chat-input', text)
+        await page.click('.send-btn')
+        await page.waitForFunction(() => document.querySelector('.message-row.assistant .msg-text')?.textContent.includes('已收到问题') && document.querySelector('.new-chat-btn')?.disabled === false && new URL(location.href).searchParams.has('session'))
+      }
+      await send('六年级第一题')
+      assert.equal(creations[0].learningProjectId, 2)
+      assert.equal(creations[0].learningProjectVersion, 7)
+      assert.equal(new URL(page.url()).searchParams.has('project'), false)
+      await page.reload()
+      await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('六年级'))
+      await page.click('.new-chat-btn')
+      await send('六年级第二题')
+      assert.equal(creations[1].learningProjectId, 2, 'new from a project conversation retains its folder')
+      const openDirectory = async () => { if (width < 769) await page.click('.mobile-history-toggle') }
+      await openDirectory()
+      await page.click('.ordinary-scope-button')
+      await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('普通对话'))
+      await page.click('.new-chat-btn')
+      await send('普通提问')
+      assert.equal(creations[2].learningProjectId, undefined)
+      await openDirectory()
+      await page.click('.learning-project-item:last-child .project-title')
+      await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('七年级数学'))
+      assert.equal(new URL(page.url()).searchParams.get('project'), '3')
+      assert.equal(await page.$eval('.chat-input', el => el.value), '')
+      await page.click('.new-chat-btn')
+      await send('七年级第一题')
+      assert.equal(creations[3].learningProjectId, 3)
+      assert.equal(creations[3].learningProjectVersion, 4)
+      assert.ok(await page.$eval('.chat-header', el => el.scrollWidth <= el.clientWidth))
+      if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/contextual-new-chat-${width}.png` })
+      await page.close()
+    }
+  } finally { await browser.close() }
+})
+
 test('projects remain visible above long history and composer stays compact', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
@@ -31,6 +107,12 @@ test('projects remain visible above long history and composer stays compact', { 
     })
     await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher`)
     await page.waitForSelector('.learning-project-item')
+    assert.match(await page.$eval('.create-project-button', el => el.textContent), /新建项目/)
+    await page.click('.create-project-button')
+    await page.waitForSelector('.el-dialog', { visible: true })
+    assert.ok(await page.$eval('.el-dialog input', el => !el.value), 'new project editor opens with an empty name')
+    await page.click('.el-dialog__headerbtn')
+    await page.waitForSelector('.el-dialog', { hidden: true })
     assert.ok(await page.$eval('.learning-project-item', el => el.getBoundingClientRect().top < 400), 'projects must not be buried below history')
     await page.click('.new-chat-btn')
     assert.equal(await page.$('.input-row .upload-btn'), null)
@@ -76,6 +158,12 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.click('.learning-project-item:last-child .project-expand')
     assert.equal(await page.$$eval('.project-expand[aria-expanded="true"]', es => es.length), 2)
     assert.equal(await page.$$eval('.ordinary-history .conversation-item', es => es.length), 100)
+    assert.equal(await page.$eval('.conversation-list', el => getComputedStyle(el).overflowY), 'auto')
+    assert.deepEqual(await page.$$eval('.project-section, .ordinary-history', es => es.map(el => getComputedStyle(el).overflowY)), ['visible', 'visible'])
+    await page.click('.history-section-toggle')
+    assert.equal(await page.$eval('#ordinary-conversations', el => getComputedStyle(el).display), 'none')
+    await page.click('.history-section-toggle')
+    assert.notEqual(await page.$eval('#ordinary-conversations', el => getComputedStyle(el).display), 'none')
     assert.equal(await page.$('.clear-all-btn'), null)
     assert.ok(await page.$eval('.ordinary-history .conversation-item', el => el.getBoundingClientRect().height <= 44))
     await page.mouse.move(800, 100)

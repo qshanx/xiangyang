@@ -39,6 +39,7 @@
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { loginErrorMessage } from '@/utils/loginError'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -56,15 +57,15 @@ async function handleLogin() {
   try {
     await authStore.login({ account: form.account, password: form.password, role: 'admin' })
     router.push('/teacher/management')
-  } catch {
-    errorMsg.value = '账号信息需要再确认一下'
+  } catch (error) {
+    errorMsg.value = loginErrorMessage(error)
   } finally { loading.value = false }
 }
 </script>
 
 <style scoped>
-.admin-login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--color-bg) 0%, var(--color-primary-bg) 50%, var(--color-bg) 100%); padding: var(--space-lg); }
-.admin-login-card { width: 400px; background: #fff; border-radius: var(--radius-xl); padding: var(--space-2xl) var(--space-xl); box-shadow: var(--shadow-lg); }
+.admin-login-page { width: 100%; }
+.admin-login-card { width: 100%; }
 .admin-brand { text-align: center; margin-bottom: var(--space-xl); }
 .admin-title { font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); color: var(--color-text-primary); margin-top: var(--space-md); }
 .admin-subtitle { font-size: var(--font-size-sm); color: var(--color-text-secondary); margin-top: var(--space-xs); }

@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xiangyang-production
+  group: xiangyang-domestic-release
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +32,8 @@ jobs:
           REQUESTED_SHA: ${{ inputs.commit_sha }}
         run: |
           [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
+          git fetch --force origin main
+          test "$(git rev-parse origin/main)" = "$REQUESTED_SHA"
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
 
 

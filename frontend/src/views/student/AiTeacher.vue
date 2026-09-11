@@ -4,6 +4,7 @@
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
+        <div class="coach-workspace-brand"><span class="coach-brand-mark" aria-hidden="true">AI</span><div><strong>AI 学习教练</strong><span>向阳 · 自主学习</span></div></div>
         <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
         <button
           ref="historyToggle"
@@ -15,40 +16,39 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession || isLoading" @click="startNewSessionDraft()">
-          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
-        </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <section class="project-section" aria-label="学习项目">
-          <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /></button></div>
+          <div class="project-list-heading">学习项目<button type="button" class="create-project-button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /><span>新建项目</span></button></div>
           <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
           <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
-              <button class="project-title" :title="project.name" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
-              <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'教材与学习要求',command:'settings'}]" @choose="projectEditor = { project }" />
+              <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
+              <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }}</span>
+              <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'项目设置',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
             <div v-if="expandedProjects.has(project.id)" :id="`project-children-${project.id}`" class="project-children">
-              <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row">
+              <p v-if="!sessions.some(s => s.learningProjectId === project.id)" class="project-conversations-empty">暂无对话</p>
+              <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
                 <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
-                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)"><span>{{s.title||'新对话'}}</span></button>
+                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
                 <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
               </div>
-              <button type="button" class="project-conversation project-new-chat" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 新对话</button>
             </div>
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading">对话<LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
         <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
-            <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
+            <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isCreatingSession" @click="switchSession(session.id)">
             <span class="conv-icon" aria-hidden="true">💬</span>
             <span class="conv-info">
-              <span class="conv-title">{{ session.title || '新对话' }}</span>
+              <span class="conv-title">{{ coachConversationTitle(session.title || '') }}</span>
               <span class="conv-time">{{ formatTime(session.updatedAt) }}</span>
             </span>
             </button>
@@ -56,25 +56,23 @@
           <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
         <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
+        </div>
         </section>
       </div>
     </div>
 
-    <div v-if="projectOverview && activeLearningProject" class="chat-main project-overview" :inert="mobileHistoryOpen">
-      <small>我的学习项目</small><h1>{{activeLearningProject.name}}</h1><p>把同一个学习目标下的对话放在一起。</p>
-      <div class="project-actions"><button class="new-chat-btn" @click="startNewSessionDraft(activeLearningProject)">＋ 项目内对话</button><button @click="editLearningProject">管理教材与要求</button></div>
-      <section><h3>项目教材</h3><span v-for="id in activeLearningProject.kbIds" :key="id" class="project-book">{{availableKBs.find(k=>k.id===id)?.name||'教材暂不可用'}}</span><p v-if="!activeLearningProject.kbIds.length">未选教材，也可以直接开始对话。</p><p>{{activeLearningProject.requirements||'尚未添加学习要求'}}</p><small>用于之后的新对话，已有对话保留原范围。</small></section>
-      <h3>项目对话</h3><button v-for="s in sessions.filter(s=>s.learningProjectId===activeLearningProjectId)" :key="s.id" class="project-history" @click="switchSession(s.id)">{{s.title||'新对话'}} →</button>
-    </div>
-    <div v-else class="chat-main" :inert="mobileHistoryOpen">
+    <div class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
-          <span class="chat-header-icon">🤖</span>
+          <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
-            <div class="chat-header-sub">{{ currentSubject || '学习教练' }}<template v-if="currentGrade"> / {{ currentGrade }}</template></div>
+            <div class="chat-header-sub">{{ activeLearningProject ? '当前项目内的对话' : '一起把问题想明白' }}</div>
           </div>
         </div>
+        <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
+          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+        </button>
       </div>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
@@ -336,33 +334,25 @@
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
         <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
-          <div class="msg-avatar">{{ msg.role === 'assistant' ? '🤖' : '👤' }}</div>
+          <div class="msg-avatar" aria-hidden="true">{{ msg.role === 'assistant' ? 'AI' : '我' }}</div>
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
             <div v-if="msg.role === 'user' && editingMessageId === i" class="editing-area">
-              <el-input v-model="editContent" type="textarea" :rows="3" @keyup.enter.prevent="confirmEdit(i)" />
+              <el-input v-model="editContent" type="textarea" :rows="3" aria-label="编辑问题" @keydown="handleEditKeydown($event, i)" />
+              <p class="edit-hint">修改后作为新问题发送，保留原记录与附件。<br />回车重新提问 · Shift+回车换行 · Esc 取消</p>
               <div class="edit-actions">
                 <el-button size="small" @click="cancelEdit">取消</el-button>
-                <el-button size="small" type="primary" @click="confirmEdit(i)">保存并重新提问</el-button>
+                <el-button size="small" type="primary" @click="confirmEdit(i)">重新提问</el-button>
               </div>
             </div>
             <template v-else>
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-              <div class="msg-text" v-else v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown)"></div>
+              <div class="msg-text" v-else @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
               <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
-                <div class="ai-coach-options">
-                  <button
-                    v-for="option in coachChoiceOptions(msg)"
-                    :key="option.label"
-                    type="button"
-                    :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
-                    :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
-                    @click="setCoachAnswerDraft(i, msg, option.label)"
-                  ><span>{{ option.label }}.</span><span v-html="renderQuestionMath(option.text)"></span></button>
-                </div>
+                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
                 <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
               <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
@@ -419,13 +409,17 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <div v-if="msg.role === 'assistant' && msg.answerRef" class="answer-feedback" aria-label="回答反馈">
-              <span v-if="msg.feedbackSubmitted" class="answer-feedback-thanks">已收到你的反馈</span>
+            <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
+            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
+            <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
+              <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
+              <span v-else-if="msg.feedbackUnavailable" class="answer-feedback-thanks">反馈暂不可用，请稍后刷新</span>
               <template v-else>
                 <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'HELPFUL')">👍 有帮助</button>
                 <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'NOT_HELPFUL')">👎 不满意</button>
               </template>
-              <span v-if="msg.feedbackError" class="answer-feedback-error">{{ msg.feedbackError }}</span>
+              <span v-if="msg.feedbackError" class="answer-feedback-error" role="alert">{{ msg.feedbackError }}</span>
+            </div>
             </div>
             <section v-if="isLearningRoundReleased && msg.role === 'assistant' && msg.goalSuggestion" class="goal-suggestion-section" aria-label="推荐学习目标">
               <div class="goal-suggestion-title">可以继续学习这些目标</div>
@@ -443,8 +437,8 @@
                 <span class="goal-suggestion-reason">{{ goalSuggestionReasonText(candidate.reasonCode) }}</span>
               </button>
             </section>
-            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId && !parseAiCoachAnswer(msg.content)">
-              <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
+            <div class="msg-row-actions" v-if="msg.role === 'user' && editingMessageId === null && !parseAiCoachAnswer(msg.content)">
+              <button type="button" class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
               <summary>调试信息</summary>
@@ -457,9 +451,11 @@
         </div>
         
         <div v-if="!currentSessionId" class="welcome-message">
-          <div class="welcome-icon">🤖</div>
-          <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
-          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '写下题目、卡住的步骤，或上传题目图片。' }}</p>
+          <div class="welcome-icon" aria-hidden="true">AI</div>
+          <span class="welcome-eyebrow">Seven 老师 · 你的学习教练</span>
+          <h3>今天，我们一起弄懂什么？</h3>
+          <p>写下题目、卡住的步骤，或上传题目图片。</p>
+          <span v-if="activeLearningProject" class="welcome-project"><Folder aria-hidden="true" />这次对话将保存在「{{ activeLearningProject.name }}」</span>
         </div>
       </div>
 
@@ -488,7 +484,7 @@
                 <div class="pending-att-size">{{ formatFileSize(att.size) }}</div>
               </div>
             </div>
-            <button class="pending-att-remove" @click="removeAttachment(i)" title="移除">✕</button>
+            <button class="pending-att-remove" @click="removeAttachment(i)" :aria-label="`移除附件 ${att.fileName}`" title="移除附件">✕</button>
           </div>
         </div>
 
@@ -499,8 +495,8 @@
           </div>
         </div>
         <div class="composer-toolbar">
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus aria-hidden="true" /></button>
-          <button type="button" class="material-tool" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+          <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
             <button
@@ -517,17 +513,17 @@
             >
               <span class="model-label">当前模型：</span>
               <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
-              <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+              <ArrowRight class="model-chevron" :class="{ expanded: showModelPanel }" aria-hidden="true" />
             </button>
           </div>
-          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /></button>
+          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
-        <div v-if="showKbSelector" class="kb-selector-dropdown">
+        <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
           <div class="kb-selector-header">
             <div class="kb-header-title">选择教材 · 全部学科</div>
-            <button class="kb-close-btn" @click="closeKbSelector">✕</button>
+            <button type="button" class="kb-close-btn" aria-label="关闭教材选择" @click="closeKbSelector">✕</button>
           </div>
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
             <div class="kb-selected-label">已选教材：</div>
@@ -540,15 +536,15 @@
           </div>
           <div class="kb-list-scroll">
             <input v-model="kbSearchQuery" class="coach-material-search" placeholder="搜索教材、学科或年级" aria-label="搜索教材、学科或年级" />
-            <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty">暂无可用知识库</div>
+            <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty" role="status">{{ kbSearchQuery.trim() ? '没有找到匹配教材，试试学科、年级或更短的名称。' : '暂无可用教材' }}<button v-if="kbSearchQuery.trim()" type="button" class="material-clear-search" @click="kbSearchQuery = ''">清空搜索</button></div>
             <div v-for="(group, textbook) in groupedKBs" :key="textbook" class="kb-group">
-              <div class="kb-group-header" @click="toggleGroup(textbook)">
+              <button type="button" class="kb-group-header" :aria-expanded="kbSearchQuery.trim() ? true : expandedGroups.has(textbook)" @click="toggleGroup(textbook)">
                 <span class="kb-group-arrow">{{ expandedGroups.has(textbook) ? '▼' : '▶' }}</span>
                 <span class="kb-group-name">{{ textbook || '未设置教材' }}</span>
                 <span class="kb-group-count">（{{ group.length }}）</span>
-              </div>
+              </button>
               <div v-if="kbSearchQuery.trim() || expandedGroups.has(textbook)" class="kb-group-items">
-                <div v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
+                <button type="button" role="checkbox" :aria-checked="isKbSelected(kb.id)" v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
                   <div class="kb-check">{{ isKbSelected(kb.id) ? '✅' : (kb.studentUsable === false ? '🚫' : '⬜') }}</div>
                   <div class="kb-option-name">{{ getKbDisplayName(kb) }}</div>
                   <div class="kb-quality">
@@ -556,7 +552,7 @@
                       {{ kb.documentStats.pass || 0 }}✅ {{ kb.documentStats.warn || 0 }}⚠️ {{ kb.documentStats.fail || 0 }}❌
                     </span>
                   </div>
-                </div>
+                </button>
               </div>
             </div>
           </div>
@@ -619,22 +615,24 @@
 </Teleport>
 </template>
 
+
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
 import CoachConversationHelp from './components/CoachConversationHelp.vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
-import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close } from '@element-plus/icons-vue'
+import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen } from '@element-plus/icons-vue'
 import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import 'katex/dist/katex.min.css'
-import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
+import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -643,6 +641,7 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
@@ -1285,12 +1284,12 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
 const currentSubject = ref('')
 const learningProjects = ref<LearningProject[]>([])
 const expandedProjects = ref(new Set<number>())
+const ordinaryHistoryOpen = ref(true)
 const conversationMenuItems = [{ label: '重命名', command: 'rename' }, { label: '删除对话', command: 'delete', danger: true }]
 const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
 watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
-const projectOverview = ref(false)
 const projectEditor = ref<{ project: LearningProject | null } | null>(null)
 const draftProjectVersion = ref<number>()
 let sessionSwitchRun = 0
@@ -1305,7 +1304,7 @@ function contextMutationPending() {
 const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
 function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
 function saveComposerDraft() {
-  if (!projectOverview.value) composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
+  composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
 }
 function restoreComposerDraft() {
   const draft = composerDrafts.get(draftKey())
@@ -1321,18 +1320,6 @@ async function loadProjects() {
   try { const res = await learningProjectsApi.list(); learningProjects.value = res.data }
   catch { projectsError.value = true }
 }
-async function openLearningProject(project: LearningProject) {
-  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
-  expandedProjects.value.add(project.id)
-  saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
-  sessionHistoryState.value = 'ready'
-  activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
-  await router.replace({ query: { project: String(project.id) } })
-}
-async function editLearningProject() {
-  await Promise.all([loadKBs(), loadProjects()])
-  if (activeLearningProject.value) projectEditor.value = { project: activeLearningProject.value }
-}
 function savedLearningProject(project: LearningProject) {
   learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
   const draft = composerDrafts.get(`project:${project.id}`)
@@ -1341,7 +1328,7 @@ function savedLearningProject(project: LearningProject) {
     draft.version = project.version
   }
   projectEditor.value = null
-  void openLearningProject(project)
+  void startNewSessionDraft(project)
 }
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
@@ -1379,6 +1366,26 @@ const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+const replySelection = ref<{ index: number; text: string } | null>(null)
+function captureReplySelection(event: Event, index: number) {
+  const selection = window.getSelection()
+  const root = event.currentTarget as HTMLElement
+  const text = selection?.toString().trim() || ''
+  replySelection.value = text && root.contains(selection?.anchorNode || null) && root.contains(selection?.focusNode || null)
+    ? { index, text: text.slice(0, 600) } : null
+}
+function quoteReply(index: number) {
+  if (isLoading.value) return
+  if (replySelection.value?.index !== index) {
+    ElMessage.info('先选中回答里没看懂的文字，再点“解释选中内容”。')
+    return
+  }
+  const quote = quotedFollowup(replySelection.value.text)
+  userInput.value = userInput.value.trim() ? `${userInput.value}\n\n${quote}` : quote
+  replySelection.value = null
+  window.getSelection()?.removeAllRanges()
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+}
 function fillConversationPrompt(text: string) {
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
@@ -1442,7 +1449,7 @@ function focusCoachComposer() {
 }
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
-  if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
+  if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted || message.feedback?.rating || message.feedbackUnavailable) return
   const body = {
     answerRef: message.answerRef,
     rating,
@@ -1460,7 +1467,7 @@ async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPF
     message.feedbackSubmitted = rating
     ElMessage.success('感谢你的反馈')
   } catch (error: any) {
-    message.feedbackError = error?.response?.data?.message || '反馈提交失败，请重试'
+    message.feedbackError = error?.response?.status >= 500 ? '反馈暂未保存，请稍后再次点击重试。' : error?.response?.data?.message || '反馈提交失败，请再次点击重试。'
   } finally {
     message.feedbackSubmitting = false
   }
@@ -1527,6 +1534,8 @@ const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
 const modelSwitchPending = ref(false)
+let modelSelectionVersion = 0
+let sessionsLoadRun = 0
 const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
@@ -1637,9 +1646,17 @@ const expandedGroups = ref<Set<string>>(new Set())
 const editingMessageId = ref<number | null>(null)
 const editContent = ref('')
 
-function startEdit(idx: number, content: string) {
+async function startEdit(idx: number, content: string) {
   editingMessageId.value = idx
   editContent.value = content
+  await nextTick()
+  messagesRef.value?.querySelector<HTMLTextAreaElement>('.editing-area textarea')?.focus()
+}
+
+function handleEditKeydown(event: KeyboardEvent, idx: number) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); return }
+  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void confirmEdit(idx) }
 }
 
 function cancelEdit() {
@@ -1652,16 +1669,13 @@ async function confirmEdit(idx: number) {
   if (!newText) { ElMessage.warning('内容不能为空'); return }
   if (isLoading.value) { ElMessage.warning('请等待当前回答完成'); return }
 
-  // 更新用户消息内容
-  messages.value[idx].content = newText
-  // 删除该用户消息之后的所有消息（旧的AI回复）
-  messages.value = messages.value.slice(0, idx + 1)
+  if (sessionHistoryState.value !== 'ready' || isCreatingSession.value || contextMutationPending()) return
+  const attachments = [...(messages.value[idx].attachments || [])]
   editingMessageId.value = null
   editContent.value = ''
 
-  // 设置 userInput 并调用发送逻辑（重新发给 AI，跳过推消息）
-  userInput.value = newText
-  await sendMessage(true)
+  // The server appends a new turn; keep the visible history and composer draft consistent.
+  await sendMessage({ content: newText, attachments })
 }
 
 // ─── Helper functions ───
@@ -1741,10 +1755,25 @@ async function showKbSelectorWithDraft(nextDraft: any[]) {
   expandedGroups.value = new Set<string>()
   if (keys.length > 0) expandedGroups.value.add(keys[0])
   showKbSelector.value = true
+  await nextTick()
+  materialPanelRef.value?.querySelector<HTMLInputElement>('input')?.focus()
+}
+const materialSelectorRef = ref<HTMLButtonElement | null>(null)
+const materialPanelRef = ref<HTMLElement | null>(null)
+function onMaterialPanelKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !kbSwitchPending.value) {
+    event.preventDefault(); event.stopPropagation(); closeKbSelector()
+  }
+  if (event.key !== 'Tab') return
+  const items = [...(materialPanelRef.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') || [])]
+  const first = items[0], last = items[items.length - 1]
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 function closeKbSelector() {
   showKbSelector.value = false
   draftSelectedKBs.value = []
+  void nextTick(() => materialSelectorRef.value?.focus())
 }
 function removeDraftKb(id: number) {
   draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
@@ -1956,8 +1985,8 @@ function scrollToBottom(force: boolean) {
 }
 
 // ─── Platform-owned rich teaching content renderer ───
-function renderMarkdown(text: string): string {
-  return renderRichMarkdown(text)
+function renderMarkdown(text: string, streaming = false): string {
+  return streaming ? renderStreamingMarkdown(text) : renderRichMarkdown(text)
 }
 
 function renderQuestionMath(text: string): string {
@@ -1985,6 +2014,7 @@ async function selectModel(modelId: number) {
     return
   }
   if (!currentSessionId.value) {
+    ++modelSelectionVersion
     selectedModelId.value = modelId
     showModelPanel.value = false
     ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
@@ -1992,9 +2022,13 @@ async function selectModel(modelId: number) {
     return
   }
   modelSwitchPending.value = true
+  ++modelSelectionVersion
+  const sessionId = currentSessionId.value
   try {
-    await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
-    selectedModelId.value = modelId
+    await request.put('/student/chat-sessions/' + sessionId + '/model', { modelId })
+    const session = sessions.value.find(item => item.id === sessionId)
+    if (session) session.selectedModel = { ...model, id: modelId }
+    if (currentSessionId.value === sessionId) selectedModelId.value = modelId
     showModelPanel.value = false
     ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     await nextTick()
@@ -2002,6 +2036,7 @@ async function selectModel(modelId: number) {
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
   } finally {
+    ++modelSelectionVersion
     modelSwitchPending.value = false
   }
 }
@@ -2167,11 +2202,15 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
+  const run = ++sessionsLoadRun
+  const modelVersion = modelSelectionVersion
   try {
     const res = await getChatSessions()
+    // A refresh started before/during a model change must not restore its old snapshot.
+    if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
     sessions.value = res.data || []
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
-    if (!currentSessionId.value && requestedProject) { await openLearningProject(requestedProject); return }
+    if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
     if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
       invalidateGoalSuggestion()
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
@@ -2197,8 +2236,25 @@ async function loadSessions() {
   }
 }
 
+let navigationConfirmationPending = false
+async function allowConversationNavigation(): Promise<boolean> {
+  if (!isLoading.value) return true
+  if (navigationConfirmationPending) return false
+  navigationConfirmationPending = true
+  try {
+    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，未完成的回答不会保存；之前已完成的对话不受影响。', '停止回复并切换？', {
+      confirmButtonText: '停止并切换', cancelButtonText: '继续等待', type: 'warning', showClose: false,
+    })
+    stopReply()
+    return true
+  } catch { return false }
+  finally { navigationConfirmationPending = false }
+}
 async function switchSession(id: number, preserveRouteContext = false) {
-  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
+  if (isCreatingSession.value || contextMutationPending()) return
+  if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
+  if (!await allowConversationNavigation()) return
+  replySelection.value = null
   saveComposerDraft()
   const run = ++sessionSwitchRun
   sessionHistoryState.value = 'loading'
@@ -2207,9 +2263,9 @@ async function switchSession(id: number, preserveRouteContext = false) {
   isNewSessionDraft.value = false
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   const session = sessions.value.find(s => s.id === id)
+  if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
-  projectOverview.value = false
   restoreComposerDraft()
   selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
@@ -2220,7 +2276,6 @@ async function switchSession(id: number, preserveRouteContext = false) {
     messages.value = Array.isArray(res.data)
       ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
       : []
-    if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     scrollToBottom(true)
   } catch {
     if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
@@ -2228,14 +2283,11 @@ async function switchSession(id: number, preserveRouteContext = false) {
 }
 async function startNewSessionDraft(project?: LearningProject) {
   if (contextMutationPending()) return
-  if (isLoading.value || isCreatingSession.value) {
-    ElMessage.warning('请等待当前回答完成后再新建对话')
-    return
-  }
+  if (isCreatingSession.value || !await allowConversationNavigation()) return
+  replySelection.value = null
   saveComposerDraft(); ++sessionSwitchRun
   sessionHistoryState.value = 'ready'
   activeLearningProjectId.value = project?.id ?? null
-  projectOverview.value = false
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
@@ -2247,7 +2299,11 @@ async function startNewSessionDraft(project?: LearningProject) {
   messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
-  await router.replace({ query: {} })
+  if (project) expandedProjects.value.add(project.id)
+  else ordinaryHistoryOpen.value = true
+  await router.replace({ query: project ? { project: String(project.id) } : {} })
+  await nextTick()
+  chatInput.value?.focus()
 }
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
@@ -2259,7 +2315,7 @@ async function createNewSession(): Promise<boolean> {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     payload.kbIds = selectedKBs.value.map(k => k.id)
     if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
-    payload.title = userInput.value.trim().slice(0, 80) || '新对话'
+    payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
       const encoded = JSON.stringify(payload)
@@ -2272,7 +2328,7 @@ async function createNewSession(): Promise<boolean> {
       if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
       currentSessionId.value = session.id
       currentSubject.value = session.subject || ''
-      await router.replace({ query: { ...route.query, session: String(session.id) } })
+      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       isNewSessionDraft.value = false
       messages.value = []
       showKbSelector.value = false
@@ -2354,15 +2410,16 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-async function sendMessage(skipUserPush?: boolean) {
+async function sendMessage(edited?: { content: string; attachments: any[] }) {
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
   if (isCreatingSession.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
   }
-  const sendContent = userInput.value.trim()
-  const hasAttachments = pendingAttachments.value.length > 0
+  const sendContent = (edited?.content ?? userInput.value).trim()
+  const sendAttachments = edited?.attachments ?? pendingAttachments.value
+  const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
   if (!currentSessionId.value) {
     const created = await createNewSession()
@@ -2374,9 +2431,8 @@ async function sendMessage(skipUserPush?: boolean) {
 
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
-  const attachments = hasAttachments ? pendingAttachments.value.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
-  pendingAttachments.value = []
-  userInput.value = ''
+  const attachments = hasAttachments ? sendAttachments.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
+  if (!edited) { pendingAttachments.value = []; userInput.value = '' }
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
@@ -2389,10 +2445,7 @@ async function sendMessage(skipUserPush?: boolean) {
     : undefined
   const sendingMessages = messages.value
 
-  // Push user message (with attachments if any) — skip when editing existing message
-  if (!skipUserPush) {
-    sendingMessages.push({ role: 'user', content, attachments })
-  }
+  sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
   isLoading.value = true
 
@@ -2576,6 +2629,41 @@ async function sendMessage(skipUserPush?: boolean) {
   }
 }
 
+function hasUnsentDraft(): boolean {
+  if (userInput.value.trim() || pendingAttachments.value.length || isUploading.value) return true
+  if (editingMessageId.value !== null && editContent.value !== messages.value[editingMessageId.value]?.content) return true
+  for (const [key, draft] of composerDrafts) {
+    // The live composer is authoritative; its cached snapshot may predate a send or clear.
+    if (key !== draftKey() && (draft.text.trim() || draft.attachments.length)) return true
+  }
+  return false
+}
+
+function protectDraftBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsentDraft()) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+let draftLeaveConfirmationPending = false
+async function confirmDraftLeave(): Promise<boolean> {
+  if (!hasUnsentDraft()) return true
+  if (draftLeaveConfirmationPending) return false
+  draftLeaveConfirmationPending = true
+  try {
+    await ElMessageBox.confirm('当前页面还有未发送内容（包括其他对话中暂存的草稿）。离开后这些内容不会保留，已发送的对话不受影响。', '离开前要放弃草稿吗？', {
+      confirmButtonText: '放弃草稿并离开', cancelButtonText: '继续编辑',
+      type: 'warning', showClose: false, autofocus: false,
+    })
+    return true
+  } catch { return false }
+  finally { draftLeaveConfirmationPending = false }
+}
+
+onBeforeRouteLeave(confirmDraftLeave)
+onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
+
 onMounted(async () => {
   if (isLearningRoundReleased.value) {
     void initializeLearningRound()
@@ -2616,14 +2704,6 @@ onUnmounted(() => {
 .learning-project-item button.active { background:#e1eccf; }
 .learning-project-item button:hover { background:#edf3e5; }
 .learning-project-item .project-conversation { padding-left:24px; font-size:13px; }
-.project-overview { padding:clamp(24px,5vw,64px); overflow-y:auto!important; background:#fbfcf8; }
-.project-overview h1 { margin:12px 0; font-size:30px; }
-.project-overview p,.project-overview small { color:#68785e; }
-.project-overview section { margin:24px 0; padding:22px; border:1px solid #dce6d0; border-radius:14px; background:white; }
-.project-actions { display:flex; gap:12px; }
-.project-actions button { width:auto; border:1px solid #cfddc0; border-radius:10px; padding:10px 16px; cursor:pointer; }
-.project-book { display:inline-block; margin:4px; padding:6px 10px; background:#eef4e5; border-radius:8px; }
-.project-history { text-align:left; border:0; border-bottom:1px solid #e1e8d7; background:transparent; padding:16px 0; cursor:pointer; }
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
@@ -3385,7 +3465,7 @@ onUnmounted(() => {
 </style>
 <style scoped>
 .conversation-list { display:flex; flex-direction:column; overflow:hidden; padding:8px; gap:8px; }
-.conversation-list.is-empty { display:flex !important; }
+.conversation-list.is-empty { display:block !important; }
 .project-section { flex:0 1 auto; max-height:50%; overflow-y:auto; }
 .ordinary-history { flex:1; min-height:80px; overflow-y:auto; padding-top:12px; }
 .project-list-heading { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 var(--space-sm); margin:var(--space-xs) 0; font-size:var(--font-size-xs); font-weight:500; color:var(--color-text-secondary); }
@@ -3403,7 +3483,6 @@ onUnmounted(() => {
 .project-session-row .project-conversation { flex:1; min-width:0; }
 .learning-project-item .project-conversation { display:flex; align-items:center; gap:8px; justify-content:space-between; width:100%; min-height:36px; margin:0; padding:6px 10px; border:0; border-radius:6px; background:transparent; font-size:13px; font-weight:400; color:#45513f; }
 .project-conversation span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.learning-project-item .project-new-chat { justify-content:flex-start; margin:0; color:#617458; font-size:12px; }
 .ordinary-history .conversation-item { height:40px; min-height:40px; padding:0 6px; margin:0; border:0; border-radius:7px; }
 .ordinary-history .conv-main { padding:0 4px; }
 .ordinary-history .conv-select { height:40px; min-height:40px; }
@@ -3415,7 +3494,7 @@ onUnmounted(() => {
 .row-menu { opacity:0; transition:opacity var(--transition-fast); }
 .row-menu.menu-open { opacity:1; }
 .project-row:hover .row-menu, .project-row:focus-within .row-menu, .project-session-row:hover .row-menu, .project-session-row:focus-within .row-menu, .conversation-item:hover .row-menu, .conversation-item:focus-within .row-menu { opacity:1; }
-.project-row:hover, .project-session-row:hover, .learning-project-item .project-new-chat:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
 .project-row.active, .ordinary-history .conversation-item.active, .learning-project-item .project-conversation.active { background:var(--color-bg-secondary); color:var(--color-text-primary); }
 .project-session-row { border-radius:var(--radius-sm); }
 .project-title:focus-visible, .project-expand:focus-visible, .project-conversation:focus-visible, .project-list-heading > button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
@@ -3432,7 +3511,8 @@ onUnmounted(() => {
 .composer-shell:focus-within { border-color:var(--color-control-border); box-shadow:none; }
 .input-area > :deep(.conversation-help) { width:min(920px, calc(100% - 48px)); margin:0 auto 6px; }
 .input-area > :deep(.conversation-help .prompts) { padding:0 4px; gap:4px; }
-.input-area > :deep(.conversation-help .prompt-label), .input-area > :deep(.conversation-help .draft-hint) { display:none; }
+.input-area > :deep(.conversation-help .prompt-label) { display:none; }
+.input-area > :deep(.conversation-help .draft-hint) { flex-basis:100%; color:var(--workspace-muted); }
 .input-area > :deep(.conversation-help .prompts button) { min-height:32px; padding:4px 10px; border:0; border-radius:var(--radius-sm); background:transparent; font-size:13px; font-weight:400; color:var(--color-text-secondary); }
 .input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { background:var(--color-bg-secondary); }
 .composer-shell .composer-toolbar { display:flex; align-items:center; flex-wrap:nowrap; gap:4px; padding:0 10px 8px; background:transparent; border:0; }
@@ -3457,7 +3537,7 @@ onUnmounted(() => {
 @media(max-width:768px) {
   .learning-project-item .project-row .project-expand, .project-list-heading > button { width:44px; height:44px; }
   .project-list-heading { height:44px; font-size:var(--font-size-md); }
-  .learning-project-item .project-conversation, .learning-project-item .project-new-chat { font-size:var(--font-size-md); }
+  .learning-project-item .project-conversation { font-size:var(--font-size-md); }
   .row-menu { opacity:1; }
   .ordinary-history .conversation-item, .ordinary-history .conv-select { height:44px; min-height:44px; }
   .project-row, .learning-project-item .project-conversation { min-height:44px; }
@@ -3474,8 +3554,6 @@ onUnmounted(() => {
   .composer-toolbar .send-btn { width:44px; height:44px; }
   .composer-toolbar .model-name { max-width:90px; }
   .composer-shell .input-row { padding:6px 4px 0; }
-  .project-overview h1 { font-size:24px; }
-  .project-actions { flex-wrap:wrap; }
 }
 @media(prefers-reduced-motion:reduce) {
   .project-expand svg, .row-menu { transition:none; }
@@ -3503,4 +3581,111 @@ onUnmounted(() => {
   .teacher-picker-close { width:44px; height:44px; }
   .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
 }
+
+/* 对话左栏采用单一项目树节奏：根项目、子对话、项目内动作和普通对话不再各自成卡。 */
+.conversation-sidebar { width: 292px; border-color: #dfe6db; background: #fff; }
+.conversation-sidebar .sidebar-header { padding: 14px 14px 8px; border: 0; }
+.conversation-sidebar .new-chat-btn { min-height: 42px; padding: 0 13px; border: 1px solid #cddfc8; border-radius: 8px; background: #f5f9f2; color: #285d35; font-size: 14px; font-weight: 700; text-align: left; }
+.conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color: #93b18b; background: #edf5e8; }
+.conversation-sidebar .conversation-list { display: block; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 2px 12px 14px; scrollbar-width: thin; }
+.project-section { max-height: none; overflow: visible; }
+.ordinary-history { min-height: 0; margin-top: 18px; padding-top: 0; border: 0; overflow: visible; }
+.project-list-heading { min-height: 34px; height: auto; margin: 0 0 4px; padding: 0 6px; color: #748072; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.project-list-heading > button { color: #356d41; }
+.project-list-heading > .create-project-button { display: inline-flex; gap: 4px; width: auto; padding: 0 6px; font: inherit; font-size: 12px; letter-spacing: 0; }
+.project-list-heading > .history-section-toggle { display: inline-flex; flex: none; justify-content: center; width: 28px; padding: 0; color: inherit; }
+.project-list-heading > .ordinary-scope-button { flex: 1; width: auto; justify-content: flex-start; padding: 0 4px; color: inherit; font: inherit; text-align: left; }
+.history-section-toggle svg { width: 12px; height: 12px; }
+.history-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.project-row { min-height: 40px; padding: 0 5px 0 7px; border: 0; border-radius: 5px; }
+.project-row.active { background: transparent; }
+.learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
+.folder-icon { width: 17px; height: 17px; color: #6b816c; }
+.learning-project-item .project-row .row-menu { margin-left: 5px; }
+.project-title span { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.project-children { margin: 0 0 10px 24px; padding: 0; border: 0; }
+.project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
+.learning-project-item .project-conversation { min-height: 32px; padding: 5px 8px; border-radius: 6px; color: #566557; font-size: 13px; }
+.learning-project-item .project-conversation.active { background: #eaf4e5; color: #285d35; font-weight: 650; }
+.project-row:hover, .project-session-row:hover { background: #f5f8f3; }
+.ordinary-history .conversation-item { height: 38px; min-height: 38px; padding: 0 5px; border-radius: 6px; }
+.ordinary-history .conv-select { height: 38px; min-height: 38px; }
+.ordinary-history .conversation-item.active { border-color: transparent; background: #edf5e9; }
+.conv-title { color: #344936; font-size: 13px; font-weight: 550; }
+.conv-time { color: #8b968a; }
+.conv-icon { display: none; }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background: #f3f7f1; }
+
+/* 主对话区沿用已上线的阅读密度，避免左栏重排牵连右侧会话。 */
+.ai-teacher-page {
+  --meadow-bg: #f7f8f4;
+  --meadow-panel: #ffffff;
+  --meadow-top: #fbfcf9;
+  --meadow-line: #e3e7df;
+  --meadow-green-soft: #edf5e8;
+  --meadow-green-wash: #f4f8f1;
+  --meadow-green-line: #cfe0c7;
+  --meadow-green-muted-line: #b9cfb0;
+  --meadow-avatar: #e8f2e3;
+  --coach-accent: #447f4f;
+  --coach-accent-strong: #285d35;
+  --coach-text: #233329;
+  --coach-muted: #6d7b70;
+}
+.ai-teacher-layout { background: var(--meadow-bg); }
+.chat-header { min-height: 64px; padding: 12px clamp(28px, 4vw, 72px); border-color: var(--meadow-line); background: var(--meadow-panel); }
+.chat-header-left { gap: 10px; min-width: 0; }
+.chat-header-left > div { min-width: 0; }
+.chat-header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-header-icon { flex-shrink: 0; }
+.chat-header .new-chat-btn { flex: none; width: auto; min-height: 40px; margin-left: 16px; padding: 8px 12px; }
+.chat-header-icon { width: 36px; height: 36px; border: 1px solid #dce9d6; border-radius: 10px; background: #f0f6ed; font-size: 18px; }
+.chat-header-title { color: #24352a; font-size: 16px; font-weight: 720; }
+.messages-area { padding: 36px clamp(28px, 5vw, 88px) 40px; gap: 24px; background: var(--meadow-bg); }
+.message-row { width: min(780px, 100%); }
+.msg-avatar { width: 32px; height: 32px; border: 1px solid #dbe8d7; border-radius: 9px; background: #eef5ea; font-size: 16px; }
+.message-row.assistant .msg-bubble { padding: 4px 2px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.message-row.user .msg-bubble { padding: 11px 14px; border-radius: 12px 12px 3px 12px; background: var(--coach-accent-strong); box-shadow: 0 5px 14px rgb(40 93 53 / 14%); }
+.msg-name { margin-bottom: 6px; color: #7a897d; }
+.msg-text { color: #26372a; font-size: 15px; line-height: 1.85; }
+.message-row.user .msg-text { color: #fff; }
+.message-row.assistant .source-section { border-color: #dfe7dd; }
+.message-row.assistant .source-card { background: #fff; }
+.input-area { padding: 12px 0 14px; border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: 0 -8px 22px rgb(39 59 44 / 4%); }
+.composer-shell { width: min(780px, calc(100% - 56px)); border-color: #d9e4d5; border-radius: 14px; box-shadow: 0 7px 18px rgb(39 59 44 / 6%); }
+.composer-shell:focus-within { border-color: #8db488; box-shadow: 0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
+.composer-shell .composer-toolbar { background: #fbfcfa; border-bottom: 1px solid #e4ece1; }
+.composer-shell .chat-input { color: #26372a; }
+.composer-toolbar .send-btn { background: #356d41; }
+.composer-toolbar .send-btn:hover:not(:disabled) { background: #285d35; }
+@media (min-width: 769px) {
+  .conversation-sidebar .sidebar-header { display: none; }
+  .conversation-sidebar .conversation-list { padding-top: 16px; }
+}
+
+@media (max-width: 768px) {
+  .conversation-sidebar { width: 100%; }
+  .conversation-sidebar .sidebar-header { padding: 8px 12px; }
+  .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }
+  .project-row, .learning-project-item .project-conversation { min-height: 44px; }
+  .ordinary-history .conversation-item, .ordinary-history .conv-select { height: 44px; min-height: 44px; }
+  .chat-header { min-height: 58px; padding: 10px 14px; }
+  .chat-header .new-chat-btn { min-height: 44px; margin-left: 8px; padding: 7px 9px; font-size: 12px; }
+  .chat-header-icon { display: none; }
+  .chat-header-title { font-size: 14px; }
+  .project-list-heading > .history-section-toggle { width: 44px; }
+  .messages-area { padding: 24px 16px 30px; gap: 20px; }
+  .message-row { width: 100%; }
+  .msg-text { font-size: 15px; line-height: 1.78; }
+  .composer-shell { width: calc(100% - 28px); }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ai-teacher-page { --meadow-bg: #182019; --meadow-panel: #202a22; --meadow-top: #202a22; --meadow-line: #344237; --meadow-green-soft: #263b2a; --meadow-green-wash: #223126; --meadow-green-line: #456247; --meadow-avatar: #2a3d2d; --coach-text: #e5eee4; --coach-muted: #aebcad; }
+  .chat-header-title, .conv-title, .msg-text { color: #e5eee4; }
+  .conversation-sidebar .new-chat-btn, .composer-shell, .model-selector, .kb-tag { background: #202a22; }
+  .composer-shell .composer-toolbar { background: #1c261e; }
+  .message-row.assistant .source-card { background: #202a22; }
+}
 </style>
+<style scoped src="./aiTeacherWorkspace.css"></style>

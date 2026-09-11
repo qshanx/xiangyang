@@ -1,9 +1,7 @@
 <template>
   <div class="register-page">
     <div class="auth-brand">
-      <div class="auth-brand-icon">
-        <img class="auth-brand-icon-img" :src="logoMark" alt="向阳学力" />
-      </div>
+      <BrandLogo class="register-brand-logo" />
       <h1 class="auth-brand-title">加入向阳学力</h1>
       <p class="auth-brand-slogan">开启孩子的学习成长之旅</p>
     </div>
@@ -33,7 +31,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import type { UserRole } from '@/types'
-import logoMark from '@/assets/brand/logo-mark.png'
+import BrandLogo from '@/components/BrandLogo.vue'
 import RegisterRoleSelector from './components/RegisterRoleSelector.vue'
 import StudentRegisterForm from './components/StudentRegisterForm.vue'
 import TeacherRegisterForm from './components/TeacherRegisterForm.vue'
@@ -67,6 +65,8 @@ async function handleSubmit(data: any) {
 </script>
 
 <style scoped>
+.register-brand-logo { --brand-logo-size: 40px; margin-bottom: 24px; }
+@media (max-width: 640px) { .register-brand-logo { --brand-logo-size: 32px; } }
 .register-page {
   display: flex;
   flex-direction: column;

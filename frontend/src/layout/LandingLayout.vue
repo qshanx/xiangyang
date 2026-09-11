@@ -18,11 +18,11 @@ import AppFooter from './components/AppFooter.vue'
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--color-bg);
+  background: #eaf7ff;
 }
 
 .main-content {
   flex: 1;
-  padding-top: var(--navbar-height);
+
 }
 </style>

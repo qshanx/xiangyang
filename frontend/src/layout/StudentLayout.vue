@@ -6,7 +6,7 @@
           <p class="nav-section-title"><span>{{ group.title }}</span><span class="nav-section-en">· {{ group.titleEn }}</span></p>
           <el-tooltip v-for="item in group.items" :key="item.path" :content="item.label" :disabled="!compact" :trigger="['hover', 'focus']" placement="right">
             <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)">
-              <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
+              <span class="nav-icon" aria-hidden="true"><component :is="coachNavigationIcons[item.path]" v-if="isAiTeacherRoute" /><template v-else>{{ item.icon }}</template></span>
               <span class="nav-label">{{ item.label }}</span>
             </a>
           </el-tooltip>
@@ -19,6 +19,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { House, Reading, ChatDotRound, MagicStick, Notebook, DataAnalysis, Bell, Connection, User } from '@element-plus/icons-vue'
+import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import { useNavigationReset } from '@/composables/useNavigationReset'
@@ -29,6 +31,17 @@ const router = useRouter()
 const { navigateTo, navigationResetVersion } = useNavigationReset()
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
+const coachNavigationIcons: Record<string, Component> = {
+  '/student/dashboard': House,
+  '/student/learn': Reading,
+  '/student/ai-teacher': ChatDotRound,
+  '/student/ai-teacher-v2': MagicStick,
+  '/student/wrong-book': Notebook,
+  '/student/report': DataAnalysis,
+  '/student/attention-center': Bell,
+  '/student/collaboration-reminders': Connection,
+  '/student/profile': User,
+}
 const navigationGroups = [
   { title: '学习', titleEn: 'STUDY', tone: 'study', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
@@ -49,6 +62,11 @@ function goTo(event: MouseEvent, path: string) {
   // 保留链接的新标签页/复制地址行为；普通点击仍支持当前入口重置。
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
+  // Coach drafts must survive cancelled navigation; the generic reset remounts before guards resolve.
+  if (isAiTeacherRoute.value) {
+    if (path !== route.path) void router.push(path)
+    return
+  }
   navigateTo(path)
 }
 
@@ -75,6 +93,17 @@ function isActive(basePath: string): boolean {
 .nav-item:hover { background: var(--color-bg-card); color: var(--color-brand-ink); }
 .nav-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; width: 24px; height: 24px; border-radius: var(--radius-sm); flex-shrink: 0; }
 .nav-label { white-space: nowrap; }
+.student-layout.focus-mode .nav-icon svg { width: 21px; height: 21px; }
+.student-layout.focus-mode .nav-item { color: #617266; }
+.student-layout.focus-mode .nav-item:hover { background: #f1f5ed; color: #356442; }
+.student-layout.focus-mode .nav-item.router-link-active { background: #e8f0e2; color: #356442; border-color: #dce6d5; }
+@media (prefers-color-scheme: dark) {
+  .student-layout.focus-mode :deep(.sidebar),
+  .student-layout.focus-mode :deep(.sidebar-header) { background: #1b261f; border-color: #3e5143; }
+  .student-layout.focus-mode .nav-item { color: #b1c0b4; }
+  .student-layout.focus-mode .nav-item:hover,
+  .student-layout.focus-mode .nav-item.router-link-active { background: #2b3e30; color: #9ecda7; border-color: #3e5143; }
+}
 .nav-item.router-link-active { background: var(--gradient-sun); color: var(--color-text-on-bright); font-weight: var(--font-weight-bold); }
 .nav-item.router-link-active::after { content: '›'; margin-left: auto; font-size: 20px; font-weight: var(--font-weight-regular); line-height: 1; }
 .nav-item:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }

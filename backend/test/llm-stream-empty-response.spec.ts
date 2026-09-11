@@ -3,6 +3,33 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LlmService } from '../src/rag/llm.service'
 import { encrypt } from '../src/common/crypto.util'
+import { ConversationContext } from '../src/rag/conversation-context'
+
+test('chat without textbooks sends the diagram protocol and preserves streamed diagram source', async () => {
+  const { options } = await new ConversationContext({
+    chatMessage: { findMany: async () => [] },
+  } as any, {} as any).prepare({ sessionId: 2, knowledgeBaseIds: [], question: '请画直角三角形', ordinary: false })
+  assert.equal(options.rawConversation, true)
+  assert.equal(options.richContentOutput, true)
+  const service = new LlmService({ aiModel: { findUnique: async () => ({
+    id: 7, provider: 'ollama', modelCode: 'test', encryptedApiKey: '',
+  }) } } as any, { get: () => ({ supportsStreaming: () => true }) } as any, {} as any)
+  const diagram = '```geometry\nA = point(0, 3)\nB = point(0, 0)\nAB = line(A, B)\n```'
+  ;(service as any).callAdapterStream = async function* (_question: string, prompt: string) {
+    assert.match(prompt || '', /```geometry/)
+    assert.match(prompt, /math-diagram/)
+    assert.match(prompt, /LengthAB = text/)
+    assert.match(prompt, /mark\(equal, BM, MC\)/)
+    assert.match(prompt, /辅助线用 dashed=true/)
+    assert.doesNotMatch(prompt, /状态7：学生焦虑|诊断式教学规则/)
+    yield diagram.slice(0, 15)
+    yield diagram.slice(15)
+  }
+  const result = await service.answerWithModelStream('请画直角三角形', [], 7, options)
+  let content = ''
+  for await (const part of result.stream) content += part
+  assert.equal(content, diagram)
+})
 
 const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'] as const
 
@@ -35,7 +62,13 @@ test('student chat prompt preserves teaching contracts and configured instructio
   assert.match(prompt, /引用规则：资料已按 \[S1\]、\[S2\] 编号/)
   assert.match(prompt, /\[S1\] 勾股定理资料/)
   assert.match(prompt, /原文输出模式/)
+  assert.match(prompt, /简单问答、确认和单步提示直接简短回应/)
+  assert.match(prompt, /不得越过诊断式教学的当前步骤提前给出完整答案/)
+  assert.doesNotMatch(prompt, /默认用标题、列表、分段展示内容/)
   assert.match(prompt, /math-diagram/)
+  assert.match(prompt, /```geometry/)
+  assert.match(prompt, /along\(A,B,0.5\)/)
+  assert.match(prompt, /平台会拒绝错误标记/)
   assert.match(prompt, /状态7：学生焦虑/)
   assert.match(prompt, /历史 assistant 回复与本轮资料冲突/)
   assert.match(prompt, new RegExp(criticalTeacherRule))

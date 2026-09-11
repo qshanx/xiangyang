@@ -1,6 +1,6 @@
 <template>
   <section class="original-image" aria-label="错题原图">
-    <div class="heading"><strong>原题图片</strong><span>仅自己可见</span></div>
+    <div class="heading"><strong>{{ coachingImageId ? '解题过程图片' : '原题图片' }}</strong><span>仅自己可见</span></div>
     <WrongQuestionGeometryDiagram v-if="diagram" :diagram="diagram" />
     <template v-if="hasImage">
       <p v-if="loading" role="status">正在读取原图…</p>
@@ -14,7 +14,7 @@
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <dialog ref="viewer" aria-label="查看错题原图" @click="closeBackdrop">
-      <div class="viewer-toolbar"><strong>原题图片</strong><button type="button" autofocus @click="viewer?.close()">关闭原图</button></div>
+      <div class="viewer-toolbar"><strong>{{ coachingImageId ? '解题过程图片' : '原题图片' }}</strong><button type="button" autofocus @click="viewer?.close()">关闭原图</button></div>
       <img v-if="imageUrl" :src="imageUrl" alt="错题原图放大显示" />
     </dialog>
   </section>
@@ -25,13 +25,13 @@ import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
-const props = defineProps<{ wrongQuestionId: number; hasSourceImage?: boolean; diagram?: GeometryDiagram }>()
+const props = defineProps<{ wrongQuestionId: number; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram }>()
 const supplemented = ref(false)
-const hasImage = computed(() => props.hasSourceImage || supplemented.value)
+const hasImage = computed(() => !!props.coachingImageId || props.hasSourceImage || supplemented.value)
 const imageUrl = ref(''), candidateUrl = ref(''), error = ref(''), loading = ref(false), saving = ref(false)
 const viewer = ref<HTMLDialogElement | null>(null)
 let candidate: File | null = null, disposed = false, generation = 0
-const path = () => '/student/wrong-questions/' + props.wrongQuestionId + '/source-image'
+const path = () => props.coachingImageId ? `/student/wrong-questions/${props.wrongQuestionId}/coaching/images/${props.coachingImageId}` : '/student/wrong-questions/' + props.wrongQuestionId + '/source-image'
 function clearCandidate() { if (candidateUrl.value) URL.revokeObjectURL(candidateUrl.value); candidateUrl.value = ''; candidate = null }
 function choose(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = ''

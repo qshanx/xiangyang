@@ -17,6 +17,13 @@ import {
 } from '../learning-core/ports/chat-completion.port'
 import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
+export class ModelCompletionError extends Error {
+  constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
+    super(message)
+    this.name = 'ModelCompletionError'
+  }
+}
+
 export interface AnswerResult {
   content: string
   sources: Array<{
@@ -34,8 +41,10 @@ export interface AnswerOptions {
   observationOperation?: 'coach_chat'
   /** Per-request cancellation; never serialized into prompts or persisted. */
   signal?: AbortSignal
-  /** 未选择教材时，直接传递对话历史与用户消息，不加载系统提示词。 */
+  /** 未选择教材时，不加载教学流程或默认系统提示词。 */
   rawConversation?: boolean
+  /** Formal coach turns without textbooks may still request the client rendering protocol. */
+  richContentOutput?: boolean
   conversationBackground?: string
   instructionPrompts?: string[]
   instructionNames?: string[]
@@ -260,9 +269,36 @@ const SEVEN_STUDENT_STRATEGIES = `【学生状态识别与回应策略】
 // ═════════════════════════════════════════════════════════════════════
 
 const MATH_DIAGRAM_OUTPUT_RULES = `▎数学题图示
-当数学题涉及几何关系、坐标系、函数曲线，且图示能明显帮助学生理解时，在讲解中输出一个 math-diagram 代码块。不需要画图的题不要强行添加。
+当数学题涉及几何关系、坐标系、函数曲线，且图示能明显帮助学生理解时，在对应讲解段落中配图。不需要画图的题不要强行添加。
+学生明确要求配图且条件足够时，回答必须包含下面支持的图形代码块；不能仅说“以下是配图”而不提供图形内容。无法生成时如实说明，不声称已经画图。
 
-图示必须使用严格 JSON，格式如下：
+涉及中点、垂足、交点、平行或直角构造时，优先用 geometry 代码块。平台计算关系、校验标记并渲染成 SVG 图，不需要学生运行代码。例如：
+\`\`\`geometry
+A = point(0, 3)
+B = point(0, 0)
+C = point(4, 0)
+AB = line(A, B)
+BC = line(B, C)
+CA = line(C, A)
+M = along(B, C, 0.5)
+AM = line(A, M, dashed=true)
+mark(right, A, B, C)
+BM = line(B, M)
+MC = line(M, C)
+mark(equal, BM, MC)
+LengthAB = text(-0.35, 1.5, "3")
+LengthBC = text(2, -0.4, "4")
+\`\`\`
+- geometry 是受限几何语言，不是 JavaScript；只允许 point、along、line、circle、project、intersect、mark、text。
+- 已知边长必须直接标在图上，使用 T = text(x,y,"3") 在边旁显示纯文字；text 必须赋值给名称，不支持 HTML。文字放在边的外侧，不覆盖顶点或线条，不标未推导出的长度。中点用两段等长标记突出；辅助线用 dashed=true 区分。
+- 中点用 along(A,B,0.5)，不能凭空猜坐标；垂足用 project(P, L)，交点用 intersect(L1,L2,pick=0)。
+- line(A,B) 为线段；需要支撑直线时显式 kind=infinite。过点 P 作 L 的平行线用 line(P,L,angle=0)，垂线用 angle=90。
+- circle(O,r) 绘圆。mark(right,A,B,C) 标记以 B 为顶点的直角；mark(parallel,L1,L2)、mark(equal,L1,L2) 仅在关系确实成立时使用，平台会拒绝错误标记。
+- 每图最多 80 条语句，变量名使用英文字母；标签尽量简短。不要生成 HTML、SVG 源码、脚本、循环、安装说明或外部资源。
+- 只表达已知条件和当前讲解需要的辅助关系，不声称图形通过校验就等于证明完成。条件矛盾或不足时先用文字说明，不编造图。
+
+坐标系、函数采样图及简单示意图继续使用 math-diagram 严格 JSON，格式如下：
+
 \`\`\`math-diagram
 {
   "title": "三角形 ABC",
@@ -278,7 +314,7 @@ const MATH_DIAGRAM_OUTPUT_RULES = `▎数学题图示
 \`\`\`
 规则：
 - 只能使用 title、xRange、yRange、grid、axes、points、lines、paths、circles 字段，不输出 SVG 或 HTML。
-- 只能输出上述 \`\`\`math-diagram 代码块；禁止改成普通 JSON、Python、Matplotlib、GeoGebra 代码或安装/运行教程。
+- 图示只能输出上述 geometry 或 math-diagram 代码块；禁止改成普通 JSON、Python、Matplotlib、GeoGebra 代码或安装/运行教程。
 - 平台会自动把代码块渲染成学生可见的图。不要让学生复制或运行代码，也不要在代码块外重复输出图形 JSON。
 - 函数曲线用 paths.points 给出足够的采样点；多边形使用 closed: true。
 - 坐标范围要包含所有图形，标签尽量简短，图形数据必须与题目条件一致。
@@ -294,7 +330,7 @@ const RICH_CONTENT_OUTPUT_RULES = `▎富内容输出协议
 - 不要把数学公式放入代码块；只有真正的程序代码才使用带语言名称的代码块。
 - 不混用残缺的 $、$$、\\(...\\) 或 \\[...\\] 定界符。不能形成合法公式时，改用清晰纯文本表达。
 - 选择题、填空题等练习先用清晰 Markdown 表达；不得输出模型自定义 HTML 表单。
-- 几何图、坐标系和函数图仅使用下方 math-diagram 受控格式。`
+- 几何图使用下方 geometry 受控格式；坐标系和函数图使用 math-diagram 受控格式。`
 
 /// Seven教学输出规范 — 教学内容呈现方式的平台级固定约束
 const SEVEN_OUTPUT_RULES = `【Seven教学输出规范】
@@ -564,7 +600,7 @@ export class LlmService {
     }
 
     const context = this.buildContext(chunks)
-    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options)
 
     this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation' : 'full'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
@@ -631,6 +667,34 @@ export class LlmService {
     throw new Error(`模型 ${model.name} (ID=${modelId}) 返回内容为空`)
   }
 
+  /**
+   * Runs a pre-built message list through the same provider route as ordinary
+   * student chat. Callers that own their prompt must not rebuild a second
+   * compatibility client just to preserve their system messages.
+   */
+  async completeWithModelMessages(
+    modelId: number,
+    messages: ChatCompletionMessage[],
+    maxTokens: number,
+    temperature = 0.3,
+    modelCodeOverride?: string,
+  ): Promise<string> {
+    const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
+    if (!model) throw new ModelCompletionError('model_unconfigured', '模型未配置')
+
+    const apiKey = decrypt(model.encryptedApiKey)
+    if (model.provider !== 'ollama' && (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder'))) {
+      throw new ModelCompletionError('model_unconfigured', '模型凭据无效')
+    }
+
+    const effectiveModel = modelCodeOverride ? { ...model, modelCode: modelCodeOverride } : model
+    const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, undefined, messages)
+    if (!content.trim() || content === '（模型返回为空）') {
+      throw new ModelCompletionError('empty_content', '模型返回内容为空')
+    }
+    return content
+  }
+
   async answerWithGatewayModel(
     question: string,
     chunks: ChunkResult[],
@@ -640,7 +704,7 @@ export class LlmService {
   ): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options)
     const startedAt = Date.now()
     this.logger.log(`[AI_GATEWAY_CALL_START] modelAlias=${modelAlias}`)
 
@@ -682,7 +746,7 @@ export class LlmService {
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
-    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
       messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
@@ -819,6 +883,11 @@ export class LlmService {
    *   RAG资料不能改变人格，不能覆盖人格底线。
    */
   private buildSystemPrompt(context: string, options?: AnswerOptions): string {
+    // Free conversation keeps the user's own context untouched. Formal coach turns can
+    // opt into the rendering protocol without inheriting the teaching workflow.
+    if (options?.rawConversation) {
+      return options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : ''
+    }
     const instructionPrompts = options?.instructionPrompts || []
     const instructionNames = options?.instructionNames || []
     const subject = options?.subject || ''
@@ -944,12 +1013,12 @@ ${instructionPrompts.join('\n\n---\n\n')}`)
     // ════════════════════════════════════════════════════════════════
     // ═══ 8. 输出格式规范 ═══
     parts.push(`【学生端输出格式规范】
-默认使用清晰分段、列表、卡片式说明，方便阅读。不主动使用 Markdown 表格格式。
+根据问题复杂度选择排版，优先清晰、自然的短段落，不主动堆叠标题、卡片或表格。
 
 规则：
-1. 默认用标题、列表、分段展示内容。
-2. 学习报告、错题分析等可以用卡片式结构。
-3. 对比类、数据类内容允许使用 Markdown 表格。
+1. 简单问答、确认和单步提示直接简短回应，不强加标题、表格或总结。
+2. 复杂讲解可按“关键思路 → 必要推导 → 本轮结论 → 一个适当追问”组织；这只是呈现顺序，不要求逐项生成标题，不得越过诊断式教学的当前步骤提前给出完整答案，也不强制每轮追问。
+3. 仅当对比或数据关系用表格更清楚时才使用 Markdown 表格；重点提示按需出现，不要每段加框。学习报告和错题分析可使用必要的小标题。
 4. ⚠️ 以上为默认展示偏好。如果学生明确要求使用表格、Markdown 等格式，应优先满足学生要求。`)
 
     // ═══ 9. 最高优先级：本轮结构化教材资料 ═══
@@ -1263,7 +1332,7 @@ ${context}`)
     }))
 
     const context = this.buildContext(chunks)
-    const systemPrompt = options?.rawConversation ? undefined : this.buildSystemPrompt(context, options)
+    const systemPrompt = this.buildSystemPrompt(context, options)
 
     this.logger.log(`[LLM_PROMPT_SUMMARY] mode=${options?.rawConversation ? 'raw-conversation-stream' : 'full-stream'} systemChars=${systemPrompt?.length || 0} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
@@ -1373,10 +1442,18 @@ ${context}`)
 
     if (!res.ok) {
       const errText = await res.text()
-      throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 200)}`)
+      throw new ModelCompletionError('upstream_http', `${adapter.displayName} API ${res.status}: ${errText.substring(0, 200)}`, res.status)
     }
 
-    const data = await res.json()
+    const body = await res.text()
+    let data: any
+    try { data = JSON.parse(body) } catch {
+      const text = body.trimStart()
+      const format = !text ? 'empty' : text.startsWith('<') ? 'html' : /^(?:data:|event:|:)/.test(text) ? 'sse' : /^[{[]/.test(text) ? 'json' : 'other'
+      const htmlCategory = format !== 'html' ? undefined : /captcha|challenge|cloudflare|人机|验证|waf|拦截|blocked|forbidden/i.test(text) ? 'challenge'
+        : /404|not found/i.test(text) ? 'not_found' : /login|登录|signin/i.test(text) ? 'login' : 'other'
+      throw new ModelCompletionError('invalid_provider_response', '模型接口响应格式无效', res.status, format, htmlCategory)
+    }
     this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_body elapsedMs=${Date.now() - requestStartedAt}`)
     const content = adapter.parseChatResponse(data)
     return content || '（模型返回为空）'

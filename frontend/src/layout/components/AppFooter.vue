@@ -2,10 +2,7 @@
   <footer class="footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <span class="footer-logo">
-          <img class="footer-logo-img" :src="logoMark" alt="向阳学力" />
-          向阳学力
-        </span>
+        <BrandLogo />
         <p class="footer-slogan">让成绩向上，让少年向阳</p>
       </div>
       <div class="footer-links">
@@ -35,12 +32,17 @@
 </template>
 
 <script setup lang="ts">
-import logoMark from '@/assets/brand/logo-mark.png'
+import BrandLogo from '@/components/BrandLogo.vue'
 </script>
 
 <style scoped>
 .footer {
-  background: var(--color-bg-secondary);
+  --color-brand-ink: #123e7b;
+  --color-text-primary: #18396b;
+  --color-text-secondary: #526780;
+  --color-text-placeholder: #61778e;
+  --color-border-light: #d9e8f5;
+  background: #edf7ff;
   padding: var(--space-3xl) var(--space-lg) var(--space-lg);
   margin-top: auto;
 }

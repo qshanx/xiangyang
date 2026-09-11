@@ -43,10 +43,11 @@ flock -n 9 || {
 
 git -C "$SOURCE_DIR" fetch --prune origin main
 git -C "$SOURCE_DIR" cat-file -e "$DEPLOY_SHA^{commit}"
-git -C "$SOURCE_DIR" merge-base --is-ancestor "$DEPLOY_SHA" origin/main || {
-  echo "发布版本不属于 origin/main，拒绝执行: $DEPLOY_SHA" >&2
+latest_main_sha="$(git -C "$SOURCE_DIR" rev-parse origin/main)"
+if [[ "$DEPLOY_SHA" != "$latest_main_sha" ]]; then
+  echo "发布版本不是当前 origin/main 最新提交，拒绝覆盖较新版本: $DEPLOY_SHA（当前: $latest_main_sha）" >&2
   exit 1
-}
+fi
 git -C "$SOURCE_DIR" checkout --detach --force "$DEPLOY_SHA"
 
 exec bash "$SOURCE_DIR/deploy/scripts/deploy-target.sh" "$TARGET" "$DEPLOY_SHA"

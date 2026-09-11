@@ -288,7 +288,7 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
     ChatGatewayRouting.disabled(),
     async (url: string, options?: any) => {
       requestedUrl = url
-      assert.equal(options?.bypassProxy, true)
+      assert.equal(options?.bypassProxy, undefined)
       assert.equal(options?.timeout, 45000)
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(recognizedCard) } }] }), { status: 200 })
     },
@@ -300,6 +300,31 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
   assert.equal(requestedUrl, 'https://domestic-transit.example/v1/chat/completions')
   assert.equal(providerRequest.messages[1].content[1].type, 'image_url')
   assert.match(providerRequest.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
+})
+
+test('uploaded coach uses the standard proxy-aware transport used by ordinary student chat', async () => {
+  const attempts: any[] = []
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{
+      id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('private-test-deepseek-key'),
+      apiEndpoint: 'https://deepseek.example/v1/chat/completions', isActive: 1,
+    }] } } as any,
+    { get: () => ({
+      buildChatRequest: (_apiKey: string, request: any) => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: request }),
+      parseChatResponse: (data: any) => data.choices[0].message.content,
+    }) } as any,
+    {} as any,
+    ChatGatewayRouting.disabled(),
+    async (_url: string, options?: any) => {
+      attempts.push(options)
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ knowledge: '整式', solution: '合并同类项。', pitfalls: '不要漏项。', check: '逐项核对。' }) } }] }), { status: 200 })
+    },
+  )
+
+  await service.learningMap({ difficulty: 2 })
+
+  assert.equal(attempts.length, 1)
+  assert.equal(attempts[0].bypassProxy, undefined)
 })
 
 test('uploaded image recognition exposes a safe 503 diagnostic when the model endpoint rejects the request', async () => {

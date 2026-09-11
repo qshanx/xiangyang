@@ -1,5 +1,10 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## 对话几何图示（2026-09-11，本地接入，未部署）
+
+`LlmService` 的输出协议允许受限 `geometry` 代码块；原教学指令、模型路由和 `math-diagram` JSON 协议保留。消息正文仍由既有聊天存储持有，无 Schema/API 变化。
+前端 `richMarkdown` 通过 `geometryDiagram` 调用固定 Geometry DSL 源码快照，限制操作、长度、嵌套和对象数，计算中点/投影/交点并验证显式几何标记。校验通过才输出隔离的 SVG data image；失败只展示提示，不执行模型 HTML/JS，也不把图形渲染成功当作题意一致或证明正确。流式未闭合图块显示等待，历史正文按相同协议回放。无额外模型调用或自动修复回路；真实模型生成稳定性尚待验收。详见 `docs/specs/ai-coach-geometry-integration.md`。
+
 ## 私人学习项目（2026-09-10，发布候选）
 
 `LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 只调用根 public/v1；不复用教师 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
@@ -500,3 +505,7 @@ API 兼容新增 options 字段；部署需后端先兼容再切前端。回滚�
 2026-09-10 #564 对话自适应练习（本地实现，未部署）：错题页复用 `StudentUploadedWrongQuestionService` 会话所有权与 `StudentWrongQuestionAiAnalysisService` 模型适配。私有 `wrong-question-dialogue-practice.ts` 定义出题/评估协议、学生引文校验和安全投影；既有 `coachingState` 增加可选 dialoguePractice 与 dialoguePending，无新表或公共题库写入。出题上下文包含原题、学习地图、近期师生原话与已保存练习轮次；模型决定题型、后续题数及下一步，后端保存提示使用和作答证据，拒绝无当前题的评估、伪造引文及提示后直接声称独立通过。回答先 CAS 保存为待评估命令，完成后 CAS 同步消息、结果和请求回执；失败刷新可重试或暂停保留未评估草稿。独立的 active/paused/complete 不替代原有变式阶段、订正或长期掌握。参考答案与 rubric 不投影给客户端；结构化回复完成校验后展示，普通自由追问继续 SSE 增量输出。旧 JSON 缺省兼容，但旧服务不消费新增练习状态；回滚不等于完成未评估请求。
 
 2026-09-10 #564 停止规则补充（替代上一条模型决定结束的描述）：`dialogueProgress` 从本轮不同题目的首次评估推导计数，后端以连续两道独立正确→passed、连续三道错误或累计五道评估→needs_review 停止；两连对优先于五题上限。AI 仅供题目/评估，finish 建议不拥有状态权，门槛达到后丢弃候选新题。关键提示影响该题独立性，普通追问和暂停不清零；正确回答后的解释不反向算作提示。首次独立正确后下一题限定开放作答或理由解释以避免连续猜选项，但不固定每题复述。可选 sessionStart 保留历史并界定新一轮计数；endReason 区分通过与需巩固；旧响应没有独立性标记时保守不算独立正确。不改变原变式、订正或长期掌握状态。
+
+### #589 四步错题对话
+
+错题页沿用 StudentUploadedWrongQuestionService/StudentWrongQuestionAiAnalysisService 的既有会话与 AI Gateway 通路。viewPhase 是浏览位置，独立于 phase/掌握事实；新版 dialogue_chat、dialogue_adjust、dialogue_answer 分开普通对话、调题和提交。共享 CoachAnswerOptions 提供可访问的单选/多选 UI。消息用 roundId/imageId 引用题卡及独立的私有附件表，附件与消息在同一事务写入，按错题所有权读取；不把图片内联到聊天 JSON。兼容、迁移顺序及验收边界见 docs/specs/589-wrong-book-dialogue.md。

@@ -1,16 +1,18 @@
 <template>
   <div>
     <div class="role-selector">
-      <div
+      <button
+        type="button"
         v-for="role in roles"
         :key="role.key"
         class="role-card"
         :class="{ 'role-active': modelValue === role.key }"
+        :aria-pressed="modelValue === role.key"
         @click="emit('update:modelValue', role.key)"
       >
-        <span class="role-icon">{{ role.icon }}</span>
+        <AuthRoleArt :role="role.key" />
         <span class="role-label">{{ role.label }}</span>
-      </div>
+      </button>
     </div>
     <p class="role-hint">家长请使用学生账号登录后切换角色；管理员账号不开放注册</p>
   </div>
@@ -18,53 +20,21 @@
 
 <script setup lang="ts">
 import type { UserRole } from '@/types'
+import AuthRoleArt from './AuthRoleArt.vue'
 
 defineProps<{ modelValue: UserRole }>()
 const emit = defineEmits<{ 'update:modelValue': [value: UserRole] }>()
 
 const roles = [
-  { key: 'student' as UserRole, label: '我是学生', icon: '🧑‍🎓' },
-  { key: 'teacher' as UserRole, label: '我是教师', icon: '👩‍🏫' },
+  { key: 'student' as UserRole, label: '我是学生' },
+  { key: 'teacher' as UserRole, label: '我是教师' },
 ]
 </script>
 
 <style scoped>
-.role-selector {
-  display: flex;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-xs);
-  width: 100%;
-}
-
-.role-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 12px 8px;
-  background: var(--color-bg-card);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.role-card:hover { border-color: var(--color-primary); }
-
-.role-active {
-  background: var(--color-primary) !important;
-  border-color: var(--color-primary) !important;
-  color: var(--color-text-inverse);
-}
-
-.role-icon { font-size: 22px; }
-.role-label { font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
-
-.role-hint {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-lg);
-  text-align: center;
-}
+.role-selector { display: flex; gap: 16px; width: 100%; margin-bottom: 16px; }
+.role-card { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 15px 12px; border: 1px solid #e3e9f2; background: #fff; border-radius: 20px; color: #0c3475; box-shadow: 0 5px 16px #29487507; }
+.role-active { border-color: #ff9000; background: #fff9f0; color: #e77600; }.role-card:hover { border-color: #ffad51; }.role-card:focus-visible { outline: 3px solid #147df2; outline-offset: 3px; }
+.role-label { font-size: 17px; font-weight: 600; }.role-hint { color: #72819a; font-size: 12px; line-height: 1.7; text-align: center; margin-bottom: 12px; }
+@media (max-width: 640px) { .role-card { --role-art-size: 70px; }.role-label { font-size: 15px; } }
 </style>
