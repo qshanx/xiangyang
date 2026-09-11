@@ -562,7 +562,7 @@ export class StudentUploadedWrongQuestionService {
     if (typeof body?.reflection !== 'string' || !body.reflection.trim() || body.reflection.length > 2000) throw new BadRequestException('请填写本次反思和下次行动')
     const row = await this.ownedQuestion(userId, id)
     const snapshot = await this.coaching(userId, id)
-    // A reflection may be saved before completion; it does not imply mastery.
+    if (snapshot.phase !== 'review') throw new BadRequestException('请先完成本轮练习')
     const state = readCoaching(row.coachingState)
     await this.saveCoaching(row, { ...state, version: state.version + 1, reflection: body.reflection.trim() })
     return this.coaching(userId, id)
