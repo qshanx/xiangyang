@@ -372,7 +372,7 @@ export class StudentUploadedWrongQuestionService {
     }
     stream?.signal.throwIfAborted()
     const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: state.learningMap?.content,
-      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : 'conversation' })
+      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : !activeQuestion || activeQuestion.closed ? 'start_practice' : 'conversation' })
     stream?.signal.throwIfAborted()
     if (body.action === 'dialogue_chat' && !adjusting && result.assessment) {
       result.assessment = null

@@ -184,7 +184,21 @@ async function post(path: string, body: any, label: string) {
   busy.value = true; error.value = ''; conflict.value = false; busyLabel.value = label
   const epoch = captureSessionEpoch()
   try { const response = await request.post(base + path, body, { timeout: 100000, ...(body instanceof FormData ? { headers: { 'Content-Type': undefined } } : {}) }); if (disposed || !isSessionEpochCurrent(epoch)) return false; apply(response); if (path === '/single-practice/answer') await loadPracticeHistory(); await scrollConversation(path !== '/map'); return true }
-  catch (e: any) { if (!disposed && isSessionEpochCurrent(epoch)) { conflict.value = e?.response?.status === 409; error.value = e?.response?.data?.message || '暂时没有收到结果，你的输入已保留，请重试。' }; return false }
+  catch (e: any) {
+    if (!disposed && isSessionEpochCurrent(epoch)) {
+      conflict.value = e?.response?.status === 409
+      error.value = e?.response?.data?.message || '暂时没有收到结果，你的输入已保留，请重试。'
+      // The server may have saved a pending command before AI generation failed.
+      // Read it while still busy so the next click reuses its request identity.
+      if (path === '/action') {
+        try {
+          const response = await request.get(base, { timeout: 30000 })
+          if (!disposed && isSessionEpochCurrent(epoch)) { apply(response); conflict.value = false }
+        } catch { if (!disposed && isSessionEpochCurrent(epoch)) conflict.value = true }
+      }
+    }
+    return false
+  }
   finally { if (!disposed) busy.value = false }
 }
 async function dialogueControl(action: string) {

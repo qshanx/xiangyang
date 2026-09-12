@@ -391,6 +391,9 @@ export class StudentWrongQuestionAiAnalysisService {
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: message }],
       value => {
         const result = validateDialogueTurn(value, message, current)
+        if (context.intent === 'start_practice' && (result.decision !== 'ask' || !result.question || result.assessment)) {
+          throw new WrongQuestionAnalysisUnavailableError('开始练习需要一道完整新题，不能只返回讲解')
+        }
         if (result.question) {
           const diagram = geometryDiagram(value.question?.diagram)
           if (value.question?.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习图形无效，请重试')

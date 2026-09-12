@@ -4,6 +4,16 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('开始动作收到合法 JSON 但只有解释时必须修复出题', async () => {
+ let calls=0
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>({content:JSON.stringify(++calls===1?{...ask,decision:'explain',question:null}:ask)})} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(calls,2)
+ assert.equal(result.question?.prompt,ask.question.prompt)
+})
 test('对话变式保存有效几何图，拒绝缺图和引用不存在的点',async()=>{
  const ai:any=Object.create(StudentWrongQuestionAiAnalysisService.prototype)
  const diagram={type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:20,y:80},{id:'C',label:'C',x:80,y:80}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
@@ -188,6 +198,7 @@ test('进入变式自动出题，离开暂停，返回恢复同题',async()=>{
  const f=fixture()
  const navigate=(viewPhase:string)=>f.service.learningAction(8,7,{action:'navigate',viewPhase,message:'',version:f.row.coachingState.version,requestId:`stage-request-${f.row.coachingState.version}`})
  const first=await navigate('practice');assert.equal(first.viewPhase,'practice');assert.equal(first.dialoguePractice?.rounds.length,1)
+ assert.equal(f.calls[0].intent,'start_practice')
  await navigate('guide');assert.equal(f.row.coachingState.dialoguePractice.status,'paused')
  const resumed=await navigate('practice');assert.equal(resumed.dialoguePractice?.status,'active');assert.equal(resumed.dialoguePractice?.rounds.length,1)
  assert.equal(f.calls.length,1)
