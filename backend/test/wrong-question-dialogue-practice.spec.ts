@@ -4,6 +4,28 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+for (const fenced of [false, true]) test(`生产首题含 options 数组时保留完整协议对象（fenced=${fenced}）`, async () => {
+ let calls=0
+ const payload={...ask,question:{...ask.question,options:[]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;const content=JSON.stringify(payload);return {content:fenced?'```json\n'+content+'\n```':content}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.decision,'ask');assert.equal(result.question?.prompt,payload.question.prompt)
+ assert.equal(calls,1,'完整 JSON 不应进入修复重试')
+})
+test('几何图校验失败时修复请求指出图形问题，而不是重复要求 JSON 字段',async()=>{
+ const requests:any[]=[]
+ const invalid={...ask,question:{...ask.question,options:[],prompt:'如图，判断两条边是否相等。',requiresDiagram:true,diagram:{type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:80,y:20},{id:'F',label:'F',x:110,y:20}],segments:[{from:'A',to:'B'},{from:'B',to:'F'}]}}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?invalid:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.match(requests[1].messages.at(-1).content,/练习图形无效/)
+ assert.match(requests[1].messages.at(-1).content,/不依赖示意图/)
+})
 test('开始动作收到合法 JSON 但只有解释时必须修复出题', async () => {
  let calls=0
  const service=new StudentWrongQuestionAiAnalysisService(

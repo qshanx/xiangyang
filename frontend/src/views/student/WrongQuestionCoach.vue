@@ -42,7 +42,7 @@
           <article v-if="viewPhase === 'review' && snapshot.reflection" class="message user"><span class="speaker">我的反思</span><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <p v-if="busy" class="thinking" role="status">{{ busyLabel }} · {{ elapsedSeconds }} 秒</p>
         </div>
-        <p v-if="error" class="error-bar" role="alert">{{ error }} <button v-if="conflict" @click="load">同步进度</button></p>
+        <p v-if="error && (!snapshot.dialoguePending || conflict)" class="error-bar" role="alert">{{ error }} <button v-if="conflict" @click="load">同步进度</button></p>
         <div v-if="snapshot.dialoguePending && !busy" class="error-bar"><template v-if="pendingStageNavigation">进入变式练习时没有生成完整题目，仍停留在当前阶段。<button @click="retryDialogue">重试生成首题</button><button @click="cancelPendingDialogue">留在费曼模式</button></template><template v-else>上次练习请求尚未完成。<button @click="retryDialogue">重试</button><button @click="dialogueControl('dialogue_pause')">暂停练习</button></template></div>
         <form class="composer" :class="{ practice: viewPhase === 'practice' }" @submit.prevent="send">
           <div class="stage-continue"><span>{{ steps[phaseIndex].label }}</span><button v-if="phaseIndex < 3" type="button" class="secondary" :disabled="busy || !!snapshot.dialoguePending" @click="navigateStage(steps[phaseIndex + 1].phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy || !input.trim()" @click="saveInputReflection">保存为反思</button></div>
@@ -337,6 +337,10 @@ onUnmounted(() => { disposed = true; activeStream?.abort(); clearImage(); window
 <style scoped>
 .stage-continue { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; color:#526740; font-size:13px; }
 .stage-continue button { min-height:40px; }
+.error-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.error-bar button { min-height:44px; padding:8px 14px; border:1px solid #cbd7bf; border-radius:8px; background:#fff; color:#34432e; cursor:pointer; white-space:nowrap; }
+.error-bar button:hover { background:#f1f5e8; }
+.error-bar button:focus-visible { outline:2px solid #526740; outline-offset:2px; }
 .composer:not(.practice) > .quick-actions { display:none; }
 .coach-page { max-height:100%; box-sizing:border-box; display:flex; flex-direction:column; width:100%; height:100dvh; max-width:1040px; margin:auto; padding:16px 24px; color:#34432e; }button,input,textarea { font:inherit; }button { cursor:pointer; }button:disabled { opacity:.55; cursor:default; }button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }.primary,.secondary,.quiet { border:1px solid transparent; border-radius:9px; padding:10px 15px; font-size:14px; font-weight:600; }.primary { background:#bf6000; color:white; }.primary:hover:not(:disabled) { background:#a64f00; }.secondary { background:white; border-color:#d4dfc8; color:#526740; }.quiet { background:transparent; color:#63715b; }
 .coach-header { display:flex; align-items:center; gap:18px; margin-bottom:12px; }.coach-header h1 { margin:0; font-size:22px; color:#36581f; }.coach-header p { margin:5px 0 0; font-size:12px; color:#63715b; }.saved-note { margin-left:auto; color:#6c7863; font-size:12px; }.phase-steps { display:flex; align-items:center; gap:24px; margin-bottom:10px; padding:8px 12px; border:1px solid #dfe7d5; border-radius:10px; background:#fff; }.phase-steps > span { display:flex; align-items:center; gap:8px; color:#738069; font-size:13px; }.phase-steps b { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:#f0f4e9; font-size:12px; }.phase-steps .active { color:#965000; font-weight:600; }.phase-steps .active b { background:#fff0d9; }.phase-steps .done { color:#56763d; }
