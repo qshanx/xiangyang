@@ -66,6 +66,19 @@ test('学习项目提供直达的 AI 教练指令设置，并把项目指令作�
   assert.match(editor, /props\.focus === 'instruction'/)
 })
 
+test('AI 教练输入区可保存本次对话指令，并在首条消息前带入新会话', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+  const api = source('../src/api/student.ts')
+
+  assert.match(coach, /设置指令/)
+  assert.match(coach, /本次对话指令/)
+  assert.match(coach, /不会覆盖教材范围、答题规则或平台教练指令/)
+  assert.match(coach, /pendingConversationInstruction/)
+  assert.match(coach, /payload\.learningRequirements = pendingConversationInstruction\.value/)
+  assert.match(coach, /updateChatSession\(currentSessionId\.value, \{ learningRequirements \}\)/)
+  assert.match(api, /learningRequirements\?: string \| null/)
+})
+
 test('AI coach collapses mobile history into a dismissible drawer', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 

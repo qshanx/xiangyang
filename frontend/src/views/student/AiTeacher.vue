@@ -517,6 +517,9 @@
               <ArrowRight class="model-chevron" :class="{ expanded: showModelPanel }" aria-hidden="true" />
             </button>
           </div>
+          <button type="button" class="instruction-settings-button" :class="{ active: hasConversationInstruction }" :disabled="isLoading || isCreatingSession" @click="openInstructionPanel">
+            <EditPen aria-hidden="true" /><span>设置指令</span>
+          </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
           <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
@@ -579,6 +582,22 @@
         <div v-if="availableModels.length === 0" class="model-empty">暂无可用模型，请联系老师配置AI模型</div>
       </div>
       <p v-if="modelSwitchPending" class="teacher-picker-status" role="status">正在切换模型…</p>
+    </el-dialog>
+    <el-dialog v-model="showInstructionPanel" class="coach-instruction-dialog" width="min(640px, calc(100vw - 32px))" align-center append-to-body destroy-on-close :show-close="false" :close-on-click-modal="!savingConversationInstruction" :close-on-press-escape="!savingConversationInstruction">
+      <template #header="{ titleId }">
+        <div class="teacher-picker-heading"><h2 :id="titleId">本次对话指令</h2><button type="button" class="teacher-picker-close" aria-label="关闭指令设置" :disabled="savingConversationInstruction" @click="showInstructionPanel = false"><Close aria-hidden="true" /></button></div>
+        <p class="teacher-picker-description">告诉教练你希望怎样学习，例如“先给一个提示，再让我自己完成步骤”。保存后从下一轮回复起生效。</p>
+      </template>
+      <label class="instruction-editor-label" for="coach-conversation-instruction">教练应该怎样陪你学？</label>
+      <textarea id="coach-conversation-instruction" v-model="conversationInstructionDraft" class="instruction-editor" maxlength="2000" placeholder="例如：讲解简洁一些；每一步先问我再提示；做完后给一道检查题。" :disabled="savingConversationInstruction" />
+      <div class="instruction-editor-meta"><span>{{ conversationInstructionDraft.length }}/2000</span><span>不会覆盖教材范围、答题规则或平台教练指令。</span></div>
+      <div v-if="activeLearningProject" class="instruction-project-note">项目默认指令只影响之后新建的对话。<button type="button" :disabled="savingConversationInstruction" @click="openProjectInstructionEditor">去修改项目默认</button></div>
+      <template #footer>
+        <div class="instruction-dialog-actions">
+          <button type="button" class="instruction-clear" :disabled="savingConversationInstruction || !conversationInstructionDraft" @click="conversationInstructionDraft = ''">清空本次指令</button>
+          <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
+        </div>
+      </template>
     </el-dialog>
     <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
@@ -1292,6 +1311,11 @@ const activeLearningProjectId = ref<number | null>(null)
 watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
 const projectEditor = ref<{ project: LearningProject | null; focus?: 'instruction' } | null>(null)
+const showInstructionPanel = ref(false)
+const savingConversationInstruction = ref(false)
+const conversationInstructionDraft = ref('')
+// undefined means inherit the active project's default; null explicitly clears it for a new conversation.
+const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const draftProjectVersion = ref<number>()
 let sessionSwitchRun = 0
 const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
@@ -1334,6 +1358,51 @@ function savedLearningProject(project: LearningProject) {
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
+const hasConversationInstruction = computed(() => {
+  if (currentSessionId.value) return Boolean(sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements?.trim())
+  return Boolean((pendingConversationInstruction.value === undefined
+    ? activeLearningProject.value?.requirements
+    : pendingConversationInstruction.value)?.trim())
+})
+
+function openInstructionPanel() {
+  if (currentSessionId.value) {
+    conversationInstructionDraft.value = sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements || ''
+  } else {
+    conversationInstructionDraft.value = pendingConversationInstruction.value === undefined
+      ? activeLearningProject.value?.requirements || ''
+      : pendingConversationInstruction.value || ''
+  }
+  showInstructionPanel.value = true
+}
+
+function openProjectInstructionEditor() {
+  if (!activeLearningProject.value) return
+  showInstructionPanel.value = false
+  projectEditor.value = { project: activeLearningProject.value, focus: 'instruction' }
+}
+
+async function saveConversationInstruction() {
+  const learningRequirements = conversationInstructionDraft.value.trim() || null
+  if (currentSessionId.value === null) {
+    pendingConversationInstruction.value = learningRequirements
+    showInstructionPanel.value = false
+    ElMessage.success('已保存，开始对话后会用于本次回复')
+    return
+  }
+  savingConversationInstruction.value = true
+  try {
+    await updateChatSession(currentSessionId.value, { learningRequirements })
+    const current = sessions.value.find(session => session.id === currentSessionId.value)
+    if (current) current.learningRequirements = learningRequirements
+    showInstructionPanel.value = false
+    ElMessage.success('本次对话指令已保存，下一轮回复生效')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '指令保存失败，请重试')
+  } finally {
+    savingConversationInstruction.value = false
+  }
+}
 // URL contains only a navigation hint; ownership and conversation data remain server-side.
 const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
   ? Number(route.query.chatSession) : null
@@ -1787,6 +1856,7 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   }
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
+  if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
   const res = await createChatSession(payload)
   const session = res.data
   if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
@@ -2106,6 +2176,7 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
       grade: currentGrade.value,
       kbIds: [knowledgeBase.id],
       ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+      ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
     })
     const session = res.data
     if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
@@ -2262,7 +2333,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
-  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
+  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false; pendingConversationInstruction.value = undefined
   const session = sessions.value.find(s => s.id === id)
   if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
@@ -2289,6 +2360,7 @@ async function startNewSessionDraft(project?: LearningProject) {
   saveComposerDraft(); ++sessionSwitchRun
   sessionHistoryState.value = 'ready'
   activeLearningProjectId.value = project?.id ?? null
+  pendingConversationInstruction.value = undefined
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
@@ -2316,6 +2388,7 @@ async function createNewSession(): Promise<boolean> {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     payload.kbIds = selectedKBs.value.map(k => k.id)
     if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
+    if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
     payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
@@ -3577,10 +3650,30 @@ onUnmounted(() => {
 .teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:var(--color-brand-ink); }
 .teacher-picker .model-item:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
 .teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:var(--color-text-secondary); }
+.instruction-settings-button { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--color-text-secondary); font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.instruction-settings-button svg { width:16px; height:16px; }
+.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:var(--color-secondary-bg); color:var(--color-primary); }
+.instruction-settings-button.active { border-color:var(--color-border); }
+.instruction-settings-button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+.instruction-settings-button:disabled { cursor:not-allowed; opacity:.55; }
+.instruction-editor-label { display:block; margin:4px 0 8px; color:var(--color-text-primary); font-size:var(--font-size-sm); font-weight:600; }
+.instruction-editor { display:block; box-sizing:border-box; width:100%; min-height:180px; resize:vertical; padding:12px; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-bg); color:var(--color-text-primary); font:inherit; font-size:15px; line-height:1.65; }
+.instruction-editor:focus { border-color:var(--color-primary); outline:2px solid color-mix(in srgb, var(--color-primary) 18%, transparent); outline-offset:1px; }
+.instruction-editor-meta { display:flex; justify-content:space-between; gap:var(--space-md); margin-top:8px; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
+.instruction-project-note { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:13px; line-height:1.6; }
+.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:var(--color-primary); font:inherit; font-weight:600; cursor:pointer; }
+.instruction-dialog-actions { display:flex; justify-content:space-between; gap:10px; width:100%; }
+.instruction-clear, .instruction-save { min-height:36px; padding:7px 14px; border-radius:var(--radius-md); font:inherit; cursor:pointer; }
+.instruction-clear { border:1px solid var(--color-border); background:var(--color-bg); color:var(--color-text-secondary); }
+.instruction-save { border:1px solid var(--color-primary); background:var(--color-primary); color:#fff; }
+.instruction-clear:disabled, .instruction-save:disabled { cursor:not-allowed; opacity:.6; }
 @media(max-width:768px) {
   .teacher-picker { padding:16px; }
   .teacher-picker-close { width:44px; height:44px; }
   .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
+  .instruction-settings-button { min-height:44px; padding:0 6px; }
+  .instruction-editor { min-height:150px; font-size:16px; }
+  .instruction-editor-meta { flex-direction:column; gap:2px; }
 }
 
 /* 对话左栏采用单一项目树节奏：根项目、子对话、项目内动作和普通对话不再各自成卡。 */
