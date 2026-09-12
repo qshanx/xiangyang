@@ -30,6 +30,7 @@ test('学习地图将已保存的几何示意图渲染到讲解区', { skip: ski
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-map-diagram-test'))
     await page.setRequestInterception(true)
     page.on('request', request => {
@@ -56,6 +57,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-coach-entry-test'))
     await page.setRequestInterception(true)
@@ -71,8 +73,8 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
     await clickButton(page, '确认并开始辅导')
 
     await page.waitForFunction(() => window.location.pathname === '/student/ai-teacher/wrong-question/12')
-    await page.waitForFunction(() => document.body.innerText.includes('错题辅导'))
-    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), false, '原题按需展开，默认不挤占讲解空间')
+    await page.waitForFunction(() => document.body.innerText.includes('AI 学习教练'))
+    assert.equal(await page.$eval('aside.source-panel > details', element => element.open), true, '桌面默认展示原题，支持手动收起')
     await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
@@ -83,10 +85,10 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
       await page.setViewport(viewport)
       if (viewport.width < 768) await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 1)
       const layout = await page.evaluate(() => {
-        const source = document.querySelector('.source-panel').getBoundingClientRect()
+        const source = document.querySelector('.source-panel > details').getBoundingClientRect()
         const chat = document.querySelector('.conversation').getBoundingClientRect()
-        const input = document.querySelector('#coach-message').getBoundingClientRect()
-        const inputVisible = document.elementFromPoint(input.x + input.width / 2, input.y + input.height / 2)?.closest('#coach-message') !== null
+        const input = document.querySelector('textarea[aria-label="给教练的消息"]').getBoundingClientRect()
+        const inputVisible = document.elementFromPoint(input.x + input.width / 2, input.y + input.height / 2)?.closest('textarea[aria-label="给教练的消息"]') !== null
         return { sourceHeight: source.height, chatHeight: chat.height, inputBottom: input.bottom, inputVisible, viewportHeight: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth }
       })
       assert.ok(layout.sourceHeight < 70, '收起的原题保持紧凑')
@@ -108,12 +110,13 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-coach-enter-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, requests))
 
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
-    const textarea = await page.waitForSelector('#coach-message')
+    const textarea = await page.waitForSelector('textarea[aria-label="给教练的消息"]')
     const submitRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/wrong-questions/12/coaching/action/stream', { timeout: 1_000 })
       .then(() => true, () => false)
     await textarea.type('2 AB')
@@ -126,7 +129,7 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
     await page.keyboard.press('Enter')
     await page.keyboard.up('Shift')
     await textarea.type('第二行')
-    assert.equal(await page.$eval('#coach-message', element => element.value), '第一行\n第二行')
+    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', element => element.value), '第一行\n第二行')
     assert.equal(requests.filter(request => request.path.endsWith('/coaching/action/stream')).length, 1, 'Shift+Enter 不应额外发送')
   } finally {
     await browser.close()
@@ -141,6 +144,7 @@ test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: 
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-four-step-test'))
     await page.setRequestInterception(true)
@@ -151,30 +155,37 @@ test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: 
     await clickButton(page, '开始识别')
     await page.waitForFunction(() => document.body.innerText.includes('核对题目'))
     await clickButton(page, '确认并开始辅导')
-    await page.waitForSelector('#coach-message:not(:disabled)')
-    await clickButton(page, '我来讲一遍')
+    await page.waitForSelector('textarea[aria-label="给教练的消息"]:not(:disabled)')
+    await clickButton(page, '继续下一步 →')
     await page.waitForFunction(() => document.querySelector('.phase-steps .active')?.textContent.includes('费曼'))
-    await (await page.$('#coach-message')).type('先核对中间项的负号，下次展开检查。')
+    await page.type('textarea[aria-label="给教练的消息"]', '先核对中间项的负号，下次展开检查。')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.body.innerText.includes('已收到你的思路'))
-    await clickButton(page, '开始变式 →')
-    await clickButton(page, '开始一道变式')
-    await page.waitForSelector('input[name="practice-101"]')
-    await page.click('input[name="practice-101"][value="B"]')
-    await clickButton(page, '提交这道题')
+    await clickButton(page, '继续下一步 →')
+    await page.waitForFunction(() => document.querySelector('.phase-steps .active')?.textContent.includes('变式练习'))
+    await clickButton(page, '开始练习')
+    await page.waitForSelector('.question-card fieldset:not(:disabled) input[value="B"]')
+    await page.click('.question-card fieldset:not(:disabled) input[value="B"]')
+    await clickButton(page, '提交答案')
     await page.waitForFunction(() => document.body.innerText.includes('先看看这次卡在哪里'))
-    assert.equal(await page.$('.reflection-panel'), null, '答错后不能宣布本轮通过')
-    await clickButton(page, '再做一道同类新题')
-    await page.waitForSelector('input[name="practice-102"]')
-    await page.click('input[name="practice-102"][value="A"]')
-    await clickButton(page, '提交这道题')
-    await page.waitForFunction(() => document.body.innerText.includes('本轮练习已通过'))
+    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /变式练习/, '答错后仍可继续练习')
+    assert.equal(await page.$('.question-card fieldset:not(:disabled)'), null, '已作答题不能重复提交')
+    await clickButton(page, '换一道')
+    await page.waitForSelector('.question-card fieldset:not(:disabled) input[value="A"]')
+    await page.click('.question-card fieldset:not(:disabled) input[value="A"]')
+    await clickButton(page, '提交答案')
+    await page.waitForFunction(() => document.body.innerText.includes('这道题回答正确'))
     assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/wrong-question/12')
-    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /反思回顾/)
-    assert.equal(await page.$('#coach-message'), null)
-    await (await page.$('.reflection-panel textarea')).type('我漏看了中间项的负号，下次先展开检查。')
-    await clickButton(page, '保存反思')
-    await page.waitForFunction(() => document.body.innerText.includes('反思已保存，可以返回错题本。'))
+    await clickButton(page, '继续下一步 →')
+    await page.waitForFunction(() => document.querySelector('.phase-steps .active')?.textContent.includes('反思回顾'))
+    const reflection = '我漏看了中间项的负号，下次先展开检查。'
+    await page.type('textarea[aria-label="给教练的消息"]', reflection)
+    await clickButton(page, '保存为反思')
+    await page.waitForFunction(value => [...document.querySelectorAll('.conversation .message.user')].some(element => element.textContent.includes(value)), {}, reflection)
+    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', element => element.value), '', '服务端保存成功后清空输入')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(value => document.querySelector('.conversation')?.textContent.includes(value), {}, reflection)
+    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /反思回顾/, '刷新恢复已保存的反思阶段')
   } finally {
     await browser.close()
     await rm(fixtureDir, { recursive: true, force: true })
@@ -182,10 +193,8 @@ test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: 
 })
 
 async function openOriginalPanel(page) {
-  for (const selector of ['aside.source-panel > details', 'details.original-image']) {
-    const details = await page.waitForSelector(selector)
-    if (!await details.evaluate(element => element.open)) await (await details.$('summary')).click()
-  }
+  const details = await page.waitForSelector('aside.source-panel > details')
+  if (!await details.evaluate(element => element.open)) await (await details.$('summary')).click()
 }
 
 async function clickButton(page, label) {
@@ -209,6 +218,7 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
   let stored = initiallyStored, reads = 0, writes = 0
   try {
     const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'private-original-test'))
     await page.setRequestInterception(true)
@@ -228,7 +238,7 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
       void mockApi(request)
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
-    await (await page.waitForSelector('#coach-message')).type('这段思路还没有发送')
+    await (await page.waitForSelector('textarea[aria-label="给教练的消息"]')).type('这段思路还没有发送')
     await openOriginalPanel(page)
     await page.waitForFunction(() => document.body.innerText.includes('标准示意图'))
     assert.equal(await page.$$eval('svg[aria-label="按确认条件绘制的标准几何示意图"] line', elements => elements.length), 8)
@@ -243,7 +253,7 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
     await page.click('button[aria-label="放大查看原图"]')
     await page.waitForSelector('dialog[open]')
     await page.keyboard.press('Escape')
-    assert.equal(await page.$eval('#coach-message', e => e.value), '这段思路还没有发送')
+    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', e => e.value), '这段思路还没有发送')
     assert.equal(await page.$$eval('dialog[open]', els => els.length), 0)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await openOriginalPanel(page)
@@ -257,7 +267,7 @@ for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '�
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '手机不横向溢出')
     assert.equal(await page.$eval('dialog[open]', e => e.getBoundingClientRect().width <= window.innerWidth), true)
     if (process.env.SOURCE_IMAGE_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SOURCE_IMAGE_SCREENSHOT_DIR, `original-${initiallyStored ? 'stored' : 'supplemented'}-mobile.png`) })
-    assert.match(await page.$eval('.messages', e => e.textContent), /先说说你卡在哪一步/)
+    assert.match(await page.$eval('.conversation', e => e.textContent), /先说说你卡在哪一步/)
   } finally { await browser.close(); await rm(fixtureDir, { recursive: true, force: true }) }
 })
 
@@ -314,24 +324,29 @@ function createPracticeApi() {
         return void streamReply(request, state)
       }
       if (path === base + '/action') {
-        assert.ok(['explain', 'practice'].includes(body.action))
         assert.equal(body.version, state.version)
-        state.phase = body.action
-      } else if (path === base + '/single-practice') {
-        attempt++
-        state.training = { attempt, questions: [{ id: 100 + attempt, type: 'single_choice', title: `变式题 ${attempt}`, options: [{ label: 'A', content: '正确选项' }, { label: 'B', content: '另一选项' }] }] }
-      } else if (path === base + '/single-practice/answer') {
-        assert.equal(body.version, state.version)
-        assert.equal(body.attempt, attempt)
-        assert.equal(body.questionId, 100 + attempt)
         assert.ok(body.requestId)
-        const correct = body.answer === 'A'
-        state.results = [{ questionId: body.questionId, title: `变式题 ${attempt}`, answer: body.answer, correct, correctAnswer: 'A', analysis: '展开并核对中间项符号。' }]
-        state.phase = correct ? 'review' : 'practice'
-        state.training = null
+        if (body.action === 'navigate') {
+          assert.ok(['explain', 'practice', 'review'].includes(body.viewPhase))
+          state.viewPhase = body.viewPhase
+        } else if (body.action === 'dialogue_start' || body.action === 'dialogue_adjust') {
+          if (body.action === 'dialogue_adjust') assert.equal(body.message, '换一道')
+          attempt++
+          const round = { id: `round-${attempt}`, prompt: `变式题 ${attempt}`, responseMode: 'choice', multiple: false, closed: false, responses: [], options: [{ label: 'A', content: '正确选项' }, { label: 'B', content: '另一选项' }] }
+          state.dialoguePractice = { status: 'active', rounds: [...(state.dialoguePractice?.rounds || []), round] }
+          state.messages.push({ role: 'assistant', content: '请完成这道变式', roundId: round.id })
+        } else if (body.action === 'dialogue_answer') {
+          const round = state.dialoguePractice.rounds.at(-1)
+          assert.equal(body.questionId, round.id)
+          assert.equal(round.closed, false)
+          assert.equal(body.message, attempt === 1 ? 'B' : 'A')
+          round.closed = true
+          round.responses.push({ answer: body.message })
+          state.messages.push({ role: 'assistant', content: body.message === 'A' ? '这道题回答正确' : '先看看这次卡在哪里' })
+        } else throw new Error(`Unexpected action: ${body.action}`)
       } else if (path === base + '/reflection') {
-        assert.equal(state.phase, 'review')
-        assert.ok(body.reflection)
+        assert.equal(state.viewPhase, 'review')
+        assert.equal(body.reflection, '我漏看了中间项的负号，下次先展开检查。')
         state.reflection = body.reflection
       } else throw new Error(`Unhandled coaching request: ${path}`)
       state.version++
