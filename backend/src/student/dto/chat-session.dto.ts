@@ -22,6 +22,9 @@ export class CreateChatSessionDto {
 
   @IsOptional() @IsInt()
   modelId?: number
+
+  @IsOptional() @IsString() @MaxLength(2000)
+  learningRequirements?: string | null
 }
 
 export class UpdateChatSessionDto {
@@ -30,6 +33,9 @@ export class UpdateChatSessionDto {
 
   @IsOptional() @IsArray() @IsInt({ each: true })
   kbIds?: number[]
+
+  @IsOptional() @IsString() @MaxLength(2000)
+  learningRequirements?: string | null
 }
 
 export class AttachmentDto {
