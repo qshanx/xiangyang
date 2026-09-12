@@ -116,6 +116,10 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   map(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareLearningMap(req.user.id, id) }
 
+  @Post('wrong-questions/:id/coaching/map/diagram')
+  @Header('Cache-Control', 'private, no-store')
+  mapDiagram(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.prepareLearningMapDiagram(req.user.id, id) }
+
   @Post('wrong-questions/:id/coaching/map/stream')
   async mapStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
     res.status(200)

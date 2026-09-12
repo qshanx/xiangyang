@@ -18,7 +18,7 @@
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
-          <article v-if="viewPhase === 'guide'" class="message assistant"><span class="speaker">AI 学习教练</span><div v-if="snapshot.learningMap || streamedMap" class="rich-copy" v-html="snapshot.learningMap ? renderRichMarkdown(snapshot.learningMap.content) : renderStreamingMarkdown(streamedMap)" /><button v-else class="secondary" :disabled="busy" @click="prepareMap">查看讲解</button></article>
+          <article v-if="viewPhase === 'guide'" class="message assistant"><span class="speaker">AI 学习教练</span><template v-if="snapshot.learningMap || streamedMap"><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><div class="rich-copy" v-html="snapshot.learningMap ? renderRichMarkdown(snapshot.learningMap.content) : renderStreamingMarkdown(streamedMap)" /><button v-if="canDrawLearningMapDiagram" class="quiet" :disabled="busy" @click="drawLearningMapDiagram">补绘讲解图</button></template><button v-else class="secondary" :disabled="busy" @click="prepareMap">查看讲解</button></article>
           <article v-for="(message, index) in snapshot.messages" :key="index" class="message" :class="message.role">
             <span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span>
             <div class="rich-copy" v-html="renderRichMarkdown(message.content)" />
@@ -69,7 +69,7 @@ import 'katex/dist/katex.min.css'
 import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 type PracticeQuestion = { id: number; title: string; type: string; diagram?: GeometryDiagram; options: Array<{ label: string; content: string }> }
 type DialogueRound = { diagram?: GeometryDiagram; responseMode?: 'choice' | 'judgment' | 'open'; id: string; prompt: string; options: Array<{label:string;content:string}>; multiple: boolean; closed: boolean; responses: Array<{answer:string}> }
-type Snapshot = { viewPhase?: Phase; dialoguePractice?: { rounds: DialogueRound[]; status: 'active' | 'paused' | 'complete'; target: string; conclusion?: string; draftAnswer?: string; canContinue?: boolean; progress?: { correctStreak: number; assessed: number } }; dialoguePending?: { requestId: string; message: string; action: string; questionId?: string }; learningMap?: { content: string; recordedAt: string }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string; imageId?: number; roundId?: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; difficulty: number; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
+type Snapshot = { viewPhase?: Phase; dialoguePractice?: { rounds: DialogueRound[]; status: 'active' | 'paused' | 'complete'; target: string; conclusion?: string; draftAnswer?: string; canContinue?: boolean; progress?: { correctStreak: number; assessed: number } }; dialoguePending?: { requestId: string; message: string; action: string; questionId?: string }; learningMap?: { content: string; recordedAt: string; diagram?: GeometryDiagram }; wrongQuestionId: number; version: number; manualAdvance?: boolean; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string; imageId?: number; roundId?: string }>; question: { hasSourceImage?: boolean; diagram?: GeometryDiagram; title: string; type: string; subject: string; difficulty: number; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; title?: string; answer?: string; correct: boolean; correctAnswer: string; analysis: string }> }
 const router = useRouter(), route = useRoute()
 const id = Number(route.params.id), base = '/student/wrong-questions/' + id + '/coaching'
 const snapshot = ref<Snapshot | null>(null), loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false), streamedMap = ref(''), answerPreview = ref('')
@@ -89,6 +89,7 @@ const viewPhase = ref<Phase>('guide')
 const steps: Array<{phase: Phase; label: string}> = [{ phase: 'guide', label: '学习地图' }, { phase: 'explain', label: '费曼（可选）' }, { phase: 'practice', label: '变式练习' }, { phase: 'review', label: '反思回顾' }]
 const phaseIndex = computed(() => steps.findIndex(step => step.phase === viewPhase.value))
 const currentPractice = computed(() => snapshot.value?.training?.questions[0])
+const canDrawLearningMapDiagram = computed(() => !!snapshot.value?.learningMap && !snapshot.value.learningMap.diagram && /如图|图中|三角形|四边形|五边形|平行四边形|梯形|菱形|矩形|正方形|圆|角|中点|垂直|平行|全等|相似|延长线/.test(snapshot.value.question.title))
 
 const viewportHeight = ref(window.visualViewport?.height || window.innerHeight)
 function resizeViewport() { viewportHeight.value = window.visualViewport?.height || window.innerHeight }
@@ -265,6 +266,10 @@ async function prepareMap() {
       error.value = e instanceof Error && e.message ? e.message : '完整解题暂时未生成完成，请重试。'
     }
   } finally { if (!disposed) busy.value = false }
+}
+async function drawLearningMapDiagram() {
+  if (!snapshot.value || !canDrawLearningMapDiagram.value) return
+  await post('/map/diagram', {}, '正在绘制讲解示意图…')
 }
 
 async function learningMapError(response: Response) {

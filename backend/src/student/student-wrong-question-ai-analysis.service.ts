@@ -4,7 +4,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavail
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { decrypt } from '../common/crypto.util'
@@ -372,6 +372,24 @@ export class StudentWrongQuestionAiAnalysisService {
       if (sections.some(([key]) => typeof value?.[key] !== 'string' || (['solution', 'pitfalls'].includes(key) && !value[key].trim()) || value[key].length > 6000)) throw new WrongQuestionAnalysisUnavailableError('学习地图内容不完整')
       if (isSimpleLearningMap(question)) return [value.solution, value.pitfalls].map(item => learningDisplayText(item.trim())).join('\n\n')
       return sections.filter(([key]) => value[key].trim()).map(([key, title]) => `## ${title}\n${learningDisplayText(value[key].trim())}`).join('\n\n')
+    })
+  }
+
+  /**
+   * Geometry is saved as a constrained data artifact and rendered by the
+   * client. It is deliberately separate from the Markdown explanation so a
+   * malformed illustration cannot corrupt a completed learning map.
+   */
+  async learningMapDiagram(question: unknown): Promise<UploadedWrongQuestionGeometryDiagram | undefined> {
+    const saved = savedGeometryDiagram({ question })
+    if (saved) return saved
+    if (!needsLearningMapDiagram(question)) return undefined
+    return this.learningJson('learning_map_diagram', WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, question, value => {
+      if (value?.diagram === null) throw new WrongQuestionAnalysisUnavailableError('题目条件不足，暂时无法可靠绘制讲解图')
+      const diagram = geometryDiagram(value?.diagram)
+      if (!diagram) throw new WrongQuestionAnalysisUnavailableError('讲解图形格式不完整')
+      if (!geometryRelationsMatch(diagram)) throw new WrongQuestionAnalysisUnavailableError('讲解图形与标注关系不一致')
+      return diagram
     })
   }
 
@@ -1045,6 +1063,14 @@ function savedGeometryDiagram(input: unknown): UploadedWrongQuestionGeometryDiag
   if (!savedCard || typeof savedCard !== 'object' || Array.isArray(savedCard)) return undefined
   const diagram = geometryDiagram((savedCard as { diagram?: unknown }).diagram)
   return diagram && geometryRelationsMatch(diagram) ? diagram : undefined
+}
+function needsLearningMapDiagram(question: unknown) {
+  if (!question || typeof question !== 'object' || Array.isArray(question)) return false
+  const record = question as { title?: unknown; subject?: unknown; savedCard?: unknown }
+  if (savedGeometryDiagram({ question })) return true
+  const title = typeof record.title === 'string' ? record.title : ''
+  const subject = typeof record.subject === 'string' ? record.subject : ''
+  return (subject === '数学' || !subject) && /如图|图中|三角形|四边形|五边形|平行四边形|梯形|菱形|矩形|正方形|圆|角|中点|垂直|平行|全等|相似|延长线/.test(title)
 }
 function geometryRelationsMatch(diagram: UploadedWrongQuestionGeometryDiagram) {
   const points = new Map(diagram.points.map(item => [item.id, item]))

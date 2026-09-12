@@ -25,6 +25,28 @@ const coachSnapshot = {
   question: { title: '识别后的错题', type: 'short_answer', subject: '数学', options: [], knowledgePoints: ['全等三角形'], userAnswer: 'BD=CD', diagram: { type: 'geometry', points: [{ id: 'A', label: 'A', x: 70, y: 14, labelPosition: 'ne' }, { id: 'B', label: 'B', x: 22, y: 82, labelPosition: 'sw' }, { id: 'C', label: 'C', x: 88, y: 82, labelPosition: 'se' }, { id: 'D', label: 'D', x: 58, y: 82, labelPosition: 's' }, { id: 'E', label: 'E', x: 64, y: 48, labelPosition: 'e' }, { id: 'F', label: 'F', x: 18, y: 14, labelPosition: 'nw' }], segments: [{ from: 'A', to: 'B' }, { from: 'A', to: 'C' }, { from: 'B', to: 'C' }, { from: 'A', to: 'D' }, { from: 'C', to: 'E' }, { from: 'E', to: 'F', style: 'dashed' }, { from: 'A', to: 'F' }, { from: 'B', to: 'F' }], parallelGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'C' }]], equalGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'D' }]], midpoints: [{ point: 'E', on: { from: 'A', to: 'D' } }] } },
   training: null,
 }
+test('学习地图将已保存的几何示意图渲染到讲解区', { skip: skipReason, timeout: 10_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-map-diagram-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/student/wrong-questions/12/coaching') {
+        const snapshot = { ...coachSnapshot, learningMap: { ...coachSnapshot.learningMap, diagram: coachSnapshot.question.diagram } }
+        return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: snapshot }) })
+      }
+      void mockApi(request)
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForSelector('article.message.assistant .geometry-diagram svg')
+    assert.equal(await page.$$eval('article.message.assistant .geometry-diagram line', elements => elements.length), 8)
+    assert.match(await page.$eval('article.message.assistant .geometry-diagram', element => element.textContent || ''), /AF ∥ BC/)
+  } finally {
+    await browser.close()
+  }
+})
 
 test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练', { skip: skipReason, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
