@@ -8,7 +8,14 @@ export function getChatSessions(subject?: string) {
   return request.get('/student/chat-sessions', { params })
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number; learningRequirements?: string | null }, requestId: string = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`) {
+function newChatSessionRequestId() {
+  const randomUUID = globalThis.crypto?.randomUUID
+  return typeof randomUUID === 'function'
+    ? randomUUID.call(globalThis.crypto)
+    : `chat-session-${Date.now()}`
+}
+
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number; learningRequirements?: string | null }, requestId: string = newChatSessionRequestId()) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 

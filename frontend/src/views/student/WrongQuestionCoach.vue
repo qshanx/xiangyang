@@ -43,7 +43,7 @@
           <p v-if="busy" class="thinking" role="status">{{ busyLabel }} · {{ elapsedSeconds }} 秒</p>
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button v-if="conflict" @click="load">同步进度</button></p>
-        <div v-if="snapshot.dialoguePending && !busy" class="error-bar">上次请求尚未完成。<button @click="retryDialogue">重试</button><button @click="dialogueControl('dialogue_pause')">先暂停</button></div>
+        <div v-if="snapshot.dialoguePending && !busy" class="error-bar"><template v-if="pendingStageNavigation">进入变式练习时没有生成完整题目，仍停留在当前阶段。<button @click="retryDialogue">重试生成首题</button><button @click="cancelPendingDialogue">留在费曼模式</button></template><template v-else>上次练习请求尚未完成。<button @click="retryDialogue">重试</button><button @click="dialogueControl('dialogue_pause')">暂停练习</button></template></div>
         <form class="composer" :class="{ practice: viewPhase === 'practice' }" @submit.prevent="send">
           <div class="stage-continue"><span>{{ steps[phaseIndex].label }}</span><button v-if="phaseIndex < 3" type="button" class="secondary" :disabled="busy || !!snapshot.dialoguePending" @click="navigateStage(steps[phaseIndex + 1].phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy || !input.trim()" @click="saveInputReflection">保存为反思</button></div>
           <div class="quick-actions"><template v-if="snapshot.dialoguePractice?.status === 'active'"><button type="button" class="quiet" :disabled="busy" @click="quickMessage('给我一点提示')">给点提示</button><button v-for="label in ['简单一点', '难一点', '换一道']" :key="label" type="button" class="quiet" :disabled="busy" @click="adjustQuestion(label)">{{ label }}</button><button type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_pause')">暂停</button></template><button v-else-if="snapshot.dialoguePractice?.status === 'paused'" type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_resume')">继续练习</button><button v-else-if="viewPhase !== 'practice' || snapshot.dialoguePractice?.status === 'complete'" type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_start')">针对这里练一下</button><button v-if="snapshot.dialoguePractice?.canContinue" type="button" class="quiet" :disabled="busy" @click="continueDialogue">继续出题</button></div>
@@ -89,6 +89,7 @@ const viewPhase = ref<Phase>('guide')
 const steps: Array<{phase: Phase; label: string}> = [{ phase: 'guide', label: '学习地图' }, { phase: 'explain', label: '费曼（可选）' }, { phase: 'practice', label: '变式练习' }, { phase: 'review', label: '反思回顾' }]
 const phaseIndex = computed(() => steps.findIndex(step => step.phase === viewPhase.value))
 const currentPractice = computed(() => snapshot.value?.training?.questions[0])
+const pendingStageNavigation = computed(() => snapshot.value?.dialoguePending?.action === 'navigate')
 const canDrawLearningMapDiagram = computed(() => !!snapshot.value?.learningMap && !snapshot.value.learningMap.diagram && /如图|图中|三角形|四边形|五边形|平行四边形|梯形|菱形|矩形|正方形|圆|角|中点|垂直|平行|全等|相似|延长线/.test(snapshot.value.question.title))
 
 const viewportHeight = ref(window.visualViewport?.height || window.innerHeight)
@@ -195,6 +196,10 @@ async function dialogueControl(action: string) {
 }
 async function continueDialogue() { input.value = '继续练习，请换一个角度检验这个知识点。'; await send() }
 async function retryDialogue() { await dialogueControl(snapshot.value?.dialoguePending?.action || 'dialogue_start') }
+async function cancelPendingDialogue() {
+  if (!snapshot.value?.dialoguePending) return
+  await post('/action', { action: 'dialogue_cancel', message: '', version: snapshot.value.version, requestId: crypto.randomUUID() }, '正在保留当前学习阶段…')
+}
 async function send() {
   if (pendingImage.value) { await sendImage(); return }
   if (!snapshot.value || !input.value.trim() || busy.value) return

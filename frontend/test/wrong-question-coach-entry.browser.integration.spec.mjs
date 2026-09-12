@@ -137,6 +137,42 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
   }
 })
 
+test('费曼切入变式生成失败时可留在当前阶段，不再显示泛化的暂停练习', { skip: skipReason, timeout: 10_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  let state = {
+    ...structuredClone(coachSnapshot), version: 3, viewPhase: 'explain',
+    dialoguePending: { action: 'navigate', requestId: 'pending-nav-001', message: '' },
+  }
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-pending-navigation-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/wrong-questions/12/coaching') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: state }) })
+      if (path === '/api/student/wrong-questions/12/coaching/history') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { wrongQuestionId: 12, practices: [] } }) })
+      if (path === '/api/student/wrong-questions/12/coaching/action' && request.method() === 'POST') {
+        const body = JSON.parse(request.postData())
+        assert.equal(body.action, 'dialogue_cancel')
+        assert.equal(body.version, 3)
+        state = { ...state, version: 4, dialoguePending: undefined }
+        return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: state }) })
+      }
+      void mockApi(request)
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForFunction(() => document.body.innerText.includes('进入变式练习时没有生成完整题目'))
+    await clickButton(page, '留在费曼模式')
+    await page.waitForFunction(() => !document.body.innerText.includes('进入变式练习时没有生成完整题目'))
+    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /费曼/)
+    assert.equal(await page.$eval('.stage-continue button', element => element.disabled), false)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: skipReason, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const fixtureDir = await mkdtemp(join(tmpdir(), 'wrong-question-four-step-'))

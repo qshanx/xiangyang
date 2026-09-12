@@ -2170,7 +2170,9 @@ async function refreshCoachKnowledgeBases() {
 }
 
 async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
-  if (isCreatingSession.value || isLoading.value) return false
+  // A routed knowledge-point entry may arrive while unrelated UI loading state
+  // is settling; it still owns no conversation and must be allowed to create one.
+  if (isCreatingSession.value || currentSessionId.value) return false
   isCreatingSession.value = true
   try {
     const res = await createChatSession({

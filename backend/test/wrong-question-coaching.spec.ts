@@ -102,7 +102,7 @@ test('学生思路不足时保持引导阶段，未完成练习不能保存完�
   const f = fixture()
   const view = await f.service.coachMessage(8, 7, { version: 0, requestId: 'request-001', message: '我还不会' })
   assert.equal(view.phase, 'guide')
-  await assert.rejects(() => f.service.reflectCoaching(8, 7, { reflection: '都懂了' }), /先完成本轮练习/)
+  await assert.rejects(() => f.service.reflectCoaching(8, 7, { reflection: '都懂了' }), /请先进入反思回顾/)
 })
 
 test('五道变式提交后即使有错题也进入反思回顾，并保留待巩固状态', async () => {
