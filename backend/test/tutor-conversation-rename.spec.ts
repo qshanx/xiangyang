@@ -147,6 +147,48 @@ test('TutorConversation preserves a legacy empty PATCH as an owner-scoped no-op'
   assert.equal(outcome.title, '一元一次方程复习')
 })
 
+test('TutorConversation stores a bounded instruction on only the current conversation', async () => {
+  let updateArgs: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => ({ ...row(), learningRequirements: '项目默认要求', _count: { messages: 4 } }),
+      update: async (args: any) => {
+        updateArgs = args
+        return { ...row(), learningRequirements: args.data.learningRequirements, _count: { messages: 4 } }
+      },
+    },
+  })
+
+  const outcome = await handler.updateContext({
+    type: 'update_tutor_conversation_context',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'instruction-1', idempotencyKey: 'instruction-1', correlationId: 'instruction-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41',
+    learningRequirements: '先给一个提示，再让我自己完成步骤。',
+  })
+
+  assert.deepEqual(updateArgs, { where: { id: 41 }, data: { learningRequirements: '先给一个提示，再让我自己完成步骤。' } })
+  assert.equal(outcome.learningRequirements, '先给一个提示，再让我自己完成步骤。')
+})
+
+test('TutorConversation accepts clearing the current conversation instruction', async () => {
+  let updateArgs: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => ({ ...row(), learningRequirements: '先提示', _count: { messages: 4 } }),
+      update: async (args: any) => { updateArgs = args; return { ...row(), learningRequirements: null, _count: { messages: 4 } } },
+    },
+  })
+
+  await handler.updateContext({
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'instruction-clear', idempotencyKey: 'instruction-clear', correlationId: 'instruction-clear', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41', learningRequirements: null,
+  })
+
+  assert.equal(updateArgs.data.learningRequirements, null)
+})
+
 test('the V1 empty PATCH adapter does not reach StudentChatSessionService', async () => {
   const commands: any[] = []
   const learningUnit: any = {
@@ -166,6 +208,44 @@ test('the V1 empty PATCH adapter does not reach StudentChatSessionService', asyn
   })
   assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
   assert.equal(result.id, 41)
+})
+
+test('the V1 PATCH adapter passes a trimmed current-conversation instruction through LearningUnit', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (value: any) => {
+      commands.push(value)
+      return { ...row(), learningRequirements: '先提示，再让我独立完成' }
+    },
+    async *stream() {},
+  }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, {} as any)
+  const result = await controller.updateSession(41, { learningRequirements: '  先提示，再让我独立完成  ' }, {
+    user: { id: 8 }, headers: { 'x-request-id': 'instruction-patch', 'idempotency-key': 'instruction-patch', 'x-correlation-id': 'instruction-patch' },
+  })
+
+  assert.equal(commands[0].type, 'update_tutor_conversation_context')
+  assert.equal(commands[0].conversationRef, 'student-v1:41')
+  assert.equal(commands[0].learningRequirements, '先提示，再让我独立完成')
+  assert.equal(result.learningRequirements, '先提示，再让我独立完成')
+})
+
+test('the V1 create adapter carries a pre-first-message instruction into a new conversation', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (value: any) => {
+      commands.push(value)
+      return { ...row(), learningRequirements: value.learningRequirements, selectedModel: null, conversationRef: 'student-v1:41' }
+    },
+    async *stream() {},
+  }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, {} as any)
+  const result = await controller.createSession({ subject: '数学', grade: '七年级', learningRequirements: '  先问我思路，再给提示  ' }, {
+    user: { id: 8 }, headers: { 'x-request-id': 'instruction-create', 'idempotency-key': 'instruction-create', 'x-correlation-id': 'instruction-create' },
+  })
+
+  assert.equal(commands[0].learningRequirements, '先问我思路，再给提示')
+  assert.equal(result.learningRequirements, '先问我思路，再给提示')
 })
 
 test('TutorConversation does not disclose another student\'s V1 conversation', async () => {

@@ -8,11 +8,11 @@ export function getChatSessions(subject?: string) {
   return request.get('/student/chat-sessions', { params })
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`) {
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number; learningRequirements?: string | null }, requestId: string = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
-export function updateChatSession(id: number, data: { title?: string; kbIds?: number[] }) {
+export function updateChatSession(id: number, data: { title?: string; kbIds?: number[]; learningRequirements?: string | null }) {
   return request.patch(`/student/chat-sessions/${id}`, data)
 }
 
