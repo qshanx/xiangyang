@@ -415,3 +415,68 @@ test('ordinary chat streams once, marks partial failures and stops cleanly', { s
     assert.equal(await page.$('.stop-btn'), null)
   } finally { if (browser.connected) await browser.close() }
 })
+
+test('book-blue coach preserves readable layouts, both drawers and the shared site theme', { skip: skipReason, timeout: 40_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'coach-book-blue-ui-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, []))
+    await openCoach(page)
+    const style = await page.evaluate(() => ({
+      nav: document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width,
+      history: document.querySelector('.conversation-sidebar').getBoundingClientRect().width,
+      text: getComputedStyle(document.querySelector('.msg-text')).fontSize,
+      blue: getComputedStyle(document.querySelector('.ai-teacher-page')).getPropertyValue('--workspace-green').trim(),
+      globalPrimary: getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim(),
+    }))
+    assert.equal(style.nav, 76)
+    assert.equal(style.history, 244)
+    assert.equal(style.text, '17px')
+    assert.equal(style.blue, '#195674')
+    assert.equal(style.globalPrimary.toLowerCase(), '#ff9500', 'the rest of the site keeps its orange brand')
+    await page.click('.focus-nav-toggle')
+    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width === 208)
+    assert.equal(await page.$eval('.focus-nav-toggle', e => e.getAttribute('aria-expanded')), 'true')
+    await page.click('.focus-nav-toggle')
+    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width === 76)
+    await page.click('.history-collapse')
+    assert.equal(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')
+    await page.click('.history-expand')
+    assert.notEqual(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/book-blue-desktop.png` })
+    for (const width of [1024, 768, 390, 320]) {
+      await page.setViewport({ width, height: 844 })
+      await page.waitForFunction(() => document.querySelector('.send-btn').getBoundingClientRect().bottom <= innerHeight)
+      const dimensions = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        composerOverflow: document.querySelector('.composer-shell').scrollWidth > document.querySelector('.composer-shell').clientWidth + 1,
+        send: document.querySelector('.send-btn').getBoundingClientRect().toJSON(),
+        input: document.querySelector('.chat-input').getBoundingClientRect().toJSON(),
+      }))
+      assert.equal(dimensions.overflow, false, `page overflows at ${width}px`)
+      assert.equal(dimensions.composerOverflow, false, `composer overflows at ${width}px`)
+      assert.ok(dimensions.input.width > 140, `input too narrow at ${width}px`)
+      assert.ok(dimensions.send.height >= 44)
+    }
+    await page.setViewport({ width: 390, height: 844 })
+    await page.click('.collapse-btn')
+    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getAttribute('aria-modal') === 'true')
+    assert.ok(await page.$eval('.app-main-layout > .sidebar', e => e.getBoundingClientRect().width > 200))
+    assert.notEqual(await page.$eval('.nav-label', e => getComputedStyle(e).display), 'none')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').hasAttribute('inert'))
+    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().right <= 0)
+    await page.click('.mobile-history-toggle')
+    await page.waitForSelector('.conversation-sidebar.mobile-open')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.conversation-sidebar.mobile-open', { hidden: true })
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/book-blue-mobile.png` })
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})

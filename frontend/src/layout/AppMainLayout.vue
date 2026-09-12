@@ -1,5 +1,5 @@
 <template>
-  <div class="app-main-layout" :class="{ 'focus-mode': focusMode }">
+  <div class="app-main-layout" :class="{ 'focus-mode': focusMode, 'focus-nav-expanded': focusMode && !isMobile && focusNavigationExpanded, 'focus-nav-compact': focusMode && !isMobile && !focusNavigationExpanded }">
     <aside
       ref="sidebar"
       :id="sidebarId"
@@ -15,15 +15,17 @@
     >
       <div class="sidebar-header">
         <img class="sidebar-logo" :src="logoMark" alt="向阳学力" />
-        <div v-show="!isCollapsed" class="sidebar-brand-text">
+        <div v-show="!isCollapsed || (focusMode && focusNavigationExpanded)" class="sidebar-brand-text">
           <span class="sidebar-title">向阳学力</span>
           <span class="sidebar-subtitle">{{ brandSubtitle }}</span>
         </div>
         <button v-if="mobileMenuOpen" ref="closeButton" class="sidebar-close" type="button" aria-label="关闭导航" @click="isCollapsed = true">✕</button>
       </div>
 
+      <button v-if="focusMode && !isMobile" type="button" class="focus-nav-toggle" :aria-expanded="focusNavigationExpanded" :aria-controls="sidebarId" :aria-label="focusNavigationExpanded ? '收起主导航' : '展开主导航'" @click="focusNavigationExpanded = !focusNavigationExpanded"><Fold v-if="focusNavigationExpanded" /><Expand v-else /></button>
+
       <div class="sidebar-menu" @click="handleNavigationClick">
-        <slot name="sidebar" :compact="!isMobile && (isCollapsed || focusMode)" />
+        <slot name="sidebar" :compact="!isMobile && (focusMode ? !focusNavigationExpanded : isCollapsed)" />
       </div>
 
       <div class="sidebar-footer" v-show="!isCollapsed">
@@ -92,6 +94,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
+import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 
 withDefaults(defineProps<{
@@ -110,6 +113,7 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const switchingRole = ref(false)
+const focusNavigationExpanded = ref(false)
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -493,17 +497,23 @@ async function handleRoleSwitch(event: Event) {
   box-sizing: border-box;
 }
 
+.focus-nav-toggle { display: grid; place-items: center; flex-shrink: 0; width: calc(100% - 24px); min-height: 40px; margin: 12px; border: 1px solid #e1e7eb; border-radius: 9px; background: #fff; color: #63717b; cursor: pointer; }
+.focus-nav-toggle svg { width: 20px; height: 20px; }
+.focus-nav-toggle:focus-visible { outline: 3px solid #195674; outline-offset: 2px; }
+.focus-mode.focus-nav-expanded .sidebar { width: 208px; }
+.focus-mode { --color-bg: #f8fafb; --color-border-light: #e1e7eb; --color-primary: #237ba9; --color-primary-bg: #eaf4fa; --color-primary-dark: #195674; --color-brand-ink: #28353d; --color-focus-ring: #195674; }
+
 /* 对话/答题类工作台需要将空间还给核心任务，但仍保留可识别的主导航。 */
-.focus-mode .sidebar {
+.focus-nav-compact .sidebar {
   width: 76px;
 }
 
-.focus-mode .sidebar-header {
+.focus-nav-compact .sidebar-header {
   justify-content: center;
   padding: 0;
 }
 
-.focus-mode .sidebar-brand-text,
+.focus-nav-compact .sidebar-brand-text,
 .focus-mode .sidebar-footer {
   display: none;
 }
@@ -512,22 +522,22 @@ async function handleRoleSwitch(event: Event) {
   padding-top: 8px;
 }
 
-.focus-mode .sidebar-menu :deep(.nav-section-title),
-.focus-mode .sidebar-menu :deep(.nav-label) {
+.focus-nav-compact .sidebar-menu :deep(.nav-section-title),
+.focus-nav-compact .sidebar-menu :deep(.nav-label) {
   display: none;
 }
 
-.focus-mode .sidebar-menu :deep(.nav-section) {
+.focus-nav-compact .sidebar-menu :deep(.nav-section) {
   padding: 0 8px;
 }
 
-.focus-mode .sidebar-menu :deep(.nav-item) {
+.focus-nav-compact .sidebar-menu :deep(.nav-item) {
   justify-content: center;
   min-height: 48px;
   padding: 10px;
 }
 
-.focus-mode .sidebar-menu :deep(.nav-icon) {
+.focus-nav-compact .sidebar-menu :deep(.nav-icon) {
   width: auto;
   font-size: 18px;
 }
@@ -537,8 +547,11 @@ async function handleRoleSwitch(event: Event) {
   overflow: hidden;
 }
 
-.focus-mode .topbar {
-  display: none;
+.focus-mode .topbar { display: none; }
+@media (max-width: 768px) {
+  .focus-mode .topbar { display: flex; min-height: 48px; height: 48px; padding: 4px 12px; }
+  .focus-mode .topbar-crumb, .focus-mode .topbar-right { display: none; }
+  .focus-mode .topbar-page { font-size: 14px; }
 }
 
 .focus-mode .main-area,

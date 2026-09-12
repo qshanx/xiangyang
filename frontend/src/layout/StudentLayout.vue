@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow class="student-layout" user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
+  <AppMainLayout data-student-meadow class="student-layout" user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
     <template #sidebar="{ compact }">
       <nav aria-label="学生导航" :class="{ 'compact-nav': compact }">
         <div v-for="group in navigationGroups" :key="group.title" class="nav-section" :class="`nav-section--${group.tone}`">
@@ -118,4 +118,6 @@ function isActive(basePath: string): boolean {
 }
 .compact-nav .nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 @media (prefers-reduced-motion: reduce) { .nav-item { transition: none; } }
+.student-layout.book-blue-coach.focus-mode .nav-item.router-link-active { background:#edf1f4; border-color:transparent; color:#195674; box-shadow:none; }
+.student-layout.book-blue-coach.focus-mode .nav-item:hover { background:#eaf4fa; color:#195674; }
 </style>
