@@ -40,7 +40,6 @@ export const WRONG_QUESTION_LEARNING_MAP_PROMPT = `${COMPLETE_SOLUTION_STRUCTURE
 solution 字段按题目复杂度写必要步骤与结论；简单题不要求三级、四级标题，复杂题按需分节。其余字段不重复添加外层同名标题。
 输出 {"knowledge":"未在步骤中解释且确有必要的知识，否则空字符串","solution":"必要步骤、依据和最终结论；复杂题保留完整推理","pitfalls":"依据实际作答可核对的差异；无法确定错因时给具体检查提醒","check":"未在前文说明的必要自检方法，否则空字符串"}。solution 和 pitfalls 不可为空，knowledge 和 check 可为空，避免重复。用简洁 Markdown。`
 
-
 /**
  * The streamed form is deliberately Markdown rather than a partially-valid JSON
  * object. That lets the UI render useful teaching content as it arrives while
@@ -73,6 +72,10 @@ export const WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA = `几何变式的 diagram �
 {"type":"geometry","points":[{"id":"A","label":"A","x":20,"y":20,"labelPosition":"nw"}],"segments":[{"from":"A","to":"B","style":"solid"}],"parallelGroups":[[{"from":"A","to":"B"},{"from":"C","to":"D"}]],"equalGroups":[[{"from":"B","to":"E"},{"from":"E","to":"C"}]],"midpoints":[{"point":"E","on":{"from":"B","to":"C"}}]}。
 points 必须有 3 至 12 个，id 用 A-Z/数字/下划线，x、y 为 0 至 100 的有限数字；segments 必须引用已有不同点。所有题干中需要看图的点、边、辅助线都必须画入 segments；延长部分可用 style="dashed"。parallelGroups、equalGroups、midpoints 只写题干已给出的关系，且组内线段必须已画出。
 中点坐标必须是两端点坐标的平均值；平行线的方向必须平行；等长线段在布局中的长度必须相等。坐标只是布局，所有长度、角度和关系条件仍必须在题干中写清，不能只靠图表达。`
+
+/** A diagram is a separate structured artifact, never model-authored SVG. */
+export const WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT = `为正在讲解的原题补一张讲解示意图。只绘制题干明确给出的点、线段、延长线和已知关系；不要根据照片外观猜测长度或角度，不新增辅助线，不用图代替证明。图只帮助学生对应讲解中的点线关系。
+输出 {"diagram":{...}}。diagram 必须符合下方受限结构；不能输出 SVG、HTML、Markdown、代码或其他字段。若题干条件不足以可靠画图，输出 {"diagram":null}。${WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA}`
 
 export const FIXED_WRONG_QUESTION_GUIDANCE = Object.freeze({
   systemPrompt: `${common}

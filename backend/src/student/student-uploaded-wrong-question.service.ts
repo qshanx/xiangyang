@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
-import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
+import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
@@ -27,7 +27,7 @@ type CoachingEvaluation = {
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
 type CoachingModelMessage = { role: 'user' | 'assistant'; content: string }
-type CoachingState = { viewPhase?: 'guide' | 'explain' | 'practice' | 'review'; dialoguePractice?: DialoguePractice; dialoguePending?: { questionId?: string; requestId: string; fingerprint: string; message: string; action: string }; learningMap?: { content: string; recordedAt: string }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; imageId?: number; roundId?: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
+type CoachingState = { viewPhase?: 'guide' | 'explain' | 'practice' | 'review'; dialoguePractice?: DialoguePractice; dialoguePending?: { questionId?: string; requestId: string; fingerprint: string; message: string; action: string }; learningMap?: { content: string; recordedAt: string; diagram?: UploadedWrongQuestionGeometryDiagram }; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; imageId?: number; roundId?: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 const newCoaching = (modelMessages: CoachingModelMessage[] = []): CoachingState => ({ version: 0, phase: 'guide', modelMessages, messages: [{ role: 'assistant', content: '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
@@ -168,8 +168,10 @@ export class StudentUploadedWrongQuestionService {
   async prepareLearningMap(userId: number, id: number) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     if (state.learningMap && !isLegacyHintMap(row, state)) return this.coaching(userId, id)
-    const content = await this.coach.learningMap(this.learningReference(row))
-    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString() } })
+    const reference = this.learningReference(row)
+    const content = await this.coach.learningMap(reference)
+    const diagram = await this.optionalLearningMapDiagram(row.id, reference)
+    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
     return this.coaching(userId, id)
   }
 
@@ -182,7 +184,8 @@ export class StudentUploadedWrongQuestionService {
     }
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
-    for await (const event of this.coach.learningMapStream(this.learningReference(row))) {
+    const reference = this.learningReference(row)
+    for await (const event of this.coach.learningMapStream(reference)) {
       if (event.type === 'first_content') {
         yield event
         continue
@@ -191,8 +194,29 @@ export class StudentUploadedWrongQuestionService {
         yield event
         continue
       }
-      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString() } })
+      const diagram = await this.optionalLearningMapDiagram(row.id, reference)
+      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
       yield { type: 'completed', result: await this.coaching(userId, id) }
+    }
+  }
+
+  /** Adds an illustration to an existing text-only map without regenerating its explanation. */
+  async prepareLearningMapDiagram(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    if (!state.learningMap || isLegacyHintMap(row, state)) throw new BadRequestException('请先查看完整解题，再绘制讲解图')
+    if (state.learningMap.diagram) return this.coaching(userId, id)
+    const diagram = await this.coach.learningMapDiagram(this.learningReference(row))
+    if (!diagram) throw new BadRequestException('这道题没有需要绘制的几何示意图')
+    await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { ...state.learningMap, diagram } })
+    return this.coaching(userId, id)
+  }
+
+  private async optionalLearningMapDiagram(wrongQuestionId: number, reference: ReturnType<StudentUploadedWrongQuestionService['learningReference']>) {
+    if (typeof (this.coach as any).learningMapDiagram !== 'function') return undefined
+    try { return await this.coach.learningMapDiagram(reference) }
+    catch {
+      this.logger.warn(JSON.stringify({ event: 'wrong_question_learning_map_diagram_unavailable', wrongQuestionId }))
+      return undefined
     }
   }
 
