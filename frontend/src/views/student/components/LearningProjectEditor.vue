@@ -1,16 +1,22 @@
 <template>
-  <el-dialog :model-value="true" :title="project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="focusEditor" @close="$emit('close')">
-    <template #header="{ titleId }"><div class="editor-heading"><h2 :id="titleId">{{project ? '项目设置' : '创建学习项目'}}</h2><button type="button" :aria-label="project ? '关闭项目设置' : '关闭创建项目'" :disabled="saving" @click="$emit('close')">×</button></div></template>
+  <el-dialog :model-value="true" :title="focus === 'instruction' ? '整个项目的指令' : project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="focusEditor" @close="$emit('close')">
+    <template #header="{ titleId }"><div class="editor-heading"><h2 :id="titleId">{{focus === 'instruction' ? '整个项目的指令' : project ? '项目设置' : '创建学习项目'}}</h2><button type="button" :aria-label="focus === 'instruction' ? '关闭项目指令' : project ? '关闭项目设置' : '关闭创建项目'" :disabled="saving" @click="$emit('close')">×</button></div></template>
     <form @submit.prevent="save">
-      <label>项目名称<input ref="nameInput" v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
+      <label v-if="focus !== 'instruction'">项目名称<input ref="nameInput" v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
       <template v-if="project">
+        <template v-if="focus !== 'instruction'">
         <label>选择教材<input v-model="search" placeholder="搜索教材、学科或年级" /></label>
         <select v-model="subject" aria-label="按学科筛选教材"><option value="">全部学科</option><option v-for="s in subjects" :key="s">{{s}}</option></select>
         <div class="books"><label v-for="b in filtered" :key="b.id"><input v-model="kbIds" type="checkbox" :value="b.id" :disabled="saving" />{{b.name}}</label></div>
         <p v-if="!filtered.length">没有匹配教材。</p>
         <label v-for="id in kbIds.filter(id=>!materials.some(b=>b.id===id))" :key="id"><input v-model="kbIds" type="checkbox" :value="id" />教材已不可用（{{id}}），请取消选择</label>
+        </template>
+        <template v-if="focus === 'instruction'">
+        <p>{{ project.name }} · 项目默认指令</p>
         <label for="project-instruction">AI 教练指令（选填）<textarea id="project-instruction" ref="instructionInput" v-model="requirements" rows="5" maxlength="2000" :disabled="saving" aria-describedby="project-instruction-help" placeholder="例如：每次先让我说出思路；答错时只给一个提示，不直接公布答案。" /></label>
         <p id="project-instruction-help" class="hint">用来约定本项目的讲解方式。教材范围、答题和学习流程仍以系统规则为准；保存后用于本项目之后新建的对话。</p>
+        </template>
+        <p v-else class="hint">项目指令请从对话底部的“指令”入口设置。</p>
       </template><p v-else class="hint">先起个名字，教材和学习要求可以稍后添加。</p>
       <p v-if="error" role="alert">{{error}}</p>
       <footer><button type="button" :disabled="saving" @click="$emit('close')">取消</button><button type="submit" :disabled="saving||!name.trim()">{{saving?'正在保存…':project?'保存':'创建项目'}}</button></footer>

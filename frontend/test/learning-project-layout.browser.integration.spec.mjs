@@ -236,3 +236,57 @@ test('projects remain visible above long history and composer stays compact', { 
     assert.deepEqual(pageErrors, [])
   } finally { await browser.close() }
 })
+
+test('one composer instruction entry separates conversation preferences from project defaults', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(8000)
+      await page.setViewport({ width, height: 1000 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-instruction-entry'))
+      let project = { id: 2, name: '六年级', kbIds: [], requirements: '先给提示', version: 7 }
+      const updates = []
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        let data = []
+        if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+        if (path.endsWith('/learning-projects')) data = [project]
+        if (path.endsWith('/available-ai-models')) data = [{ id: 1, label: 'DeepSeek' }]
+        if (path.endsWith('/learning-projects/2') && request.method() === 'PATCH') {
+          updates.push(JSON.parse(request.postData()))
+          project = { ...project, ...updates.at(-1), version: project.version + 1 }
+          data = project
+        }
+        void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      })
+      await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher?project=2`)
+      await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('六年级'))
+      assert.equal(await page.$('.project-prompt-shortcut'), null)
+      assert.match(await page.$eval('.project-session-count', e => e.textContent), /0 个对话/)
+      await page.click('.instruction-settings-button')
+      await page.waitForSelector('#coach-conversation-instruction')
+      assert.equal(await page.$eval('#coach-conversation-instruction', e => e.value), '先给提示')
+      await page.$eval('#coach-conversation-instruction', e => { e.value = '本次简洁一些'; e.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.click('.instruction-save')
+      await page.waitForSelector('#coach-conversation-instruction', { hidden: true })
+      assert.equal(updates.length, 0, 'conversation preferences do not modify project defaults')
+      await page.click('.instruction-settings-button')
+      assert.equal(await page.$eval('#coach-conversation-instruction', e => e.value), '本次简洁一些')
+      await page.click('.instruction-project-note button')
+      await page.waitForSelector('#project-instruction')
+      assert.equal(await page.$eval('#project-instruction', e => e.value), '先给提示')
+      assert.equal(await page.$('input[placeholder="例如：期末复习"]'), null, 'instruction mode does not duplicate project settings')
+      await page.$eval('#project-instruction', e => { e.value = '每次先让我想一想'; e.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.click('.el-dialog form button[type="submit"]')
+      await page.waitForSelector('#project-instruction', { hidden: true })
+      assert.deepEqual(updates, [{ name: '六年级', kbIds: [], requirements: '每次先让我想一想', version: 7 }])
+      await page.click('.instruction-settings-button')
+      assert.equal(await page.$eval('#coach-conversation-instruction', e => e.value), '本次简洁一些', 'project changes do not replace the current draft preference')
+      await page.close()
+    }
+  } finally { await browser.close() }
+})

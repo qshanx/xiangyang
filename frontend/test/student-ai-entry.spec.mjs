@@ -56,10 +56,10 @@ test('AI coach keeps one readable desktop column and one visible mobile composer
   assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
 })
 
-test('学习项目提供直达的 AI 教练指令设置，并把项目指令作为受限偏好说明', () => {
+test('AI 教练只从底部编辑指令，并保留项目指令的作用范围说明', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
   const editor = source('../src/views/student/components/LearningProjectEditor.vue')
-  assert.match(coach, /class="project-prompt-shortcut"/)
+  assert.doesNotMatch(coach, /class="project-prompt-shortcut"/)
   assert.match(coach, /focus: 'instruction'/)
   assert.match(editor, /AI 教练指令（选填）/)
   assert.match(editor, /教材范围、答题和学习流程仍以系统规则为准/)
@@ -70,7 +70,7 @@ test('AI 教练输入区可保存本次对话指令，并在首条消息前带�
   const coach = source('../src/views/student/AiTeacher.vue')
   const api = source('../src/api/student.ts')
 
-  assert.match(coach, /设置指令/)
+  assert.match(coach, /编辑整个项目的指令/)
   assert.match(coach, /本次对话指令/)
   assert.match(coach, /不会覆盖教材范围、答题规则或平台教练指令/)
   assert.match(coach, /pendingConversationInstruction/)

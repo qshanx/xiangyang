@@ -26,8 +26,7 @@
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
             <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
               <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
-              <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }}</span>
-              <button type="button" class="project-prompt-shortcut" :aria-label="`设置${project.name}的 AI 教练指令`" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project, focus: 'instruction' }">指令</button>
+              <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }} 个对话</span>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'项目设置',command:'settings'}]" @choose="projectEditor = { project }" />
               <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
             </div>
@@ -520,7 +519,7 @@
             </button>
           </div>
           <button type="button" class="instruction-settings-button" :class="{ active: hasConversationInstruction }" :disabled="isLoading || isCreatingSession" @click="openInstructionPanel">
-            <EditPen aria-hidden="true" /><span>设置指令</span>
+            <EditPen aria-hidden="true" /><span>指令</span>
           </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
           <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
@@ -593,7 +592,7 @@
       <label class="instruction-editor-label" for="coach-conversation-instruction">教练应该怎样陪你学？</label>
       <textarea id="coach-conversation-instruction" v-model="conversationInstructionDraft" class="instruction-editor" maxlength="2000" placeholder="例如：讲解简洁一些；每一步先问我再提示；做完后给一道检查题。" :disabled="savingConversationInstruction" />
       <div class="instruction-editor-meta"><span>{{ conversationInstructionDraft.length }}/2000</span><span>不会覆盖教材范围、答题规则或平台教练指令。</span></div>
-      <div v-if="activeLearningProject" class="instruction-project-note">项目默认指令只影响之后新建的对话。<button type="button" :disabled="savingConversationInstruction" @click="openProjectInstructionEditor">去修改项目默认</button></div>
+      <div v-if="activeLearningProject" class="instruction-project-note">整个项目：默认指令用于该项目之后新建的对话。<button type="button" :disabled="savingConversationInstruction" @click="openProjectInstructionEditor">编辑整个项目的指令</button></div>
       <template #footer>
         <div class="instruction-dialog-actions">
           <button type="button" class="instruction-clear" :disabled="savingConversationInstruction || !conversationInstructionDraft" @click="conversationInstructionDraft = ''">清空本次指令</button>
@@ -3700,9 +3699,6 @@ onUnmounted(() => {
 .learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
 .folder-icon { width: 17px; height: 17px; color: #6b816c; }
 .learning-project-item .project-row .row-menu { margin-left: 5px; }
-.learning-project-item .project-row .project-prompt-shortcut { flex: none; min-height: 28px; padding: 3px 5px; border: 0; border-radius: 5px; background: transparent; color: #667a65; font-size: 12px; font-weight: 650; cursor: pointer; }
-.learning-project-item .project-row .project-prompt-shortcut:hover:not(:disabled), .learning-project-item .project-row .project-prompt-shortcut:focus-visible { background: #eaf4e5; color: #285d35; outline: none; }
-.learning-project-item .project-row .project-prompt-shortcut:focus-visible { box-shadow: 0 0 0 2px var(--color-focus-ring); }
 .project-title span { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .project-children { margin: 0 0 10px 24px; padding: 0; border: 0; }
 .project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
