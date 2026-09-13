@@ -606,7 +606,7 @@
       <div v-if="activeLearningProject" class="instruction-project-note">整个项目：默认指令用于该项目之后新建的对话。<button type="button" :disabled="savingConversationInstruction" @click="openProjectInstructionEditor">编辑整个项目的指令</button></div>
       <template #footer>
         <div class="instruction-dialog-actions">
-          <button type="button" class="instruction-clear" :disabled="savingConversationInstruction || !conversationInstructionDraft" @click="conversationInstructionDraft = ''">清空本次指令</button>
+          <button type="button" class="instruction-clear" :disabled="savingConversationInstruction" @click="restoreDefaultConversationInstruction">恢复默认提示词</button>
           <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
         </div>
       </template>
@@ -667,6 +667,7 @@ import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen } from
 import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
+import { defaultCoachConversationInstruction } from '@/modules/default-coach-conversation-instruction'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
@@ -1383,13 +1384,18 @@ const hasConversationInstruction = computed(() => {
 
 function openInstructionPanel() {
   if (currentSessionId.value) {
-    conversationInstructionDraft.value = sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements || ''
+    const saved = sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements
+    conversationInstructionDraft.value = saved == null ? defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value }) : saved
   } else {
     conversationInstructionDraft.value = pendingConversationInstruction.value === undefined
-      ? activeLearningProject.value?.requirements || ''
+      ? activeLearningProject.value?.requirements || defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
       : pendingConversationInstruction.value || ''
   }
   showInstructionPanel.value = true
+}
+
+function restoreDefaultConversationInstruction() {
+  conversationInstructionDraft.value = defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
 }
 
 function openProjectInstructionEditor() {
@@ -1406,7 +1412,18 @@ async function saveConversationInstruction() {
     ElMessage.success('已保存，开始对话后会用于本次回复')
     return
   }
-  ElMessage.info('当前对话的指令已固定；请新建对话后使用新的指令')
+  savingConversationInstruction.value = true
+  try {
+    await updateChatSession(currentSessionId.value, { learningRequirements })
+    const current = sessions.value.find(session => session.id === currentSessionId.value)
+    if (current) current.learningRequirements = learningRequirements
+    showInstructionPanel.value = false
+    ElMessage.success('本次对话指令已保存，下一轮回复生效')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '指令保存失败，请重试')
+  } finally {
+    savingConversationInstruction.value = false
+  }
 }
 // URL contains only a navigation hint; ownership and conversation data remain server-side.
 const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
@@ -2407,7 +2424,9 @@ async function createNewSession(): Promise<boolean> {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     payload.kbIds = selectedKBs.value.map(k => k.id)
     if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
-    if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
+    payload.learningRequirements = pendingConversationInstruction.value === undefined
+      ? activeLearningProject.value?.requirements || defaultCoachConversationInstruction({ subject: currentSubject.value, grade: currentGrade.value })
+      : pendingConversationInstruction.value
     payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {

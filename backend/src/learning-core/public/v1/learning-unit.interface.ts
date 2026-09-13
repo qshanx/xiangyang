@@ -81,6 +81,7 @@ export type UpdateTutorConversationContextCommand = {
   context: CommandContext
   conversationRef: string
   title?: string
+  learningRequirements?: string | null
   knowledgeBaseRefs?: string[]
 }
 
@@ -113,6 +114,7 @@ export type CreateTutorConversationCommand = {
   title?: string
   subject: string
   grade: string
+  learningRequirements?: string | null
   knowledgeBaseRefs?: string[]
   modelRef?: string
   learningProjectId?: number

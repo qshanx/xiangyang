@@ -134,6 +134,7 @@ export class StudentController {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
+        ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
         ...(dto.modelId && dto.modelId > 0 ? { modelRef: `model:${dto.modelId}` } : {}),
@@ -154,13 +155,14 @@ export class StudentController {
   @Patch('chat-sessions/:id')
   async updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
     try {
-      if (dto.kbIds !== undefined || dto.title === undefined) {
+      if (dto.kbIds !== undefined || dto.learningRequirements !== undefined || dto.title === undefined) {
         const outcome = await this.learningUnit.execute({
           type: 'update_tutor_conversation_context',
           actor: { actorId: `student:${req.user.id}`, role: 'student' },
           context: learningCoreCommandHttpContext(req),
           conversationRef: `student-v1:${id}`,
           ...(dto.title !== undefined ? { title: dto.title } : {}),
+          ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
           ...(dto.kbIds !== undefined ? { knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`) } : {}),
         })
         return this.toLegacyRenamedSession(id, req.user.id, outcome)
@@ -188,7 +190,8 @@ export class StudentController {
 
   private toLegacyRenamedSession(id: number, userId: number, outcome: TutorConversationRenameOutcome) {
     return {
-      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId } : {}),
+      ...(outcome.learningRequirements !== undefined ? { learningRequirements: outcome.learningRequirements ?? null } : {}),
       id,
       userId,
       projectId: outcome.projectId,
@@ -210,7 +213,8 @@ export class StudentController {
 
   private toLegacyListedSession(userId: number, outcome: TutorConversationsProjection['conversations'][number]) {
     return {
-      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId } : {}),
+      ...(outcome.learningRequirements !== undefined ? { learningRequirements: outcome.learningRequirements ?? null } : {}),
       id: Number(outcome.conversationRef.slice('student-v1:'.length)),
       userId,
       projectId: outcome.projectId,
