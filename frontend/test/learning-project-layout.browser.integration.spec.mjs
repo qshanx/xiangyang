@@ -1,6 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+test('desktop return remains visible with history collapsed and restores student navigation', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage()
+      await page.setViewport({ width, height: 1000 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-return-test'))
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        let data = []
+        if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+        if (path === '/api/student/account') data = { name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:6', gradeName: '六年级' } }
+        void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      })
+      await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher`)
+      await page.waitForSelector('.coach-desktop-return', { visible: true })
+      assert.equal(await page.$('[aria-label="学生导航"]'), null)
+      assert.equal(await page.$eval('.coach-desktop-return', el => el.getAttribute('href')), '/student/dashboard')
+      if (width > 768) await page.click('.history-collapse')
+      else {
+        await page.click('.mobile-history-toggle')
+        await page.click('.mobile-history-toggle')
+      }
+      assert.ok(await page.$eval('.coach-desktop-return', el => {
+        const box = el.getBoundingClientRect()
+        return box.width > 0 && box.top >= 0 && box.bottom <= 60
+      }))
+      await page.click('.coach-desktop-return')
+      await page.waitForFunction(() => location.pathname === '/student/dashboard')
+      await page.waitForSelector('[aria-label="学生导航"]')
+      await page.close()
+    }
+  } finally { await browser.close() }
+})
+
 test('one new-chat action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
