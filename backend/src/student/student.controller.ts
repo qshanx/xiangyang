@@ -51,6 +51,7 @@ import { SelfAccountError } from '../identity-self-account/identity-self-account
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
+const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
 
 const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
@@ -621,14 +622,18 @@ export class StudentController {
         this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
         return
       }
-      let started = false
       res.on?.('close', onClose)
+      let started = false
       const ensureStarted = () => {
         if (!started) {
+          res.flushHeaders?.()
+          res.write(sseProxyFlushPadding)
           res.write('event: start\ndata: {}\n\n')
+          ;(res as Response & { flush?: () => void }).flush?.()
           started = true
         }
       }
+      ensureStarted()
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
         if (event.type === 'text_delta') {

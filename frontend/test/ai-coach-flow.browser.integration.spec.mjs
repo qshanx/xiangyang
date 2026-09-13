@@ -57,13 +57,13 @@ for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡�
  const options={messages:[{id:1,role:'assistant',content:'请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(q)+'[/AI_COACH_QUESTION]'}],requests:[]}
  await withMockedCoach(options,async page=>{
   await page.waitForSelector('.ai-coach-question-card')
-  if(type==='single_choice')await page.click('.ai-coach-options button:nth-child(2)');else await page.type('.ai-coach-fill input','42')
+  if(type==='single_choice')await page.click('.ai-coach-question-card input[value="B"]');else await page.type('.ai-coach-fill input','42')
   await page.click('.ai-coach-question-card .ai-coach-submit')
   await page.waitForFunction(()=>document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
   await page.reload();await page.waitForSelector('.ai-coach-question-card')
   assert.match(await page.$eval('.ai-coach-question-card',e=>e.textContent),/已作答/)
   assert.equal(await page.$eval('.ai-coach-submit',e=>e.disabled),true)
-  if(type==='single_choice')assert.equal(await page.$eval('.ai-coach-options button:nth-child(2)',e=>e.classList.contains('selected')),true);else assert.equal(await page.$eval('.ai-coach-fill input',e=>e.value),'42')
+  if(type==='single_choice')assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]',e=>e.checked),true);else assert.equal(await page.$eval('.ai-coach-fill input',e=>e.value),'42')
   assert.doesNotMatch(await page.$eval('.messages-area',e=>e.textContent),/AI_COACH_ANSWER|AI_COACH_QUESTION/)
   const body=options.requests.find(r=>r.path.endsWith('/31/messages/stream'))?.body||''
   assert.match(body,/AI_COACH_ANSWER/)

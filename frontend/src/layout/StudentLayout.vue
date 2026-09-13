@@ -57,7 +57,7 @@ function goTo(event: MouseEvent, path: string) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
   if (isAiTeacherRoute.value) {
-    if (route.path !== path) void router.push(path)
+    if (path !== route.path) void router.push(path)
     return
   }
   navigateTo(path)

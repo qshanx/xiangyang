@@ -4,8 +4,8 @@
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
-        <div class="history-heading"><strong>学习对话</strong><button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold class="coach-icon" /></button></div>
-        <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
+        <button v-if="newChatInSidebar" type="button" class="new-chat-btn sidebar-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /><span>{{ isCreatingSession ? '正在创建…' : '新建对话' }}</span></button>
+        <button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold /></button>
         <button
           ref="historyToggle"
           class="mobile-history-toggle"
@@ -16,41 +16,48 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession || isLoading" @click="startNewSessionDraft()">
-          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
-        </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
-        <div class="project-list-heading">最近对话 · 全部学科</div>
-        <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
+        <section class="project-section" aria-label="学习项目">
+          <div class="project-list-heading">学习项目<button type="button" class="create-project-button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /><span>新建项目</span></button></div>
+          <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
+          <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
+          <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
+            <div class="project-row" :class="{active:activeLearningProjectId===project.id}">
+              <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
+              <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }} 个对话</span>
+              <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'项目设置',command:'settings'}]" @choose="projectEditor = { project }" />
+              <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
+            </div>
+            <div v-if="expandedProjects.has(project.id)" :id="`project-children-${project.id}`" class="project-children">
+              <p v-if="!sessions.some(s => s.learningProjectId === project.id)" class="project-conversations-empty">暂无对话</p>
+              <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
+                <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
+                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
+                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="ordinary-history" aria-label="普通对话">
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
+        <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
-            <button v-else type="button" class="conv-select" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
+            <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isCreatingSession" @click="switchSession(session.id)">
             <span class="conv-icon" aria-hidden="true">💬</span>
             <span class="conv-info">
-              <span class="conv-title">{{ session.title || '新对话' }}</span>
+              <span class="conv-title">{{ coachConversationTitle(session.title || '') }}</span>
               <span class="conv-time">{{ formatTime(session.updatedAt) }}</span>
             </span>
             </button>
           </div>
-          <div class="conv-actions">
-            <button class="conv-btn" @click.stop="startRename(session)" title="重命名" aria-label="重命名"><EditPen class="coach-icon" /></button>
-            <button class="conv-btn del" @click.stop="deleteSession(session.id)" title="删除" aria-label="删除"><Delete class="coach-icon" /></button>
-          </div>
+          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
-        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
-        <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }">＋</button></div>
-        <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
-        <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
-          <button type="button" :class="{active:activeLearningProjectId===project.id}" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><FolderOpened class="coach-icon" aria-hidden="true" /> {{project.name}}</button>
-          <template v-if="activeLearningProjectId===project.id">
-            <button v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)">{{s.title||'新对话'}}</button>
-            <button type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 项目内对话</button>
-          </template>
+        <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
         </div>
-      </div>
-      <div v-if="sessions.length > 0" class="sidebar-footer">
-        <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">清空所有对话</button>
+        </section>
       </div>
     </div>
 
@@ -58,23 +65,21 @@
       <div class="chat-header"><div class="chat-header-left"><button type="button" class="round-button secondary" @click="vocabularyPreviewOpen = false">← 返回对话</button><div><div class="chat-header-title">背单词 · Seven老师</div><div class="chat-header-sub">卡片练习 · 前端体验</div></div></div></div>
       <slot name="vocabularyDemo" />
     </div>
-    <div v-if="projectOverview && activeLearningProject" v-show="!vocabularyPreviewOpen" class="chat-main project-overview" :inert="mobileHistoryOpen">
-      <small>我的学习项目</small><h1>{{activeLearningProject.name}}</h1><p>把同一个学习目标下的对话放在一起。</p>
-      <div class="project-actions"><button class="new-chat-btn" @click="startNewSessionDraft(activeLearningProject)">＋ 项目内对话</button><button @click="editLearningProject">管理教材与要求</button></div>
-      <section><h3>项目教材</h3><span v-for="id in activeLearningProject.kbIds" :key="id" class="project-book">{{availableKBs.find(k=>k.id===id)?.name||'教材暂不可用'}}</span><p v-if="!activeLearningProject.kbIds.length">未选教材，也可以直接开始对话。</p><p>{{activeLearningProject.requirements||'尚未添加学习要求'}}</p><small>用于之后的新对话，已有对话保留原范围。</small></section>
-      <h3>项目对话</h3><button v-for="s in sessions.filter(s=>s.learningProjectId===activeLearningProjectId)" :key="s.id" class="project-history" @click="switchSession(s.id)">{{s.title||'新对话'}} →</button>
-    </div>
-    <div v-else v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
+    <div v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
-          <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand class="coach-icon" /></button>
-          <span class="chat-header-icon"><Sunny class="coach-icon" aria-hidden="true" /></span>
+          <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
+          <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
-            <div class="chat-header-sub">AI 学习教练 · {{ currentSubject || '学习教练' }}<template v-if="currentGrade"> / {{ currentGrade }}</template></div>
           </div>
         </div>
+        <router-link to="/student/dashboard" class="coach-desktop-return">返回桌面</router-link>
+        <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
+          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+        </button>
       </div>
+
       <router-link class="vocabulary-learning-entry" to="/student/ai-teacher/vocabulary"><span>Aa</span><span><strong>词汇学习</strong><small>听英音，中英双向复习</small></span><b>→</b></router-link>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
@@ -336,33 +341,25 @@
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
         <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
-          <div class="msg-avatar"><Sunny v-if="msg.role === 'assistant'" class="coach-icon" aria-hidden="true" /><User v-else class="coach-icon" aria-hidden="true" /></div>
+          <div class="msg-avatar" aria-hidden="true">{{ msg.role === 'assistant' ? 'AI' : '我' }}</div>
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
             <div v-if="msg.role === 'user' && editingMessageId === i" class="editing-area">
               <el-input v-model="editContent" type="textarea" :rows="3" aria-label="编辑问题" @keydown="handleEditKeydown($event, i)" />
+              <p class="edit-hint">修改后作为新问题发送，保留原记录与附件。<br />回车重新提问 · Shift+回车换行 · Esc 取消</p>
               <div class="edit-actions">
                 <el-button size="small" @click="cancelEdit">取消</el-button>
-                <el-button size="small" type="primary" @click="confirmEdit(i)">保存并重新提问</el-button>
+                <el-button size="small" type="primary" @click="confirmEdit(i)">重新提问</el-button>
               </div>
             </div>
             <template v-else>
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-              <div class="msg-text" v-else v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown)"></div>
+              <div class="msg-text" v-else @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
               <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
-                <div class="ai-coach-options">
-                  <button
-                    v-for="option in coachChoiceOptions(msg)"
-                    :key="option.label"
-                    type="button"
-                    :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
-                    :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
-                    @click="setCoachAnswerDraft(i, msg, option.label)"
-                  ><span>{{ option.label }}.</span><span v-html="renderQuestionMath(option.text)"></span></button>
-                </div>
+                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
                 <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
               <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
@@ -419,13 +416,17 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <div v-if="msg.role === 'assistant' && msg.answerRef" class="answer-feedback" aria-label="回答反馈">
-              <span v-if="msg.feedbackSubmitted" class="answer-feedback-thanks">已收到你的反馈</span>
+            <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
+            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
+            <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
+              <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
+              <span v-else-if="msg.feedbackUnavailable" class="answer-feedback-thanks">反馈暂不可用，请稍后刷新</span>
               <template v-else>
-                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'HELPFUL')"><CircleCheck class="coach-icon" aria-hidden="true" /> 有帮助</button>
-                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'NOT_HELPFUL')"><ChatLineRound class="coach-icon" aria-hidden="true" /> 不满意</button>
+                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'HELPFUL')">👍 有帮助</button>
+                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'NOT_HELPFUL')">👎 不满意</button>
               </template>
-              <span v-if="msg.feedbackError" class="answer-feedback-error">{{ msg.feedbackError }}</span>
+              <span v-if="msg.feedbackError" class="answer-feedback-error" role="alert">{{ msg.feedbackError }}</span>
+            </div>
             </div>
             <section v-if="isLearningRoundReleased && msg.role === 'assistant' && msg.goalSuggestion" class="goal-suggestion-section" aria-label="推荐学习目标">
               <div class="goal-suggestion-title">可以继续学习这些目标</div>
@@ -443,8 +444,8 @@
                 <span class="goal-suggestion-reason">{{ goalSuggestionReasonText(candidate.reasonCode) }}</span>
               </button>
             </section>
-            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId && !parseAiCoachAnswer(msg.content)">
-              <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
+            <div class="msg-row-actions" v-if="msg.role === 'user' && editingMessageId === null && !parseAiCoachAnswer(msg.content)">
+              <button type="button" class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
               <summary>调试信息</summary>
@@ -456,17 +457,33 @@
           </div>
         </div>
         
-        <div v-if="!currentSessionId" class="welcome-message">
-          <div class="welcome-icon"><Sunny class="coach-icon" aria-hidden="true" /></div>
-          <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
-          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '写下题目、卡住的步骤，或上传题目图片。' }}</p>
+        <div v-if="!currentSessionId && !messages.length" class="welcome-message">
+          <div class="welcome-icon" aria-hidden="true">AI</div>
+          <span class="welcome-eyebrow">Seven 老师 · 你的学习教练</span>
+          <h3>今天，我们一起弄懂什么？</h3>
+          <p>写下题目、卡住的步骤，或上传题目图片。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
+          <div class="welcome-actions" aria-label="选择学习任务">
+            <button v-for="task in welcomeTasks" :key="task.title" type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
+              <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+            </button>
+          </div>
+          <span v-if="activeLearningProject" class="welcome-project"><Folder aria-hidden="true" />这次对话将保存在「{{ activeLearningProject.name }}」</span>
         </div>
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+        <CoachConversationHelp
+          :starter="false"
+          :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
+          :busy="isLoading || isUploading"
+          :uploading="isUploading"
+          :replying="Boolean(isLoading && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content)"
+          :disabled="sessionHistoryState !== 'ready' || isCreatingSession || kbSwitchPending"
+          :has-draft="Boolean(userInput.trim())"
+          @choose="fillConversationPrompt"
+        />
         <div class="composer-shell">
-
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
           <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
@@ -480,57 +497,49 @@
                 <div class="pending-att-size">{{ formatFileSize(att.size) }}</div>
               </div>
             </div>
-            <button class="pending-att-remove" @click="removeAttachment(i)" title="移除">✕</button>
+            <button class="pending-att-remove" @click="removeAttachment(i)" :aria-label="`移除附件 ${att.fileName}`" title="移除附件">✕</button>
           </div>
         </div>
 
+        <div class="input-row">
+          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
+          <div class="chat-input-field">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+          </div>
+        </div>
         <div class="composer-toolbar">
-          <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
-            <span class="kb-bar-label">教材 · {{ selectedKBs.length }} 本</span>
-            <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
-              <span class="kb-tag-name">{{ kb.name }}</span>
-              <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
-            </span>
-            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '管理教材' }}</button>
-          </div>
-          <div v-else class="selected-kb-bar kb-bar-empty">
-            <span class="kb-bar-label">未引用教材</span>
-            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '选择教材' }}</button>
-          </div>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+          <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
             <button
               ref="modelSelectorRef"
               type="button"
               class="model-selector"
-              aria-haspopup="listbox"
+              :aria-label="`切换模型，当前${currentModelLabel}`"
+              aria-haspopup="dialog"
               aria-controls="teacher-model-list"
               :aria-expanded="showModelPanel"
               :disabled="modelSwitchPending"
               @click="showModelPanel = !showModelPanel"
               @keydown.down.prevent="openModelPanelFromKeyboard"
             >
-              <span class="model-label">当前老师：</span>
+              <span class="model-label">当前模型：</span>
               <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
-              <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+              <ArrowRight class="model-chevron" :class="{ expanded: showModelPanel }" aria-hidden="true" />
             </button>
-            <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
-              <div class="model-panel-title">选择老师</div>
-              <div class="model-list">
-                <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
-                  <div class="model-item-name">{{ m.displayName || m.label }}</div>
-                  <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
-                </button>
-                <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
-              </div>
-            </div>
           </div>
+          <button type="button" class="instruction-settings-button" :class="{ active: hasConversationInstruction }" :disabled="isLoading || isCreatingSession" @click="openInstructionPanel">
+            <EditPen aria-hidden="true" /><span>指令</span>
+          </button>
+          <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
-        <div v-if="showKbSelector" class="kb-selector-dropdown">
+        <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
           <div class="kb-selector-header">
             <div class="kb-header-title">选择教材 · 全部学科</div>
-            <button class="kb-close-btn" @click="closeKbSelector">✕</button>
+            <button type="button" class="kb-close-btn" aria-label="关闭教材选择" @click="closeKbSelector">✕</button>
           </div>
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
             <div class="kb-selected-label">已选教材：</div>
@@ -543,15 +552,15 @@
           </div>
           <div class="kb-list-scroll">
             <input v-model="kbSearchQuery" class="coach-material-search" placeholder="搜索教材、学科或年级" aria-label="搜索教材、学科或年级" />
-            <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty">暂无可用知识库</div>
+            <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty" role="status">{{ kbSearchQuery.trim() ? '没有找到匹配教材，试试学科、年级或更短的名称。' : '暂无可用教材' }}<button v-if="kbSearchQuery.trim()" type="button" class="material-clear-search" @click="kbSearchQuery = ''">清空搜索</button></div>
             <div v-for="(group, textbook) in groupedKBs" :key="textbook" class="kb-group">
-              <div class="kb-group-header" @click="toggleGroup(textbook)">
+              <button type="button" class="kb-group-header" :aria-expanded="kbSearchQuery.trim() ? true : expandedGroups.has(textbook)" @click="toggleGroup(textbook)">
                 <span class="kb-group-arrow">{{ expandedGroups.has(textbook) ? '▼' : '▶' }}</span>
                 <span class="kb-group-name">{{ textbook || '未设置教材' }}</span>
                 <span class="kb-group-count">（{{ group.length }}）</span>
-              </div>
+              </button>
               <div v-if="kbSearchQuery.trim() || expandedGroups.has(textbook)" class="kb-group-items">
-                <div v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
+                <button type="button" role="checkbox" :aria-checked="isKbSelected(kb.id)" v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
                   <div class="kb-check">{{ isKbSelected(kb.id) ? '✅' : (kb.studentUsable === false ? '🚫' : '⬜') }}</div>
                   <div class="kb-option-name">{{ getKbDisplayName(kb) }}</div>
                   <div class="kb-quality">
@@ -559,7 +568,7 @@
                       {{ kb.documentStats.pass || 0 }}✅ {{ kb.documentStats.warn || 0 }}⚠️ {{ kb.documentStats.fail || 0 }}❌
                     </span>
                   </div>
-                </div>
+                </button>
               </div>
             </div>
           </div>
@@ -568,28 +577,41 @@
           </div>
         </div>
 
-        <div class="input-row">
-          <!-- Phase26-A: 上传按钮 -->
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传题目或图片'">
-            <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span v-else class="upload-spinner"></span>
-            <span class="upload-btn-label">{{ isUploading ? '上传中' : '上传题目' }}</span>
-          </button>
-          <!-- Phase26-A: 隐藏的文件输入 -->
-          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <div class="chat-input-field">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
-            <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
-          </div>
-          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-          <span>发送</span></button>
-        </div>
         </div>
       </div>
     </div>
 
-    <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
+    <el-dialog v-model="showModelPanel" class="teacher-picker" width="min(420px, calc(100vw - 32px))" align-center append-to-body destroy-on-close :show-close="false" :close-on-click-modal="!modelSwitchPending" :close-on-press-escape="!modelSwitchPending" @opened="focusSelectedModel" @closed="modelSelectorRef?.focus()">
+      <template #header="{ titleId }">
+        <div class="teacher-picker-heading"><h2 :id="titleId">切换模型</h2><button type="button" class="teacher-picker-close" aria-label="关闭模型选择" :disabled="modelSwitchPending" @click="showModelPanel = false"><Close aria-hidden="true" /></button></div>
+        <p class="teacher-picker-description">选择本次对话使用的模型</p>
+      </template>
+      <div id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="可用模型" :aria-busy="modelSwitchPending" @keydown="onModelPanelKeydown">
+        <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
+          <span class="model-item-copy"><span class="model-item-name">{{ coachModelLabel(m.displayName || m.label) }}</span><span v-if="m.usageTag" class="model-item-tag">{{ m.usageTag }}</span></span>
+          <Check v-if="selectedModelId === m.id" class="model-selected-check" aria-hidden="true" />
+        </button>
+        <div v-if="availableModels.length === 0" class="model-empty">暂无可用模型，请联系老师配置AI模型</div>
+      </div>
+      <p v-if="modelSwitchPending" class="teacher-picker-status" role="status">正在切换模型…</p>
+    </el-dialog>
+    <el-dialog v-model="showInstructionPanel" class="coach-instruction-dialog" width="min(640px, calc(100vw - 32px))" align-center append-to-body destroy-on-close :show-close="false" :close-on-click-modal="!savingConversationInstruction" :close-on-press-escape="!savingConversationInstruction">
+      <template #header="{ titleId }">
+        <div class="teacher-picker-heading"><h2 :id="titleId">本次对话指令</h2><button type="button" class="teacher-picker-close" aria-label="关闭指令设置" :disabled="savingConversationInstruction" @click="showInstructionPanel = false"><Close aria-hidden="true" /></button></div>
+        <p class="teacher-picker-description">告诉教练你希望怎样学习，例如“先给一个提示，再让我自己完成步骤”。保存后从下一轮回复起生效。</p>
+      </template>
+      <label class="instruction-editor-label" for="coach-conversation-instruction">教练应该怎样陪你学？</label>
+      <textarea id="coach-conversation-instruction" v-model="conversationInstructionDraft" class="instruction-editor" maxlength="2000" placeholder="例如：讲解简洁一些；每一步先问我再提示；做完后给一道检查题。" :disabled="savingConversationInstruction" />
+      <div class="instruction-editor-meta"><span>{{ conversationInstructionDraft.length }}/2000</span><span>不会覆盖教材范围、答题规则或平台教练指令。</span></div>
+      <div v-if="activeLearningProject" class="instruction-project-note">整个项目：默认指令用于该项目之后新建的对话。<button type="button" :disabled="savingConversationInstruction" @click="openProjectInstructionEditor">编辑整个项目的指令</button></div>
+      <template #footer>
+        <div class="instruction-dialog-actions">
+          <button type="button" class="instruction-clear" :disabled="savingConversationInstruction || !conversationInstructionDraft" @click="conversationInstructionDraft = ''">清空本次指令</button>
+          <button type="button" class="instruction-save" :disabled="savingConversationInstruction" @click="saveConversationInstruction">{{ savingConversationInstruction ? '保存中…' : '保存' }}</button>
+        </div>
+      </template>
+    </el-dialog>
+    <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
     <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
       <img :src="previewImageUrl" class="lightbox-img" @click.stop />
@@ -625,23 +647,28 @@
 </Teleport>
 </template>
 
+
 <script setup lang="ts">
-import { Sunny, User, Fold, Expand, EditPen, Delete, CircleCheck, ChatLineRound, FolderOpened } from '@element-plus/icons-vue'
+import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
+import CoachConversationHelp from './components/CoachConversationHelp.vue'
 const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { coachModelLabel } from '@/modules/coach-model-label'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
+import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen } from '@element-plus/icons-vue'
+import { coachModelLabel } from '@/modules/coach-model-label'
+import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import 'katex/dist/katex.min.css'
-import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
+import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -650,6 +677,7 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
@@ -950,6 +978,17 @@ function clearGoalSuggestions() {
   for (const message of messages.value) delete message.goalSuggestion
   suggestedGoalCandidate.value = null
   if (hadSuggestedPreview) learningRound.reset()
+}
+
+function stopReply() {
+  goalSuggestionResource.abort()
+  const last = messages.value[messages.value.length - 1]
+  if (last?.role === 'assistant' && last.streaming) {
+    delete last.streaming
+    last.content = last.content && !String(last.content).startsWith('正在')
+      ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+  }
+  isLoading.value = false
 }
 
 function invalidateGoalSuggestion() {
@@ -1280,17 +1319,25 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
 // ─── Session state ───
 const currentSubject = ref('')
 const learningProjects = ref<LearningProject[]>([])
+const expandedProjects = ref(new Set<number>())
+const ordinaryHistoryOpen = ref(true)
+const conversationMenuItems = [{ label: '重命名', command: 'rename' }, { label: '删除对话', command: 'delete', danger: true }]
 const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
+watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
-const projectOverview = ref(false)
-const projectEditor = ref<{ project: LearningProject | null } | null>(null)
+const projectEditor = ref<{ project: LearningProject | null; focus?: 'instruction' } | null>(null)
+const showInstructionPanel = ref(false)
+const savingConversationInstruction = ref(false)
+const conversationInstructionDraft = ref('')
+// undefined means inherit the active project's default; null explicitly clears it for a new conversation.
+const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const draftProjectVersion = ref<number>()
 let sessionSwitchRun = 0
 const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
-    ElMessage.info('请等待上传或教材、老师切换完成')
+    ElMessage.info('请等待上传或教材、模型切换完成')
     return true
   }
   return false
@@ -1298,7 +1345,7 @@ function contextMutationPending() {
 const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
 function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
 function saveComposerDraft() {
-  if (!projectOverview.value) composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
+  composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
 }
 function restoreComposerDraft() {
   const draft = composerDrafts.get(draftKey())
@@ -1314,17 +1361,6 @@ async function loadProjects() {
   try { const res = await learningProjectsApi.list(); learningProjects.value = res.data }
   catch { projectsError.value = true }
 }
-async function openLearningProject(project: LearningProject) {
-  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
-  saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
-  sessionHistoryState.value = 'ready'
-  activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
-  await router.replace({ query: { project: String(project.id) } })
-}
-async function editLearningProject() {
-  await Promise.all([loadKBs(), loadProjects()])
-  if (activeLearningProject.value) projectEditor.value = { project: activeLearningProject.value }
-}
 function savedLearningProject(project: LearningProject) {
   learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
   const draft = composerDrafts.get(`project:${project.id}`)
@@ -1333,11 +1369,52 @@ function savedLearningProject(project: LearningProject) {
     draft.version = project.version
   }
   projectEditor.value = null
-  void openLearningProject(project)
+  void startNewSessionDraft(project)
 }
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
+const hasConversationInstruction = computed(() => {
+  if (currentSessionId.value) return Boolean(sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements?.trim())
+  return Boolean((pendingConversationInstruction.value === undefined
+    ? activeLearningProject.value?.requirements
+    : pendingConversationInstruction.value)?.trim())
+})
+
+function openInstructionPanel() {
+  if (currentSessionId.value) {
+    conversationInstructionDraft.value = sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements || ''
+  } else {
+    conversationInstructionDraft.value = pendingConversationInstruction.value === undefined
+      ? activeLearningProject.value?.requirements || ''
+      : pendingConversationInstruction.value || ''
+  }
+  showInstructionPanel.value = true
+}
+
+function openProjectInstructionEditor() {
+  if (!activeLearningProject.value) return
+  showInstructionPanel.value = false
+  projectEditor.value = { project: activeLearningProject.value, focus: 'instruction' }
+}
+
+async function saveConversationInstruction() {
+  const learningRequirements = conversationInstructionDraft.value.trim() || null
+  if (currentSessionId.value === null) {
+    pendingConversationInstruction.value = learningRequirements
+    showInstructionPanel.value = false
+    ElMessage.success('已保存，开始对话后会用于本次回复')
+    return
+  }
+  ElMessage.info('当前对话的指令已固定；请新建对话后使用新的指令')
+}
+// URL contains only a navigation hint; ownership and conversation data remain server-side.
+const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
+  ? Number(route.query.chatSession) : null
+const restoreSubject = typeof route.query.chatSubject === 'string' ? route.query.chatSubject : ''
+let restoringConversation = true
+// Explicit project/session navigation writes the URL once; legacy chatSession links remain readable.
+
 const isNewSessionDraft = ref(false)
 const isCreatingSession = ref(false)
 let createSessionRequest: Promise<boolean> | null = null
@@ -1348,7 +1425,9 @@ const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyViewport = window.matchMedia('(max-width: 768px)')
-function resetHistoryOnResize() { mobileHistoryOpen.value = false }
+const isHistoryMobile = ref(historyViewport.matches)
+const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
+function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
 onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
 onUnmounted(() => historyViewport.removeEventListener('change', resetHistoryOnResize))
 watch(mobileHistoryOpen, async () => { await nextTick(); if (historyToggle.value?.getClientRects().length) historyToggle.value.focus() })
@@ -1365,6 +1444,37 @@ const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+const replySelection = ref<{ index: number; text: string } | null>(null)
+function captureReplySelection(event: Event, index: number) {
+  const selection = window.getSelection()
+  const root = event.currentTarget as HTMLElement
+  const text = selection?.toString().trim() || ''
+  replySelection.value = text && root.contains(selection?.anchorNode || null) && root.contains(selection?.focusNode || null)
+    ? { index, text: text.slice(0, 600) } : null
+}
+function quoteReply(index: number) {
+  if (isLoading.value) return
+  if (replySelection.value?.index !== index) {
+    ElMessage.info('先选中回答里没看懂的文字，再点“解释选中内容”。')
+    return
+  }
+  const quote = quotedFollowup(replySelection.value.text)
+  userInput.value = userInput.value.trim() ? `${userInput.value}\n\n${quote}` : quote
+  replySelection.value = null
+  window.getSelection()?.removeAllRanges()
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+}
+const welcomeTasks = [
+  { title: '讲懂一道题', description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
+  { title: '复习知识点', description: '选一个知识点，梳理重点', prompt: '我想复习这个知识点：\n我已经理解的部分：' },
+  { title: '修改作文', description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
+  { title: '练习英语', description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
+]
+function fillConversationPrompt(text: string) {
+  if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
+  userInput.value = text
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+}
 
 type CoachTopicOption = {
   courseRef: string
@@ -1425,7 +1535,7 @@ function focusCoachComposer() {
 }
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
-  if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
+  if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted || message.feedback?.rating || message.feedbackUnavailable) return
   const body = {
     answerRef: message.answerRef,
     rating,
@@ -1443,7 +1553,7 @@ async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPF
     message.feedbackSubmitted = rating
     ElMessage.success('感谢你的反馈')
   } catch (error: any) {
-    message.feedbackError = error?.response?.data?.message || '反馈提交失败，请重试'
+    message.feedbackError = error?.response?.status >= 500 ? '反馈暂未保存，请稍后再次点击重试。' : error?.response?.data?.message || '反馈提交失败，请再次点击重试。'
   } finally {
     message.feedbackSubmitting = false
   }
@@ -1510,13 +1620,15 @@ const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
 const modelSwitchPending = ref(false)
+let modelSelectionVersion = 0
+let sessionsLoadRun = 0
 const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
 const currentModelLabel = computed(() => {
-  if (availableModels.value.length === 0) return '暂无可用老师'
   const m = availableModels.value.find(m => m.id === selectedModelId.value)
-  return m ? m.label : (availableModels.value[0]?.label || '暂无可用老师')
+  const current = m || availableModels.value[0]
+  return coachModelLabel(current?.displayName || current?.label)
 })
 
 // ─── Phase26-A: Attachment state ───
@@ -1620,9 +1732,17 @@ const expandedGroups = ref<Set<string>>(new Set())
 const editingMessageId = ref<number | null>(null)
 const editContent = ref('')
 
-function startEdit(idx: number, content: string) {
+async function startEdit(idx: number, content: string) {
   editingMessageId.value = idx
   editContent.value = content
+  await nextTick()
+  messagesRef.value?.querySelector<HTMLTextAreaElement>('.editing-area textarea')?.focus()
+}
+
+function handleEditKeydown(event: KeyboardEvent, idx: number) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); return }
+  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void confirmEdit(idx) }
 }
 
 function cancelEdit() {
@@ -1721,10 +1841,25 @@ async function showKbSelectorWithDraft(nextDraft: any[]) {
   expandedGroups.value = new Set<string>()
   if (keys.length > 0) expandedGroups.value.add(keys[0])
   showKbSelector.value = true
+  await nextTick()
+  materialPanelRef.value?.querySelector<HTMLInputElement>('input')?.focus()
+}
+const materialSelectorRef = ref<HTMLButtonElement | null>(null)
+const materialPanelRef = ref<HTMLElement | null>(null)
+function onMaterialPanelKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && !kbSwitchPending.value) {
+    event.preventDefault(); event.stopPropagation(); closeKbSelector()
+  }
+  if (event.key !== 'Tab') return
+  const items = [...(materialPanelRef.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') || [])]
+  const first = items[0], last = items[items.length - 1]
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
 function closeKbSelector() {
   showKbSelector.value = false
   draftSelectedKBs.value = []
+  void nextTick(() => materialSelectorRef.value?.focus())
 }
 function removeDraftKb(id: number) {
   draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
@@ -1737,6 +1872,7 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   }
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
+  if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
   const res = await createChatSession(payload)
   const session = res.data
   if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
@@ -1830,13 +1966,6 @@ async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   return applyKnowledgeBaseSelection(nextKBs)
 }
 
-async function removeKb(id: number) {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
-  }
-  await showKbSelectorWithDraft(selectedKBs.value.filter(k => k.id !== id))
-}
 async function confirmKbSelection() {
   await requestKnowledgeBaseSelection([...draftSelectedKBs.value])
 }
@@ -1943,8 +2072,8 @@ function scrollToBottom(force: boolean) {
 }
 
 // ─── Platform-owned rich teaching content renderer ───
-function renderMarkdown(text: string): string {
-  return renderRichMarkdown(text)
+function renderMarkdown(text: string, streaming = false): string {
+  return streaming ? renderStreamingMarkdown(text) : renderRichMarkdown(text)
 }
 
 function renderQuestionMath(text: string): string {
@@ -2001,11 +2130,18 @@ async function selectModel(modelId: number) {
 async function openModelPanelFromKeyboard() {
   showModelPanel.value = true
   await nextTick()
-  modelPanelRef.value?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')?.focus()
+  focusSelectedModel()
+}
+function focusSelectedModel() {
+  const panel = modelPanelRef.value
+  const option = panel?.querySelector<HTMLButtonElement>('.model-item.active:not(:disabled)') || panel?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')
+  option?.focus()
 }
 function onModelPanelKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
+    if (modelSwitchPending.value) return
     showModelPanel.value = false
     nextTick(() => modelSelectorRef.value?.focus())
     return
@@ -2047,7 +2183,9 @@ async function refreshCoachKnowledgeBases() {
 }
 
 async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
-  if (isCreatingSession.value || isLoading.value) return false
+  // A routed knowledge-point entry may arrive while unrelated UI loading state
+  // is settling; it still owns no conversation and must be allowed to create one.
+  if (isCreatingSession.value || currentSessionId.value) return false
   isCreatingSession.value = true
   try {
     const res = await createChatSession({
@@ -2056,6 +2194,7 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
       grade: currentGrade.value,
       kbIds: [knowledgeBase.id],
       ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+      ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
     })
     const session = res.data
     if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
@@ -2168,7 +2307,7 @@ async function loadSessions() {
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
-      const requestedSession = Number(route.query.session)
+      const requestedSession = Number(route.query.session) || (restoringConversation ? restoreSessionId : null)
       const restored = requestedSession ? sessions.value.find(session => session.id === requestedSession) : undefined
       if (requestedSession && !restored) {
         ElMessage.warning('原对话暂不可用，请从历史记录重新选择。')
@@ -2187,21 +2326,36 @@ async function loadSessions() {
   }
 }
 
+let navigationConfirmationPending = false
+async function allowConversationNavigation(): Promise<boolean> {
+  if (!isLoading.value) return true
+  if (navigationConfirmationPending) return false
+  navigationConfirmationPending = true
+  try {
+    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，未完成的回答不会保存；之前已完成的对话不受影响。', '停止回复并切换？', {
+      confirmButtonText: '停止并切换', cancelButtonText: '继续等待', type: 'warning', showClose: false,
+    })
+    stopReply()
+    return true
+  } catch { return false }
+  finally { navigationConfirmationPending = false }
+}
 async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
-  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
+  if (!await allowConversationNavigation()) return
+  replySelection.value = null
   saveComposerDraft()
   const run = ++sessionSwitchRun
   sessionHistoryState.value = 'loading'
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
-  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
+  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false; pendingConversationInstruction.value = undefined
   const session = sessions.value.find(s => s.id === id)
+  if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
-  projectOverview.value = false
   restoreComposerDraft()
   selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
@@ -2212,7 +2366,6 @@ async function switchSession(id: number, preserveRouteContext = false) {
     messages.value = Array.isArray(res.data)
       ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
       : []
-    if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     scrollToBottom(true)
   } catch {
     if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
@@ -2221,14 +2374,12 @@ async function switchSession(id: number, preserveRouteContext = false) {
 async function startNewSessionDraft(project?: LearningProject) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
-  if (isLoading.value || isCreatingSession.value) {
-    ElMessage.warning('请等待当前回答完成后再新建对话')
-    return
-  }
+  if (isCreatingSession.value || !await allowConversationNavigation()) return
+  replySelection.value = null
   saveComposerDraft(); ++sessionSwitchRun
   sessionHistoryState.value = 'ready'
   activeLearningProjectId.value = project?.id ?? null
-  projectOverview.value = false
+  pendingConversationInstruction.value = undefined
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
@@ -2240,7 +2391,11 @@ async function startNewSessionDraft(project?: LearningProject) {
   messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
-  await router.replace({ query: {} })
+  if (project) expandedProjects.value.add(project.id)
+  else ordinaryHistoryOpen.value = true
+  await router.replace({ query: project ? { project: String(project.id) } : {} })
+  await nextTick()
+  chatInput.value?.focus()
 }
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
@@ -2252,7 +2407,8 @@ async function createNewSession(): Promise<boolean> {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     payload.kbIds = selectedKBs.value.map(k => k.id)
     if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
-    payload.title = userInput.value.trim().slice(0, 80) || '新对话'
+    if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
+    payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
       const encoded = JSON.stringify(payload)
@@ -2265,7 +2421,7 @@ async function createNewSession(): Promise<boolean> {
       if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
       currentSessionId.value = session.id
       currentSubject.value = session.subject || ''
-      await router.replace({ query: { ...route.query, session: String(session.id) } })
+      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       isNewSessionDraft.value = false
       messages.value = []
       showKbSelector.value = false
@@ -2285,9 +2441,15 @@ async function createNewSession(): Promise<boolean> {
     isCreatingSession.value = false
   }
 }
-function startRename(session: any) { editingId.value = session.id; renameTitle.value = session.title || '' }
+async function startRename(session: any) {
+  editingId.value = session.id
+  renameTitle.value = session.title || ''
+  await nextTick()
+  historyPanel.value?.querySelector<HTMLInputElement>('.rename-input')?.select()
+}
 function cancelRename() { editingId.value = null; renameTitle.value = '' }
 async function confirmRename(id: number) {
+  if (editingId.value !== id) return
   const session = sessions.value.find(s => s.id === id)
   if (!session) { cancelRename(); return }
   const newTitle = renameTitle.value.trim()
@@ -2349,7 +2511,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
   }
-  const sendContent = edited?.content ?? userInput.value.trim()
+  const sendContent = (edited?.content ?? userInput.value).trim()
   const sendAttachments = edited?.attachments ?? pendingAttachments.value
   const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
@@ -2377,7 +2539,6 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     : undefined
   const sendingMessages = messages.value
 
-  // Re-question appends a new turn, matching the persisted server history.
   sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
   isLoading.value = true
@@ -2398,6 +2559,10 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
   // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let fullContent = ''
+  let streamCompleted = false
+  const cancelReader = () => { void reader?.cancel().catch(() => undefined) }
+  operation.signal.addEventListener('abort', cancelReader, { once: true })
   let streamTimedOut = false
   let responseDeadline: ReturnType<typeof setTimeout> | undefined
   const clearResponseDeadline = () => {
@@ -2408,6 +2573,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     streamTimedOut = true
     delete assistantMessage.streaming
     assistantMessage.content = '回答请求已超时，请重新提问。'
+    if (fullContent) assistantMessage.content = `${fullContent}\n\n（回答未完成：请求超时，请重试。）`
     if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
       isLoading.value = false
       scrollToBottom(false)
@@ -2441,7 +2607,6 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
-    let fullContent = '';
 
     while (true) {
       const { done, value } = await reader.read();
@@ -2452,11 +2617,12 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       buffer = parts.pop() || '';
       for (const part of parts) {
         if (part.startsWith('event: error')) {
-          // SSE error event from backend — extract and throw to trigger fallback
+          // A failed turn is not completion; ordinary chat does not silently send it again.
           const dataMatch = part.match(/data:\s*(.*)/);
           const errorMsg = dataMatch ? dataMatch[1] : '未知错误';
           throw new Error('SSE error: ' + errorMsg);
         } else if (part.startsWith('event: done')) {
+          streamCompleted = true
           const dataMatch = part.match(/data:\s*(.*)/);
           if (dataMatch) {
             try {
@@ -2493,6 +2659,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
 
     if (streamTimedOut) throw new Error('SSE stream timed out')
     if (!isCurrentOperation()) return
+    if (!streamCompleted) throw new Error('SSE ended without completion')
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
@@ -2500,10 +2667,18 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
       delete assistantMessage.streaming
-      assistantMessage.content = '回答请求已取消。'
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
       return
     }
     clearResponseDeadline()
+    delete assistantMessage.streaming
+    if (!learningMode) {
+      assistantMessage.content = fullContent
+        ? `${fullContent}\n\n（回答未完成，请重试。）`
+        : '当前老师暂时无法回答，请重试。'
+      scrollToBottom(false)
+      return
+    }
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
     delete assistantMessage.streaming
     assistantMessage.content = '流式响应较慢，正在切换备用方式…'
@@ -2541,48 +2716,12 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       scrollToBottom(false);
     }
   } finally {
+    operation.signal.removeEventListener('abort', cancelReader)
+    await reader?.cancel().catch(() => undefined)
+    reader?.releaseLock()
     clearResponseDeadline()
-    if (isActiveOperation()) {
-      isLoading.value = false
-      void loadSessions()
-    }
+    if (isActiveOperation()) { isLoading.value = false; void loadSessions() }
   }
-}
-
-onMounted(async () => {
-  if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
-  if (isLearningRoundReleased.value) {
-    void initializeLearningRound()
-  }
-  await loadStudentGrade()
-  await loadAvailableModels()
-  await loadSubjects()
-  if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
-  {
-    await loadProjects()
-    await loadKBs(currentSubject.value)
-    const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
-    if (!enteredKnowledgePoint) await loadSessions()
-  }
-  if (!selectedModelId.value && availableModels.value.length > 0) {
-    selectedModelId.value = availableModels.value[0].id
-  }
-  // Phase26-B: 启动健康检查，后端断连时用户可见
-  startHealthCheck()
-})
-
-onUnmounted(() => {
-  ++kbLoadRun
-  stopHealthCheck()
-  stopGoalSuggestionSession()
-  invalidateGoalSuggestion()
-  goalSuggestionResource.dispose()
-  learningRound.dispose()
-})
-function handleEditKeydown(event: KeyboardEvent, idx: number) {
-  if (event.isComposing) return
-  if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); return }
-  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void confirmEdit(idx) }
 }
 
 function hasUnsentDraft(): boolean {
@@ -2601,6 +2740,7 @@ function protectDraftBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = ''
 }
 
+let draftLeaveConfirmationPending = false
 async function confirmDraftLeave(): Promise<boolean> {
   if (!hasUnsentDraft()) return true
   if (draftLeaveConfirmationPending) return false
@@ -2615,18 +2755,42 @@ async function confirmDraftLeave(): Promise<boolean> {
   finally { draftLeaveConfirmationPending = false }
 }
 
-let draftLeaveConfirmationPending = false
-
-let modelSelectionVersion = 0
-
-let sessionsLoadRun = 0
-
 onBeforeRouteLeave(confirmDraftLeave)
-
 onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
-
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
 
+onMounted(async () => {
+  if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
+  if (isLearningRoundReleased.value) {
+    void initializeLearningRound()
+  }
+  await loadStudentGrade()
+  await loadAvailableModels()
+  await loadSubjects()
+  if (!hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && restoreSubject) currentSubject.value = restoreSubject
+  if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
+  {
+    await loadProjects()
+    await loadKBs(currentSubject.value)
+    const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
+    if (!enteredKnowledgePoint) await loadSessions()
+  }
+  if (!selectedModelId.value && availableModels.value.length > 0) {
+    selectedModelId.value = availableModels.value[0].id
+  }
+  restoringConversation = false
+  // Phase26-B: 启动健康检查，后端断连时用户可见
+  startHealthCheck()
+})
+
+onUnmounted(() => {
+  ++kbLoadRun
+  stopHealthCheck()
+  stopGoalSuggestionSession()
+  invalidateGoalSuggestion()
+  goalSuggestionResource.dispose()
+  learningRound.dispose()
+})
 </script>
 
 <style scoped>
@@ -2638,92 +2802,105 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .vocabulary-preview-symbol { font:26px Georgia,serif; }
 .vocabulary-learning-entry { display:flex; align-items:center; gap:12px; margin:12px 20px 0; padding:12px 14px; border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:inherit; text-decoration:none; }
 .vocabulary-learning-entry>span:first-child { font:24px Georgia,serif; }.vocabulary-learning-entry strong,.vocabulary-learning-entry small { display:block; }.vocabulary-learning-entry small { color:var(--coach-text,#63717b); font-size:12px; margin-top:3px; }.vocabulary-learning-entry b { margin-left:auto; }
+.project-list-heading { display:flex; align-items:center; justify-content:space-between; padding:16px 10px 6px; color:#68765f; font-size:12px; }
 .project-list-heading button { border:0; background:transparent; font-size:22px; cursor:pointer; }
-.learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:var(--coach-text); cursor:pointer; }
-.learning-project-item button.active { background:var(--coach-border); }
-.learning-project-item button:hover { background:var(--coach-border); }
+.learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:#34492d; cursor:pointer; }
+.learning-project-item button.active { background:#e1eccf; }
+.learning-project-item button:hover { background:#edf3e5; }
 .learning-project-item .project-conversation { padding-left:24px; font-size:13px; }
-.project-overview { padding:clamp(24px,5vw,64px); overflow-y:auto!important; background:var(--coach-border); }
-.project-overview h1 { margin:12px 0; font-size:30px; }
-.project-overview p, .project-overview small { color:var(--coach-text); }
-.project-overview section { margin:24px 0; padding:22px; border:1px solid var(--coach-border); border-radius:14px; background:white; }
-.project-actions { display:flex; gap:12px; }
-.project-actions button { width:auto; border:1px solid var(--coach-border); border-radius:10px; padding:10px 16px; cursor:pointer; }
-.project-book { display:inline-block; margin:4px; padding:6px 10px; background:var(--coach-border); border-radius:8px; }
-.project-history { text-align:left; border:0; border-bottom:1px solid var(--coach-border); background:transparent; padding:16px 0; cursor:pointer; }
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
-.coach-context-entry { display: grid; gap: 14px; margin: 12px 20px 0; border: 1px solid var(--coach-border); border-radius: 13px; padding: 16px; background: var(--coach-border); color: var(--coach-text); }
-.coach-context-entry strong { color: var(--coach-text); }
+.ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
+.ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
+.coach-context-entry { display: grid; gap: 14px; margin: 12px 20px 0; border: 1px solid #d8e9ca; border-radius: 13px; padding: 16px; background: #f8fcf4; color: #617b5b; }
+.coach-context-entry strong { color: #355d29; }
 .coach-context-entry p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
 .scope-picker-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.scope-picker-status { display: flex; align-items: center; gap: 10px; color: var(--coach-text); font-size: 13px; }
+.scope-picker-status { display: flex; align-items: center; gap: 10px; color: #617b5b; font-size: 13px; }
 .scope-picker { display: grid; gap: 14px; }
 .scope-picker-step { display: grid; gap: 8px; }
-.scope-picker-label { color: var(--coach-text); font-size: 12px; font-weight: 800; }
-.scope-picker-course-title { margin: 0 !important; color: var(--coach-text) !important; font-weight: 800; }
-.scope-lesson-unit { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--coach-border); border-radius: 10px; background: #fff; color: var(--coach-text); font-size: 12px; }
+.scope-picker-label { color: #426536; font-size: 12px; font-weight: 800; }
+.scope-picker-course-title { margin: 0 !important; color: #426536 !important; font-weight: 800; }
+.scope-lesson-unit { display: grid; gap: 7px; padding: 10px; border: 1px solid #e2eed6; border-radius: 10px; background: #fff; color: #426536; font-size: 12px; }
 .scope-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
-.scope-card { display: grid; min-height: 78px; gap: 4px; align-content: start; border: 1px solid var(--coach-border); border-radius: 10px; padding: 11px; background: #fff; color: var(--coach-text); text-align: left; cursor: pointer; font: inherit; }
-.scope-card:hover:not(:disabled), .scope-card.active { border-color: var(--coach-text); background: var(--coach-border); color: var(--coach-text); box-shadow: 0 3px 10px rgb(73 125 28 / 10%); }
+.scope-card { display: grid; min-height: 78px; gap: 4px; align-content: start; border: 1px solid #d4e7c4; border-radius: 10px; padding: 11px; background: #fff; color: #5f7a59; text-align: left; cursor: pointer; font: inherit; }
+.scope-card:hover:not(:disabled), .scope-card.active { border-color: #74af39; background: #f0f9e7; color: #355d29; box-shadow: 0 3px 10px rgb(73 125 28 / 10%); }
 .scope-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .scope-card:disabled { cursor: not-allowed; opacity: .55; }
 .scope-card strong { color: inherit; font-size: 13px; }
-.scope-knowledge-step { border-top: 1px solid var(--coach-border); padding-top: 14px; }
+.scope-knowledge-step { border-top: 1px solid #dcebcf; padding-top: 14px; }
 .scope-start-button { justify-self: start; }
-.scope-card span, .scope-card small { color: var(--coach-text); font-size: 11px; line-height: 1.4; }
+.scope-card span, .scope-card small { color: #78916e; font-size: 11px; line-height: 1.4; }
 .scope-card.lesson-card { min-height: 58px; }
 .knowledge-point-cards { width: min(100%, 680px); }
-.coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--coach-border); background: #fff; }
-.coach-surface-tabs button { border: 1px solid var(--coach-border); border-radius: 9px; padding: 7px 13px; background: #fff; color: var(--coach-text); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
-.coach-surface-tabs button.active { border-color: var(--coach-text); background: var(--coach-border); color: var(--coach-text); }
+.coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e6f0dd; background: #fff; }
+.coach-surface-tabs button { border: 1px solid #d7e7c8; border-radius: 9px; padding: 7px 13px; background: #fff; color: #66805f; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
 .coach-assessment-surface { display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .coach-assessment-surface :deep(.assessment-workspace) { width: 100%; }
-.assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid var(--coach-border); border-radius: 16px; padding: 24px; background: var(--coach-border); }
-.assessment-unavailable h2, .assessment-unavailable p { margin: 0; }
-.assessment-unavailable h2 { color: var(--coach-text); font-size: 20px; }
-.assessment-unavailable p { margin: 8px 0 18px; color: var(--coach-text); line-height: 1.6; }
-.new-chat-btn:hover { border-color: var(--coach-text); background: var(--coach-border); }
+.assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid #d8e9ca; border-radius: 16px; padding: 24px; background: #f8fcf4; }
+.assessment-unavailable h2,.assessment-unavailable p { margin: 0; }
+.assessment-unavailable h2 { color: #294326; font-size: 20px; }
+.assessment-unavailable p { margin: 8px 0 18px; color: #6d8367; line-height: 1.6; }
+
+.conversation-sidebar { width: 246px; border-right: 1px solid #dcebc9; display: flex; flex-direction: column; background: #fff; flex-shrink: 0; }
+.sidebar-header { padding: 16px 12px 10px; border-bottom: 1px solid #edf4e4; display: grid; gap: 10px; }
+.new-chat-btn { width: 100%; padding: 10px 12px; border: 1px solid #d7e9bc; border-radius: 11px; background: #f4faeb; color: #53851d; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s; }
+.new-chat-btn:hover { border-color: #aeca85; background: #eaf6dc; }
 .new-chat-btn:disabled { cursor: wait; opacity: .62; }
+.conversation-list { flex: 1; overflow-y: auto; padding: 8px; }
+.conversation-item { display: flex; align-items: center; padding: 3px 4px; border: 1px solid transparent; border-radius: 10px; margin-bottom: 4px; transition: background-color .15s, border-color .15s; }
+.conversation-item:hover { background: #f8fcf3; }
+.conversation-item.active { border-color: #dbecc4; background: #f3fae9; }
 .conv-main { display: flex; gap: 9px; align-items: center; flex: 1; min-width: 0; cursor: pointer; padding: 7px 5px; }
+.conv-icon { font-size: 15px; flex-shrink: 0; }
 .conv-info { min-width: 0; flex: 1; }
+.conv-title { font-size: 13px; font-weight: 700; color: #426536; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-time { margin-top: 2px; color: #91a88a; font-size: 11px; }
+.conv-actions { display: flex; gap: 2px; opacity: 0; transition: opacity var(--transition-fast); flex-shrink: 0; }
 .conversation-item:hover .conv-actions { opacity: 1; }
-.conv-btn:hover { background: var(--coach-border); }
-.rename-input { width: 100%; height: 26px; border: 1px solid var(--coach-text); border-radius: 6px; padding: 0 6px; font-size: 12px; outline: none; }
-.no-conv { padding: 28px 16px; color: var(--coach-text); font-size: 12px; line-height: 1.7; text-align: center; }
+.conv-btn { border: 0; border-radius: 5px; padding: 3px 4px; background: none; color: #78916e; font-size: 12px; cursor: pointer; }
+.conv-btn:hover { background: #eaf6dc; }
+.rename-input { width: 100%; height: 26px; border: 1px solid #aeca85; border-radius: 6px; padding: 0 6px; font-size: 12px; outline: none; }
+.no-conv { padding: 28px 16px; color: #8da287; font-size: 12px; line-height: 1.7; text-align: center; }
 .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.coach-scope-panel { display: grid; gap: 12px; padding: 14px clamp(24px, 5vw, 76px); border-bottom: 1px solid var(--coach-border); background: var(--coach-border); }
+.chat-header { display: flex; justify-content: space-between; align-items: center; min-height: 82px; padding: 16px clamp(24px, 5vw, 76px); border-bottom: 1px solid #dcebc9; background: #fff; }
+.chat-header-left { display: flex; align-items: center; gap: 11px; }
+.chat-header-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #f3fae9; font-size: 22px; }
+.chat-header-title { color: #294326; font-size: 16px; font-weight: 800; }
+.chat-header-sub { margin-top: 2px; color: #649f18; font-size: 12px; font-weight: 700; }
+.coach-scope-panel { display: grid; gap: 12px; padding: 14px clamp(24px, 5vw, 76px); border-bottom: 1px solid #dcebc9; background: #f8fcf3; }
 .coach-scope-copy { display: grid; gap: 3px; align-self: center; }
-.coach-scope-copy strong { color: var(--coach-text); font-size: 13px; }
-.coach-scope-copy span { color: var(--coach-text); font-size: 11px; line-height: 1.45; }
+.coach-scope-copy strong { color: #426536; font-size: 13px; }
+.coach-scope-copy span { color: #7d9674; font-size: 11px; line-height: 1.45; }
 .coach-scope-step { display: grid; gap: 6px; }
-.coach-scope-step-label { color: var(--coach-text); font-size: 11px; font-weight: 800; }
+.coach-scope-step-label { color: #6b8460; font-size: 11px; font-weight: 800; }
 .coach-scope-cards { display: flex; flex-wrap: wrap; gap: 7px; }
-.coach-scope-card { max-width: 280px; border: 1px solid var(--coach-border); border-radius: 9px; padding: 8px 11px; background: #fff; color: var(--coach-text); font-size: 12px; line-height: 1.35; text-align: left; cursor: pointer; }
-.coach-scope-card:hover:not(:disabled) { border-color: var(--coach-text); background: var(--coach-border); }
+.coach-scope-card { max-width: 280px; border: 1px solid #cfe6b6; border-radius: 9px; padding: 8px 11px; background: #fff; color: #426536; font-size: 12px; line-height: 1.35; text-align: left; cursor: pointer; }
+.coach-scope-card:hover:not(:disabled) { border-color: #7bb33a; background: #f4faec; }
 .coach-scope-card:disabled { cursor: not-allowed; }
-.coach-scope-empty { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; color: var(--coach-text); font-size: 12px; }
-.coach-scope-empty button { border: 1px solid var(--coach-text); border-radius: 7px; padding: 4px 9px; background: #fff; color: var(--coach-text); font-size: 12px; cursor: pointer; }
-.task-learning-banner { padding: 9px clamp(24px, 5vw, 76px); border-bottom: 1px solid var(--coach-accent-soft); background: #fff8ed; color: #9a6200; font-size: 13px; }
-.learning-round-panel { padding: 12px clamp(24px, 5vw, 76px); border-bottom: 1px solid var(--coach-border); background: var(--coach-border); color: var(--coach-text); }
+.coach-scope-empty { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; color: #7d9674; font-size: 12px; }
+.coach-scope-empty button { border: 1px solid #aeca85; border-radius: 7px; padding: 4px 9px; background: #fff; color: #53851d; font-size: 12px; cursor: pointer; }
+.task-learning-banner { padding: 9px clamp(24px, 5vw, 76px); border-bottom: 1px solid #ffe1a8; background: #fff8ed; color: #9a6200; font-size: 13px; }
+.learning-round-panel { padding: 12px clamp(24px, 5vw, 76px); border-bottom: 1px solid #cfe6b6; background: #f5fbed; color: #294326; }
 .learning-round-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .learning-round-copy strong { font-size: var(--font-size-sm); }
 .learning-round-copy p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
 .round-actions { display: inline-flex; gap: 8px; }
 .round-result-notice { color: var(--color-primary) !important; }
 .round-action-hint { width: 100%; }
-.round-button, .round-link-button { border: 1px solid var(--coach-text); border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 700; }
+.round-button, .round-link-button { border: 1px solid #8ab653; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 700; }
 .round-button { padding: 7px 11px; }
 .round-button:disabled { cursor: not-allowed; opacity: .55; }
-.round-button.primary { border-color: var(--coach-text); background: var(--coach-accent-soft); color: #fff; }
-.round-button.secondary, .round-link-button { background: #fff; color: var(--coach-text); }
+.round-button.primary { border-color: #649f18; background: #649f18; color: #fff; }
+.round-button.secondary, .round-link-button { background: #fff; color: #53851d; }
 .round-entry-assessment { margin: 8px 0; color: var(--color-text-secondary); }
-.round-socratic-starter { display: grid; width: min(100%, 680px); gap: 7px; margin-top: 8px; padding: 12px; border: 1px solid var(--coach-border); border-radius: var(--radius-md); background: var(--coach-border); }
-.round-socratic-starter strong { color: var(--coach-text); font-size: 13px; }
+.round-socratic-starter { display: grid; width: min(100%, 680px); gap: 7px; margin-top: 8px; padding: 12px; border: 1px solid #cfe6b6; border-radius: var(--radius-md); background: #fbfdf8; }
+.round-socratic-starter strong { color: #426536; font-size: 13px; }
 .round-socratic-starter p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.65; }
 .round-socratic-starter .round-button { justify-self: start; }
 .round-link-button { padding: 1px 5px; }
 .round-micro-assessment, .round-teachback { display: grid; width: min(100%, 680px); gap: 10px; margin-top: 6px; }
-.round-reflection-result { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(124,181,24,.35); border-radius: var(--radius-md); background: var(--coach-border); }.round-reflection-result p { margin: 0; color: var(--color-text-secondary); font-size: 13px; }
+.round-reflection-result { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(124,181,24,.35); border-radius: var(--radius-md); background: #f6fbe9; }.round-reflection-result p { margin: 0; color: var(--color-text-secondary); font-size: 13px; }
 .round-teachback-input { width: 100%; resize: vertical; border: 1px solid var(--color-border); border-radius: 6px; padding: 8px; color: var(--color-text-primary); font: inherit; line-height: 1.5; }
 .round-teachback-input:focus, .round-target-select:focus { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .round-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
@@ -2736,23 +2913,36 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .connection-error-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: #FFF6E0; color: #FF7A00; font-size: 13px; border-bottom: 1px solid #FFE1A8; }
 .retry-btn { padding: 4px 12px; border: 1px solid #FF7A00; background: #fff; color: #FF7A00; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .retry-btn:hover { background: #FF7A00; color: #fff; }
+.messages-area { flex: 1; min-height: 0; overflow-y: auto; padding: 28px clamp(24px, 7vw, 108px) 40px; display: flex; flex-direction: column; gap: 18px; background: #fff; scroll-behavior: smooth; }
+.message-row { display: flex; gap: 11px; width: min(780px, 100%); max-width: 100%; }
+.message-row.user { align-self: flex-end; flex-direction: row-reverse; }
+.message-row.assistant { align-self: flex-start; }
 .message-assessment-card { display: block; width: 100%; margin-top: 14px; }
-.ai-coach-question-card { display: grid; gap: 12px; margin-top: 14px; border: 1px solid var(--coach-border); border-radius: 12px; padding: 14px; background: var(--coach-border); }
-.ai-coach-question-card > strong { color: var(--coach-text); line-height: 1.6; }
-.ai-coach-question-card > small { color: var(--coach-text); }
+.msg-avatar { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: #f3fae9; font-size: 17px; flex-shrink: 0; }
+.msg-bubble { padding: 13px 16px; border-radius: 13px; }
+.message-row.assistant .msg-bubble { max-width: 100%; border: 1px solid #dcebc9; background: #fbfdf8; box-shadow: 0 3px 10px rgb(64 100 31 / 4%); }
+.message-row.user .msg-bubble { background: #649f18; color: #fff; box-shadow: 0 4px 12px rgb(73 125 28 / 16%); }
+.msg-name { margin-bottom: 4px; color: #819d76; font-size: 11px; font-weight: 700; }
+.message-row.user .msg-name { color: rgb(255 255 255 / 78%); }
+.ai-coach-question-card { display: grid; gap: 12px; margin-top: 14px; border: 1px solid #cfe3b3; border-radius: 12px; padding: 14px; background: #f8fcf3; }
+.ai-coach-question-card > strong { color: #294326; line-height: 1.6; }
+.ai-coach-question-card > small { color: #718a69; }
 .ai-coach-options { display: grid; gap: 8px; }
-.ai-coach-options button { border: 1px solid var(--coach-border); border-radius: 9px; padding: 9px 11px; background: #fff; color: var(--coach-text); font: inherit; text-align: left; cursor: pointer; }
+.ai-coach-options button { border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; background: #fff; color: #426536; font: inherit; text-align: left; cursor: pointer; }
 .ai-coach-options button:hover:not(:disabled), .ai-coach-options button.selected { border-color: #e9a13a; background: #fff7e9; color: #8a550f; }
 .ai-coach-fill { display: flex; gap: 8px; }
-.ai-coach-fill input { flex: 1; min-width: 0; border: 1px solid var(--coach-border); border-radius: 9px; padding: 9px 11px; color: var(--coach-text); font: inherit; }
-.ai-coach-submit { width: fit-content; border: 1px solid var(--coach-text); border-radius: 9px; padding: 8px 12px; background: var(--coach-accent-soft); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.ai-coach-fill input { flex: 1; min-width: 0; border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; color: #294326; font: inherit; }
+.ai-coach-submit { width: fit-content; border: 1px solid #649f18; border-radius: 9px; padding: 8px 12px; background: #649f18; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .ai-coach-submit:disabled, .ai-coach-options button:disabled { cursor: not-allowed; opacity: .55; }
 .loading-text .dot { display: inline-block; font-size: 24px; animation: blink 1.4s infinite; }
 .loading-text .dot:nth-child(2) { animation-delay: 0.2s; }
 .loading-text .dot:nth-child(3) { animation-delay: 0.4s; }
-@keyframes blink { 0%, 80%, 100% { opacity:0 } 40% { opacity:1 } }
-.welcome-message h3 { margin-bottom: 7px; color: var(--coach-text); font-size: 20px; }
-.welcome-message p { color: var(--coach-text); font-size: 13px; }
+@keyframes blink { 0%,80%,100% { opacity:0 } 40% { opacity:1 } }
+.welcome-message { max-width: 480px; margin: auto; padding: 40px 28px; border: 1px solid #dcebc9; border-radius: 18px; background: #fbfdf8; text-align: center; }
+.welcome-icon { margin-bottom: 10px; font-size: 54px; }
+.welcome-message h3 { margin-bottom: 7px; color: #426536; font-size: 20px; }
+.welcome-message p { color: #7d9674; font-size: 13px; }
+.input-area { border-top: 1px solid #dcebc9; flex-shrink: 0; position: sticky; bottom: 0; z-index: 10; background: #fff; box-shadow: 0 -10px 24px rgb(64 100 31 / 4%); }
 .selected-kb-bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg); background: var(--color-primary-bg); flex-wrap: wrap; }
 .kb-bar-empty { background: var(--color-bg); }
 .kb-bar-label { font-size: 11px; color: var(--color-text-secondary); }
@@ -2799,6 +2989,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .model-label { font-size: 12px; color: var(--color-text-secondary); }
 .model-name { font-size: 13px; color: var(--color-primary); font-weight: 600; }
 .model-arrow { font-size: 10px; color: var(--color-text-placeholder); }
+.model-panel { position: absolute; bottom: 100%; left: 16px; width: 280px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 -4px 20px rgba(0,0,0,0.12); z-index: 20; margin-bottom: 8px; }
 .model-panel-title { padding: 12px 16px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--color-border-light); }
 .model-list { max-height: 260px; overflow-y: auto; padding: 4px; }
 .model-item { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: var(--radius-md); background: #fff; font: inherit; text-align: left; cursor: pointer; }
@@ -2808,17 +2999,28 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .model-item-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
 .model-item-tag { font-size: 11px; color: var(--color-text-secondary); }
 .model-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
+.input-row { display: flex; align-items: flex-start; gap: 10px; padding: 0 clamp(24px, 7vw, 108px) 18px; background: #fff; }
+.chat-input-field { min-width: 0; flex: 1; display: grid; }
+.chat-input { box-sizing: border-box; width: 100%; min-height: 46px; max-height: 132px; resize: none; overflow-y: auto; padding: 11px 15px 4px; border: 1px solid #d5e8ba; border-radius: 11px; outline: none; color: #294326; font: inherit; font-size: 14px; line-height: 1.45; }
+.chat-input:focus { border-color: #8ab653; box-shadow: 0 0 0 3px rgb(138 182 83 / 18%); }
+.chat-input-hint { padding: 2px 12px 5px; color: var(--color-text-placeholder); font-size: 10px; text-align: right; pointer-events: none; }
+.send-btn { width: 46px; height: 46px; border: none; border-radius: 11px; background: #f78d00; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .15s, transform .15s; }
 .send-btn:hover { background: #de7c00; transform: translateY(-1px); }
+.send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .msg-debug { font-size: 11px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed #eee; }
 .source-section { display: grid; gap: 5px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
 .source-section-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
+.answer-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.answer-feedback button { border: 0; border-radius: 999px; background: #f3f7ef; color: var(--color-text-secondary); cursor: pointer; font-size: 12px; padding: 4px 9px; }
+.answer-feedback button:hover { background: #e3f0d9; color: var(--color-primary-dark); }
 .answer-feedback button:disabled { cursor: default; opacity: .6; }
 .answer-feedback-thanks { color: var(--color-text-secondary); font-size: 12px; }
 .answer-feedback-error { color: #d14343; font-size: 12px; }
+.source-card { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid #FFE1A8; border-radius: 9px; background: #FFF6E0; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .source-card:hover { border-color: var(--color-primary); box-shadow: 0 4px 12px rgba(253, 180, 65, .12); transform: translateY(-1px); }
 .goal-suggestion-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
 .goal-suggestion-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
-.goal-suggestion-card { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 10px 11px; border: 1px solid var(--coach-text); border-radius: 9px; background: var(--coach-border); color: inherit; text-align: left; cursor: pointer; }
+.goal-suggestion-card { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 10px 11px; border: 1px solid #B7D9A1; border-radius: 9px; background: #F2F9EA; color: inherit; text-align: left; cursor: pointer; }
 .goal-suggestion-card:hover, .goal-suggestion-card:focus-visible { border-color: var(--color-primary); outline: none; box-shadow: 0 0 0 3px rgb(108 177 77 / 20%); }
 .goal-suggestion-main { min-width: 0; display: grid; gap: 3px; }
 .goal-suggestion-lesson { font-size: 13px; font-weight: 700; }
@@ -2834,7 +3036,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .msg-debug .debug-body { color: #aaa; font-size: 10px; line-height: 1.6; margin-top: 4px; }
 .msg-row-actions { display: flex; gap: 4px; margin-top: 4px; }
 .msg-action-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 4px; color: var(--color-text-secondary); transition: all 0.15s; }
-.msg-action-btn:hover { background: var(--coach-border); color: #1E9BE0; }
+.msg-action-btn:hover { background: #F3FAE9; color: #1E9BE0; }
 .editing-area { margin: 4px 0; }
 .edit-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .debug-error { color: #f56c6c; }
@@ -2847,9 +3049,9 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 
 /* ═══ 向阳学力教辅风格表格（仅 AI 消息区域内） ═══ */
 /* 使用 :deep() 穿透 scoped，让 v-html 注入的表格元素也能匹配 */
-.msg-text :deep(table) { width: 100%; min-width: 520px; margin: 12px 0; border-collapse: separate; border-spacing: 0; background: #FFF6E0; border: 1px solid var(--coach-accent-soft); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(253, 180, 65, 0.08); font-size: 14px; }
-.msg-text :deep(thead) { background: var(--coach-accent-soft); }
-.msg-text :deep(th) { padding: 10px 12px; color: #333; font-weight: 700; text-align: left; border-bottom: 1px solid var(--coach-accent-soft); white-space: nowrap; }
+.msg-text :deep(table) { width: 100%; min-width: 520px; margin: 12px 0; border-collapse: separate; border-spacing: 0; background: #FFF6E0; border: 1px solid #f1dfbd; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(253, 180, 65, 0.08); font-size: 14px; }
+.msg-text :deep(thead) { background: #FFE1A8; }
+.msg-text :deep(th) { padding: 10px 12px; color: #333; font-weight: 700; text-align: left; border-bottom: 1px solid #FFE1A8; white-space: nowrap; }
 .msg-text :deep(td) { padding: 10px 12px; color: #333; line-height: 1.7; vertical-align: top; border-bottom: 1px solid #FFF6E0; word-break: break-word; white-space: normal; }
 .msg-text :deep(tbody tr:nth-child(even)) { background: #FFF6E0; }
 .msg-text :deep(tbody tr:hover) { background: #fff7e8; }
@@ -2858,33 +3060,48 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .msg-text :deep(.math-diagram) { width: min(560px, 100%); margin: 14px 0; padding: 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
 .msg-text :deep(.math-diagram figcaption) { margin: 0 0 8px; color: var(--color-text-primary); font-size: 13px; font-weight: 700; text-align: center; }
 .msg-text :deep(.math-diagram svg) { display: block; width: 100%; height: auto; min-height: 220px; }
-.msg-text :deep(.math-grid) { stroke: var(--coach-border); stroke-width: 1; }
-.msg-text :deep(.math-axis) { stroke: var(--coach-text); stroke-width: 1.4; }
+.msg-text :deep(.math-grid) { stroke: #EAF4DA; stroke-width: 1; }
+.msg-text :deep(.math-axis) { stroke: #6B8460; stroke-width: 1.4; }
 .msg-text :deep(.math-shape) { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .msg-text :deep(.math-dashed) { stroke-dasharray: 7 6; }
-.msg-text :deep(.math-label) { fill: var(--coach-text); font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.msg-text :deep(.math-label) { fill: #2C4420; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
 .msg-text :deep(.math-point) { stroke: #fff; stroke-width: 1.5; }
 /* 过宽表格在当前消息气泡内横向滚动 */
+.msg-text { overflow-x: auto; }
 
 @media (max-width: 768px) {
+  .ai-teacher-page { height: 100%; min-height: 0; overflow: hidden; }
+  .ai-teacher-layout { height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
+  .conversation-sidebar { width: 100%; max-height: 160px; flex: 0 0 auto; }
+  .conversation-sidebar { border-right: 0; border-bottom: 1px solid #dcebc9; }
+  .sidebar-header { grid-template-columns: 1fr auto; align-items: center; padding: 9px 12px; }
+  .new-chat-btn { width: auto; padding: 7px 10px; }
+  .conversation-list { display: flex; flex: 1 1 auto; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 7px 8px; }
+  .conversation-item { flex: 0 0 min(210px, 72vw); margin: 0; }
+  .conv-actions { opacity: 1; }
+  .chat-header { align-items: flex-start; min-height: auto; padding: 14px 16px; }
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
+  .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
   .coach-scope-panel { grid-template-columns: 1fr; align-items: stretch; padding: 12px 16px; }
   .coach-context-entry { margin: 10px 14px 0; }
   .scope-picker-heading { align-items: stretch; flex-direction: column; }
   .scope-card-grid { grid-template-columns: 1fr; }
+  .message-row { width: 100%; }
+  .input-row { padding: 0 16px 14px; }
   .learning-round-copy { align-items: flex-start; }
   .round-target-select { width: 100%; max-width: none; }
   .round-micro-assessment, .round-teachback { width: 100%; }
   .ai-coach-fill { align-items: stretch; flex-direction: column; }
   .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
-  .msg-text :deep(th), .msg-text :deep(td) { padding: 8px 10px; }
+  .msg-text :deep(th),
+  .msg-text :deep(td) { padding: 8px 10px; }
 }
 
-.msg-text code { background: var(--coach-border); padding: 1px 5px; border-radius: 3px; font-size: 12px; font-family: 'Menlo', 'Monaco', monospace; color: #d63384; }
-.msg-text pre { background: var(--coach-border); padding: 12px 16px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
+.msg-text code { background: #F3FAE9; padding: 1px 5px; border-radius: 3px; font-size: 12px; font-family: 'Menlo', 'Monaco', monospace; color: #d63384; }
+.msg-text pre { background: #F3FAE9; padding: 12px 16px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
 .msg-text pre code { background: none; padding: 0; color: #333; font-size: 13px; }
-.msg-text hr { border: none; border-top: 1px solid var(--coach-border); margin: 16px 0; }
+.msg-text hr { border: none; border-top: 1px solid #DFEECB; margin: 16px 0; }
 .msg-text h1 { font-size: 18px; }
 .msg-text h2 { font-size: 16px; }
 .msg-text h3 { font-size: 15px; }
@@ -2894,7 +3111,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 
 /* ═══ Phase26-A: 附件样式 ═══ */
 /* 发送前附件预览 */
-.pending-attachments { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-light); overflow-x: auto; background: var(--coach-border); flex-shrink: 0; }
+.pending-attachments { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-light); overflow-x: auto; background: #F3FAE9; flex-shrink: 0; }
 .pending-att-item { position: relative; flex-shrink: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--color-border); background: #fff; }
 .pending-att-img-wrap { width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pending-att-img { width: 100%; height: 100%; object-fit: cover; cursor: pointer; }
@@ -2907,6 +3124,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .pending-att-remove:hover { background: rgba(0,0,0,0.7); }
 
 /* 上传按钮 */
+.upload-btn { width: 44px; height: 44px; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-bg); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--color-text-secondary); transition: all 0.2s; }
 .upload-btn:hover { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-bg); }
 .upload-spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--color-border); border-top-color: var(--color-primary); border-radius: 50%; animation: uploadSpin 0.6s linear infinite; }
 @keyframes uploadSpin { to { transform: rotate(360deg); } }
@@ -2924,7 +3142,9 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .msg-att-icon { font-size: 22px; }
 .msg-att-info { min-width: 0; flex: 1; }
 .msg-att-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
+.message-row.user .msg-att-name { color: #fff; }
 .msg-att-size { font-size: 10px; color: var(--color-text-placeholder); }
+.message-row.user .msg-att-size { color: rgba(255,255,255,0.6); }
 .msg-att-download { text-decoration: none; font-size: 16px; flex-shrink: 0; opacity: 0.7; }
 .msg-att-download:hover { opacity: 1; }
 
@@ -2946,20 +3166,125 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .preview-text { font-size: 13px; line-height: 1.8; color: var(--color-text-primary); white-space: pre-wrap; word-break: break-word; margin: 0; font-family: 'PingFang SC', 'Microsoft YaHei', monospace; }
 
 /* ─── 侧边栏底部：清空所有对话 ─── */
+.sidebar-footer { padding: 8px 12px; border-top: 1px solid var(--color-border-light); flex-shrink: 0; }
+.clear-all-btn { width: 100%; padding: 8px; border: 1px solid #f56c6c; background: #fff; color: #f56c6c; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; transition: all 0.2s; }
 .clear-all-btn:hover:not(:disabled) { background: #fef0f0; }
 .clear-all-btn:disabled { border-color: var(--color-border); color: var(--color-text-placeholder); cursor: not-allowed; }
 
 /* 青苗绿野学习工作台：绿为学习状态，橙为行动，蓝为资料。 */
+.ai-teacher-page {
+  --meadow-green: #7CB518;
+  --meadow-green-deep: #5E9A0E;
+  --meadow-green-ink: #3F6212;
+  --meadow-blue: #1E9BE0;
+  --meadow-blue-deep: #1778C7;
+  --meadow-sun: #FF9500;
+  --meadow-sun-deep: #FF7A00;
+  --meadow-sun-hover: #E86E00;
+  --meadow-bg: #F3FAE9;
+  --meadow-panel: #FFFFFF;
+  --meadow-line: #DFEECB;
+  --meadow-green-soft: #F0F7E4;
+  --meadow-green-wash: #F7FBEF;
+  --meadow-green-line: #C6E39A;
+  --meadow-green-muted-line: #BBD89A;
+  --meadow-top: #F8FCF3;
+  --meadow-avatar: #EAF4DA;
+  --coach-accent: var(--meadow-green-deep);
+  --coach-accent-strong: var(--meadow-green-ink);
+  --coach-accent-soft: var(--meadow-green-soft);
+  --coach-border: var(--meadow-line);
+  --coach-text: #2C4420;
+  --coach-muted: #6B8460;
+  color: var(--coach-text);
+  background: var(--meadow-bg);
+}
+
+.ai-teacher-layout { background: var(--meadow-bg); }
+
+.conversation-sidebar {
+  width: 272px;
+  border-color: var(--coach-border);
+  background: var(--meadow-panel);
+}
+
+.sidebar-header {
+  display: block;
+  padding: 12px;
+  border-color: var(--coach-border);
+}
+
+.new-chat-btn {
+  padding: 9px 12px;
+  border-color: var(--meadow-line);
+  border-radius: 9px;
+  background: var(--meadow-panel);
+  color: var(--coach-text);
+  font-weight: 650;
+}
 
 .new-chat-btn:hover {
   border-color: var(--meadow-green);
   background: var(--coach-accent-soft);
 }
+
+.conversation-list { padding: 8px; }
 .conversation-list.is-empty { display: flex; }
 .conversation-list.is-empty .no-conv { display: flex; flex: 1; align-items: center; justify-content: center; padding: 24px 16px; text-align: center; }
-.no-conv { color: var(--coach-muted); }
+.conversation-item { border-radius: 8px; }
+.conversation-item:hover { background: var(--meadow-green-wash); }
+.conversation-item.active { border-color: var(--color-control-border); background: var(--meadow-green-soft); box-shadow: none; }
+.conv-title { color: var(--coach-text); font-weight: 650; }
+.conv-time, .no-conv { color: var(--coach-muted); }
 
 .mobile-new-chat-btn { display: none; }
+.sidebar-footer-new-chat {
+  flex-shrink: 0;
+  width: calc(100% - 24px);
+  min-height: 44px;
+  margin: 0 12px 12px;
+  background: var(--coach-accent-soft);
+  border-color: var(--meadow-green-line);
+}
+
+.chat-header {
+  min-height: 58px;
+  padding: 9px clamp(24px, 4vw, 64px);
+  border-color: var(--coach-border);
+}
+
+.chat-header-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--meadow-avatar);
+  font-size: 18px;
+}
+
+.chat-header-title { color: var(--coach-text); font-size: 15px; }
+.chat-header-sub { display: none; }
+.messages-area {
+  padding: 32px clamp(24px, 4vw, 72px) 36px;
+  gap: 20px;
+  background: var(--meadow-bg);
+}
+
+.message-row { width: min(920px, 100%); }
+.msg-avatar { background: var(--meadow-avatar); border-radius: 9px; }
+.message-row.assistant .msg-bubble {
+  border: 1px solid var(--meadow-line);
+  background: var(--meadow-panel);
+  box-shadow: none;
+  padding: 12px 14px;
+}
+
+.message-row.user .msg-bubble {
+  background: var(--coach-accent-strong);
+  box-shadow: 0 8px 18px rgb(63 98 18 / 16%);
+}
+
+.msg-name { color: var(--coach-muted); }
+.welcome-message { border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: none; }
 
 .coach-context-entry {
   margin: 12px clamp(24px, 4vw, 64px) 0;
@@ -2976,13 +3301,51 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .coach-surface-tabs button.active { border-color: var(--meadow-green); background: var(--meadow-green-soft); color: var(--meadow-green-ink); }
 .assessment-unavailable { border-color: var(--meadow-line); background: var(--meadow-top); }
 .assessment-unavailable h2 { color: var(--meadow-green-ink); }
+.send-btn { background: var(--meadow-sun-deep); }
 .send-btn:hover { background: var(--meadow-sun-hover); }
 
 .learning-round-panel { border-color: var(--meadow-green-line); background: var(--meadow-green-soft); }
 .round-button.primary { border-color: var(--meadow-sun-deep); background: var(--meadow-sun-deep); }
 .round-button.secondary, .round-link-button { border-color: var(--meadow-green-muted-line); color: var(--meadow-green-ink); }
 
-.selected-kb-bar, .kb-bar-empty {
+.input-area {
+  padding: 10px 0 12px;
+  border-color: var(--coach-border);
+  box-shadow: 0 -8px 20px rgb(32 41 32 / 3%);
+  background: var(--meadow-top);
+}
+
+.composer-shell {
+  position: relative;
+  width: min(920px, calc(100% - 48px));
+  box-sizing: border-box;
+  margin-inline: auto;
+  overflow: visible;
+  border: 1px solid var(--meadow-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(63 98 18 / 9%);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.composer-shell:focus-within {
+  border-color: var(--meadow-green);
+  box-shadow: 0 8px 28px rgb(94 154 14 / 14%), 0 0 0 3px rgb(124 181 24 / 14%);
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--coach-border);
+  border-radius: 15px 15px 0 0;
+  background: var(--meadow-green-wash);
+}
+
+.selected-kb-bar,
+.kb-bar-empty {
   min-width: 0;
   flex: 1 1 auto;
   padding: 0;
@@ -3000,17 +3363,20 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
   background: var(--meadow-green-wash);
 }
 
-.kb-tag, .model-selector {
+.kb-tag,
+.model-selector {
   border-color: var(--meadow-line);
   background: var(--meadow-panel);
 }
 
-.kb-add-btn, .kb-add-btn-first {
+.kb-add-btn,
+.kb-add-btn-first {
   border-color: var(--coach-accent);
   color: var(--coach-accent);
 }
 
-.kb-add-btn-first, .kb-save-btn {
+.kb-add-btn-first,
+.kb-save-btn {
   background: var(--meadow-green-deep);
   color: #fff;
 }
@@ -3018,25 +3384,51 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .model-name { color: var(--meadow-green-deep); }
 .model-selector-row { position: relative; flex: 0 0 auto; padding: 0; }
 .model-selector { min-height: 32px; padding: 4px 9px; border-radius: 8px; }
+.model-panel { right: 0; left: auto; }
 .kb-selector-dropdown { bottom: calc(100% + 8px); border-radius: 12px; box-shadow: 0 14px 36px rgb(32 41 32 / 16%); }
+.input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
+.chat-input-field { overflow: hidden; border: 1px solid var(--meadow-green-line); border-radius: 11px; background: var(--meadow-panel); transition: border-color .15s, box-shadow .15s; }
+.chat-input-field:focus-within { border-color: var(--meadow-green); box-shadow: 0 0 0 3px rgb(124 181 24 / 14%); }
+.chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
+.chat-input:focus { border-color: transparent; box-shadow: none; }
+.upload-btn { width: 44px; height: 44px; border-color: var(--meadow-green-line); border-radius: 10px; background: var(--meadow-green-soft); color: var(--meadow-green-deep); }
+.send-btn { width: 44px; height: 44px; border-radius: 10px; }
 
-.msg-text :deep(table), .msg-text :deep(tbody tr:nth-child(even)) {
+.source-card,
+.msg-text :deep(table),
+.msg-text :deep(tbody tr:nth-child(even)) {
   border-color: var(--coach-border);
   background: var(--meadow-green-wash);
   box-shadow: none;
 }
 
 .source-card:hover { border-color: #8BC7EC; box-shadow: none; }
-.source-label, .source-open { color: var(--meadow-blue-deep); }
+.source-label,
+.source-open { color: var(--meadow-blue-deep); }
 .msg-text :deep(thead) { background: #EAF6FC; }
 .msg-text :deep(th), .msg-text :deep(td) { border-color: var(--coach-border); }
 
 .source-section { margin-top: 16px; padding-top: 12px; }
+.source-card { padding: 8px 10px; }
 .source-document { max-width: 46%; }
 
-.mobile-history-toggle, .mobile-history-backdrop { display: none; }
+.mobile-history-toggle,
+.mobile-history-backdrop { display: none; }
 
 @media (max-width: 768px) {
+  .ai-teacher-layout { position: relative; }
+  .conversation-sidebar {
+    width: 100%;
+    height: 54px;
+    max-height: 54px;
+    background: var(--meadow-panel);
+  }
+  .sidebar-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 8px 12px;
+  }
   .mobile-history-toggle {
     display: inline-flex;
     align-items: center;
@@ -3053,7 +3445,23 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
     cursor: pointer;
   }
   .conversation-sidebar .mobile-new-chat-btn { display: inline-flex; width: auto; }
-  .conversation-sidebar .conversation-list, .conversation-sidebar .sidebar-footer { display: none; }
+  .sidebar-footer-new-chat { display: none; }
+  .conversation-sidebar .conversation-list,
+  .conversation-sidebar .sidebar-footer { display: none; }
+  .conversation-sidebar.mobile-open {
+    position: absolute;
+    z-index: 20;
+    inset: 0 0 auto;
+    height: min(62dvh, 520px);
+    max-height: none;
+    box-shadow: 0 12px 28px rgb(32 41 32 / 18%);
+  }
+  .conversation-sidebar.mobile-open .conversation-list {
+    display: block;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px;
+  }
   .conversation-sidebar.mobile-open .conversation-item { margin-bottom: 4px; }
   .conversation-sidebar.mobile-open .sidebar-footer { display: block; }
   .mobile-history-backdrop {
@@ -3064,17 +3472,28 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
     border: 0;
     background: rgb(32 41 32 / 20%);
   }
+  .chat-header { align-items: center; padding: 10px 14px; }
+  .messages-area { padding: 20px 14px 28px; }
+  .input-area { padding: 8px 0 10px; }
+  .composer-shell { width: calc(100% - 28px); border-radius: 14px; }
+  .composer-toolbar { align-items: flex-start; flex-wrap: wrap; padding: 7px 8px; border-radius: 13px 13px 0 0; }
   .selected-kb-bar, .kb-bar-empty { flex-basis: calc(100% - 150px); }
   .model-selector { max-width: 100%; }
   .model-label { display: none; }
+  .model-panel { right: 0; width: min(280px, calc(100vw - 44px)); }
+  .input-row { padding: 8px; gap: 6px; }
+  .upload-btn, .send-btn { width: 44px; height: 44px; }
+  .chat-input { min-height: 44px; padding: 10px 11px 3px; }
+  .chat-input-hint { padding-right: 10px; }
 }
 
 .conv-select { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.conv-select .conv-info { display: flex; align-items: center; gap: 10px; width: 100%; }
-.conv-select .conv-title { flex: 1; min-width: 0; }
-.conv-select .conv-time { flex: 0 0 auto; margin-top: 0; white-space: nowrap; }
+.conv-select .conv-info { display: block; }
+.conv-select .conv-title, .conv-select .conv-time { display: block; }
 .conversation-item:focus-within .conv-actions { opacity: 1; }
-.no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.conv-btn { min-width: 32px; min-height: 32px; }
+.conv-time, .no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.conv-title { font-size: 14px; line-height: 1.5; }
 .coach-scope-copy strong { font-size: 16px; }
 .coach-scope-card { min-height: 44px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .coach-scope-empty button { min-height: 44px; font-size: 14px; }
@@ -3083,239 +3502,314 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .coach-material-search { width: min(100%, 360px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 9px; background: #fff; color: var(--color-text-primary); font: inherit; font-size: 14px; }
 .coach-material-search::placeholder { color: var(--color-text-placeholder); }
 .coach-scope-card { min-height: 44px; }
+.coach-return { display: none; }
 .coach-material-search:focus-visible, .coach-scope-card:focus-visible, .conv-select:focus-visible, .conv-btn:focus-visible, .mobile-history-toggle:focus-visible, .coach-return:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.send-btn { color: var(--color-text-on-bright); }
 .model-name { color: var(--color-brand-ink); }
 .chat-input::placeholder { color: var(--color-text-placeholder); }
 
 /* 对话是孩子持续阅读的主界面：正文、重点和题目按明确层级展开。 */
-.msg-text :deep(h1), .msg-text :deep(h2), .msg-text :deep(h3) { color: var(--coach-text); font-weight: 750; text-wrap: balance; }
+.messages-area { gap: 1.75rem; }
+.message-row { gap: .875rem; }
+.msg-bubble,
+.message-row.assistant .msg-bubble { padding: 1.125rem 1.25rem; }
+.msg-name { margin-bottom: .5rem; font-size: .75rem; }
+.msg-text { max-width: 68ch; overflow-x: auto; font-size: 1.0625rem; line-height: 1.8; font-kerning: normal; }
+.message-row.user .msg-text { font-size: 1rem; line-height: 1.7; }
+.msg-text :deep(h1),
+.msg-text :deep(h2),
+.msg-text :deep(h3) { color: var(--coach-text); font-weight: 750; text-wrap: balance; }
 .msg-text :deep(h1) { margin: 1.5rem 0 .75rem; font-size: 1.5rem; line-height: 1.28; }
 .msg-text :deep(h2) { margin: 1.25rem 0 .625rem; font-size: 1.25rem; line-height: 1.35; }
 .msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
 .msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
 .msg-text :deep(p:last-child) { margin-bottom: 0; }
-.msg-text :deep(ul), .msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
+.msg-text :deep(ul),
+.msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
 .msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
 .msg-text :deep(strong) { color: var(--coach-text); font-weight: 750; letter-spacing: .01em; }
 .ai-coach-question-card { gap: .875rem; margin-top: 1.125rem; padding: 1.125rem; font-size: 1rem; line-height: 1.65; }
 .ai-coach-question-card > strong { font-size: 1.125rem; font-weight: 750; line-height: 1.6; }
 .ai-coach-options { gap: .625rem; }
-.ai-coach-options button, .ai-coach-fill input { min-height: 2.875rem; padding: .75rem .875rem; font-size: 1rem; line-height: 1.55; }
+.ai-coach-options button,
+.ai-coach-fill input { min-height: 2.875rem; padding: .75rem .875rem; font-size: 1rem; line-height: 1.55; }
 .ai-coach-submit { min-height: 2.75rem; padding: .625rem 1rem; font-size: 1rem; }
+.chat-input { font-size: 1rem; line-height: 1.55; }
 .selected-kb-bar { gap: .5rem; }
 .kb-bar-label { color: var(--coach-muted); font-size: .8125rem; font-weight: 700; white-space: nowrap; }
 .kb-add-btn-first { min-height: 2rem; padding: .25rem .625rem; font-size: .8125rem; }
 .kb-tag { max-width: min(44vw, 28rem); min-height: 2rem; padding-left: .625rem; font-size: .8125rem; }
+.upload-btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; width: auto; min-width: 6rem; padding: 0 .75rem; font-size: .875rem; font-weight: 700; white-space: nowrap; }
 .upload-btn-label { line-height: 1; }
+.chat-input-hint { color: var(--color-text-secondary); font-size: .8125rem; }
+.send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
 @media (max-width: 768px) {
+  .messages-area { gap: 1.25rem; padding-top: 1.375rem; }
+  .message-row { gap: .625rem; }
+  .msg-bubble,
+  .message-row.assistant .msg-bubble { padding: 1rem; }
+  .msg-text { font-size: 1rem; line-height: 1.78; }
   .msg-text :deep(h1) { font-size: 1.375rem; }
   .msg-text :deep(h2) { font-size: 1.1875rem; }
   .msg-text :deep(h3) { font-size: 1.0625rem; }
   .ai-coach-question-card { padding: 1rem; }
   .kb-tag { max-width: min(50vw, 13rem); }
+  .upload-btn { min-width: 5.25rem; padding: 0 .625rem; }
+  .coach-return { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-primary); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  .sidebar-header { grid-template-columns: minmax(0, 1fr) auto auto; padding: 5px 12px; gap: 8px; }
   .mobile-history-toggle, .conversation-sidebar .new-chat-btn { min-height: 44px; }
+  .conv-actions { opacity: 1; }
+  .conv-btn { min-width: 44px; min-height: 44px; }
   .coach-scope-panel { max-height: 30dvh; min-height: 80px; }
   .coach-scope-card { width: 100%; max-width: none; }
+  .welcome-message { padding: 16px; }
+  .welcome-icon { display: none; }
+  .input-area { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 }
-
-
-.conversation-list.is-empty { display:block; }
+</style>
+<style scoped>
+.conversation-list { display:flex; flex-direction:column; overflow:hidden; padding:8px; gap:8px; }
+.conversation-list.is-empty { display:block !important; }
+.project-section { flex:0 1 auto; max-height:50%; overflow-y:auto; }
+.ordinary-history { flex:1; min-height:80px; overflow-y:auto; padding-top:12px; }
+.project-list-heading { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 var(--space-sm); margin:var(--space-xs) 0; font-size:var(--font-size-xs); font-weight:500; color:var(--color-text-secondary); }
+.project-empty { padding:0 8px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
+.project-row { display:flex; align-items:center; min-height:40px; padding:0 6px; border-radius:8px; }
+.learning-project-item .project-row button { width:auto; margin:0; padding:8px 4px; background:transparent; border:0; color:inherit; }
+.learning-project-item .project-row .project-title { display:flex; align-items:center; gap:var(--space-sm); flex:1; min-width:0; text-align:left; font-size:var(--font-size-md); font-weight:500; color:var(--color-text-primary); }
+.project-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.folder-icon { width:16px; height:16px; flex:none; color:var(--color-text-secondary); }
+.learning-project-item .project-row .project-expand { display:grid; place-items:center; width:32px; height:36px; flex:none; border-radius:var(--radius-sm); }
+.project-expand svg { width:12px; height:12px; transition:transform var(--transition-fast); }
+.project-expand[aria-expanded=true] svg { transform:rotate(90deg); }
+.project-children { margin:0 0 8px 24px; padding-left:0; border:0; }
+.project-session-row { display:flex; align-items:center; min-width:0; }
+.project-session-row .project-conversation { flex:1; min-width:0; }
+.learning-project-item .project-conversation { display:flex; align-items:center; gap:8px; justify-content:space-between; width:100%; min-height:36px; margin:0; padding:6px 10px; border:0; border-radius:6px; background:transparent; font-size:13px; font-weight:400; color:#45513f; }
+.project-conversation span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ordinary-history .conversation-item { height:40px; min-height:40px; padding:0 6px; margin:0; border:0; border-radius:7px; }
+.ordinary-history .conv-main { padding:0 4px; }
+.ordinary-history .conv-select { height:40px; min-height:40px; }
+.ordinary-history .conv-info { display:flex; flex-direction:row; align-items:center; gap:8px; }
+.ordinary-history .conv-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ordinary-history .conv-title { font-size:var(--font-size-md); font-weight:400; color:var(--color-text-primary); }
+.ordinary-history .conv-time { display:none; font-size:10px; white-space:nowrap; color:#63705d; }
+.ordinary-history .conversation-item:hover .conv-time, .ordinary-history .conversation-item:focus-within .conv-time { display:block; }
+.row-menu { opacity:0; transition:opacity var(--transition-fast); }
+.row-menu.menu-open { opacity:1; }
+.project-row:hover .row-menu, .project-row:focus-within .row-menu, .project-session-row:hover .row-menu, .project-session-row:focus-within .row-menu, .conversation-item:hover .row-menu, .conversation-item:focus-within .row-menu { opacity:1; }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background:var(--color-secondary-bg); }
+.project-row.active, .ordinary-history .conversation-item.active, .learning-project-item .project-conversation.active { background:var(--color-bg-secondary); color:var(--color-text-primary); }
+.project-session-row { border-radius:var(--radius-sm); }
+.project-title:focus-visible, .project-expand:focus-visible, .project-conversation:focus-visible, .project-list-heading > button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
+.project-row button:disabled, .project-conversation:disabled { opacity:.5; cursor:default; }
+.conversation-sidebar { background:#fafbf8; }
+.conversation-sidebar .sidebar-header { border:0; padding:12px 12px 8px; }
+.conversation-sidebar .new-chat-btn { text-align:left; padding:10px 12px; border:0; border-radius:8px; background:#e8efdf; font-size:14px; font-weight:500; }
+.project-list-heading > button { display:grid; place-items:center; width:32px; height:32px; padding:var(--space-sm); border-radius:var(--radius-sm); }
+.project-list-heading > button svg { width:16px; height:16px; }
+.project-list-heading > button:hover, .learning-project-item .project-row .project-expand:hover { background:var(--color-bg-secondary); }
+.ordinary-history .conv-icon { display:none; }
+.input-area { border-top:0; background:transparent; box-shadow:none; }
+.composer-shell { border:1px solid var(--color-border); box-shadow:none; border-radius:16px; }
+.composer-shell:focus-within { border-color:var(--color-control-border); box-shadow:none; }
+.input-area > :deep(.conversation-help) { width:min(920px, calc(100% - 48px)); margin:0 auto 6px; }
+.input-area > :deep(.conversation-help .prompts) { padding:0 4px; gap:4px; }
+.input-area > :deep(.conversation-help .prompt-label) { display:none; }
+.input-area > :deep(.conversation-help .draft-hint) { flex-basis:100%; color:var(--workspace-muted); }
+.input-area > :deep(.conversation-help .prompts button) { min-height:32px; padding:4px 10px; border:0; border-radius:var(--radius-sm); background:transparent; font-size:13px; font-weight:400; color:var(--color-text-secondary); }
+.input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { background:var(--color-bg-secondary); }
+.composer-shell .composer-toolbar { display:flex; align-items:center; flex-wrap:nowrap; gap:4px; padding:0 10px 8px; background:transparent; border:0; }
+.composer-toolbar .upload-btn, .material-tool, .composer-toolbar .model-selector { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; height:36px; min-width:0; padding:0 8px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--color-text-secondary); font-size:13px; font-weight:400; }
+.composer-toolbar .upload-btn { width:36px; flex:none; }
+.composer-toolbar .upload-btn svg { width:20px; height:20px; }
+.material-tool svg { width:16px; height:16px; }
+.material-tool { flex:none; white-space:nowrap; }
+.composer-toolbar .upload-btn:hover, .material-tool:hover, .composer-toolbar .model-selector:hover { background:var(--color-secondary-bg); }
+.composer-toolbar .send-btn { margin-left:auto; width:32px; height:32px; border-radius:50%; background:var(--color-text-primary); color:var(--color-text-inverse); }
+.composer-toolbar .send-btn:disabled { background:var(--color-secondary-bg); color:var(--color-text-secondary); }
+.composer-toolbar .send-btn svg { width:18px; height:18px; }
+.composer-toolbar .model-selector-row { margin:0; padding:0; min-width:0; }
+.composer-toolbar .model-label { display:none; }
+.composer-toolbar .model-name { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.composer-shell .input-row { padding:8px 6px 0; align-items:flex-end; gap:8px; }
+.composer-shell .chat-input-field, .composer-shell .chat-input-field:focus-within { border:0; background:transparent; box-shadow:none; }
+.composer-shell .chat-input { min-height:48px; padding:8px 10px; font-size:15px; background:transparent; }
+.welcome-message { max-width:480px; padding:24px; }
+.welcome-icon { font-size:36px; }
 .conversation-list.is-empty .no-conv { display:block; }
 @media(max-width:768px) {
-  .project-overview h1 { font-size:24px; }
-  .project-actions { flex-wrap:wrap; }
+  .learning-project-item .project-row .project-expand, .project-list-heading > button { width:44px; height:44px; }
+  .project-list-heading { height:44px; font-size:var(--font-size-md); }
+  .learning-project-item .project-conversation { font-size:var(--font-size-md); }
+  .row-menu { opacity:1; }
+  .ordinary-history .conversation-item, .ordinary-history .conv-select { height:44px; min-height:44px; }
+  .project-row, .learning-project-item .project-conversation { min-height:44px; }
+  .sidebar-header { grid-template-columns:1fr auto; }
+  .sidebar-header .new-chat-btn { grid-column:1 / -1; }
+  .conversation-sidebar:not(.mobile-open) .conversation-list { display:none; }
+  .conversation-sidebar.mobile-open .conversation-list { display:flex; overflow:hidden; }
+  .conversation-sidebar:not(.mobile-open) .conversation-list.is-empty { display:none !important; }
+  .input-area > :deep(.conversation-help) { width:calc(100% - 28px); }
+  .input-area > :deep(.conversation-help .prompts button) { min-height:44px; }
+  .composer-shell .composer-toolbar { gap:2px; padding:0 6px 6px; }
+  .composer-toolbar .upload-btn, .material-tool, .composer-toolbar .model-selector { padding:0 6px; font-size:13px; min-height:44px; height:44px; }
+  .composer-toolbar .upload-btn { width:44px; }
+  .composer-toolbar .send-btn { width:44px; height:44px; }
+  .composer-toolbar .model-name { max-width:90px; }
+  .composer-shell .input-row { padding:6px 4px 0; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .project-expand svg, .row-menu { transition:none; }
+}
+.teacher-picker { border-radius:var(--radius-lg); padding:20px; }
+.teacher-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); }
+.teacher-picker-heading h2 { margin:0; font-size:var(--font-size-xl); font-weight:600; color:#28353d; }
+.teacher-picker-close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); color:#63717b; background:transparent; cursor:pointer; }
+.teacher-picker-close svg { width:18px; height:18px; }
+.teacher-picker-close:hover:not(:disabled) { background:#eaf4fa; }
+.teacher-picker-close:focus-visible { outline:2px solid #237ba9; }
+.teacher-picker-description { margin:4px 0 0; font-size:var(--font-size-sm); line-height:1.6; color:#63717b; }
+.teacher-picker .model-panel { position:static; width:100%; margin:0; border:0; border-radius:0; box-shadow:none; background:transparent; display:flex; flex-direction:column; gap:4px; max-height:55dvh; overflow-y:auto; }
+.teacher-picker .model-item { min-height:68px; padding:12px 14px; border:0; border-radius:var(--radius-md); gap:var(--space-md); background:transparent; }
+.teacher-picker .model-item:hover:not(:disabled) { background:#eaf4fa; }
+.teacher-picker .model-item.active { background:#f3f6f8; border:0; }
+.teacher-picker .model-item-copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.teacher-picker .model-item-name { font-size:var(--font-size-lg); font-weight:500; overflow-wrap:anywhere; }
+.teacher-picker .model-item-tag { font-size:var(--font-size-sm); line-height:1.5; color:#63717b; overflow-wrap:anywhere; }
+.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:#195674; }
+.teacher-picker .model-item:focus-visible { outline:2px solid #237ba9; outline-offset:-2px; }
+.teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:#63717b; }
+.instruction-settings-button { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:#63717b; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.instruction-settings-button svg { width:16px; height:16px; }
+.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:#eaf4fa; color:#237ba9; }
+.instruction-settings-button.active { border-color:#e1e7eb; }
+.instruction-settings-button:focus-visible { outline:2px solid #237ba9; outline-offset:2px; }
+.instruction-settings-button:disabled { cursor:not-allowed; opacity:.55; }
+.instruction-editor-label { display:block; margin:4px 0 8px; color:#28353d; font-size:var(--font-size-sm); font-weight:600; }
+.instruction-editor { display:block; box-sizing:border-box; width:100%; min-height:180px; resize:vertical; padding:12px; border:1px solid #e1e7eb; border-radius:var(--radius-md); background:var(--color-bg); color:#28353d; font:inherit; font-size:15px; line-height:1.65; }
+.instruction-editor:focus { border-color:#237ba9; outline:2px solid color-mix(in srgb, #237ba9 18%, transparent); outline-offset:1px; }
+.instruction-editor-meta { display:flex; justify-content:space-between; gap:var(--space-md); margin-top:8px; color:#63717b; font-size:12px; line-height:1.5; }
+.instruction-project-note { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:#f3f6f8; color:#63717b; font-size:13px; line-height:1.6; }
+.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:#237ba9; font:inherit; font-weight:600; cursor:pointer; }
+.instruction-dialog-actions { display:flex; justify-content:space-between; gap:10px; width:100%; }
+.instruction-clear, .instruction-save { min-height:36px; padding:7px 14px; border-radius:var(--radius-md); font:inherit; cursor:pointer; }
+.instruction-clear { border:1px solid #e1e7eb; background:var(--color-bg); color:#63717b; }
+.instruction-save { border:1px solid #237ba9; background:#237ba9; color:#fff; }
+.instruction-clear:disabled, .instruction-save:disabled { cursor:not-allowed; opacity:.6; }
+@media(max-width:768px) {
+  .teacher-picker { padding:16px; }
+  .teacher-picker-close { width:44px; height:44px; }
+  .teacher-picker .model-item-tag, .teacher-picker-description { font-size:var(--font-size-md); }
+  .instruction-settings-button { min-height:44px; padding:0 6px; }
+  .instruction-editor { min-height:150px; font-size:16px; }
+  .instruction-editor-meta { flex-direction:column; gap:2px; }
 }
 
-
-/* 对话页视觉收束：保留学生端品牌色，但将注意力还给项目树和阅读内容。 */
-.project-list-heading button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 7px;
-  color: var(--coach-text);
-  font-size: 21px;
-  line-height: 1;
-}
-.project-list-heading button:hover:not(:disabled) { background: var(--coach-border); }
-
-.learning-project-item { margin: 1px 0 8px; }
-.learning-project-item > button:first-child::first-letter { color: var(--coach-text); }
-.learning-project-item > button:first-child:hover:not(:disabled) { background: var(--coach-border); }
-.learning-project-item > .project-conversation {
-  position: relative;
-  width: calc(100% - 20px);
-  min-height: 34px;
-  margin-left: 20px;
-  padding: 7px 10px 7px 14px;
-  border-radius: 7px;
-  color: var(--coach-text);
-  font-size: 13px;
-}
-.learning-project-item > .project-conversation::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  background: var(--coach-border);
-  content: '';
-}
-.learning-project-item > .project-conversation:hover { background: var(--coach-border); color: var(--coach-text); }
-.learning-project-item > .project-conversation:last-child { color: var(--coach-text); }
-.conv-main { padding: 8px 6px; }
-.message-row.assistant .source-section { border-color: var(--coach-border); }
-.message-row.assistant .source-card { background: #fff; }
-
-.project-overview { background: var(--meadow-bg); }
-.project-overview section { border-color: var(--meadow-line); box-shadow: none; }
-
-/* Book blue is scoped to the approved learning-coach surface. */
-.ai-teacher-page {
-  --coach-accent: #2786b7;
-  --coach-action: #237ba9;
-  --coach-accent-strong: #195674;
-  --coach-accent-soft: #eaf4fa;
-  --coach-border: #e1e7eb;
-  --coach-text: #28353d;
-  --coach-muted: #63717b;
-  --meadow-bg: #f8fafb;
-  --meadow-panel: #fff;
-  --meadow-top: #f3f6f8;
-  --meadow-line: var(--coach-border);
-  --meadow-green: var(--coach-accent);
-  --meadow-green-deep: var(--coach-accent-strong);
-  --meadow-green-ink: var(--coach-accent-strong);
-  --meadow-green-soft: var(--coach-accent-soft);
-  --meadow-green-wash: var(--meadow-top);
-  --meadow-green-line: #c6deed;
-  --meadow-green-muted-line: #8eafc1;
-  --meadow-avatar: var(--coach-accent-soft);
-  --meadow-blue: var(--coach-accent);
-  --meadow-blue-deep: var(--coach-accent-strong);
-  --meadow-sun: var(--coach-accent);
-  --meadow-sun-deep: var(--coach-action);
-  --meadow-sun-hover: #206e97;
-  --color-primary: var(--coach-accent);
-  --color-primary-dark: var(--coach-accent-strong);
-  --color-primary-bg: var(--coach-accent-soft);
-  --color-brand-ink: var(--coach-text);
-  --color-text-primary: var(--coach-text);
-  --color-text-regular: var(--coach-text);
-  --color-text-secondary: var(--coach-muted);
-  --color-text-placeholder: var(--coach-muted);
-  --color-border: var(--coach-border);
-  --color-border-light: var(--coach-border);
-  --color-control-border: #8eafc1;
-  --color-focus-ring: var(--coach-accent-strong);
-  --gradient-sun: linear-gradient(var(--coach-action), var(--coach-action));
-  --color-text-on-bright: #fff;
-  --shadow-primary: none;
-  --color-bg: var(--meadow-bg);
-  display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden;
-  color: var(--coach-text); background: var(--meadow-bg);
-}
-.ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: var(--meadow-bg); }
-.conversation-sidebar { width: 244px; border-right: 1px solid var(--coach-border); display: flex; flex-direction: column; background: var(--meadow-top); flex-shrink: 0; min-height: 0; }
-.sidebar-header { display: grid; gap: 14px; padding: 24px 16px 12px; border: 0; }
-.history-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--coach-text); font-size: 16px; }
-.history-collapse, .history-expand { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0; border: 1px solid var(--coach-border); border-radius: 9px; background: #fff; color: var(--coach-muted); cursor: pointer; }
-.history-expand { display: none; }
-.history-collapsed .conversation-sidebar { display: none; }
-.history-collapsed .history-expand { display: inline-flex; }
-.coach-return { display: none; }
-.new-chat-btn { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--coach-border); border-radius: 10px; background: #fff; color: var(--coach-accent-strong); font-size: 14px; font-weight: 650; cursor: pointer; white-space: nowrap; text-align: left; }
-.new-chat-btn:hover:not(:disabled) { background: var(--coach-accent-soft); border-color: #c6deed; }
-.conversation-list { flex: 1; overflow-y: auto; padding: 10px 14px; }
-.conversation-item { display: flex; align-items: center; padding: 4px; border: 1px solid transparent; border-radius: 10px; margin-bottom: 4px; }
-.conversation-item:hover { background: #fff; }
-.conversation-item.active { border-color: transparent; background: #fff; box-shadow: inset 3px 0 var(--coach-accent); }
+/* 对话左栏采用单一项目树节奏：根项目、子对话、项目内动作和普通对话不再各自成卡。 */
+.conversation-sidebar { width: 292px; border-color: #dfe6db; background: #fff; }
+.conversation-sidebar .sidebar-header { padding: 14px 14px 8px; border: 0; }
+.conversation-sidebar .new-chat-btn { min-height: 42px; padding: 0 13px; border: 1px solid #cddfc8; border-radius: 8px; background: #f5f9f2; color: #285d35; font-size: 14px; font-weight: 700; text-align: left; }
+.conversation-sidebar .new-chat-btn:hover:not(:disabled) { border-color: #93b18b; background: #edf5e8; }
+.conversation-sidebar .conversation-list { display: block; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 2px 12px 14px; scrollbar-width: thin; }
+.project-section { max-height: none; overflow: visible; }
+.ordinary-history { min-height: 0; margin-top: 18px; padding-top: 0; border: 0; overflow: visible; }
+.project-list-heading { min-height: 34px; height: auto; margin: 0 0 4px; padding: 0 6px; color: #748072; font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.project-list-heading > button { color: #356d41; }
+.project-list-heading > .create-project-button { display: inline-flex; gap: 4px; width: auto; padding: 0 6px; font: inherit; font-size: 12px; letter-spacing: 0; }
+.project-list-heading > .history-section-toggle { display: inline-flex; flex: none; justify-content: center; width: 28px; padding: 0; color: inherit; }
+.project-list-heading > .ordinary-scope-button { flex: 1; width: auto; justify-content: flex-start; padding: 0 4px; color: inherit; font: inherit; text-align: left; }
+.history-section-toggle svg { width: 12px; height: 12px; }
+.history-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.project-row { min-height: 40px; padding: 0 5px 0 7px; border: 0; border-radius: 5px; }
+.project-row.active { background: transparent; }
+.learning-project-item .project-row .project-title { gap: 8px; color: #2d4031; font-size: 14px; font-weight: 700; }
+.folder-icon { width: 17px; height: 17px; color: #6b816c; }
+.learning-project-item .project-row .row-menu { margin-left: 5px; }
+.project-title span { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.project-children { margin: 0 0 10px 24px; padding: 0; border: 0; }
+.project-session-row { min-height: 32px; padding-left: 0; border-radius: 6px; }
+.learning-project-item .project-conversation { min-height: 32px; padding: 5px 8px; border-radius: 6px; color: #566557; font-size: 13px; }
+.learning-project-item .project-conversation.active { background: #eaf4e5; color: #285d35; font-weight: 650; }
+.project-row:hover, .project-session-row:hover { background: #f5f8f3; }
+.ordinary-history .conversation-item { height: 38px; min-height: 38px; padding: 0 5px; border-radius: 6px; }
+.ordinary-history .conv-select { height: 38px; min-height: 38px; }
+.ordinary-history .conversation-item.active { border-color: transparent; background: #edf5e9; }
+.conv-title { color: #344936; font-size: 13px; font-weight: 550; }
+.conv-time { color: #8b968a; }
 .conv-icon { display: none; }
-.conv-title { color: var(--coach-text); font-size: 14px; font-weight: 600; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conv-time { color: var(--coach-muted); font-size: 13px; line-height: 1.6; margin-top: 3px; }
-.conv-actions { display: flex; flex-shrink: 0; gap: 2px; opacity: 0; }
-.conv-btn { display: grid; place-items: center; min-width: 30px; min-height: 36px; border: 0; border-radius: 6px; padding: 5px; background: transparent; color: var(--coach-muted); cursor: pointer; }
-.sidebar-footer { padding: 10px 14px 16px; border-top: 1px solid var(--coach-border); }
+.project-row:hover, .project-session-row:hover, .ordinary-history .conversation-item:hover { background: #f3f7f1; }
 
-.clear-all-btn { width: 100%; padding: 8px; border: 0; background: transparent; color: #9c4949; text-align: left; cursor: pointer; }
-.project-list-heading { display: flex; align-items: center; justify-content: space-between; padding: 14px 8px 10px; font-size: 13px; color: var(--coach-muted); }
-.learning-project-item > button:first-child { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--coach-border); border-radius: 10px; min-height: 44px; color: var(--coach-text); }
-.learning-project-item > button:first-child.active { border-color: #c6deed; color: var(--coach-accent-strong); }
-.chat-header { display: flex; justify-content: space-between; align-items: center; min-height: 82px; padding: 14px 32px; border-bottom: 1px solid var(--coach-border); background: #fff; gap: 12px; }
-.chat-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.chat-header-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--coach-accent-soft); color: var(--coach-accent-strong); flex-shrink: 0; }
-.chat-header-title { font-size: 16px; font-weight: 650; color: var(--coach-text); overflow-wrap: anywhere; }
-.chat-header-sub { display: block; margin-top: 2px; color: var(--coach-muted); font-size: 12px; font-weight: 400; }
-.messages-area { flex: 1; min-height: 0; overflow-y: auto; padding: 30px max(24px, calc((100% - 840px) / 2)) 16px; display: flex; flex-direction: column; gap: 24px; background: var(--meadow-bg); scroll-behavior: smooth; }
-.messages-area:has(.message-row)::before { content: ''; flex: 1; }
-.message-row { display: flex; gap: 12px; width: 100%; max-width: 840px; flex-shrink: 0; }
-.message-row.user { align-self: flex-end; flex-direction: row-reverse; }
-.message-row.assistant { align-self: flex-start; }
-.msg-avatar { display: grid; place-items: center; width: 28px; height: 28px; margin-top: 18px; border-radius: 9px; background: var(--coach-accent-soft); color: var(--coach-accent-strong); flex-shrink: 0; }
-.message-row.user .msg-avatar { display: none; }
-.msg-bubble { min-width: 0; padding: 18px 0; }
-.message-row.assistant .msg-bubble { width: 100%; max-width: 100%; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 18px 0; }
-.message-row.user .msg-bubble { max-width: min(77%, 640px); padding: 14px 20px; background: #edf1f4; border: 1px solid var(--coach-border); border-radius: 16px 16px 4px 16px; color: var(--coach-text); box-shadow: none; }
-.msg-name { margin-bottom: 12px; color: var(--coach-muted); font-size: 13px; font-weight: 600; }
-.message-row.user .msg-name { color: var(--coach-muted); }
-.msg-text { color: var(--coach-text); max-width: 68ch; font-size: 17px; line-height: 1.9; overflow-x: auto; overflow-wrap: anywhere; }
-.message-row.user .msg-text { color: var(--coach-text); font-size: 16px; line-height: 1.85; }
-.message-row.user .msg-att-name { color: var(--coach-text); }
-.message-row.user .msg-att-size { color: var(--coach-muted); }
-.input-area { flex-shrink: 0; padding: 12px 0 max(18px, env(safe-area-inset-bottom)); border: 0; background: var(--meadow-bg); box-shadow: none; }
-.composer-shell { display: flex; flex-direction: column; position: relative; width: min(840px, calc(100% - 48px)); margin-inline: auto; overflow: visible; border: 1px solid #cbd6dd; border-radius: 16px; background: #fff; box-shadow: 0 8px 30px rgb(40 53 61 / 6%); }
-.composer-shell:focus-within { border-color: var(--coach-accent); box-shadow: 0 0 0 2px rgb(39 134 183 / 10%); }
-.composer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--coach-border); background: #fff; border-radius: 16px 16px 0 0; }
-.input-row { display: flex; align-items: flex-end; gap: 10px; padding: 12px 14px; background: #fff; border-radius: 0 0 16px 16px; }
-.chat-input-field { display: grid; min-width: 0; flex: 1; border: 0; border-radius: 0; }
-.chat-input-field:focus-within { border: 0; box-shadow: none; }
-.chat-input { width: 100%; min-height: 58px; max-height: 160px; resize: none; overflow-y: auto; padding: 4px 2px; border: 0; border-radius: 0; outline: none; color: var(--coach-text); background: #fff; font: inherit; font-size: 16px; line-height: 1.7; }
-.chat-input:focus { border: 0; box-shadow: none; }
-.chat-input-hint { padding: 2px; color: var(--coach-muted); font-size: 12px; text-align: right; }
-.upload-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 98px; min-height: 44px; width: auto; height: 44px; padding: 0 10px; border: 1px solid var(--coach-border); border-radius: 9px; color: var(--coach-muted); background: #fff; cursor: pointer; font-size: 13px; }
-.send-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: auto; min-width: 76px; min-height: 44px; padding: 10px 14px; border: 0; border-radius: 10px; background: var(--coach-action); color: #fff; cursor: pointer; font-size: 14px; font-weight: 650; flex-shrink: 0; }
-.send-btn:hover:not(:disabled) { background: #206e97; transform: none; }
-.send-btn:disabled { opacity: 1; color: #526572; background: #e1e9ee; cursor: not-allowed; box-shadow: none; }
-.answer-feedback { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
-.answer-feedback button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: transparent; color: var(--coach-muted); font-size: 13px; padding: 6px 0; cursor: pointer; }
-.answer-feedback button:hover { background: transparent; color: var(--coach-accent-strong); }
-.source-card { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #c6deed; border-radius: 10px; background: #fff; color: var(--coach-text); text-align: left; cursor: pointer; }
-.welcome-message { margin: auto; width: min(640px, 100%); padding: 32px 16px; border: 0; background: transparent; box-shadow: none; text-align: center; }
-.welcome-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 16px; background: var(--coach-accent-soft); color: var(--coach-accent-strong); }
-.coach-icon { width: 20px; height: 20px; vertical-align: middle; flex-shrink: 0; }
-.msg-avatar .coach-icon { width: 17px; height: 17px; }
-.conv-btn .coach-icon, .answer-feedback .coach-icon { width: 16px; height: 16px; }
-.history-collapse:focus-visible, .history-expand:focus-visible { outline: 3px solid var(--coach-accent-strong); outline-offset: 2px; }
-@media (max-width: 1024px) { .conversation-sidebar { width: 230px; } }
-@media (max-width: 768px) {
-  .ai-teacher-layout { position: relative; flex-direction: column; }
-  .conversation-sidebar, .history-collapsed .conversation-sidebar { display: flex; width: 100%; max-height: none; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--coach-border); }
-  .history-heading, .history-collapse, .history-expand, .history-collapsed .history-expand { display: none; }
-  .sidebar-header { display: flex; align-items: center; gap: 10px; padding: 6px 14px; }
-  .sidebar-header .new-chat-btn { width: auto; margin-left: auto; }
-  .coach-return { display: inline-flex; font-size: 13px; color: var(--coach-text); text-decoration: none; min-height: 44px; align-items: center; }
-  .conversation-sidebar:not(.mobile-open) .conversation-list { display: none; }
-  .conversation-sidebar.mobile-open .conversation-list { display: block; flex: 1; overflow-y: auto; padding: 8px; }
-  .conversation-sidebar.mobile-open { position: absolute; z-index: 20; inset: 0 0 auto; height: min(62dvh, 520px); max-height: none; box-shadow: 0 12px 28px rgb(40 53 61 / 18%); }
-  .chat-header { min-height: 68px; padding: 10px 16px; }
-  .chat-header-title { font-size: 14px; }
-  .messages-area { min-height: 0; padding: 20px 16px 12px; overflow-y: auto; gap: 16px; }
-  .message-row { max-width: 100%; gap: 8px; }
-  .message-row.user .msg-bubble { max-width: 95%; padding: 12px 14px; }
-  .msg-avatar { display: none; }
-  .msg-text { font-size: 16px; line-height: 1.85; }
-  .input-area { padding: 8px 0 max(10px, env(safe-area-inset-bottom)); }
-  .composer-shell { width: calc(100% - 28px); }
-  .composer-toolbar { gap: 6px; padding: 6px 10px; }
-  .input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 10px; gap: 8px; }
-  .chat-input-field { grid-column: 1 / -1; grid-row: 1; }
-  .upload-btn { grid-column: 1; justify-self: start; min-width: 98px; }
-  .send-btn { grid-column: 2; }
-  .chat-input { min-height: 44px; }
-  .chat-input-hint { font-size: 11px; }
-  .model-panel { width: min(280px, calc(100vw - 50px)); left: auto; right: 0; }
-  .conv-actions { opacity: 1; }
-  .conv-btn { min-width: 40px; min-height: 44px; }
+/* 主对话区沿用已上线的阅读密度，避免左栏重排牵连右侧会话。 */
+.ai-teacher-page {
+  --meadow-bg: #f7f8f4;
+  --meadow-panel: #ffffff;
+  --meadow-top: #fbfcf9;
+  --meadow-line: #e3e7df;
+  --meadow-green-soft: #edf5e8;
+  --meadow-green-wash: #f4f8f1;
+  --meadow-green-line: #cfe0c7;
+  --meadow-green-muted-line: #b9cfb0;
+  --meadow-avatar: #e8f2e3;
+  --coach-accent: #447f4f;
+  --coach-accent-strong: #285d35;
+  --coach-text: #233329;
+  --coach-muted: #6d7b70;
 }
-@media (prefers-reduced-motion: reduce) { .messages-area { scroll-behavior: auto; } }
+.ai-teacher-layout { background: var(--meadow-bg); }
+.chat-header { min-height: 64px; padding: 12px clamp(28px, 4vw, 72px); border-color: var(--meadow-line); background: var(--meadow-panel); }
+.chat-header-left { gap: 10px; min-width: 0; }
+.chat-header-left > div { min-width: 0; }
+.chat-header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-header-icon { flex-shrink: 0; }
+.chat-header .new-chat-btn { flex: none; width: auto; min-height: 40px; margin-left: 16px; padding: 8px 12px; }
+.chat-header-icon { width: 36px; height: 36px; border: 1px solid #dce9d6; border-radius: 10px; background: #f0f6ed; font-size: 18px; }
+.chat-header-title { color: #24352a; font-size: 16px; font-weight: 720; }
+.messages-area { padding: 36px clamp(28px, 5vw, 88px) 40px; gap: 24px; background: var(--meadow-bg); }
+.message-row { width: min(780px, 100%); }
+.msg-avatar { width: 32px; height: 32px; border: 1px solid #dbe8d7; border-radius: 9px; background: #eef5ea; font-size: 16px; }
+.message-row.assistant .msg-bubble { padding: 4px 2px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.message-row.user .msg-bubble { padding: 11px 14px; border-radius: 12px 12px 3px 12px; background: var(--coach-accent-strong); box-shadow: 0 5px 14px rgb(40 93 53 / 14%); }
+.msg-name { margin-bottom: 6px; color: #7a897d; }
+.msg-text { color: #26372a; font-size: 15px; line-height: 1.85; }
+.message-row.user .msg-text { color: #fff; }
+.message-row.assistant .source-section { border-color: #dfe7dd; }
+.message-row.assistant .source-card { background: #fff; }
+.input-area { padding: 12px 0 14px; border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: 0 -8px 22px rgb(39 59 44 / 4%); }
+.composer-shell { width: min(780px, calc(100% - 56px)); border-color: #d9e4d5; border-radius: 14px; box-shadow: 0 7px 18px rgb(39 59 44 / 6%); }
+.composer-shell:focus-within { border-color: #8db488; box-shadow: 0 7px 20px rgb(40 93 53 / 9%), 0 0 0 3px rgb(68 127 79 / 10%); }
+.composer-shell .composer-toolbar { background: #fbfcfa; border-bottom: 1px solid #e4ece1; }
+.composer-shell .chat-input { color: #26372a; }
+.composer-toolbar .send-btn { background: #356d41; }
+.composer-toolbar .send-btn:hover:not(:disabled) { background: #285d35; }
+@media (min-width: 769px) {
+  .conversation-sidebar .sidebar-header { display: none; }
+  .conversation-sidebar .conversation-list { padding-top: 16px; }
+}
+
+@media (max-width: 768px) {
+  .conversation-sidebar { width: 100%; }
+  .conversation-sidebar .sidebar-header { padding: 8px 12px; }
+  .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }
+  .project-row, .learning-project-item .project-conversation { min-height: 44px; }
+  .ordinary-history .conversation-item, .ordinary-history .conv-select { height: 44px; min-height: 44px; }
+  .chat-header { min-height: 58px; padding: 10px 14px; }
+  .chat-header .new-chat-btn { min-height: 44px; margin-left: 8px; padding: 7px 9px; font-size: 12px; }
+  .chat-header-icon { display: none; }
+  .chat-header-title { font-size: 14px; }
+  .project-list-heading > .history-section-toggle { width: 44px; }
+  .messages-area { padding: 24px 16px 30px; gap: 20px; }
+  .message-row { width: 100%; }
+  .msg-text { font-size: 15px; line-height: 1.78; }
+  .composer-shell { width: calc(100% - 28px); }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ai-teacher-page { --meadow-bg: #182019; --meadow-panel: #202a22; --meadow-top: #202a22; --meadow-line: #344237; --meadow-green-soft: #263b2a; --meadow-green-wash: #223126; --meadow-green-line: #456247; --meadow-avatar: #2a3d2d; --coach-text: #e5eee4; --coach-muted: #aebcad; }
+  .chat-header-title, .conv-title, .msg-text { color: #e5eee4; }
+  .conversation-sidebar .new-chat-btn, .composer-shell, .model-selector, .kb-tag { background: #202a22; }
+  .composer-shell .composer-toolbar { background: #1c261e; }
+  .message-row.assistant .source-card { background: #202a22; }
+}
 </style>
+<style scoped src="./aiTeacherWorkspace.css"></style>
