@@ -4,9 +4,9 @@
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
-        <div class="coach-workspace-brand"><span class="coach-brand-mark" aria-hidden="true">AI</span><div><strong>AI 学习教练</strong></div></div>
+        <button v-if="newChatInSidebar" type="button" class="new-chat-btn sidebar-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /><span>{{ isCreatingSession ? '正在创建…' : '新建对话' }}</span></button>
         <button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold /></button>
-        <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
+        <router-link v-if="!newChatInSidebar" to="/student/learn" class="coach-return">← 自主学习</router-link>
         <button
           ref="historyToggle"
           class="mobile-history-toggle"
@@ -71,7 +71,7 @@
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
           </div>
         </div>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
+        <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
       </div>
@@ -1426,7 +1426,9 @@ const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyViewport = window.matchMedia('(max-width: 768px)')
-function resetHistoryOnResize() { mobileHistoryOpen.value = false }
+const isHistoryMobile = ref(historyViewport.matches)
+const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
+function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
 onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
 onUnmounted(() => historyViewport.removeEventListener('change', resetHistoryOnResize))
 watch(mobileHistoryOpen, async () => { await nextTick(); if (historyToggle.value?.getClientRects().length) historyToggle.value.focus() })

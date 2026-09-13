@@ -231,3 +231,8 @@
 .welcome-actions button:focus-visible { outline:2px solid var(--workspace-green); outline-offset:3px; }
 .welcome-actions button:disabled { opacity:.55; cursor:default; }
 @media(max-width:768px) { .welcome-message { padding:20px 0; } .welcome-actions { gap:8px; margin-top:20px; } .welcome-actions button { padding:12px; min-height:100px; gap:4px; } .welcome-actions strong { font-size:15px; } .welcome-actions small { font-size:12px; } }
+
+.conversation-sidebar .sidebar-header .sidebar-new-chat { display:flex; align-items:center; justify-content:center; gap:8px; flex:1; min-width:0; min-height:44px; padding:10px 8px; border:1px solid #237ba9; border-radius:10px; background:#237ba9; color:#fff; font-size:14px; font-weight:650; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#195674; border-color:#195674; }
+.sidebar-new-chat svg { width:18px; height:18px; flex:none; }
+.sidebar-new-chat:focus-visible { outline:2px solid var(--workspace-green); outline-offset:3px; }

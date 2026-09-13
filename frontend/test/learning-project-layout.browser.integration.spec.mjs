@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-test('one header action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('one new-chat action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
@@ -37,7 +37,14 @@ test('one header action creates in the selected folder and folder links open the
       assert.equal(await page.$('.project-overview'), null)
       assert.equal(await page.$('.project-new-chat'), null)
       assert.equal(await page.$$eval('.new-chat-btn', es => es.length), 1)
-      assert.ok(await page.$('.chat-header .new-chat-btn'))
+      assert.ok(await page.$(width > 768 ? '.sidebar-header .new-chat-btn' : '.chat-header .new-chat-btn'))
+      if (width > 768) {
+        await page.click('.history-collapse')
+        await page.waitForSelector('.chat-header .new-chat-btn')
+        assert.equal(await page.$$eval('.new-chat-btn', es => es.length), 1)
+        await page.click('.history-expand')
+        await page.waitForSelector('.sidebar-header .new-chat-btn')
+      }
       await page.click('.new-chat-btn')
       assert.equal(creations.length, 0, 'opening drafts must not create empty sessions')
       const send = async text => {
