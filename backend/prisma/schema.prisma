@@ -107,6 +107,12 @@ model User {
   reviewedQuestions    Question[] @relation("QuestionReviewer")
   questionReviewEvents QuestionReviewEvent[] @relation("QuestionReviewEventActor")
   questionSelectionDecisions QuestionSelectionDecision[] @relation("QuestionSelectionLearner")
+  createdQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchCreator")
+  confirmedQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchConfirmer")
+  createdQuestionSets QuestionSet[] @relation("QuestionSetCreator")
+  createdQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionCreator")
+  learnerQuestionAttempts LearnerQuestionAttempt[] @relation("LearnerQuestionAttemptLearner")
+  learnerKnowledgePointSnapshots LearnerKnowledgePointSnapshot[] @relation("LearnerKnowledgePointSnapshotLearner")
   teacherTaskQuestionPreviewsAuthored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewTeacher")
   teacherTaskQuestionPreviewsAnchored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewAnchorLearner")
 
@@ -332,6 +338,7 @@ model Grade {
   studentProfiles StudentProfile[]
   questionBanks   QuestionBank[]
   questions       Question[]
+  textbookEditions TextbookEdition[]
   Class           Class[]
 
   @@index([sortOrder])
@@ -353,6 +360,7 @@ model Subject {
   projects       Project[]
   questionBanks  QuestionBank[]
   questions      Question[]
+  textbookEditions TextbookEdition[]
   classTeachers  ClassTeacher[]
   courseGenPrompts CourseGenerationPrompt[]
 
@@ -372,8 +380,33 @@ model Textbook {
   chapters       Chapter[]
   knowledgeBases KnowledgeBase[]
   projects       Project[]
+  editions       TextbookEdition[]
 
   @@map("textbooks")
+}
+
+/// 教材版本/册别是题库分类的权威目录，课程可显式绑定其中一个版本。
+model TextbookEdition {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @db.VarChar(80)
+  textbookId   Int      @map("textbook_id")
+  gradeId      Int      @map("grade_id")
+  subjectId    Int      @map("subject_id")
+  editionLabel String   @map("edition_label") @db.VarChar(100)
+  volumeLabel  String   @map("volume_label") @db.VarChar(50)
+  revisionYear Int?     @map("revision_year")
+  status       String   @default("active") @db.VarChar(30)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  textbook Textbook @relation(fields: [textbookId], references: [id], onDelete: Restrict)
+  grade    Grade    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject  Subject  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  courses  Course[]
+
+  @@unique([textbookId, gradeId, subjectId, editionLabel, volumeLabel], map: "textbook_editions_identity_key")
+  @@index([gradeId, subjectId, status], map: "textbook_editions_grade_id_subject_id_status_idx")
+  @@map("textbook_editions")
 }
 
 model Course {
@@ -383,6 +416,7 @@ model Course {
   gradeId      Int     @map("grade_id")
   subjectId    Int     @map("subject_id")
   textbookId   Int?    @map("textbook_id")
+  textbookEditionId Int? @map("textbook_edition_id")
   coverUrl     String? @map("cover_url") @db.VarChar(500)
   description  String? @db.Text
   status       Int     @default(0) // 0=草稿 1=发布 2=归档
@@ -417,10 +451,13 @@ model Course {
   grade    Grade     @relation(fields: [gradeId], references: [id])
   subject  Subject   @relation(fields: [subjectId], references: [id])
   textbook Textbook? @relation(fields: [textbookId], references: [id])
+  textbookEdition TextbookEdition? @relation(fields: [textbookEditionId], references: [id], onDelete: Restrict)
 
   chapters       Chapter[]
   projectCourses ProjectCourse[]
   questionBanks  QuestionBank[]
+  questionImportBatches QuestionImportBatch[]
+  questionSets QuestionSet[]
 
   // 课程生成 Prompt 引用
   courseTypePromptId    Int?    @map("course_type_prompt_id")
@@ -433,6 +470,7 @@ model Course {
   outputFormatPrompt CourseGenerationPrompt? @relation("OutputFormatPrompt", fields: [outputFormatPromptId], references: [id])
 
   @@index([gradeId, subjectId])
+  @@index([textbookEditionId], map: "courses_textbook_edition_id_idx")
   @@index([status])
   @@map("courses")
 }
@@ -502,6 +540,8 @@ model Chapter {
 
   knowledgePoints KnowledgePoint[]
   questions       Question[]
+  questionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchLesson")
+  questionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionLesson")
   contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingLesson")
   reassignedKnowledgePoints KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentTargetLesson")
   previousKnowledgePointReassignments KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentPreviousChapter")
@@ -529,6 +569,11 @@ model KnowledgePoint {
   children KnowledgePoint[] @relation("KnowledgePointTree")
 
   questions QuestionKnowledgePoint[]
+  primaryQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchPrimaryKnowledgePoint")
+  primaryQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionPrimaryKnowledgePoint")
+  learnerQuestionAttemptLinks LearnerQuestionAttemptKnowledgePoint[]
+  learnerKnowledgePointSnapshots LearnerKnowledgePointSnapshot[]
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[]
   lessonReassignments KnowledgePointLessonReassignment[]
 
   @@index([chapterId])
@@ -934,8 +979,10 @@ model DocumentVersionBlock {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[] @relation("QuestionSetVersionItemEvidenceBlock")
 
   @@unique([documentVersionId, blockIndex])
+  @@unique([documentVersionId, id])
   @@map("document_version_blocks")
 }
 
@@ -1030,6 +1077,7 @@ model CourseContentScopeBinding {
   supersedes      CourseContentScopeBinding? @relation("CourseContentBindingSupersedes", fields: [supersedesBindingId], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_supersedes_fkey")
   successors      CourseContentScopeBinding[] @relation("CourseContentBindingSupersedes")
   idempotencies   CourseContentScopeBindingIdempotency[]
+  questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[]
 
   @@unique([scopeFingerprint, generation])
   @@index([lessonId, status])
@@ -1964,6 +2012,8 @@ model QuestionBank {
   course    Course?    @relation(fields: [courseId], references: [id])
   creator   User       @relation(fields: [createdById], references: [id])
   questions Question[]
+  importBatches QuestionImportBatch[]
+  questionSets QuestionSet[]
 
   @@index([subjectId, gradeId])
   @@unique([courseId])
@@ -1993,6 +2043,7 @@ model Question {
   authoringState String?  @map("authoring_state") @db.VarChar(30)
   contentVersion Int?     @map("content_version")
   placementVersion Int?   @map("placement_version")
+  estimatedDurationSeconds Int? @map("estimated_duration_seconds")
   sortOrder      Int      @default(0) @map("sort_order")
   createdById    Int      @map("created_by_id")
 
@@ -2012,10 +2063,13 @@ model Question {
   subject      Subject?     @relation(fields: [subjectId], references: [id])
 
   knowledgePoints QuestionKnowledgePoint[]
+  learnerQuestionAttempts LearnerQuestionAttempt[]
   options         QuestionOption[]
   wrongQuestions  WrongQuestion[]
   reviewEvents    QuestionReviewEvent[]
   draftReceipts   QuestionAuthoringDraftReceipt[]
+  importBatchItems QuestionImportBatchItem[]
+  questionSetVersionItems QuestionSetVersionItem[]
   reviewedBy      User? @relation("QuestionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([questionBankId])
@@ -2110,6 +2164,233 @@ model QuestionOption {
   @@unique([questionId, label])
   @@index([questionId])
   @@map("question_options")
+}
+
+/// 一次上传的来源、教学范围和审核确认。它不复制题干，只记录题目进入公共题库的批次身份。
+model QuestionImportBatch {
+  id                      Int      @id @default(autoincrement())
+  batchRef                String   @unique @map("batch_ref") @db.VarChar(100)
+  questionBankId          Int      @map("question_bank_id")
+  courseId                Int      @map("course_id")
+  lessonId                Int      @map("lesson_id")
+  primaryKnowledgePointId Int      @map("primary_knowledge_point_id")
+  title                   String   @db.VarChar(200)
+  kind                    String   @db.VarChar(30)
+  sourceKind              String   @map("source_kind") @db.VarChar(30)
+  sourceDigest            String   @map("source_digest") @db.Char(64)
+  classificationSuggestion Json?  @map("classification_suggestion")
+  classificationSuggestedAt DateTime? @map("classification_suggested_at")
+  classificationStatus    String   @default("draft") @map("classification_status") @db.VarChar(30)
+  createdById             Int      @map("created_by_id")
+  confirmedById           Int?     @map("confirmed_by_id")
+  confirmedAt             DateTime? @map("confirmed_at")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  questionBank          QuestionBank   @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  course                Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  lesson                Chapter        @relation("QuestionImportBatchLesson", fields: [lessonId], references: [id], onDelete: Restrict)
+  primaryKnowledgePoint KnowledgePoint @relation("QuestionImportBatchPrimaryKnowledgePoint", fields: [primaryKnowledgePointId], references: [id], onDelete: Restrict)
+  createdBy             User           @relation("QuestionImportBatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy           User?          @relation("QuestionImportBatchConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
+  items                 QuestionImportBatchItem[]
+  questionSetVersions   QuestionSetVersion[]
+
+  @@unique([questionBankId, courseId, lessonId, primaryKnowledgePointId, sourceDigest], map: "question_import_batches_scope_digest_key")
+  @@index([courseId, lessonId, primaryKnowledgePointId, classificationStatus], map: "question_import_batches_scope_status_idx")
+  @@index([createdById, createdAt])
+  @@map("question_import_batches")
+}
+
+/// 上传批次与题目的关联，保留导入顺序和当时内容版本，供后续预览精确选择。
+model QuestionImportBatchItem {
+  id                     Int      @id @default(autoincrement())
+  importBatchId          Int      @map("import_batch_id")
+  questionId             Int      @map("question_id")
+  ordinal                Int
+  questionContentVersion Int      @map("question_content_version")
+  questionContentHash    String   @map("question_content_hash") @db.Char(64)
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  importBatch QuestionImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  question    Question            @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([importBatchId, questionId])
+  @@unique([importBatchId, ordinal])
+  @@index([questionId])
+  @@map("question_import_batch_items")
+}
+
+/// 命名测试（如第一单元测试、期中、期末）是可复用题目集合的稳定身份。
+model QuestionSet {
+  id             Int      @id @default(autoincrement())
+  setRef         String   @unique @map("set_ref") @db.VarChar(100)
+  questionBankId Int      @map("question_bank_id")
+  courseId       Int      @map("course_id")
+  title          String   @db.VarChar(200)
+  kind           String   @db.VarChar(30)
+  status         String   @default("draft") @db.VarChar(30)
+  createdById    Int      @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("QuestionSetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     QuestionSetVersion[]
+
+  @@index([courseId, kind, status, updatedAt])
+  @@index([questionBankId, title])
+  @@map("question_sets")
+}
+
+/// 命名测试的一次不可变编排版本；题目内容版本由 item 固定，题目正文不在这里复制。
+model QuestionSetVersion {
+  id                      Int      @id @default(autoincrement())
+  questionSetId           Int      @map("question_set_id")
+  version                 Int
+  lessonId                Int      @map("lesson_id")
+  primaryKnowledgePointId Int      @map("primary_knowledge_point_id")
+  importBatchId           Int?     @map("import_batch_id")
+  status                  String   @default("draft") @db.VarChar(30)
+  createdById             Int      @map("created_by_id")
+  createdAt               DateTime @default(now()) @map("created_at")
+  publishedAt             DateTime? @map("published_at")
+
+  questionSet           QuestionSet         @relation(fields: [questionSetId], references: [id], onDelete: Restrict)
+  lesson                Chapter             @relation("QuestionSetVersionLesson", fields: [lessonId], references: [id], onDelete: Restrict)
+  primaryKnowledgePoint KnowledgePoint      @relation("QuestionSetVersionPrimaryKnowledgePoint", fields: [primaryKnowledgePointId], references: [id], onDelete: Restrict)
+  importBatch           QuestionImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  createdBy             User                @relation("QuestionSetVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  items                 QuestionSetVersionItem[]
+
+  @@unique([questionSetId, version])
+  @@index([lessonId, primaryKnowledgePointId, status], map: "question_set_versions_target_status_idx")
+  @@map("question_set_versions")
+}
+
+/// 测试版本中的题目次序和内容快照身份。学生作答后引用此版本，而不复制公共题干。
+model QuestionSetVersionItem {
+  id                     Int      @id @default(autoincrement())
+  questionSetVersionId   Int      @map("question_set_version_id")
+  questionId             Int      @map("question_id")
+  ordinal                Int
+  questionContentVersion Int      @map("question_content_version")
+  questionContentHash    String   @map("question_content_hash") @db.Char(64)
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  questionSetVersion QuestionSetVersion @relation(fields: [questionSetVersionId], references: [id], onDelete: Restrict)
+  question           Question           @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  learnerAttempts    LearnerQuestionAttempt[]
+  ragEvidence        QuestionSetVersionItemRagEvidence[]
+
+  @@unique([questionSetVersionId, questionId], map: "question_set_version_items_version_question_key")
+  @@unique([questionSetVersionId, ordinal])
+  @@index([questionId])
+  @@map("question_set_version_items")
+}
+
+/// 一次已判分作答的不可变事实。题目仍只在公共题库中存一份；本表保留当时的题目版本、答案、用时和结果。
+model LearnerQuestionAttempt {
+  id                       Int      @id @default(autoincrement())
+  attemptRef               String   @unique @map("attempt_ref") @db.VarChar(120)
+  learnerId                Int      @map("learner_id")
+  questionId               Int      @map("question_id")
+  questionSetVersionItemId Int?     @map("question_set_version_item_id")
+  sourceType               String   @map("source_type") @db.VarChar(30)
+  sourceRef                String   @map("source_ref") @db.VarChar(160)
+  attemptNumber            Int      @default(1) @map("attempt_number")
+  questionContentVersion   Int      @map("question_content_version")
+  questionContentHash      String   @map("question_content_hash") @db.Char(64)
+  submittedAnswer          Json     @map("submitted_answer")
+  outcome                  String   @db.VarChar(20)
+  earnedScore              Decimal  @map("earned_score") @db.Decimal(8, 2)
+  maxScore                 Decimal  @map("max_score") @db.Decimal(8, 2)
+  durationSeconds          Int?     @map("duration_seconds")
+  knowledgePointCount      Int      @map("knowledge_point_count")
+  submittedAt              DateTime @map("submitted_at")
+  gradedAt                 DateTime @map("graded_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  learner               User                    @relation("LearnerQuestionAttemptLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  question              Question                @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  questionSetVersionItem QuestionSetVersionItem? @relation(fields: [questionSetVersionItemId], references: [id], onDelete: Restrict)
+  knowledgePoints       LearnerQuestionAttemptKnowledgePoint[]
+  masterySnapshots      LearnerKnowledgePointSnapshot[]
+
+  @@unique([learnerId, sourceRef, questionId, attemptNumber], map: "learner_question_attempts_source_question_attempt_key")
+  @@index([learnerId, questionId, submittedAt])
+  @@index([learnerId, submittedAt])
+  @@index([questionSetVersionItemId])
+  @@map("learner_question_attempts")
+}
+
+/// 作答时冻结题目所测知识点及权重；后续调整题目标签不改写历史画像输入。
+model LearnerQuestionAttemptKnowledgePoint {
+  id               Int      @id @default(autoincrement())
+  attemptId        Int      @map("attempt_id")
+  knowledgePointId Int      @map("knowledge_point_id")
+  weight           Decimal  @db.Decimal(5, 4)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  attempt        LearnerQuestionAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  knowledgePoint KnowledgePoint         @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, knowledgePointId])
+  @@index([knowledgePointId, attemptId])
+  @@map("learner_question_attempt_knowledge_points")
+}
+
+/// 从不可变作答事实计算出的知识点画像快照。画像可因新作答或遗忘而变化，旧快照始终保留。
+model LearnerKnowledgePointSnapshot {
+  id               Int      @id @default(autoincrement())
+  snapshotRef      String   @unique @map("snapshot_ref") @db.VarChar(120)
+  learnerId        Int      @map("learner_id")
+  knowledgePointId Int      @map("knowledge_point_id")
+  throughAttemptId Int      @map("through_attempt_id")
+  calculationVersion String @map("calculation_version") @db.VarChar(40)
+  attemptCount     Int      @map("attempt_count")
+  correctCount     Int      @map("correct_count")
+  incorrectCount   Int      @map("incorrect_count")
+  partialCount     Int      @map("partial_count")
+  totalEarnedScore Decimal  @map("total_earned_score") @db.Decimal(12, 2)
+  totalMaxScore    Decimal  @map("total_max_score") @db.Decimal(12, 2)
+  masteryScoreBps  Int      @map("mastery_score_bps")
+  lastAttemptAt    DateTime @map("last_attempt_at")
+  lastIncorrectAt  DateTime? @map("last_incorrect_at")
+  calculatedAt     DateTime @map("calculated_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  learner        User                    @relation("LearnerKnowledgePointSnapshotLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  knowledgePoint KnowledgePoint          @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+  throughAttempt LearnerQuestionAttempt  @relation(fields: [throughAttemptId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, knowledgePointId, throughAttemptId, calculationVersion], map: "learner_knowledge_point_snapshots_through_attempt_key")
+  @@index([learnerId, knowledgePointId, calculatedAt])
+  @@index([knowledgePointId, calculatedAt])
+  @@map("learner_knowledge_point_snapshots")
+}
+
+/// 发布测试中某道题所引用的教材证据。它固定到文档版本和文本块，供后续 RAG 只读取当时的教材依据。
+model QuestionSetVersionItemRagEvidence {
+  id                       Int      @id @default(autoincrement())
+  evidenceRef              String   @unique @map("evidence_ref") @db.VarChar(120)
+  questionSetVersionItemId Int      @map("question_set_version_item_id")
+  knowledgePointId         Int      @map("knowledge_point_id")
+  courseContentScopeBindingId Int   @map("course_content_scope_binding_id")
+  documentVersionId        Int      @map("document_version_id")
+  documentVersionBlockId   Int      @map("document_version_block_id")
+  evidenceRole             String   @map("evidence_role") @db.VarChar(30)
+  blockContentHash         String   @map("block_content_hash") @db.Char(64)
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  questionSetVersionItem QuestionSetVersionItem @relation(fields: [questionSetVersionItemId], references: [id], onDelete: Restrict)
+  knowledgePoint         KnowledgePoint         @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict)
+  courseContentScopeBinding CourseContentScopeBinding @relation(fields: [courseContentScopeBindingId], references: [id], onDelete: Restrict)
+  documentVersionBlock   DocumentVersionBlock   @relation("QuestionSetVersionItemEvidenceBlock", fields: [documentVersionId, documentVersionBlockId], references: [documentVersionId, id], onDelete: Restrict)
+
+  @@unique([questionSetVersionItemId, documentVersionBlockId], map: "question_set_version_item_rag_evidence_item_block_key")
+  @@index([knowledgePointId, documentVersionId])
+  @@map("question_set_version_item_rag_evidence")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -3987,6 +4268,7 @@ model LearnerInsightProcessedEvent {
 
 /// 错题本（四级权限隔离）
 model WrongQuestion {
+  coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
   questionId        Int       @map("question_id")
@@ -4012,6 +4294,7 @@ model WrongQuestion {
   sourceContextRef  String?   @map("source_context_ref") @db.VarChar(120)
   sourceContentVersion String? @map("source_content_version") @db.Char(64)
   uploadCoachCard   Json?    @map("upload_coach_card")
+  coachingState    Json?    @map("coaching_state")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -4022,6 +4305,7 @@ model WrongQuestion {
   lifecycleReceipts WrongQuestionLifecycleReceipt[]
   linkedRecords     StudyRecord[]
   uploadedTrainingSets StudentUploadedWrongQuestionTrainingSet[]
+  sourceImage StudentWrongQuestionSourceImage?
 
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
@@ -4039,8 +4323,25 @@ model StudentUploadedWrongQuestionDraft {
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceImage StudentWrongQuestionSourceImage?
   @@index([userId, status, expiresAt])
   @@map("student_uploaded_wrong_question_drafts")
+}
+
+/// Private source evidence. Binary data is read separately, never in question-bank JSON.
+model StudentWrongQuestionSourceImage {
+  id Int @id @default(autoincrement())
+  draftId Int? @unique @map("draft_id")
+  wrongQuestionId Int? @unique @map("wrong_question_id")
+  mimeType String @map("mime_type") @db.VarChar(30)
+  sha256 String @db.Char(64)
+  data Bytes
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  draft StudentUploadedWrongQuestionDraft? @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+  @@map("student_wrong_question_source_images")
 }
 
 model StudentUploadedWrongQuestionTrainingSet {
@@ -4055,8 +4356,8 @@ model StudentUploadedWrongQuestionTrainingSet {
   updatedAt        DateTime @updatedAt @map("updated_at")
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@unique([wrongQuestionId, attempt])
-  @@index([wrongQuestionId, status])
+  @@unique([wrongQuestionId, attempt], map: "student_upload_wrong_training_wq_attempt_key")
+  @@index([wrongQuestionId, status], map: "student_upload_wrong_training_wq_status_idx")
   @@map("student_uploaded_wrong_question_training_sets")
 }
 
@@ -4376,4 +4677,36 @@ model GuardianRelationEvent {
   @@index([parentId, childId, changedAt])
   @@index([relationStateId, changedAt])
   @@map("guardian_relation_events")
+}
+
+
+
+// Operational observations only; no learner content or model credentials.
+model AiCallMetric {
+  id             Int      @id @default(autoincrement())
+  operation      String   @db.VarChar(40)
+  modelCode      String   @map("model_code") @db.VarChar(200)
+  provider       String   @db.VarChar(80)
+  route          String   @db.VarChar(20)
+  streaming      Boolean
+  outcome        String   @db.VarChar(20)
+  elapsedMs      Int      @map("elapsed_ms")
+  firstContentMs Int?     @map("first_content_ms")
+  createdAt      DateTime @default(now()) @db.Timestamptz(3) @map("created_at")
+
+  @@index([createdAt])
+  @@index([operation, modelCode, createdAt])
+  @@map("ai_call_metrics")
+}
+
+/// Private message attachment; deleting the owning wrong question deletes its images.
+model WrongQuestionCoachingImage {
+  id Int @id @default(autoincrement())
+  wrongQuestionId Int @map("wrong_question_id")
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  @@index([wrongQuestionId])
+  @@map("wrong_question_coaching_images")
 }
