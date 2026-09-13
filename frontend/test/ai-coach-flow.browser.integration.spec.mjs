@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -82,7 +83,7 @@ async function withMockedCoach(options, verify) {
     await page.goto(`${baseUrl}/student/ai-teacher${options.route || ''}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.input-area', { timeout: 15_000 })
     await verify(page)
-  } finally {
+  } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
     await browser.close()
   }
 }
