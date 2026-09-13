@@ -29,7 +29,9 @@ test('desktop return remains visible with history collapsed and restores student
       }
       assert.ok(await page.$eval('.coach-desktop-return', el => {
         const box = el.getBoundingClientRect()
-        return box.width > 0 && box.top >= 0 && box.bottom <= 60
+        const header = el.closest('.chat-header')?.getBoundingClientRect()
+        const workspace = document.querySelector('.ai-teacher-page').getBoundingClientRect()
+        return header && box.width > 0 && box.top >= header.top && box.bottom <= header.bottom && Math.abs(header.top - document.querySelector('.chat-main').getBoundingClientRect().top) < 1 && Math.abs(document.querySelector('.ai-teacher-layout').getBoundingClientRect().top - workspace.top) < 1
       }))
       await page.click('.coach-desktop-return')
       await page.waitForFunction(() => location.pathname === '/student/dashboard')

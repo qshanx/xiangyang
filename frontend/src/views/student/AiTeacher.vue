@@ -1,6 +1,5 @@
 <template>
 <div class="ai-teacher-page" :class="{ 'history-collapsed': !desktopHistoryOpen }" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
-  <router-link to="/student/dashboard" class="coach-desktop-return">← 返回桌面</router-link>
   <div class="ai-teacher-layout">
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
@@ -71,6 +70,7 @@
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
           </div>
         </div>
+        <router-link to="/student/dashboard" class="coach-desktop-return">← 返回桌面</router-link>
         <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
