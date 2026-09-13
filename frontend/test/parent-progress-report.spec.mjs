@@ -1,0 +1,17 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { dateRangeError, decodeProgressReport, previousDate } from '../src/modules/parent-progress-report.ts'
+
+test('date controls validate inclusive length, leap days, future and reversed dates', () => {
+  assert.equal(previousDate('2026-09-13', 6), '2026-09-07')
+  assert.equal(dateRangeError('2026-06-16', '2026-09-13', '2026-09-13'), '')
+  assert.ok(dateRangeError('2026-06-15', '2026-09-13', '2026-09-13'))
+  assert.ok(dateRangeError('2026-02-29', '2026-03-01', '2026-09-13'))
+  assert.ok(dateRangeError('2026-09-13', '2026-09-14', '2026-09-13'))
+})
+test('response dates and unavailable totals fail closed', () => {
+  const value = { period: { from: '2026-09-13', to: '2026-09-13', asOf: '2026-09-13T08:00:00Z', timezone: 'Asia/Shanghai' }, generatedAt: '2026-09-13T08:00:00Z', coverage: 'partial', summary: { uploaded: 1, processed: null, completed: null, unfinished: null }, items: [], backlog: [], unclassified: [] }
+  assert.equal(decodeProgressReport({ data: value }, '2026-09-13', '2026-09-13').summary.completed, null)
+  assert.throws(() => decodeProgressReport(value, '2026-09-12', '2026-09-12'))
+  assert.throws(() => decodeProgressReport({ ...value, coverage: 'complete' }, '2026-09-13', '2026-09-13'))
+})

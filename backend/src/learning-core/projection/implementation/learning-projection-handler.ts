@@ -66,6 +66,8 @@ import { AttentionCenterCursorCodec } from './attention-center-cursor'
 import type { ClassTeachingReviewApi } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 import type { PaperAssessmentBatchResultReader } from '../../implementation/paper-assessment-batch-result-reader'
 import type { GuardianPracticeReport } from '../public/v1/guardian-practice-report'
+import type { GuardianProgressReport, GuardianReportDates } from '../public/v1/guardian-progress-report'
+import { guardianReportPeriod } from './guardian-report-period'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -88,11 +90,11 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly teacherClassCourseProgress?: TeacherClassCourseProgressSource,
     private readonly classTeachingReviews?: ClassTeachingReviewApi,
     private readonly teacherPaperBatchResults?: Pick<PaperAssessmentBatchResultReader, 'read'>,
-    private readonly guardianPracticeReport?: { read(learnerId: number): Promise<GuardianPracticeReport> },
+    private readonly guardianPracticeReport?: { read(learnerId: number): Promise<GuardianPracticeReport>; readProgress?(dates: Partial<GuardianReportDates>, learnerId: number): Promise<GuardianProgressReport> },
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
-    if (query.view === 'guardian_practice_report') {
+    if (query.view === 'guardian_practice_report' || query.view === 'guardian_progress_report') {
       const authorizedQuery = { ...query, view: 'guardian_wrong_question_summary' as const }
       this.assertValidGuardianWrongQuestionSummaryQuery(authorizedQuery)
       const decision = await this.access.authorize({ ...authorizedQuery, capability: 'guardian_wrong_question_summary.read' })
@@ -100,6 +102,14 @@ export class LearningProjectionHandler implements LearningProjection {
         || decision.learnerRef !== query.learnerRef || decision.capability !== 'guardian_wrong_question_summary.read'
         || !decision.auditRef?.trim()) throw new LearningCoreError('forbidden', '学习报告未获授权')
       if (!this.guardianPracticeReport) throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+      if (query.view === 'guardian_progress_report') {
+        const period = guardianReportPeriod(query.dates)
+        if (!this.guardianPracticeReport.readProgress) throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+        try {
+          const report = await this.guardianPracticeReport.readProgress({ from: period.from, to: period.to }, Number(query.learnerRef.slice('student:'.length)))
+          return { view: 'guardian_progress_report', scope: 'guardian_summary', learnerRef: query.learnerRef, report }
+        } catch { throw new LearningCoreError('dependency_unavailable', '学习进度暂不可用') }
+      }
       try {
         const report = await this.guardianPracticeReport.read(Number(query.learnerRef.slice('student:'.length)))
         return { view: 'guardian_practice_report', scope: 'guardian_summary', learnerRef: query.learnerRef, report }
