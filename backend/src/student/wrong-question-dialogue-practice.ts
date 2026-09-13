@@ -52,7 +52,9 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
       result.question.answer = answerLabels.sort().join(',')
     }
 
-  } else if (value.question != null) return fail()
+  }
+  // Only ask can introduce a question. Some providers echo the current card
+  // with an explain/assessment; ignore that unused data, never replace it.
   if (result.decision === 'finish' && (result.assessment?.verdict !== 'correct' || /^(懂了|明白了|会了|好的|好|知道了|ok)[。！!\s]*$/i.test(message.trim()))) return fail()
   return result
 }

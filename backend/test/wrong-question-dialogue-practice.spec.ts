@@ -4,6 +4,26 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题',async()=>{
+ let calls=0
+ const payload={...ask,decision:'explain',assessment:{verdict:'correct',quote:'不相等',feedback:'中间项不同。'},question:{...ask.question,options:[]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(payload)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'submit_answer',message:'不相等',practice:{status:'active',target:'核对中间项',rounds:[{id:'one',closed:false,hinted:false,responses:[],question:ask.question as any}]}})
+ assert.equal(result.assessment?.verdict,'correct');assert.equal(result.question,null);assert.equal(calls,1)
+})
+test('开放题评估从题干独立判断，不把生成时可能错误的答案当作判分依据',async()=>{
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'对边不相等',feedback:'因此不是矩形。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'submit_answer',message:'对边不相等',practice:{status:'active',target:'矩形判定',rounds:[{id:'one',closed:false,hinted:false,responses:[],question:{...ask.question,responseMode:'open',answer:'错误参考：矩形对边不需要相等',rubric:'错误判分依据'}}]}})
+ assert.doesNotMatch(JSON.stringify(request.messages),/错误参考|错误判分依据/)
+ assert.match(request.messages[0].content,/独立解答/)
+})
 for (const fenced of [false, true]) test(`生产首题含 options 数组时保留完整协议对象（fenced=${fenced}）`, async () => {
  let calls=0
  const payload={...ask,question:{...ask.question,options:[]}}

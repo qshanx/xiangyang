@@ -387,7 +387,15 @@ export class StudentWrongQuestionAiAnalysisService {
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; [key: string]: unknown }) {
     const current = context.practice.rounds.at(-1)
     const { messages, message, ...reference } = context
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    const independentAssessment = context.intent === 'submit_answer' && current?.question.responseMode === 'open'
+    if (independentAssessment) {
+      reference.practice = { ...context.practice, rounds: context.practice.rounds.map(round => {
+        const { answer: _answer, rubric: _rubric, ...question } = round.question
+        return { ...round, question } as typeof round
+      }) }
+    }
+    const assessmentInstruction = independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : ''
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + assessmentInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: message }],
       value => {
         const result = validateDialogueTurn(value, message, current)
