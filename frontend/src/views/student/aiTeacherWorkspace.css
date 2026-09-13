@@ -25,11 +25,11 @@
 .coach-brand-mark, .chat-header-icon, .msg-avatar, .welcome-icon { display: grid; place-items: center; font-family: inherit; font-size: 13px; font-weight: 750; border: 0; border-radius: 12px; background: var(--workspace-tint); color: var(--workspace-green); }
 .coach-brand-mark { width: 38px; height: 38px; }
 .conversation-sidebar .conversation-list { padding: 16px 12px; }
-.project-list-heading { margin: 0 0 12px; padding-inline: 6px; color: var(--workspace-green); font-size: 13px; font-weight: 700; }
+.project-list-heading { margin: 0 0 4px; padding-inline: 6px; color: var(--workspace-green); font-size: 13px; font-weight: 700; }
 .project-list-heading > .create-project-button { color: var(--workspace-green); }
 .project-row { min-height: 44px; }
 .project-row.active { background: transparent; box-shadow: none; }
-.learning-project-item + .learning-project-item { margin-top: 20px; }
+.learning-project-item + .learning-project-item { margin-top: 8px; }
 .learning-project-item .project-row.active .project-title,
 .learning-project-item .project-row.active .folder-icon { color: var(--workspace-green); }
 .project-children { margin: 4px 0 0 28px; padding: 0; border: 0; }
@@ -38,10 +38,11 @@
 .project-session-count { flex: none; white-space: nowrap; color: var(--workspace-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .learning-project-item .project-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .learning-project-item .project-row .row-menu { margin-left: 0; }
-.learning-project-item .project-conversation { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.learning-project-item .project-conversation { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
 .project-conversation > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-date, .ordinary-history .conv-time { display: block; font-weight: 400; color: var(--workspace-muted); font-size: 13px; line-height: 1.6; }
-.project-session-row .project-conversation { min-height: 52px; }
+.session-date { flex: none; white-space: nowrap; }
+.project-session-row .project-conversation { min-height: 40px; }
 .answer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--workspace-line); }
 .answer-actions .answer-feedback { margin: 0; }
 .answer-actions button { min-height: 32px; }
@@ -54,7 +55,10 @@
 .kb-selector-dropdown .kb-option.selected { background: var(--workspace-tint); }
 /* Override the shared student theme's important orange action rule only here. */
 .ai-teacher-page .kb-selector-dropdown .kb-save-btn { background: var(--workspace-green) !important; box-shadow: none !important; color: #fff !important; }
-.ordinary-history .conv-select .conv-info { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ordinary-history .conv-select .conv-info { display: flex; flex-direction: row; align-items: center; gap: 10px; width: 100%; }
+.ordinary-history .conv-select .conv-time { flex: none; margin-top: 0; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.project-row .project-session-count { margin-left: 8px; font-size: 11px; font-weight: 400; }
+.project-row > .row-menu, .project-row > .project-expand { flex-shrink: 0; }
 .kb-selector-dropdown button:focus-visible, .kb-selector-dropdown input:focus-visible { outline: 2px solid var(--workspace-green); outline-offset: -2px; }
 .project-conversations-empty { margin: 0; padding: 10px 8px; color: var(--workspace-muted); font-size: 12px; }
 .project-expand svg { display: block; width: 14px; height: 14px; flex: none; }
@@ -64,8 +68,8 @@
 .learning-project-item .project-row .project-title { font-size: 14px; font-weight: 700; color: var(--workspace-ink); }
 .learning-project-item .project-conversation { min-height: 40px; font-size: 13px; color: var(--workspace-ink); }
 .ordinary-history .conv-title { font-size: 13px; color: var(--workspace-ink); }
-.ordinary-history { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--workspace-line); }
-.ordinary-history .project-list-heading { position: relative; margin-bottom: 12px; }
+.ordinary-history { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--workspace-line); }
+.ordinary-history .project-list-heading { position: relative; margin-bottom: 4px; }
 .ordinary-history .project-list-heading > .ordinary-scope-button { padding-left: 0; }
 .ordinary-history .project-list-heading > .history-section-toggle { order: 1; margin-left: 4px; }
 .ordinary-history .project-list-heading > .ordinary-scope-button { order: -1; }
