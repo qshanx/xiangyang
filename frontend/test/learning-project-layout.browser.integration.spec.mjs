@@ -45,7 +45,19 @@ test('one header action creates in the selected folder and folder links open the
         await page.click('.send-btn')
         await page.waitForFunction(() => document.querySelector('.message-row.assistant .msg-text')?.textContent.includes('已收到问题') && document.querySelector('.new-chat-btn')?.disabled === false && new URL(location.href).searchParams.has('session'))
       }
+      assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '复习知识点', '修改作文', '练习英语'])
+      for (const index of [0, 1, 2, 3]) {
+        await page.$eval('.chat-input', e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })
+        await page.click(`.welcome-actions button:nth-child(${index + 1})`)
+        assert.ok(await page.$eval('.chat-input', e => e.value.length > 10))
+        assert.equal(await page.$eval('.chat-input', e => document.activeElement === e), true)
+        assert.equal(creations.length, 0, 'choosing a task does not send or create a conversation')
+        assert.equal(await page.$$eval('.welcome-actions button:not(:disabled)', es => es.length), 0, 'existing drafts cannot be overwritten by another task')
+      }
+      await page.$eval('.chat-input', e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })
+      if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/welcome-${width}.png` })
       await send('六年级第一题')
+      assert.equal(await page.$('.welcome-actions'), null, 'welcome tasks disappear after the first message')
       assert.equal(creations[0].learningProjectId, 2)
       assert.equal(creations[0].learningProjectVersion, 7)
       assert.equal(new URL(page.url()).searchParams.has('project'), false)

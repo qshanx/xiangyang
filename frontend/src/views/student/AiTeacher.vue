@@ -452,18 +452,23 @@
           </div>
         </div>
         
-        <div v-if="!currentSessionId" class="welcome-message">
+        <div v-if="!currentSessionId && !messages.length" class="welcome-message">
           <div class="welcome-icon" aria-hidden="true">AI</div>
           <span class="welcome-eyebrow">Seven 老师 · 你的学习教练</span>
           <h3>今天，我们一起弄懂什么？</h3>
           <p>写下题目、卡住的步骤，或上传题目图片。</p>
+          <div class="welcome-actions" aria-label="选择学习任务">
+            <button v-for="task in welcomeTasks" :key="task.title" type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
+              <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+            </button>
+          </div>
           <span v-if="activeLearningProject" class="welcome-project"><Folder aria-hidden="true" />这次对话将保存在「{{ activeLearningProject.name }}」</span>
         </div>
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <CoachConversationHelp
-          :starter="!currentSessionId"
+          :starter="false"
           :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
           :busy="isLoading || isUploading"
           :uploading="isUploading"
@@ -1459,6 +1464,12 @@ function quoteReply(index: number) {
   window.getSelection()?.removeAllRanges()
   void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
 }
+const welcomeTasks = [
+  { title: '讲懂一道题', description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
+  { title: '复习知识点', description: '选一个知识点，梳理重点', prompt: '我想复习这个知识点：\n我已经理解的部分：' },
+  { title: '修改作文', description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
+  { title: '练习英语', description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
+]
 function fillConversationPrompt(text: string) {
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
