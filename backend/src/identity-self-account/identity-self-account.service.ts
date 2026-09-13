@@ -12,6 +12,8 @@ import type {
   SelfAccountView,
   StudentSelfAccountActor,
   StudentDisplayNameChanged,
+  StudentAvatarChanged,
+  StudentAvatarPreset,
   StudentSelfAccountView,
 } from './identity-self-account'
 import type { LegacyStudentProfileCompatibility, LegacyStudentProfileRead, LegacyStudentProfileView } from './legacy-student-profile-compatibility'
@@ -22,6 +24,8 @@ type RejectionReason =
 type ProfileCommand = { name?: string; phone?: string; expectedAccountStateVersion: string }
 type PasswordCommand = { oldPassword: string; newPassword: string }
 type StudentDisplayNameCommand = { displayName: string; expectedAccountStateVersion: string }
+type StudentAvatarCommand = { avatarPreset: StudentAvatarPreset; expectedAccountStateVersion: string }
+const studentAvatarPresets: readonly StudentAvatarPreset[] = ['sun', 'book', 'rocket', 'pencil', 'leaf', 'star', 'planet', 'music', 'ball']
 
 export class SelfAccountError extends Error {
   constructor(
@@ -287,6 +291,46 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
     }
   }
 
+  async updateStudentAvatar(actor: StudentSelfAccountActor, payload: unknown, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<StudentAvatarChanged> {
+    this.requireStudentActor(actor)
+    this.requireIdempotencyKey(idempotencyKey)
+    const command = await this.decodeWithRejectionAudit<StudentAvatarCommand>(actor, payload, audit, this.decodeStudentAvatar.bind(this), tx => this.lockAuthorizedStudent(tx, actor))
+    const fingerprint = this.studentAvatarFingerprint(command)
+    const now = new Date()
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedStudent(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        const existing = await tx.identityAccountMutationReceipt.findUnique({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
+        if (existing && existing.expiresAt > now) {
+          if (existing.commandType !== 'student_avatar_v1' || existing.fingerprint !== fingerprint) return { kind: 'idempotency_conflict' as const }
+          return { kind: 'ok' as const, accountStateVersion: existing.resultStateVersion }
+        }
+        if (existing) await tx.identityAccountMutationReceipt.delete({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
+        if (command.expectedAccountStateVersion !== this.accountStateVersion(user.id, user.updatedAt)) return { kind: 'account_version_conflict' as const }
+        const avatar = `student-preset:${command.avatarPreset}`
+        const changed = user.avatar !== avatar
+        const updated = changed
+          ? await tx.user.update({ where: { id: actor.userId }, data: { avatar }, select: { id: true, updatedAt: true } })
+          : { id: user.id, updatedAt: user.updatedAt }
+        const accountStateVersion = this.accountStateVersion(updated.id, updated.updatedAt)
+        if (changed) await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['avatar'] })
+        await tx.identityAccountMutationReceipt.create({ data: { userId: actor.userId, idempotencyKey, commandType: 'student_avatar_v1', fingerprint, disposition: changed ? 'updated' : 'noop', resultStateVersion: accountStateVersion, expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000) } })
+        return { kind: 'ok' as const, accountStateVersion }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      if (result.kind === 'account_version_conflict') throw new SelfAccountError('account_version_conflict')
+      if (result.kind === 'idempotency_conflict') throw new SelfAccountError('idempotency_conflict')
+      return { accountStateVersion: result.accountStateVersion }
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
   private async decodeWithRejectionAudit<T>(
     actor: SelfAccountActor | StudentSelfAccountActor,
     payload: unknown,
@@ -365,6 +409,13 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
     return { displayName, expectedAccountStateVersion: record.expectedAccountStateVersion }
   }
 
+  private decodeStudentAvatar(payload: unknown): StudentAvatarCommand {
+    const record = this.exactRecord(payload)
+    const keys = Object.keys(record)
+    if (keys.length !== 3 || keys.some(key => key !== 'schemaVersion' && key !== 'avatarPreset' && key !== 'expectedAccountStateVersion') || record.schemaVersion !== 1 || typeof record.avatarPreset !== 'string' || typeof record.expectedAccountStateVersion !== 'string' || !studentAvatarPresets.includes(record.avatarPreset as StudentAvatarPreset) || !/^[A-Za-z0-9_-]{43}$/.test(record.expectedAccountStateVersion)) this.reject('invalid_payload')
+    return { avatarPreset: record.avatarPreset as StudentAvatarPreset, expectedAccountStateVersion: record.expectedAccountStateVersion }
+  }
+
   private exactRecord(payload: unknown): Record<string, unknown> {
     if (!payload || Array.isArray(payload) || Object.getPrototypeOf(payload) !== Object.prototype) this.reject('invalid_payload')
     return payload as Record<string, unknown>
@@ -391,6 +442,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
         id: true,
         username: true,
         name: true,
+        avatar: true,
         phone: true,
         password: true,
         status: true,
@@ -438,6 +490,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
     id: number
     username: string
     name: string
+    avatar: string | null
     phone: string | null
     createdAt: Date
     updatedAt: Date
@@ -482,6 +535,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
       maskedPhone: this.maskPhone(user.phone),
       createdAt: user.createdAt.toISOString(),
       accountStateVersion: this.accountStateVersion(user.id, user.updatedAt),
+      avatarPreset: this.studentAvatarPreset(user.avatar),
       capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
       enrollment,
     }
@@ -524,6 +578,15 @@ export class IdentitySelfAccountService implements IdentitySelfAccount, LegacySt
     return createHash('sha256')
       .update(`student-display-name:v1\0${command.displayName}\0${command.expectedAccountStateVersion}`, 'utf8')
       .digest('hex')
+  }
+
+  private studentAvatarFingerprint(command: StudentAvatarCommand): string {
+    return createHash('sha256').update(`student-avatar:v1\0${command.avatarPreset}\0${command.expectedAccountStateVersion}`, 'utf8').digest('base64url')
+  }
+
+  private studentAvatarPreset(value: string | null): StudentAvatarPreset {
+    const preset = typeof value === 'string' && value.startsWith('student-preset:') ? value.slice('student-preset:'.length) : ''
+    return studentAvatarPresets.includes(preset as StudentAvatarPreset) ? preset as StudentAvatarPreset : 'sun'
   }
   private parentProfileFingerprint(command: ProfileCommand): string {
     const parts = [

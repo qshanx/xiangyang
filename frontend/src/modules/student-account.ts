@@ -7,6 +7,7 @@ export type StudentAccount = Readonly<{
   maskedPhone: string | null
   createdAt: string
   accountStateVersion: string
+  avatarPreset: StudentAvatarPreset
   capabilities: Readonly<{ canEditDisplayName: true; canChangePassword: true; canEditPhone: false; canEditEnrollment: false }>
   enrollment: Readonly<
     | { status: 'available'; gradeRef: string | null; gradeName: string | null; schoolName: string | null; enrollmentDate: string | null; viewVersion: string }
@@ -14,6 +15,7 @@ export type StudentAccount = Readonly<{
     | { status: 'unavailable'; reasonCode: 'grade_reference_invalid'; messageCode: 'student_enrollment_temporarily_unavailable'; viewVersion: string | null }
   >
 }>
+export type StudentAvatarPreset = 'sun' | 'book' | 'rocket' | 'pencil' | 'leaf' | 'star' | 'planet' | 'music' | 'ball'
 
 export type StudentAccountState =
   | { status: 'loading' }
@@ -48,7 +50,7 @@ type PendingNameUpdate = Readonly<{ displayName: string; accountStateVersion: st
 
 export function decodeStudentAccount(value: unknown): StudentAccount {
   const body = unwrapData(value)
-  if (!record(body) || !exactKeys(body, ['username', 'name', 'maskedPhone', 'createdAt', 'accountStateVersion', 'capabilities', 'enrollment'])
+  if (!record(body) || !accountKeys(body)
     || !nonEmptyString(body.username) || !nonEmptyString(body.name) || !utc(body.createdAt)
     || !(body.maskedPhone === null || maskedPhone(body.maskedPhone))
     || !version(body.accountStateVersion) || !capabilities(body.capabilities)) {
@@ -60,6 +62,7 @@ export function decodeStudentAccount(value: unknown): StudentAccount {
     maskedPhone: body.maskedPhone,
     createdAt: body.createdAt,
     accountStateVersion: body.accountStateVersion,
+    avatarPreset: avatarPreset(body.avatarPreset),
     capabilities: body.capabilities,
     enrollment: decodeEnrollment(body.enrollment),
   }
@@ -221,6 +224,9 @@ function decodeEnrollment(value: unknown): StudentAccount['enrollment'] {
 }
 
 function enrollmentViewVersion(account: StudentAccount | undefined): string | null | undefined { return account?.enrollment.viewVersion }
+function avatarPreset(value: unknown): StudentAvatarPreset {
+  return value === 'book' || value === 'rocket' || value === 'pencil' || value === 'leaf' || value === 'star' || value === 'planet' || value === 'music' || value === 'ball' || value === 'sun' ? value : 'sun'
+}
 function passwordError(code: string | undefined): string {
   if (code === 'current_password_invalid') return '原密码不正确，请重新输入。'
   if (code === 'password_state_conflict') return '密码状态已变化，请重新登录后再试。'
@@ -241,6 +247,12 @@ function record(value: unknown): value is Record<string, unknown> { return typeo
 function exactKeys(value: Record<string, unknown>, keys: string[]) {
   const actual = Object.keys(value).sort()
   return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index])
+}
+function accountKeys(value: Record<string, unknown>) {
+  const required = ['username', 'name', 'maskedPhone', 'createdAt', 'accountStateVersion', 'capabilities', 'enrollment']
+  const actual = Object.keys(value)
+  return required.every(key => actual.includes(key))
+    && actual.every(key => required.includes(key) || key === 'avatarPreset')
 }
 function nonEmptyString(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
 function nullableString(value: unknown): value is string | null { return value === null || (typeof value === 'string' && value.trim().length > 0) }

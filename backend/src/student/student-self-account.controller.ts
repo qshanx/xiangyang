@@ -32,6 +32,14 @@ export class StudentSelfAccountController {
     return result
   }
 
+  @Patch('avatar')
+  async updateAvatar(@Req() req: any, @Query() query: Record<string, unknown>, @Headers('idempotency-key') idempotencyKey: string | undefined, @Body() payload: unknown, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
+    if (!query || Object.keys(query).length || !idempotencyKey) this.invalidRequest()
+    const result = await this.call(() => this.accounts.updateStudentAvatar(this.actor(req), payload, idempotencyKey, this.audit(req)))
+    response.setHeader('Cache-Control', 'private, no-store')
+    return result
+  }
+
   private actor(req: any): StudentSelfAccountActor { return { userId: req.user.id, activeRole: 'student' } }
   private audit(req: any) { return { ipAddress: typeof req?.ip === 'string' ? req.ip : null } }
   private hasBody(req: any) {
