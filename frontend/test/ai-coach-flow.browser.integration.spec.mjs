@@ -35,7 +35,9 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
 test('知识点深链在学科列表为空时仍只创建一次对应会话', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ subjects: [], sessions: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6', requests }, async page => {
-    await page.waitForFunction(() => document.body.innerText.includes('请问是否要进行昨日内容小测？'))
+    await page.waitForFunction(() => document.body.innerText.includes('请问是否要进行昨日内容小测？'), { timeout: 8_000 }).catch(async error => {
+      throw new Error(`${error.message}\nFixture requests: ${JSON.stringify(requests)}\nPage: ${await page.$eval('body', el => el.innerText)}`)
+    })
     assert.equal(requests.filter(item => item.method === 'POST' && item.path === '/api/student/chat-sessions').length, 1)
     assert.equal(requests.filter(item => item.path === '/api/student/knowledge-bases/11/learning-scope').length > 0, true)
     assert.equal(requests.find(item => item.path.endsWith('/messages/stream'))?.body.includes('我想学习知识点「提公因式法」'), true)
