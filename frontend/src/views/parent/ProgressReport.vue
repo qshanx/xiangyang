@@ -24,7 +24,11 @@
           <p class="metric-note">单位：道。同一道题重复作答只算一道；完成的题可能来自此前上传。</p>
           <section class="mastery-summary" aria-label="掌握情况">
             <h3>掌握情况</h3>
-            <dl class="mastery-counts"><div v-for="(label, result) in practiceLabels" :key="result"><dt>{{ label }}</dt><dd :class="result">{{ masteryCounts[result] }}<span> 道</span></dd></div></dl>
+            <div v-if="report.items.length" class="mastery-distribution" aria-hidden="true">
+              <template v-for="(_, result) in practiceLabels" :key="result"><span v-if="masteryCounts[result]" class="distribution-segment" :class="result" :style="{ flex: `${masteryCounts[result]} 1 0%` }" /></template>
+            </div>
+            <p v-else class="empty">暂无可展示的练习结果</p>
+            <dl class="mastery-counts"><div v-for="(label, result) in practiceLabels" :key="result"><dt><span class="distribution-swatch" :class="result" aria-hidden="true" />{{ label }}</dt><dd :class="result">{{ masteryCounts[result] }}<span> 道</span></dd></div></dl>
             <p class="metric-note">仅统计本期列出的 {{ report.items.length }} 道错题，依据截至所选日期的练习结果；练习通过不等于长期掌握，证据不足显示待验证。</p>
           </section>
         </section>
@@ -142,6 +146,12 @@ input:hover, select:hover { border-color: var(--color-brand-ink); }
 .metric-note { margin: 18px 0 0; }
 .mastery-summary { border-top: 1px solid var(--color-border-light); margin-top: 20px; padding-top: 20px; }
 .mastery-summary h3 { font-size: var(--font-size-lg); margin: 0 0 12px; }
+.mastery-distribution { display: flex; height: 16px; overflow: hidden; border-radius: var(--radius-sm); margin-bottom: 14px; }
+.distribution-segment { min-width: 0; }
+.distribution-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.distribution-segment.passed, .distribution-swatch.passed { background: var(--color-secondary); }
+.distribution-segment.needs_review, .distribution-swatch.needs_review { background: var(--color-primary); }
+.distribution-segment.unverified, .distribution-swatch.unverified { background: var(--color-control-border); }
 .mastery-counts { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 0; }
 .mastery-counts > div { display: flex; align-items: baseline; gap: 8px; }
 .mastery-counts dt, .mastery-counts dd span { font-size: var(--font-size-sm); color: var(--color-text-secondary); font-weight: var(--font-weight-regular); }

@@ -24,3 +24,10 @@ test('response dates and unavailable totals fail closed', () => {
   assert.throws(() => decodeProgressReport(value, '2026-09-12', '2026-09-12'))
   assert.throws(() => decodeProgressReport({ ...value, coverage: 'complete' }, '2026-09-13', '2026-09-13'))
 })
+test('distribution weights preserve empty, single-category and small-category counts', () => {
+  assert.deepEqual(summarizePractice([]), { passed: 0, needs_review: 0, unverified: 0 })
+  assert.deepEqual(summarizePractice([{ practiceResult: 'unverified' }]), { passed: 0, needs_review: 0, unverified: 1 })
+  const counts = summarizePractice([...Array.from({ length: 999 }, () => ({ practiceResult: 'passed' })), { practiceResult: 'needs_review' }])
+  assert.deepEqual(counts, { passed: 999, needs_review: 1, unverified: 0 })
+  assert.equal(Object.values(counts).reduce((a, b) => a + b, 0), 1000)
+})
