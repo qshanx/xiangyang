@@ -62,3 +62,5 @@ bash scripts/run-core-learning-browser.sh browser
 未推送分支、未触发远端 CI；#619 保持打开，后续 PR/前两项分支合并后的联合验证单独记录。
 
 已同步主分支 `06bad5f3` 的本地 CI 约定；对齐后以 `--prepared` 重跑核心全矩阵，保留前一轮完整安装与构建证据。核心专项通过不等于全仓本地 CI 已签发 SHA 证明。
+
+三个分支已在独立本地集成分支完成联合回归，新增用例已纳入共享清单；详见 [联合回归记录](architecture-reviews/2026-09-14-coach-joint-regression.md)。该记录不表示原 PR 已合并到 main。
