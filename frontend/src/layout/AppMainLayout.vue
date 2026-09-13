@@ -1,6 +1,7 @@
 <template>
   <div class="app-main-layout" :class="{ 'focus-mode': focusMode, 'focus-nav-expanded': focusMode && !isMobile && focusNavigationExpanded, 'focus-nav-compact': focusMode && !isMobile && !focusNavigationExpanded }">
     <aside
+      v-if="!hideNavigation"
       ref="sidebar"
       :id="sidebarId"
       class="sidebar"
@@ -34,14 +35,14 @@
     </aside>
 
     <div
-      v-if="isMobile && !isCollapsed"
+      v-if="mobileMenuOpen"
       class="sidebar-overlay"
       aria-hidden="true"
       @click="isCollapsed = true"
     ></div>
 
     <div class="main-area" :inert="mobileMenuOpen">
-      <header class="topbar">
+      <header v-if="!hideNavigation" class="topbar">
         <button
           ref="menuButton"
           class="collapse-btn"
@@ -97,16 +98,18 @@ import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   userName?: string
   brandSubtitle?: string
   avatarVariant?: 'sun' | 'green' | 'blue'
   focusMode?: boolean
+  hideNavigation?: boolean
 }>(), {
   userName: '',
   brandSubtitle: '',
   avatarVariant: 'green',
   focusMode: false,
+  hideNavigation: false,
 })
 
 const router = useRouter()
@@ -141,7 +144,7 @@ const sidebarId = useId()
 const sidebar = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
-const mobileMenuOpen = computed(() => isMobile.value && !isCollapsed.value)
+const mobileMenuOpen = computed(() => !props.hideNavigation && isMobile.value && !isCollapsed.value)
 
 watch(mobileMenuOpen, async (open) => {
   await nextTick()
