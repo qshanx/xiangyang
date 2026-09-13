@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { withProgressHistory } from '../../implementation/wrong-question-progress-history'
 
 type Store = Pick<Prisma.TransactionClient, 'wrongQuestion'>
 type OwnedQuestion = { id: number; userId: number }
@@ -18,7 +19,7 @@ export function createUploadedWrongQuestion(store: Store, input: {
     difficulty: input.difficulty, wrongCount: 1, isMastered: 0, lastWrongAt: now,
     correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
     sourceVersion: input.sourceVersion, sourceContentVersion: input.sourceVersion,
-    uploadCoachCard: input.card, coachingState: input.coaching,
+    uploadCoachCard: input.card, coachingState: withProgressHistory(null, input.coaching, { created: true, now }),
   } })
 }
 
@@ -26,11 +27,13 @@ export function createUploadedWrongQuestion(store: Store, input: {
  * Callers supply their existing transaction so training claims and corrections
  * commit together. Every transition remains scoped to the learner.
  */
-export function saveUploadedCoaching(store: Store, question: OwnedQuestion, change: CoachingChange) {
-  return store.wrongQuestion.updateMany({
+export async function saveUploadedCoaching(store: Store, question: OwnedQuestion, change: CoachingChange) {
+  const coachingState = withProgressHistory(change.expected, change.next)
+  const result = await store.wrongQuestion.updateMany({
     where: { ...question, coachingState: { equals: change.expected ?? Prisma.DbNull } },
-    data: { coachingState: change.next },
+    data: { coachingState },
   })
+  return { ...result, coachingState }
 }
 
 export async function recordUploadedPracticeResult(
@@ -48,7 +51,7 @@ export async function recordUploadedPracticeResult(
   if (result.coaching) {
     return store.wrongQuestion.updateMany({
       where: { ...question, coachingState: { equals: result.coaching.expected ?? Prisma.DbNull } },
-      data: { ...data, coachingState: result.coaching.next },
+      data: { ...data, coachingState: withProgressHistory(result.coaching.expected, result.coaching.next, { passed: result.correct }) },
     })
   }
   await store.wrongQuestion.update({ where: question, data })

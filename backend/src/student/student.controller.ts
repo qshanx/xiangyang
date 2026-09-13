@@ -578,6 +578,8 @@ export class StudentController {
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
+    const abort = new AbortController()
+    const onClose = () => abort.abort()
     try {
       const coaching = this.readCoaching(dto, true)
       if (coaching) {
@@ -620,13 +622,15 @@ export class StudentController {
         return
       }
       let started = false
+      res.on?.('close', onClose)
       const ensureStarted = () => {
         if (!started) {
           res.write('event: start\ndata: {}\n\n')
           started = true
         }
       }
-      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
+        if (abort.signal.aborted) return
         if (event.type === 'text_delta') {
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
@@ -651,7 +655,9 @@ export class StudentController {
       }
       this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
     } catch (error: unknown) {
-      this.writeStreamError(res, error)
+      if (!abort.signal.aborted) this.writeStreamError(res, error)
+    } finally {
+      res.off?.('close', onClose)
     }
   }
 

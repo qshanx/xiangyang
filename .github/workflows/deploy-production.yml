@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: xiangyang-domestic-release
@@ -30,10 +31,12 @@ jobs:
         name: 确认 SHA 属于 main
         env:
           REQUESTED_SHA: ${{ inputs.commit_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           git fetch --force origin main
           test "$(git rev-parse origin/main)" = "$REQUESTED_SHA"
+          bash scripts/require-successful-ci.sh "$REQUESTED_SHA"
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
 
 

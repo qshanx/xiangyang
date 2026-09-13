@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../../public/v1/errors'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CopyQuestionAsDraftCommand, CreateQuestionDraftCommand, CreatedQuestionDraft, ImportQuestionBankMarkdownCommand, ImportedQuestionBank, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RetiredPublishedQuestion, RetirePublishedQuestionCommand, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
 import type { MarkdownImportedQuestion } from '../implementation/question-bank-markdown'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -33,6 +33,14 @@ type QuestionAuthoringPrisma = {
     create(args: unknown): Promise<unknown>
     update(args: unknown): Promise<unknown>
   }
+  questionImportBatch: {
+    findUnique(args: unknown): Promise<ImportBatchRow | null>
+    create(args: unknown): Promise<ImportBatchRow>
+  }
+  questionImportBatchItem: { create(args: unknown): Promise<unknown> }
+  questionSet: { create(args: unknown): Promise<QuestionSetRow> }
+  questionSetVersion: { create(args: unknown): Promise<QuestionSetVersionRow>; findFirst(args: unknown): Promise<QuestionSetVersionRow | null> }
+  questionSetVersionItem: { create(args: unknown): Promise<unknown> }
   auditLog: { create(args: unknown): Promise<unknown> }
   $queryRawUnsafe?(query: string, ...values: unknown[]): Promise<unknown>
 }
@@ -76,9 +84,13 @@ type QuestionDraftReceipt = {
   question: { questionBankId: number; createdById: number; origin: string } | null
 }
 
+type ImportBatchRow = { id: number; batchRef: string }
+type QuestionSetRow = { id: number; setRef: string }
+type QuestionSetVersionRow = { id: number; version: number; questionSet: { setRef: string } }
+
 /** Prisma write adapter for QuestionAuthoring's single draft creation path. */
 export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraftStore {
-  constructor(private readonly prisma: QuestionAuthoringPrisma, private readonly scopes: PrismaQuestionAuthoringScopeGuard) {}
+  constructor(private readonly prisma: Pick<QuestionAuthoringPrisma, '$transaction' | 'questionBank' | 'question'>, private readonly scopes: PrismaQuestionAuthoringScopeGuard) {}
 
   async createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft> {
     try {
@@ -150,7 +162,11 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
 
   async importMarkdown(input: { command: ImportQuestionBankMarkdownCommand; questions: MarkdownImportedQuestion[]; sourceHash: string }): Promise<ImportedQuestionBank> {
     try { return await this.prisma.$transaction(tx => this.importMarkdownInTransaction(tx, input)) }
-    catch (error) { throw dependency(error, '题库 Markdown 导入暂不可用') }
+    catch (error) {
+      if (!uniqueConflict(error)) throw dependency(error, '题库 Markdown 导入暂不可用')
+      try { return await this.prisma.$transaction(tx => this.importMarkdownInTransaction(tx, input)) }
+      catch (retryError) { throw dependency(retryError, '题库 Markdown 导入暂不可用') }
+    }
   }
 
   async listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult> {
@@ -259,11 +275,45 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     if (lessonId === null || knowledgePointId === null) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化')
     const existing = await tx.questionBank.findUnique({ where: { courseId }, select: { id: true } })
     const bank = existing ?? await tx.questionBank.create({ data: { name: '课程题库', courseId, status: 1, createdById: teacherId } })
+    const priorBatch = await tx.questionImportBatch.findUnique({
+      where: { questionBankId_courseId_lessonId_primaryKnowledgePointId_sourceDigest: {
+        questionBankId: bank.id, courseId, lessonId, primaryKnowledgePointId: knowledgePointId, sourceDigest: input.sourceHash,
+      } },
+      select: { id: true, batchRef: true },
+    })
+    if (priorBatch) {
+      const priorVersion = await tx.questionSetVersion.findFirst({
+        where: { importBatchId: priorBatch.id, status: 'published' },
+        select: { id: true, version: true, questionSet: { select: { setRef: true } } },
+      })
+      if (!priorVersion) throw new LearningCoreError('invalid_state', '题库导入批次缺少已发布测试版本')
+      return { imported: 0, replayed: input.questions.length, importBatchRef: priorBatch.batchRef, questionSetRef: priorVersion.questionSet.setRef, questionSetVersion: priorVersion.version }
+    }
+    const now = new Date()
+    const batch = await tx.questionImportBatch.create({ data: {
+      batchRef: `question-import-batch:${randomUUID()}`,
+      questionBankId: bank.id, courseId, lessonId, primaryKnowledgePointId: knowledgePointId,
+      title: input.command.test.title, kind: input.command.test.kind, sourceKind: 'teacher_markdown', sourceDigest: input.sourceHash,
+      classificationStatus: 'confirmed', createdById: teacherId, confirmedById: teacherId, confirmedAt: now,
+    }, select: { id: true, batchRef: true } })
+    const questionSet = await tx.questionSet.create({ data: {
+      setRef: `question-set:${randomUUID()}`, questionBankId: bank.id, courseId, title: input.command.test.title,
+      kind: input.command.test.kind, status: 'published', createdById: teacherId,
+    }, select: { id: true, setRef: true } })
+    const questionSetVersion = await tx.questionSetVersion.create({ data: {
+      questionSetId: questionSet.id, version: 1, lessonId, primaryKnowledgePointId: knowledgePointId,
+      importBatchId: batch.id, status: 'published', createdById: teacherId, publishedAt: now,
+    }, select: { id: true, version: true, questionSet: { select: { setRef: true } } } })
     let imported = 0; let replayed = 0
     for (const item of input.questions) {
-      const sourceRef = `teacher-markdown:${input.sourceHash}:question:${item.ordinal}`
-      const found = await tx.question.findFirst({ where: { sourceRef }, select: { id: true } })
-      if (found) { replayed += 1; continue }
+      const sourceRef = `teacher-markdown:course:${courseId}:lesson:${lessonId}:kp:${knowledgePointId}:${input.sourceHash}:question:${item.ordinal}`
+      const found = await tx.question.findFirst({ where: { sourceRef }, select: { id: true, contentVersion: true, contentHash: true } })
+      if (found) {
+        if (!found.contentVersion || !found.contentHash) throw new LearningCoreError('invalid_state', '重复题目缺少可冻结的内容版本')
+        await this.linkImportedQuestion(tx, { batchId: batch.id, questionSetVersionId: questionSetVersion.id, questionId: found.id, ordinal: item.ordinal, contentVersion: found.contentVersion, contentHash: found.contentHash })
+        replayed += 1
+        continue
+      }
       const sourceLabel = input.command.sourceLabel
       const contentHash = canonicalReviewedQuestionContentHash({
         type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis, difficulty: item.difficulty,
@@ -279,13 +329,20 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       await tx.questionKnowledgePoint.create({ data: { questionId: created.id, knowledgePointId } })
       await tx.questionReviewEvent.create({ data: { questionId: created.id, fromStatus: 'pending_review', toStatus: 'approved', contentHash, reviewVersion: 1, adminId: teacherId, adminRef: scope.teacherRef, reason: '教师本地题库整理后上传', idempotencyKey: `markdown:${input.sourceHash.slice(0, 40)}:${item.ordinal}`, commandHash: contentHash } })
       await tx.auditLog.create({ data: { userId: teacherId, auditType: 'question_authoring', targetType: 'question', targetId: created.id, action: 'import_markdown_question', beforeValue: null, afterValue: { authoringState: 'published_ready', sourceRef }, isSuspicious: 0 } })
+      await this.linkImportedQuestion(tx, { batchId: batch.id, questionSetVersionId: questionSetVersion.id, questionId: created.id, ordinal: item.ordinal, contentVersion: 1, contentHash })
       imported += 1
     }
     if (imported) {
       const total = await tx.question.findMany({ where: { questionBankId: bank.id }, select: { id: true } })
       await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: total.length } })
     }
-    return { imported, replayed }
+    return { imported, replayed, importBatchRef: batch.batchRef, questionSetRef: questionSet.setRef, questionSetVersion: questionSetVersion.version }
+  }
+
+  private async linkImportedQuestion(tx: QuestionAuthoringPrisma, input: { batchId: number; questionSetVersionId: number; questionId: number; ordinal: number; contentVersion: number; contentHash: string }) {
+    const snapshot = { questionContentVersion: input.contentVersion, questionContentHash: input.contentHash }
+    await tx.questionImportBatchItem.create({ data: { importBatchId: input.batchId, questionId: input.questionId, ordinal: input.ordinal, ...snapshot } })
+    await tx.questionSetVersionItem.create({ data: { questionSetVersionId: input.questionSetVersionId, questionId: input.questionId, ordinal: input.ordinal, ...snapshot } })
   }
 
   private async reviseInTransaction(tx: QuestionAuthoringPrisma, input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft> {

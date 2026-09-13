@@ -8,7 +8,13 @@ export function getChatSessions(subject?: string) {
   return request.get('/student/chat-sessions', { params })
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`) {
+function newChatSessionRequestId() {
+  const crypto = globalThis.crypto
+  const randomUUID = crypto?.randomUUID
+  return typeof randomUUID === 'function' ? randomUUID.call(crypto) : `chat-session-${Date.now()}`
+}
+
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = newChatSessionRequestId()) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
@@ -72,8 +78,8 @@ export function getStudentDashboard() {
 }
 
 // ─── Courses ───
-export function getStudentCourses() {
-  return request.get('/student/courses')
+export function getStudentCourses(signal?: AbortSignal) {
+  return request.get('/student/courses', { signal })
 }
 
 export function getStudentCourseDetail(id: number) {
@@ -283,6 +289,11 @@ export function updateStudentDisplayName(input: { schemaVersion: 1; displayName:
 
 export function changeStudentAccountPassword(input: { schemaVersion: 1; oldPassword: string; newPassword: string }, signal: AbortSignal) {
   return request.post('/student/account/password', input, { signal })
+}
+
+export function updateStudentAvatarPreset(input: { schemaVersion: 1; avatarPreset: string; expectedAccountStateVersion: string }) {
+  const idempotencyKey = globalThis.crypto?.randomUUID?.() || `student-avatar-${Date.now()}`
+  return request.patch('/student/account/avatar', input, { headers: { 'Idempotency-Key': idempotencyKey } })
 }
 
 export function getPeriodicSummaryNotifications() {

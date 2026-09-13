@@ -1,5 +1,7 @@
 # 架构决策索引
 
+后续家长报告决策：[0022：按错题 owner 的带时间进度还原历史](./0022-guardian-report-reads-timestamped-owner-progress.md)。
+
 | ADR | 状态 | 决策 |
 |---|---|---|
 | [0001](./0001-ai-gateway-owns-model-credentials.md) | accepted | 境外 AI 网关持有模型凭据 |

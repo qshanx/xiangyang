@@ -146,8 +146,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/layout/ParentLayout.vue'),
     meta: { roles: ['parent'] },
     children: [
-      { path: 'dashboard', name: 'ParentDashboard', component: () => import('@/views/parent/Dashboard.vue'), meta: { title: '学习报告' } },
-      { path: 'report', name: 'ParentReport', component: () => import('@/views/parent/Report.vue'), meta: { title: '学习报告' } },
+      { path: 'dashboard', name: 'ParentDashboard', component: () => import('@/views/parent/ProgressReport.vue'), meta: { title: '学习报告' } },
+      { path: 'report', name: 'ParentReport', component: () => import('@/views/parent/ProgressReport.vue'), meta: { title: '学习报告' } },
       { path: 'wrong-book', name: 'ParentWrongBook', component: () => import('@/views/parent/WrongBook.vue'), meta: { title: '错题概览' } },
       { path: 'notifications', name: 'ParentNotifications', component: () => import('@/views/parent/Notifications.vue'), meta: { title: '通知中心' } },
       { path: 'collaboration-reminders', name: 'ParentCollaborationReminders', component: () => import('@/views/parent/CollaborationReminders.vue'), meta: { title: '学习协作提醒' } },

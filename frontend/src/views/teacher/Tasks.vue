@@ -13,7 +13,7 @@
         <div v-if="state.status === 'loading'" class="state-card inner"><el-skeleton :rows="3" animated /></div>
         <div v-else-if="state.status === 'failed'" class="state-card inner"><p>任务列表暂时无法加载。</p><el-button type="primary" @click="refreshTasks">重新加载</el-button></div>
         <p v-else-if="state.items.length === 0" class="empty">当前没有这一状态的任务。</p>
-        <ul v-else class="task-list"><li v-for="item in state.items" :key="item.publicationRef"><div class="task-copy"><div class="task-title"><strong>{{ item.title }}</strong><span>{{ item.publicationStatus === 'cancelled' ? '已取消' : '进行中' }}</span></div><p>{{ targetText(item) }}</p><p>{{ knowledgePointText(item) }}</p><div class="task-axes"><p><b>执行</b>{{ axisText(item.execution, executionLabels) }}</p><p><b>跟进</b>{{ axisText(item.followUp, followUpLabels) }}</p><p><b>效果</b>{{ axisText(item.effect, effectLabels) }}</p></div><p class="task-meta"><span :class="`completeness-${item.completeness}`">{{ completenessText(item.completeness) }}</span> · 更新于 {{ formatUpdatedAt(item.updatedAt) }}</p></div><el-button v-if="item.canReadRecovery" plain type="primary" @click="openRecovery(item.publicationRef)">查看回收</el-button></li></ul>
+        <ul v-else class="task-list"><li v-for="item in state.items" :key="item.publicationRef"><div class="task-copy"><div class="task-title"><strong>{{ item.title }}</strong><span>{{ item.publicationStatus === 'cancelled' ? '已取消' : '进行中' }}</span></div><p>{{ targetText(item) }}</p><p>{{ knowledgePointText(item) }}</p><div class="task-axes"><p><b>回收状态</b>{{ axisText(item.closure, closureLabels) }}</p><p><b>执行</b>{{ axisText(item.execution, executionLabels) }}</p><p><b>跟进</b>{{ axisText(item.followUp, followUpLabels) }}</p><p><b>效果</b>{{ axisText(item.effect, effectLabels) }}</p></div><p class="task-meta"><span :class="`completeness-${item.completeness}`">{{ completenessText(item.completeness) }}</span> · 更新于 {{ formatUpdatedAt(item.updatedAt) }}</p></div><el-button v-if="item.canReadRecovery" plain type="primary" @click="openRecovery(item.publicationRef)">查看回收</el-button></li></ul>
       </section>
       <el-drawer v-model="composerOpen" title="发布班级任务" size="min(520px, 100%)" destroy-on-close @closed="closeComposer">
         <p class="drawer-intro">请选择已授权教材范围，先校验将派发的题组，再确认发布。</p>
@@ -22,8 +22,9 @@
         <div v-else-if="composerScopeState.status === 'empty'" class="drawer-state"><p>当前班级没有可发布的教材范围。</p></div>
         <el-tabs v-else-if="composerScopeState.status === 'ready'" v-model="composerTab" class="composer-tabs"><el-tab-pane label="作业任务" name="assignment"><el-form label-position="top" class="composer-form" @submit.prevent="submitComposer">
           <el-form-item label="教材课时"><el-select v-model="composer.bindingRef" placeholder="选择课时" filterable @change="selectScope"><el-option v-for="scope in composerScopeState.scopes" :key="scope.bindingRef" :label="scopeLabel(scope)" :value="scope.bindingRef" /></el-select></el-form-item>
-          <el-form-item label="知识点"><el-select v-model="composer.knowledgePointRef" placeholder="选择知识点" :disabled="!selectedScope"><el-option v-for="point in selectedScope?.knowledgePoints || []" :key="point.knowledgePointRef" :label="point.displayName" :value="point.knowledgePointRef" /></el-select></el-form-item>
-          <el-form-item label="本地题库导入"><div class="markdown-import"><p class="form-help">先在本地用 <a href="/skills/question-bank-markdown.md" download>题库整理 Skill</a> 将 Word 整理为固定 Markdown。系统会校验格式、题型、选项和答案完整性；上传后请在下方核对实际派发题组。</p><input class="native-input" type="file" accept=".md,text/markdown" :disabled="!selectedScope || !composer.knowledgePointRef || markdownImport.status === 'uploading'" @change="selectMarkdownFile" /><el-button plain type="primary" :loading="markdownImport.status === 'uploading'" :disabled="!markdownFile || !selectedScope || !composer.knowledgePointRef" @click="importMarkdownQuestions">上传并入库</el-button><p v-if="markdownImport.status === 'succeeded'" class="form-success">结构校验通过，已入库 {{ markdownImport.imported }} 道题{{ markdownImport.replayed ? `，${markdownImport.replayed} 道为重复文件` : '' }}；请生成题组预览后再发布。</p><p v-else-if="markdownImport.status === 'failed'" class="form-error">{{ markdownImport.message }}</p></div></el-form-item>
+          <el-form-item label="知识点"><el-select v-model="composer.knowledgePointRef" placeholder="选择知识点" :disabled="!selectedScope" @change="loadQuestionSets"><el-option v-for="point in selectedScope?.knowledgePoints || []" :key="point.knowledgePointRef" :label="point.displayName" :value="point.knowledgePointRef" /></el-select></el-form-item>
+          <el-form-item label="选择已入库题组"><div class="question-set-picker"><div class="form-grid"><el-select v-model="selectedQuestionSetRef" :loading="questionSetsState === 'loading'" :disabled="!composer.knowledgePointRef || questionSetsState === 'loading'" placeholder="选择已入库的 5 题测试"><el-option v-for="item in questionSets" :key="item.questionSetRef" :label="`${item.title} · ${testKindLabel(item.kind)}`" :value="item.questionSetRef" /></el-select><el-button plain @click="loadQuestionSets" :disabled="!composer.knowledgePointRef">刷新题组</el-button></div><p v-if="questionSetsState === 'loading'" class="form-help">正在读取这个知识点下的可发布题组…</p><p v-else-if="questionSetsState === 'empty'" class="form-help">这个知识点还没有已入库的固定 5 题测试。可在下方上传 Markdown 新建一套。</p><p v-else-if="questionSetsState === 'failed'" class="form-error">题组库暂时无法读取，请刷新后重试。</p><p v-else-if="selectedQuestionSet" class="form-success">已选择“{{ selectedQuestionSet.title }}”，学生将收到这套固定 5 题。</p></div></el-form-item>
+          <el-form-item label="本地题库导入"><div class="markdown-import"><p class="form-help">先在本地用 <a href="/skills/question-bank-markdown.md" download>题库整理 Skill</a> 将 Word 整理为固定 Markdown。首期每个命名测试固定导入 5 题；上传后请在下方核对本次上传的题组。</p><div class="form-grid"><el-input v-model.trim="composer.testTitle" maxlength="200" placeholder="例如：第一单元测试" /><el-select v-model="composer.testKind"><el-option label="单元测试" value="unit_test" /><el-option label="期中测试" value="midterm" /><el-option label="期末测试" value="final" /><el-option label="自定义测试" value="custom" /></el-select></div><input class="native-input" type="file" accept=".md,text/markdown" :disabled="!selectedScope || !composer.knowledgePointRef || markdownImport.status === 'uploading'" @change="selectMarkdownFile" /><el-button plain type="primary" :loading="markdownImport.status === 'uploading'" :disabled="!markdownFile || !selectedScope || !composer.knowledgePointRef || !composer.testTitle" @click="importMarkdownQuestions">上传、命名并入库</el-button><p v-if="markdownImport.status === 'succeeded'" class="form-success">已冻结“{{ markdownImport.questionSetRef }}”的 5 题版本：新增 {{ markdownImport.imported }} 道{{ markdownImport.replayed ? `，复用 ${markdownImport.replayed} 道` : '' }}。生成预览时只会使用本次批次。</p><p v-else-if="markdownImport.status === 'failed'" class="form-error">{{ markdownImport.message }}</p></div></el-form-item>
           <el-form-item label="任务标题"><el-input v-model.trim="composer.title" maxlength="200" show-word-limit /></el-form-item>
           <el-form-item label="任务类型"><el-radio-group v-model="composer.taskType"><el-radio-button label="practice">练习</el-radio-button><el-radio-button label="review">复习</el-radio-button><el-radio-button label="lesson">课时</el-radio-button><el-radio-button label="daily">日常</el-radio-button></el-radio-group></el-form-item>
           <el-form-item label="发布对象"><el-radio-group v-model="composer.targetMode"><el-radio label="class">整班</el-radio><el-radio label="learners" :disabled="workspaceState.status !== 'ready'">选择学生</el-radio></el-radio-group><p v-if="workspaceState.status !== 'ready'" class="form-help">学生名单未完整确认时，只能发布给整班。</p></el-form-item>
@@ -49,7 +50,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
-import { createTeacherTaskV2, getTeacherAssignableLearningScopes, getTeacherTaskWorklist, previewTeacherTaskQuestions } from '@/api/teacher-task-v2'
+import { createTeacherTaskV2, getTeacherAssignableLearningScopes, getTeacherTaskQuestionSets, getTeacherTaskWorklist, previewTeacherTaskQuestions, type TeacherTaskQuestionSet } from '@/api/teacher-task-v2'
 import { importTeacherQuestionMarkdown } from '@/api/teacher-question-markdown-import'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createTeacherTaskWorklistResource, type TeacherTaskWorklistItem } from '@/modules/teacher-task-v2'
@@ -61,9 +62,11 @@ import WholePaperBatches from './WholePaperBatches.vue'
 type QuestionPreviewState =
   | { status: 'idle' | 'loading' | 'failed' }
   | { status: 'ready'; questionPreviewRef: string; questions: Array<{ type: string; stem: string; options: Array<{ label: string; content: string }>; correctAnswer: string }> }
-type MarkdownImportState = { status: 'idle' | 'uploading' } | { status: 'succeeded'; imported: number; replayed: number } | { status: 'failed'; message: string }
+type MarkdownImportState = { status: 'idle' | 'uploading' } | { status: 'succeeded'; imported: number; replayed: number; importBatchRef: string; questionSetRef: string; questionSetVersion: number } | { status: 'failed'; message: string }
+type QuestionSetsState = 'idle' | 'loading' | 'ready' | 'empty' | 'failed'
 
 const buckets = [{ value: 'active', label: '进行中' }, { value: 'needs_action', label: '需要处理' }, { value: 'ended', label: '已结束' }] as const
+const closureLabels: Record<string, string> = { unsubmitted: '未提交', correctionPending: '待订正', completed: '已完成', skipped: '未执行' }
 const executionLabels: Record<string, string> = { pending: '待完成', completed: '已完成', skipped: '未执行' }
 const followUpLabels: Record<string, string> = { awaitingCompletion: '等待完成', awaitingAssessment: '等待基础检测', awaitingTeachback: '等待讲解验证', awaitingRetest: '等待间隔复测', finished: '本轮已结束' }
 const effectLabels: Record<string, string> = { notMeasurable: '未设置验证目标', pending: '等待开始', inProgress: '验证进行中', needsReinforcement: '需要强化', verifiedEffective: '已验证有效', incompleteFollowUp: '跟进未完成', notApplicable: '未执行，不评价', temporarilyUnavailable: '暂时无法验证' }
@@ -78,7 +81,11 @@ const composer = ref(newComposer())
 const questionPreview = ref<QuestionPreviewState>({ status: 'idle' })
 const markdownImport = ref<MarkdownImportState>({ status: 'idle' })
 const markdownFile = ref<File | null>(null)
+const questionSets = ref<TeacherTaskQuestionSet[]>([])
+const questionSetsState = ref<QuestionSetsState>('idle')
+const selectedQuestionSetRef = ref('')
 let questionPreviewRun = 0
+let questionSetRun = 0
 const workspace = createTeacherWorkspaceContextResource({
   loadAuthorizedClasses: signal => learningInsightHttpAdapter.listAuthorizedClasses({ signal }),
   loadAuthorizedLearners: signal => learningInsightHttpAdapter.listAuthorizedLearners({ signal }),
@@ -93,8 +100,9 @@ const state = computed(() => worklist.state.value)
 const composerScopeState = computed(() => composerResource.scopeState.value)
 const composerSubmitState = computed(() => composerResource.submitState.value)
 const selectedScope = computed(() => composerScopeState.value.status === 'ready' ? composerScopeState.value.scopes.find(scope => scope.bindingRef === composer.value.bindingRef) : undefined)
+const selectedQuestionSet = computed(() => questionSets.value.find(item => item.questionSetRef === selectedQuestionSetRef.value))
 const canPublish = computed(() => auth.activeRole === 'teacher' && (workspaceState.value.status === 'ready' || workspaceState.value.status === 'partial'))
-const canPreviewQuestions = computed(() => !!composer.value.bindingRef && !!composer.value.knowledgePointRef && (composer.value.targetMode === 'class' || (workspaceState.value.status === 'ready' && composer.value.learnerIds.length > 0)))
+const canPreviewQuestions = computed(() => !!composer.value.bindingRef && !!composer.value.knowledgePointRef && !!selectedQuestionSet.value && (composer.value.targetMode === 'class' || (workspaceState.value.status === 'ready' && composer.value.learnerIds.length > 0)))
 const composerReady = computed(() => composer.value.confirmed && canPreviewQuestions.value && questionPreview.value.status === 'ready' && !!composer.value.title && !!composer.value.reason && !!composer.value.completionCriteria && !!composer.value.nextStep && !!toUtc(composer.value.scheduledFor))
 const queryClassId = () => Array.isArray(route.query.classId) ? route.query.classId[0] : route.query.classId
 function syncRoute() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') { const classId = String(current.selectedClass.id); if (queryClassId() !== classId) void router.replace({ name: 'TeacherTasks', query: { ...route.query, classId } }) } }
@@ -123,9 +131,11 @@ function completenessText(value: TeacherTaskWorklistItem['completeness']) { retu
 function formatUpdatedAt(value: string) { return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(value)) }
 function scopeLabel(scope: TeacherAssignableScope) { return `${scope.courseTitle} / ${scope.lessonTitle} / ${scope.documentTitle}` }
 function questionTypeLabel(type: string) { return type === 'multiple_choice' ? '多选题' : type === 'fill_blank' ? '填空题' : type === 'true_false' ? '判断题' : '单选题' }
-function selectScope() { composer.value.knowledgePointRef = ''; composer.value.confirmed = false; markdownFile.value = null; markdownImport.value = { status: 'idle' }; resetQuestionPreview() }
-function openComposer() { const current = workspaceState.value; if (current.status !== 'ready' && current.status !== 'partial') return; composerTab.value = 'assignment'; composer.value = newComposer(); resetQuestionPreview(); composerResource.beginSession(); composerClassId.value = current.selectedClass.id; composerOpen.value = true; composerResource.refreshScopes(current.selectedClass.id) }
-function closeComposer() { composerTab.value = 'assignment'; composerOpen.value = false; composerClassId.value = null; composer.value = newComposer(); resetQuestionPreview(); composerResource.endSession() }
+function testKindLabel(kind: string) { return kind === 'midterm' ? '期中测试' : kind === 'final' ? '期末测试' : kind === 'custom' ? '自定义测试' : '单元测试' }
+function resetQuestionSets() { questionSetRun += 1; questionSets.value = []; questionSetsState.value = 'idle'; selectedQuestionSetRef.value = '' }
+function selectScope() { composer.value.knowledgePointRef = ''; composer.value.confirmed = false; markdownFile.value = null; markdownImport.value = { status: 'idle' }; resetQuestionSets(); resetQuestionPreview() }
+function openComposer() { const current = workspaceState.value; if (current.status !== 'ready' && current.status !== 'partial') return; composerTab.value = 'assignment'; composer.value = newComposer(); resetQuestionSets(); resetQuestionPreview(); composerResource.beginSession(); composerClassId.value = current.selectedClass.id; composerOpen.value = true; composerResource.refreshScopes(current.selectedClass.id) }
+function closeComposer() { composerTab.value = 'assignment'; composerOpen.value = false; composerClassId.value = null; composer.value = newComposer(); resetQuestionSets(); resetQuestionPreview(); composerResource.endSession() }
 function reloadComposerScopes() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') composerResource.refreshScopes(current.selectedClass.id) }
 function submitComposer() {
   const current = workspaceState.value
@@ -136,7 +146,25 @@ function submitComposer() {
     bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, title: composer.value.title, ...(composer.value.description ? { description: composer.value.description } : {}), taskType: composer.value.taskType, reason: composer.value.reason, estimatedMinutes: composer.value.estimatedMinutes, completionCriteria: composer.value.completionCriteria, nextStep: composer.value.nextStep, scheduledFor, questionPreviewRef: questionPreview.value.questionPreviewRef, ...(dueAt ? { dueAt } : {}), ...(composer.value.targetMode === 'learners' ? { learnerIds: composer.value.learnerIds } : {}),
   }, () => { refreshTasks(); composerResource.refreshScopes(current.selectedClass.id) })
 }
-function previewSignature() { return JSON.stringify({ bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, targetMode: composer.value.targetMode, learnerIds: [...composer.value.learnerIds].sort((left, right) => left - right) }) }
+function loadQuestionSets() {
+  const current = workspaceState.value
+  const scope = selectedScope.value
+  resetQuestionPreview()
+  selectedQuestionSetRef.value = ''
+  questionSets.value = []
+  if (!scope || !composer.value.knowledgePointRef || (current.status !== 'ready' && current.status !== 'partial')) { questionSetsState.value = 'idle'; return }
+  const run = ++questionSetRun
+  questionSetsState.value = 'loading'
+  getTeacherTaskQuestionSets(current.selectedClass.id, { bindingRef: scope.bindingRef, knowledgePointRef: composer.value.knowledgePointRef })
+    .then(value => {
+      if (run !== questionSetRun) return
+      const items = decodeQuestionSets(value)
+      questionSets.value = items
+      questionSetsState.value = items.length ? 'ready' : 'empty'
+    })
+    .catch(() => { if (run === questionSetRun) questionSetsState.value = 'failed' })
+}
+function previewSignature() { return JSON.stringify({ bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, importBatchRef: selectedQuestionSet.value?.importBatchRef || null, targetMode: composer.value.targetMode, learnerIds: [...composer.value.learnerIds].sort((left, right) => left - right) }) }
 function resetQuestionPreview() { questionPreviewRun += 1; composer.value.confirmed = false; questionPreview.value = { status: 'idle' } }
 function selectMarkdownFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -151,12 +179,15 @@ function importMarkdownQuestions() {
   if (!file || !scope || !composer.value.knowledgePointRef || (current.status !== 'ready' && current.status !== 'partial')) return
   markdownImport.value = { status: 'uploading' }
   const requestId = globalThis.crypto?.randomUUID?.() || `teacher-markdown-import-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  importTeacherQuestionMarkdown({ classId: current.selectedClass.id, bindingRef: scope.bindingRef, courseRef: scope.courseRef, lessonRef: scope.lessonRef, knowledgePointRef: composer.value.knowledgePointRef, file }, requestId)
+  importTeacherQuestionMarkdown({ classId: current.selectedClass.id, bindingRef: scope.bindingRef, courseRef: scope.courseRef, lessonRef: scope.lessonRef, knowledgePointRef: composer.value.knowledgePointRef, testTitle: composer.value.testTitle, testKind: composer.value.testKind, file }, requestId)
     .then(value => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid')
       const result = value as Record<string, unknown>
-      if (Object.keys(result).sort().join(',') !== 'imported,replayed' || !Number.isSafeInteger(result.imported) || !Number.isSafeInteger(result.replayed)) throw new Error('invalid')
-      markdownImport.value = { status: 'succeeded', imported: result.imported as number, replayed: result.replayed as number }; resetQuestionPreview()
+      if (Object.keys(result).sort().join(',') !== 'importBatchRef,imported,questionSetRef,questionSetVersion,replayed' || !Number.isSafeInteger(result.imported) || !Number.isSafeInteger(result.replayed) || !Number.isSafeInteger(result.questionSetVersion) || typeof result.importBatchRef !== 'string' || !/^question-import-batch:[0-9a-f-]{36}$/i.test(result.importBatchRef) || typeof result.questionSetRef !== 'string' || !/^question-set:[0-9a-f-]{36}$/i.test(result.questionSetRef)) throw new Error('invalid')
+      markdownImport.value = { status: 'succeeded', imported: result.imported as number, replayed: result.replayed as number, importBatchRef: result.importBatchRef, questionSetRef: result.questionSetRef, questionSetVersion: result.questionSetVersion as number }
+      const imported: TeacherTaskQuestionSet = { importBatchRef: result.importBatchRef, questionSetRef: result.questionSetRef, title: composer.value.testTitle, kind: composer.value.testKind, questionCount: 5, createdAt: new Date().toISOString() }
+      questionSets.value = [imported, ...questionSets.value.filter(item => item.questionSetRef !== imported.questionSetRef)]
+      questionSetsState.value = 'ready'; selectedQuestionSetRef.value = imported.questionSetRef; resetQuestionPreview()
     })
     .catch(() => { markdownImport.value = { status: 'failed', message: '导入失败。请按 Skill 模板检查题目、答案和解析。' } })
 }
@@ -167,12 +198,29 @@ function previewQuestions() {
   questionPreview.value = { status: 'loading' }
   const idempotencyKey = globalThis.crypto?.randomUUID?.() || `teacher-question-preview-${Date.now()}-${Math.random().toString(36).slice(2)}`
   previewTeacherTaskQuestions(current.selectedClass.id, {
-    bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef,
+    bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, importBatchRef: selectedQuestionSet.value?.importBatchRef || '',
     ...(composer.value.targetMode === 'learners' ? { learnerIds: composer.value.learnerIds } : {}),
   }, idempotencyKey).then(value => {
     if (run !== questionPreviewRun || signature !== previewSignature()) return
     questionPreview.value = decodeQuestionPreview(value)
   }).catch(() => { if (run === questionPreviewRun) questionPreview.value = { status: 'failed' } })
+}
+function decodeQuestionSets(value: unknown): TeacherTaskQuestionSet[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('teacher_task_question_sets_invalid')
+  const root = value as Record<string, unknown>
+  if (Object.keys(root).sort().join(',') !== 'items' || !Array.isArray(root.items)) throw new Error('teacher_task_question_sets_invalid')
+  const items = root.items.map(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('teacher_task_question_sets_invalid')
+    const item = value as Record<string, unknown>
+    if (Object.keys(item).sort().join(',') !== 'createdAt,importBatchRef,kind,questionCount,questionSetRef,title'
+      || typeof item.importBatchRef !== 'string' || !/^question-import-batch:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.importBatchRef)
+      || typeof item.questionSetRef !== 'string' || !/^question-set:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.questionSetRef)
+      || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 200 || typeof item.kind !== 'string' || !['unit_test', 'midterm', 'final', 'custom'].includes(item.kind)
+      || item.questionCount !== 5 || typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt))) throw new Error('teacher_task_question_sets_invalid')
+    return { importBatchRef: item.importBatchRef, questionSetRef: item.questionSetRef, title: item.title, kind: item.kind, questionCount: item.questionCount, createdAt: item.createdAt }
+  })
+  if (items.length > 100 || new Set(items.map(item => item.questionSetRef)).size !== items.length) throw new Error('teacher_task_question_sets_invalid')
+  return items
 }
 function decodeQuestionPreview(value: unknown): Extract<QuestionPreviewState, { status: 'ready' }> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('teacher_task_question_preview_invalid')
@@ -198,7 +246,7 @@ function decodeQuestionPreview(value: unknown): Extract<QuestionPreviewState, { 
   return { status: 'ready', questionPreviewRef: root.questionPreviewRef, questions }
 }
 function localDateTime() { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16) }
-function newComposer() { return { bindingRef: '', knowledgePointRef: '', title: '', description: '', taskType: 'practice' as const, reason: '', estimatedMinutes: 20, completionCriteria: '', nextStep: '', scheduledFor: localDateTime(), dueAt: '', targetMode: 'class' as 'class' | 'learners', learnerIds: [] as number[], confirmed: false } }
+function newComposer() { return { bindingRef: '', knowledgePointRef: '', testTitle: '', testKind: 'unit_test' as const, title: '', description: '', taskType: 'practice' as const, reason: '', estimatedMinutes: 20, completionCriteria: '', nextStep: '', scheduledFor: localDateTime(), dueAt: '', targetMode: 'class' as 'class' | 'learners', learnerIds: [] as number[], confirmed: false } }
 function toUtc(value: string) { if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null; const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toISOString() : null }
 watch(workspaceState, current => { if (current.status === 'ready' || current.status === 'partial') { if (composerOpen.value && composerClassId.value !== current.selectedClass.id) closeComposer(); syncRoute(); refreshTasks() } })
 watch(() => previewSignature(), () => { if (questionPreview.value.status !== 'idle') resetQuestionPreview() })
@@ -209,5 +257,5 @@ onBeforeUnmount(() => { workspace.dispose(); worklist.dispose(); composerResourc
 </script>
 
 <style scoped>
-.task-page { max-width: 960px; }.state-card, .task-card { padding: 26px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-card { color: var(--color-text-secondary); }.state-card h2 { margin-top: 0; color: var(--color-text-primary); }.inner { margin-top: 16px; }.class-tabs, .bucket-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }.class-tabs button, .bucket-tabs button { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 8px; background: var(--color-bg-page); color: var(--color-text-regular); cursor: pointer; }.class-tabs button.active, .bucket-tabs button.active { border-color: var(--color-primary); background: var(--color-primary-bg); color: var(--color-primary-dark); font-weight: 700; }.heading, .heading-actions { display: flex; align-items: end; gap: 8px; }.heading { justify-content: space-between; gap: 12px; margin: 22px 0 16px; }.heading h2 { margin: 4px 0 0; color: var(--color-text-primary); }.eyebrow, .task-list span, .notice { margin: 0; color: var(--color-text-secondary); font-size: 13px; }.notice { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: var(--color-primary-bg); }.empty { padding: 30px 16px; color: var(--color-text-secondary); text-align: center; }.task-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }.task-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--color-border-light); border-radius: 10px; background: var(--color-bg-page); }.task-copy { min-width: 0; }.task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }.task-list strong { color: var(--color-text-primary); }.task-list p, .task-list span { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }.task-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }.task-axes p { margin: 0; padding: 8px; border-radius: 8px; background: var(--color-bg-card); line-height: 1.5; }.task-axes b { display: block; color: var(--color-text-primary); font-size: 12px; }.task-meta { margin-top: 12px !important; }.completeness-complete { color: var(--color-success) !important; }.completeness-partial, .completeness-unavailable { color: var(--color-warning) !important; }.drawer-intro, .form-help { margin: 0 0 16px; color: var(--color-text-secondary); line-height: 1.6; }.drawer-state { padding: 20px 0; }.composer-form :deep(.el-select), .composer-form :deep(.el-input-number), .native-input { width: 100%; }.form-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; }.native-input { min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border-light); border-radius: 4px; background: var(--color-bg-page); color: var(--color-text-primary); }.learner-options { display: grid; gap: 8px; max-height: 220px; overflow: auto; padding: 10px; border: 1px solid var(--color-border-light); border-radius: 8px; }.form-error { margin: 12px 0 0; color: var(--color-danger); }.form-success { margin: 12px 0 0; color: var(--color-success); }.composer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } @media (max-width: 600px) { .state-card, .task-card, .task-list li { padding: 20px; }.heading, .task-list li { align-items: flex-start; flex-direction: column; }.heading-actions, .composer-actions { width: 100%; }.heading-actions :deep(.el-button), .composer-actions :deep(.el-button) { flex: 1; }.task-axes, .form-grid { grid-template-columns: 1fr; width: 100%; }.heading :deep(.el-button), .task-list :deep(.el-button) { width: 100%; } }
+.task-page { max-width: 960px; }.state-card, .task-card { padding: 26px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-card { color: var(--color-text-secondary); }.state-card h2 { margin-top: 0; color: var(--color-text-primary); }.inner { margin-top: 16px; }.class-tabs, .bucket-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }.class-tabs button, .bucket-tabs button { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 8px; background: var(--color-bg-page); color: var(--color-text-regular); cursor: pointer; }.class-tabs button.active, .bucket-tabs button.active { border-color: var(--color-primary); background: var(--color-primary-bg); color: var(--color-primary-dark); font-weight: 700; }.heading, .heading-actions { display: flex; align-items: end; gap: 8px; }.heading { justify-content: space-between; gap: 12px; margin: 22px 0 16px; }.heading h2 { margin: 4px 0 0; color: var(--color-text-primary); }.eyebrow, .task-list span, .notice { margin: 0; color: var(--color-text-secondary); font-size: 13px; }.notice { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: var(--color-primary-bg); }.empty { padding: 30px 16px; color: var(--color-text-secondary); text-align: center; }.task-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }.task-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--color-border-light); border-radius: 10px; background: var(--color-bg-page); }.task-copy { min-width: 0; }.task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }.task-list strong { color: var(--color-text-primary); }.task-list p, .task-list span { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }.task-axes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }.task-axes p { margin: 0; padding: 8px; border-radius: 8px; background: var(--color-bg-card); line-height: 1.5; }.task-axes b { display: block; color: var(--color-text-primary); font-size: 12px; }.task-meta { margin-top: 12px !important; }.completeness-complete { color: var(--color-success) !important; }.completeness-partial, .completeness-unavailable { color: var(--color-warning) !important; }.drawer-intro, .form-help { margin: 0 0 16px; color: var(--color-text-secondary); line-height: 1.6; }.drawer-state { padding: 20px 0; }.composer-form :deep(.el-select), .composer-form :deep(.el-input-number), .native-input { width: 100%; }.form-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; }.native-input { min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border-light); border-radius: 4px; background: var(--color-bg-page); color: var(--color-text-primary); }.learner-options { display: grid; gap: 8px; max-height: 220px; overflow: auto; padding: 10px; border: 1px solid var(--color-border-light); border-radius: 8px; }.form-error { margin: 12px 0 0; color: var(--color-danger); }.form-success { margin: 12px 0 0; color: var(--color-success); }.composer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } @media (max-width: 600px) { .state-card, .task-card, .task-list li { padding: 20px; }.heading, .task-list li { align-items: flex-start; flex-direction: column; }.heading-actions, .composer-actions { width: 100%; }.heading-actions :deep(.el-button), .composer-actions :deep(.el-button) { flex: 1; }.task-axes, .form-grid { grid-template-columns: 1fr; width: 100%; }.heading :deep(.el-button), .task-list :deep(.el-button) { width: 100%; } }
 </style>
