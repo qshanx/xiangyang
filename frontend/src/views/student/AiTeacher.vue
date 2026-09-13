@@ -632,6 +632,7 @@ const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { createCoachSession } from '@/modules/coach-session'
 import { coachModelLabel } from '@/modules/coach-model-label'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
@@ -1286,8 +1287,17 @@ const activeLearningProject = computed(() => learningProjects.value.find(p => p.
 const projectOverview = ref(false)
 const projectEditor = ref<{ project: LearningProject | null } | null>(null)
 const draftProjectVersion = ref<number>()
-let sessionSwitchRun = 0
-const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
+const coachSession = createCoachSession({
+  list: async () => (await getChatSessions()).data || [],
+  messages: async id => {
+    const response = await getChatMessages(id)
+    return Array.isArray(response.data)
+      ? response.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+      : []
+  },
+  selectModel: (id, modelId) => request.put('/student/chat-sessions/' + id + '/model', { modelId }),
+})
+const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
     ElMessage.info('请等待上传或教材、老师切换完成')
@@ -1316,9 +1326,8 @@ async function loadProjects() {
 }
 async function openLearningProject(project: LearningProject) {
   if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
-  saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
-  sessionHistoryState.value = 'ready'
-  activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
+  saveComposerDraft(); coachSession.reset(); invalidateGoalSuggestion()
+  activeLearningProjectId.value = project.id; projectOverview.value = true; mobileHistoryOpen.value = false
   await router.replace({ query: { project: String(project.id) } })
 }
 async function editLearningProject() {
@@ -1336,13 +1345,10 @@ function savedLearningProject(project: LearningProject) {
   void openLearningProject(project)
 }
 const currentGrade = ref('')
-const sessions = ref<any[]>([])
-const currentSessionId = ref<number | null>(null)
 const isNewSessionDraft = ref(false)
 const isCreatingSession = ref(false)
 let createSessionRequest: Promise<boolean> | null = null
 const creationRetries = new Map<string, { payload: string; key: string }>()
-const messages = ref<any[]>([])
 const desktopHistoryOpen = ref(true)
 const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
@@ -1507,9 +1513,7 @@ async function retryConnection() {
 
 // ─── Model selector ───
 const availableModels = ref<any[]>([])
-const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
-const modelSwitchPending = ref(false)
 const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
@@ -1964,38 +1968,17 @@ async function loadAvailableModels() {
   catch { availableModels.value = []; connectionError.value = true }
 }
 async function selectModel(modelId: number) {
-  if (modelSwitchPending.value) return
   const model = availableModels.value.find(item => item.id === modelId)
-  if (selectedModelId.value === modelId) {
-    showModelPanel.value = false
-    modelSelectorRef.value?.focus()
-    return
-  }
-  if (!currentSessionId.value) {
-    ++modelSelectionVersion
-    selectedModelId.value = modelId
-    showModelPanel.value = false
-    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
-    modelSelectorRef.value?.focus()
-    return
-  }
-  modelSwitchPending.value = true
-  ++modelSelectionVersion
-  const sessionId = currentSessionId.value
+  if (!model) return
+  const changed = selectedModelId.value !== modelId
   try {
-    await request.put('/student/chat-sessions/' + sessionId + '/model', { modelId })
-    const session = sessions.value.find(item => item.id === sessionId)
-    if (session) session.selectedModel = { ...model, id: modelId }
-    if (currentSessionId.value === sessionId) selectedModelId.value = modelId
+    if (!await coachSession.selectModel(model)) return
     showModelPanel.value = false
-    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
+    if (changed) ElMessage.success(`已切换为${coachModelLabel(model.displayName || model.label)}`)
     await nextTick()
     modelSelectorRef.value?.focus()
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
-  } finally {
-    ++modelSelectionVersion
-    modelSwitchPending.value = false
   }
 }
 async function openModelPanelFromKeyboard() {
@@ -2153,19 +2136,12 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
-  const run = ++sessionsLoadRun
-  const modelVersion = modelSelectionVersion
+  const previousId = currentSessionId.value
   try {
-    const res = await getChatSessions()
-    // A refresh started before/during a model change must not restore its old snapshot.
-    if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
-    sessions.value = res.data || []
+    if (!await coachSession.refresh()) return
+    if (previousId && !currentSessionId.value) { invalidateGoalSuggestion(); selectedKBs.value = [] }
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
     if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
-    if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
-      invalidateGoalSuggestion()
-      currentSessionId.value = null; messages.value = []; selectedKBs.value = []
-    }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       const requestedSession = Number(route.query.session)
@@ -2177,12 +2153,7 @@ async function loadSessions() {
       await switchSession(restored?.id || sessions.value[0].id, true)
       return
     }
-    if (currentSessionId.value) {
-      const cur = sessions.value.find(s => s.id === currentSessionId.value)
-      if (cur?.selectedModel?.id) selectedModelId.value = cur.selectedModel.id
-    }
   } catch {
-    // 不丢失已有会话—静默失败，保留当前显示的数据
     if (sessions.value.length === 0) connectionError.value = true
   }
 }
@@ -2192,12 +2163,11 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
   saveComposerDraft()
-  const run = ++sessionSwitchRun
-  sessionHistoryState.value = 'loading'
+  const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
-  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
+  selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   const session = sessions.value.find(s => s.id === id)
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
@@ -2206,16 +2176,12 @@ async function switchSession(id: number, preserveRouteContext = false) {
   selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
   try {
-    const res = await getChatMessages(id)
-    if (run !== sessionSwitchRun) return
-    sessionHistoryState.value = 'ready'
-    messages.value = Array.isArray(res.data)
-      ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
-      : []
-    if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
-    scrollToBottom(true)
+    const result = await history
+    if (currentSessionId.value !== id) return
+    if (result.error) connectionError.value = true
+    if (result.loaded) scrollToBottom(true)
   } catch {
-    if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
+    if (currentSessionId.value === id) connectionError.value = true
   }
 }
 async function startNewSessionDraft(project?: LearningProject) {
@@ -2225,8 +2191,7 @@ async function startNewSessionDraft(project?: LearningProject) {
     ElMessage.warning('请等待当前回答完成后再新建对话')
     return
   }
-  saveComposerDraft(); ++sessionSwitchRun
-  sessionHistoryState.value = 'ready'
+  saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
   projectOverview.value = false
   draftProjectVersion.value = project?.version
@@ -2235,9 +2200,7 @@ async function startNewSessionDraft(project?: LearningProject) {
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = true
-  currentSessionId.value = null
   restoreComposerDraft()
-  messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
   await router.replace({ query: {} })
@@ -2572,6 +2535,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  coachSession.dispose()
   ++kbLoadRun
   stopHealthCheck()
   stopGoalSuggestionSession()
@@ -2616,10 +2580,6 @@ async function confirmDraftLeave(): Promise<boolean> {
 }
 
 let draftLeaveConfirmationPending = false
-
-let modelSelectionVersion = 0
-
-let sessionsLoadRun = 0
 
 onBeforeRouteLeave(confirmDraftLeave)
 
