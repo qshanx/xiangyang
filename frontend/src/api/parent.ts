@@ -33,6 +33,10 @@ export function getChildLearningOverview(childId: number) {
   return request.get(`/parent/children/${childId}/learning-overview`)
 }
 
+export function getParentVocabularySummary(childId: number) {
+  return request.get(`/parent/children/${childId}/vocabulary-summary`)
+}
+
 export function sendTaskReminder(
   childId: number,
   taskId: number,

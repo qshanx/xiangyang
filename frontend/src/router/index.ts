@@ -120,6 +120,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'answer-workspace/:workspaceKind/:ownerRef', name: 'StudentLearningAnswerWorkspace', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '答题工作台' } },
       { path: 'lesson/:id/practice', name: 'StudentLessonPractice', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '课时练习' } },
       { path: 'ai-teacher', name: 'StudentAiTeacher', component: () => import('@/views/student/AiTeacher.vue'), meta: { title: 'AI 学习教练' } },
+      { path: 'ai-teacher/vocabulary', name: 'StudentVocabularyCoach', component: () => import('@/views/student/VocabularyCoach.vue'), meta: { title: '词汇学习' } },
       { path: 'ai-teacher/wrong-question/:id', name: 'StudentWrongQuestionCoach', component: () => import('@/views/student/WrongQuestionCoach.vue'), meta: { title: '错题辅导' } },
       { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
       { path: 'practice', name: 'StudentPractice', component: () => import('@/views/student/Practice.vue'), meta: { title: '练习中心' } },
@@ -174,6 +175,7 @@ const routes: RouteRecordRaw[] = [
       // 教学资源
       { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板', workspace: 'management' } },
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
+      { path: 'vocabulary', name: 'TeacherVocabulary', component: () => import('@/views/admin/VocabularyManage.vue'), meta: { title: '教材词汇', workspace: 'management' } },
       { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'teaching' } },
       { path: 'lesson-question-banks', name: 'TeacherLessonQuestionBanks', component: () => import('@/views/admin/LessonQuestionBank.vue'), meta: { title: '课时固定题库', workspace: 'teaching' } },

@@ -39,6 +39,9 @@ model VocabularyEntry {
   sourceNote          String @map("source_note") @db.Text
   contentHash         String @unique @map("content_hash") @db.Char(64)
   createdAt           DateTime @default(now()) @map("created_at")
+  learningStates      VocabularyLearningState[]
+  attempts            VocabularyAttempt[]
+  audioFeedbacks      VocabularyAudioFeedback[]
   @@index([word])
   @@index([status, grade, edition, volume, version, unitCode, sortOrder], map: "vocabulary_entries_scope_idx")
   @@map("vocabulary_entries")
@@ -166,11 +169,70 @@ model User {
   receivedLearningReminders LearningReminder[] @relation("LearningReminderChild")
   collaborationReminderSenders CollaborationReminder[] @relation("CollaborationReminderSender")
   collaborationReminderLearners CollaborationReminder[] @relation("CollaborationReminderLearner")
+  vocabularyLearningStates VocabularyLearningState[]
+  vocabularyAttempts VocabularyAttempt[]
+  vocabularyAudioFeedbacks VocabularyAudioFeedback[]
 
   @@index([status])
   @@index([phone])
   @@index([createdAt])
   @@map("users")
+}
+
+model VocabularyLearningState {
+  id                   Int      @id @default(autoincrement())
+  learnerId            Int      @map("learner_id")
+  entryId              String   @map("entry_id") @db.Uuid
+  state                String   @default("new") @db.VarChar(20)
+  firstDirectionDone   Boolean  @default(false) @map("first_direction_done")
+  reverseDirectionDone Boolean  @default(false) @map("reverse_direction_done")
+  correctStreak        Int      @default(0) @map("correct_streak")
+  intervalDays         Int      @default(0) @map("interval_days")
+  dueAt                DateTime @default(now()) @map("due_at")
+  pausedAt             DateTime? @map("paused_at")
+  lastAnsweredAt       DateTime? @map("last_answered_at")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+  learner              User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  entry                VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  attempts             VocabularyAttempt[]
+  @@unique([learnerId, entryId])
+  @@index([learnerId, dueAt, pausedAt])
+  @@map("vocabulary_learning_states")
+}
+
+model VocabularyAttempt {
+  id              Int      @id @default(autoincrement())
+  learnerId       Int      @map("learner_id")
+  entryId         String   @map("entry_id") @db.Uuid
+  learningStateId Int      @map("learning_state_id")
+  direction       String   @db.VarChar(20)
+  answer          String   @db.Text
+  verdict         String   @db.VarChar(20)
+  judgeSource     String   @map("judge_source") @db.VarChar(30)
+  isRetry         Boolean  @default(false) @map("is_retry")
+  createdAt       DateTime @default(now()) @map("created_at")
+  learner         User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  entry           VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  learningState   VocabularyLearningState @relation(fields: [learningStateId], references: [id], onDelete: Cascade)
+  @@index([learnerId, createdAt])
+  @@index([entryId, createdAt])
+  @@map("vocabulary_attempts")
+}
+
+model VocabularyAudioFeedback {
+  id        Int      @id @default(autoincrement())
+  learnerId Int      @map("learner_id")
+  entryId   String   @map("entry_id") @db.Uuid
+  rating    String   @db.VarChar(20)
+  reason    String?  @db.VarChar(40)
+  detail    String?  @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  learner   User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  entry     VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([learnerId, entryId])
+  @@index([entryId, rating, createdAt])
+  @@map("vocabulary_audio_feedbacks")
 }
 
 /// 学生档案 — 1:1
