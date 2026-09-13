@@ -52,6 +52,24 @@ test('无匹配教材范围时保留知识点 URL 并给出可重试提示', { s
   })
 })
 
+for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡提交并在刷新后保留作答`,{skip:skipReason,timeout:20000},async()=>{
+ const q=type==='single_choice'?{id:'shared-choice',type,stem:'$1+1$ 等于多少？',options:[{label:'A',text:'1'},{label:'B',text:'2'},{label:'C',text:'3'},{label:'D',text:'4'}]}:{id:'shared-fill',type,stem:'$6 \\times 7$ 等于多少？',placeholder:'填写数值'}
+ const options={messages:[{id:1,role:'assistant',content:'请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(q)+'[/AI_COACH_QUESTION]'}],requests:[]}
+ await withMockedCoach(options,async page=>{
+  await page.waitForSelector('.ai-coach-question-card')
+  if(type==='single_choice')await page.click('.ai-coach-question-card input[value="B"]');else await page.type('.ai-coach-fill input','42')
+  await page.click('.ai-coach-question-card .ai-coach-submit')
+  await page.waitForFunction(()=>document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+  await page.reload();await page.waitForSelector('.ai-coach-question-card')
+  assert.match(await page.$eval('.ai-coach-question-card',e=>e.textContent),/已作答/)
+  assert.equal(await page.$eval('.ai-coach-submit',e=>e.disabled),true)
+  if(type==='single_choice')assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]',e=>e.checked),true);else assert.equal(await page.$eval('.ai-coach-fill input',e=>e.value),'42')
+  assert.doesNotMatch(await page.$eval('.messages-area',e=>e.textContent),/AI_COACH_ANSWER|AI_COACH_QUESTION/)
+  const body=options.requests.find(r=>r.path.endsWith('/31/messages/stream'))?.body||''
+  assert.match(body,/AI_COACH_ANSWER/)
+ })
+})
+
 async function withMockedCoach(options, verify) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
@@ -90,6 +108,10 @@ async function mockApi(request, options) {
   else if (path === '/api/student/chat-sessions' && method === 'POST') {
     data = { id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
     options.sessions = [data]
+  }
+  else if(path === '/api/student/chat-sessions/31/messages/stream'){
+    const body=JSON.parse(entry.body);options.messages.push({id:2,role:'user',content:body.content||body.message});options.messages.push({id:3,role:'assistant',content:'题卡作答已收到'});
+    return request.respond({status:200,contentType:'text/event-stream',body:'data: {"t":"题卡作答已收到"}\n\nevent: done\ndata: {}\n\n'})
   }
   else if (path === '/api/student/chat-sessions/31/messages') data = options.messages ?? []
   else if (path === '/api/student/chat-sessions/77/messages/stream') return request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"请问是否要进行昨日内容小测？"}\n\nevent: done\ndata: {}\n\n' })

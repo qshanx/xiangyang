@@ -1,0 +1,218 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+function fixture() {
+ const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
+ const prisma:any={wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
+ const calls:any[]=[]
+ const ai:any={discussLearningStream:async function*(input:any){calls.push(input);yield '先核对中间项。';yield '现在试试 $x^2-4x+4$。'}}
+ const service=new StudentUploadedWrongQuestionService(prisma,ai)
+ const command=(action:string,extra:any={})=>service.learningAction(8,7,{action,requestId:'request-'+Math.random().toString(16).slice(2),stage:'practice',message:'我的答案是 A',...extra}) as Promise<any>
+ return {row,prisma,ai,service,command,calls}
+}
+test('natural practice streams and saves plain speech despite legacy pending JSON',async()=>{
+ const f=fixture(), chunks:string[]=[]
+ const body={action:'conversation_send',stage:'practice',message:'A',requestId:'natural-answer-01'}
+ const result:any=await f.service.learningAction(8,7,body,{signal:new AbortController().signal,onDelta:chunk=>chunks.push(chunk)})
+ assert.equal(chunks.join(''),'先核对中间项。现在试试 $x^2-4x+4$。')
+ assert.equal(result.conversation.messages.at(-1).status,'complete')
+ assert.equal(result.conversation.messages.at(-2).content,'A')
+ assert.equal(f.calls[0].mode,'practice')
+ assert.equal(f.calls[0].messages.at(-1).content,'A')
+ const replay:any=await f.service.learningAction(8,7,body)
+ assert.deepEqual(replay.conversation.messages,result.conversation.messages)
+ assert.equal(f.calls.length,1)
+ assert.equal(f.row.isMastered,undefined)
+})
+test('switching stage keeps partial reply and draft; late completion cannot change stage',async()=>{
+ const f=fixture();let release!:()=>void
+ f.ai.discussLearningStream=async function*(){yield '已经收到';await new Promise<void>(r=>release=r);yield '不应该出现'}
+ let accepted!:()=>void;const first=new Promise<void>(r=>accepted=r)
+ const running=f.service.learningAction(8,7,{action:'conversation_send',stage:'practice',message:'答题',requestId:'switch-answer-01'},{signal:new AbortController().signal,onDelta:()=>accepted()})
+ await first
+ await f.command('conversation_stage',{targetStage:'review',message:'尚未发送的草稿'})
+ release();await running
+ const result:any=await f.service.coaching(8,7)
+ assert.equal(result.conversation.stage,'review')
+ assert.equal(result.conversation.messages.at(-1).content,'已经收到')
+ assert.equal(result.conversation.messages.at(-1).status,'stopped')
+ assert.equal(result.conversation.drafts.practice,'尚未发送的草稿')
+})
+test('broken stream preserves text; retry reuses student message and retains interrupted reply',async()=>{
+ const f=fixture();f.ai.discussLearningStream=async function*(){yield '部分反馈';throw new Error('broken')}
+ const body={action:'conversation_send',stage:'practice',message:'答案',requestId:'broken-answer-01'}
+ await assert.rejects(()=>f.service.learningAction(8,7,body))
+ let result:any=await f.service.coaching(8,7)
+ assert.equal(result.conversation.messages.at(-1).content,'部分反馈')
+ assert.equal(result.conversation.messages.at(-1).status,'failed')
+ f.ai.discussLearningStream=async function*(){yield '完整反馈'}
+ result=await f.service.learningAction(8,7,body)
+ assert.equal(result.conversation.messages.filter((m:any)=>m.role==='user').length,1)
+ assert.equal(result.conversation.messages.at(-2).content,'部分反馈')
+ assert.equal(result.conversation.messages.at(-1).status,'complete')
+ await assert.rejects(()=>f.service.learningAction(8,7,{...body,message:'篡改'}))
+ await assert.rejects(()=>f.service.learningAction(9,7,body))
+})
+test('client cancellation exits even if model stalls indefinitely',async()=>{
+ const f=fixture();let ready!:()=>void;const started=new Promise<void>(r=>ready=r)
+ f.ai.discussLearningStream=async function*(){ready();await new Promise(()=>{});yield 'late'}
+ const signal=new AbortController()
+ const running=f.service.learningAction(8,7,{action:'conversation_send',stage:'practice',message:'答案',requestId:'cancel-answer-01'},{signal:signal.signal,onDelta:()=>{}})
+ await started;signal.abort();await assert.rejects(()=>running)
+ const result:any=await f.service.coaching(8,7)
+ assert.equal(result.conversation.messages.at(-1).status,'stopped')
+})
+test('control idempotency binds action, destination and draft',async()=>{
+ const f=fixture();const body={action:'conversation_stage',stage:'practice',targetStage:'review',requestId:'control-once-01',message:'草稿'}
+ await f.service.learningAction(8,7,body);await f.service.learningAction(8,7,body)
+ await assert.rejects(()=>f.service.learningAction(8,7,{...body,message:'另一个草稿'}))
+})
+test('collection failure cannot block chat; retries preserve source/image coverage and identity',async()=>{
+ const f=fixture();let fail=true;const requests:any[]=[]
+ f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}]
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('synthetic')})
+ f.ai.readCoachingImage=async()=>{if(fail)throw new Error('image model down');return {transcription:'原题图片内容',reply:'待核对'}}
+ f.ai.collectWrongQuestionConversation=async(input:any)=>{requests.push(input);return {summary:'已记录本次对话',items:[]}}
+ await f.command('conversation_send')
+ await f.command('conversation_end',{message:''})
+ await f.service.collectConversations()
+ assert.equal(f.row.coachingState.conversation.collection.through,0)
+ assert.equal(f.row.coachingState.conversation.collection.status,'pending')
+ await f.command('conversation_send',{message:'后台失败仍可继续学习'})
+ fail=false;await f.command('conversation_collect',{message:''});await f.service.collectConversations()
+ const state:any=(await f.service.coaching(8,7)).conversation
+ assert.equal(state.collection.status,'complete');assert.equal(state.collection.through,state.messages.length)
+ assert.equal(requests.length,1);assert.match(requests[0].messages[0].content,/原题图片内容/)
+ assert.equal(state.collection.token,undefined)
+})
+test('background validates exact coverage and source quotes, rejects fabricated/partial matches',async()=>{
+ const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
+ const input={sessionId:'wrong-question:7',wrongQuestionId:7,previousSummary:'',messages:[{id:'question-1',role:'assistant',content:'计算 1+1',status:'complete'},{id:'answer-1',role:'user',content:'3',status:'complete'}],coveredMessageIds:['question-1','answer-1']}
+ let payload:any={summary:'待核对',coveredMessageIds:input.coveredMessageIds,items:[{questionMessageId:'question-1',answerMessageId:'answer-1',questionQuote:'计算 1+1',answerQuote:'3',reason:'加法结果需要核对'}]}
+ const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>0} as any,{} as any,{complete:async()=>({content:JSON.stringify(payload)})} as any,{resolve:()=> 'fixture'} as any)
+ assert.equal((await ai.collectWrongQuestionConversation(input)).items.length,1)
+ payload={...payload,coveredMessageIds:['answer-1']};await assert.rejects(()=>ai.collectWrongQuestionConversation(input))
+ payload={...payload,coveredMessageIds:input.coveredMessageIds,items:[{...payload.items[0],answerQuote:'99'}]};await assert.rejects(()=>ai.collectWrongQuestionConversation(input))
+})
+test('successful image transcription checkpoints survive later summary failure',async()=>{
+ const f=fixture();let imageCalls=0,failSummary=true
+ f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}]
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('synthetic')})
+ f.ai.readCoachingImage=async()=>{imageCalls++;return {transcription:'图片中的原题',reply:'待核对'}}
+ f.ai.collectWrongQuestionConversation=async()=>{if(failSummary)throw new Error('summary failed');return {summary:'完成本批',items:[]}}
+ await f.command('conversation_send');await f.command('conversation_end',{message:''});await f.service.collectConversations()
+ assert.equal(imageCalls,1);assert.equal(f.row.coachingState.conversation.collection.sourceText,'图片中的原题');assert.equal(f.row.coachingState.conversation.collection.through,0)
+ failSummary=false;await f.command('conversation_collect',{message:''});await f.service.collectConversations()
+ assert.equal(imageCalls,1,'retry must not transcribe the same image again')
+ assert.equal(f.row.coachingState.conversation.collection.status,'complete')
+})
+test('vision conversation routes images and forwards cancellation to the existing stream port',async()=>{
+ const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
+ const signal=new AbortController().signal;const requests:any[]=[],queries:any[]=[]
+ const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async(q:any)=>{queries.push(q.where);return [{id:1,provider:'zhipu',modelCode:'glm-5.3-flash'}]}},$executeRaw:async()=>0} as any,{} as any,{stream:async function*(r:any){requests.push(r);yield {content:'看到了题目。'}}} as any,{resolve:()=> 'vision'} as any)
+ const chunks:string[]=[];for await(const chunk of ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}]},signal))chunks.push(chunk)
+ assert.equal(requests[0].signal,signal);assert.equal(queries[0].modelCode,'glm-5.3-flash');assert.match(requests[0].messages[0].content,/自然对话练习/);assert.equal(chunks.join(''),'看到了题目。')
+})
+test('small model chunks coalesce durable writes while preserving all displayed text',async()=>{
+ const f=fixture();let writes=0;const save=f.prisma.wrongQuestion.updateMany
+ f.prisma.wrongQuestion.updateMany=async(input:any)=>{writes++;return save(input)}
+ f.ai.discussLearningStream=async function*(){for(let i=0;i<200;i++)yield '字'}
+ let displayed='';await f.service.learningAction(8,7,{action:'conversation_send',stage:'practice',message:'请讲解',requestId:'small-chunks-01'},{signal:new AbortController().signal,onDelta:part=>displayed+=part})
+ assert.equal(displayed,'字'.repeat(200));assert.ok(writes<20,'do not rewrite the whole conversation for every token')
+})
+test('malformed, empty and stale-stage commands cannot alter saved state',async()=>{
+ const f=fixture(), before=structuredClone(f.row.coachingState)
+ for(const extra of [{message:' '},{message:'字'.repeat(4001)},{stage:'missing'},{requestId:'x'},{imageId:-1},{action:'conversation_unknown'},{stage:'guide'}]){
+  await assert.rejects(()=>f.command('conversation_send',extra))
+  assert.deepEqual(f.row.coachingState,before)
+ }
+ await assert.rejects(()=>f.command('conversation_stage',{targetStage:'missing'}))
+ assert.deepEqual(f.row.coachingState,before)
+})
+test('simultaneous duplicate send runs one model; a different active send is rejected',async()=>{
+ const f=fixture();let release!:()=>void,ready!:()=>void,calls=0
+ const started=new Promise<void>(r=>ready=r)
+ f.ai.discussLearningStream=async function*(){calls++;yield '部分';ready();await new Promise<void>(r=>release=r);yield '完成'}
+ const body={action:'conversation_send',stage:'practice',message:'答案',requestId:'concurrent-answer-01'}
+ const running=f.service.learningAction(8,7,body);await started
+ await f.service.learningAction(8,7,body)
+ await assert.rejects(()=>f.service.learningAction(8,7,{...body,requestId:'concurrent-answer-02'}))
+ release();await running
+ assert.equal(calls,1);assert.equal(f.row.coachingState.conversation.messages.filter((m:any)=>m.role==='user').length,1)
+})
+test('CAS collision retries without duplicate messages; exhausted writes do not call AI',async()=>{
+ const f=fixture(),save=f.prisma.wrongQuestion.updateMany;let collisions=2
+ f.prisma.wrongQuestion.updateMany=async(input:any)=>collisions-->0?{count:0}:save(input)
+ await f.command('conversation_send');assert.equal(f.row.coachingState.conversation.messages.length,2);assert.equal(f.calls.length,1)
+ const before=structuredClone(f.row.coachingState);f.prisma.wrongQuestion.updateMany=async()=>({count:0})
+ await assert.rejects(()=>f.command('conversation_send'));assert.deepEqual(f.row.coachingState,before);assert.equal(f.calls.length,1)
+})
+test('empty model reply remains failed and can recover under the same request identity',async()=>{
+ const f=fixture();f.ai.discussLearningStream=async function*(){}
+ const body={action:'conversation_send',stage:'practice',message:'答案',requestId:'empty-reply-01'}
+ await f.service.learningAction(8,7,body)
+ assert.equal(f.row.coachingState.conversation.messages.at(-1).status,'failed')
+ f.ai.discussLearningStream=async function*(){yield '有效反馈'}
+ await f.service.learningAction(8,7,body)
+ assert.equal(f.row.coachingState.conversation.messages.filter((m:any)=>m.role==='user').length,1)
+ assert.equal(f.row.coachingState.conversation.messages.at(-1).status,'complete')
+})
+test('expired streaming lock recovers after restart without manual JSON repair',async()=>{
+ const f=fixture();await f.command('conversation_send')
+ const last=f.row.coachingState.conversation.messages.at(-1);last.status='streaming';last.updatedAt=Date.now()-120_000
+ const restored:any=await f.service.coaching(8,7);assert.equal(restored.conversation.messages.at(-1).status,'failed')
+ await f.command('conversation_send',{message:'恢复后继续'});assert.equal(f.row.coachingState.conversation.messages.at(-1).status,'complete')
+})
+test('collector lease prevents duplicate work; new messages remain pending for a following batch',async()=>{
+ const f=fixture();f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}]
+ let ready!:()=>void,release!:()=>void,calls=0;const started=new Promise<void>(r=>ready=r)
+ f.ai.collectWrongQuestionConversation=async()=>{calls++;ready();await new Promise<void>(r=>release=r);return {summary:'已覆盖旧消息',items:[]}}
+ await f.command('conversation_send');await f.command('conversation_end',{message:''})
+ const running=f.service.collectConversations();await started
+ await f.service.collectConversations();await f.command('conversation_send',{message:'整理期间的新答案'})
+ release();await running
+ const job=f.row.coachingState.conversation.collection;assert.equal(calls,1);assert.equal(job.through,2);assert.equal(job.status,'pending');assert.equal(f.row.coachingState.conversation.messages.length,4)
+})
+test('three collection failures stop automatic retries; explicit retry preserves all evidence',async()=>{
+ const f=fixture();f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}];let calls=0
+ f.ai.collectWrongQuestionConversation=async()=>{calls++;throw new Error('model unavailable')}
+ await f.command('conversation_send');await f.command('conversation_end',{message:''})
+ for(let i=0;i<3;i++){f.row.coachingState.conversation.collection.dueAt=0;await f.service.collectConversations()}
+ assert.equal(f.row.coachingState.conversation.collection.status,'failed');assert.equal(f.row.coachingState.conversation.collection.through,0)
+ await f.service.collectConversations();assert.equal(calls,3)
+ f.ai.collectWrongQuestionConversation=async()=>({summary:'重新整理成功',items:[]})
+ await f.command('conversation_collect',{message:''});await f.service.collectConversations()
+ assert.equal(f.row.coachingState.conversation.collection.status,'complete');assert.equal(f.row.coachingState.conversation.messages.length,2)
+})
+test('history includes natural messages and image references without exposing internal receipts',async()=>{
+ const f=fixture();f.prisma.studentUploadedWrongQuestionTrainingSet.findMany=async()=>[]
+ await f.command('conversation_send')
+ const messages=f.row.coachingState.conversation.messages;messages[0].imageId=19
+ const history=await f.service.learningHistory(8,7)
+ assert.equal(history.conversationMessages.length,2);assert.equal(history.conversationMessages[0].imageId,19)
+ assert.equal(history.conversationMessages[0].id,messages[0].id);assert.equal((history.conversationMessages[0] as any).requestId,undefined)
+ messages.at(-1).status='streaming';messages.at(-1).updatedAt=Date.now()-120_000
+ assert.equal((await f.service.learningHistory(8,7)).conversationMessages.at(-1)?.status,'failed','history-only visits recover abandoned streaming state too')
+ await assert.rejects(()=>f.service.learningHistory(9,7))
+})
+test('long sessions collect in bounded batches and resume an expired worker lease',async()=>{
+ const f=fixture();f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}];const batches:any[]=[]
+ f.ai.collectWrongQuestionConversation=async(input:any)=>{batches.push(input);return {summary:'本批已整理',items:[]}}
+ for(let i=0;i<22;i++)await f.command('conversation_send',{message:'答案 '+i})
+ const job=f.row.coachingState.conversation.collection;job.status='running';job.token='abandoned-worker';job.dueAt=0
+ await f.service.collectConversations()
+ assert.equal(f.row.coachingState.conversation.collection.through,40);assert.equal(f.row.coachingState.conversation.collection.status,'pending')
+ f.row.coachingState.conversation.collection.dueAt=0;await f.service.collectConversations()
+ const state=f.row.coachingState.conversation;assert.equal(state.collection.through,44);assert.equal(state.collection.status,'complete')
+ assert.deepEqual(batches.flatMap(b=>b.coveredMessageIds.filter((id:string)=>!id.startsWith('source:'))),state.messages.map((m:any)=>m.id))
+ assert.equal(batches[1].messages.length,25,'second batch includes original source plus 20 prior messages and 4 new ones')
+})
+
+test('hint-only turn selects narrow guidance without restricting answer grading',async()=>{
+ const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
+ const requests:any[]=[]
+ const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'zhipu',modelCode:'glm-5.3-flash'}]},$executeRaw:async()=>0} as any,{} as any,{stream:async function*(r:any){requests.push(r);yield {content:'观察中间项，它是什么符号？'}}} as any,{resolve:()=> 'test'} as any)
+ for(const message of ['[practice] 给点提示','[practice] 我的选择：B'])for await(const _ of ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:message}]})){}
+ assert.match(requests[0].messages[0].content,/本轮是只给提示的请求/)
+ assert.doesNotMatch(requests[1].messages[0].content,/本轮是只给提示的请求/)
+})

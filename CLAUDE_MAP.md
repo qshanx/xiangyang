@@ -59,3 +59,5 @@
 - `backend/uploads/`、数据库 dump、教材原文和学生数据 —— 属于业务数据，不得进入 Git 或境外 AI 网关。
 - `backend/package-lock.json`、`frontend/package-lock.json` —— 只允许包管理器因明确依赖变更而更新，禁止手改。
 - `frontend/vite.config.*` 的 `/api` 代理、生产发布脚本和 Prisma 迁移 —— 改动前先说明影响、回滚和验证方式。
+
+错题四步自然对话（#597）：现有上传服务 `backend/src/student/student-uploaded-wrong-question.service.ts` 内组合私有 `wrong-question-conversation.ts`，前端仍为 `frontend/src/views/student/WrongQuestionCoach.vue`。验收合同/兼容边界/本地真实模型与故障模拟浏览器证据见 `docs/wrongbook-conversation/`；不进入课程五步或教师题组逻辑。

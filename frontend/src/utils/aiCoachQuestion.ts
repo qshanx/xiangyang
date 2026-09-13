@@ -9,6 +9,7 @@ export type AiCoachQuestion =
 
 export type AiCoachAnswer = {
   questionId: string
+  questionMessageId?: string
   questionType: AiCoachQuestion['type']
   answer: string
 }
@@ -41,7 +42,11 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
       const item = option as Record<string, unknown>
       const optionText = text(item.text, 500)
       if (item.label !== labels[index] || !optionText) return undefined
-      options.push({ label: labels[index], text: optionText })
+      // Some model cards omit the closing dollar on an otherwise complete power.
+      // Repair only this narrow form; currency and prose stay unchanged.
+      const displayText = /^\$\([A-Za-z0-9 +\-.*]+\)\^(?:\{[-+]?\d+\}|[-+]?\d+)$/.test(optionText)
+        ? `${optionText}$` : optionText
+      options.push({ label: labels[index], text: displayText })
     }
     return { id, type: 'single_choice', stem, options }
   }
@@ -56,7 +61,12 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
 
 export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion } {
   const start = content.indexOf(QUESTION_START)
-  if (start < 0) return { markdown: content.replace(ANSWER_PATTERN, '').trim() }
+  if (start < 0) {
+    const bracket = content.lastIndexOf('[')
+    const suffix = bracket < 0 ? '' : content.slice(bracket)
+    const visible = suffix.startsWith('[AI_') && QUESTION_START.startsWith(suffix) ? content.slice(0, bracket) : content
+    return { markdown: visible.replace(ANSWER_PATTERN, '').trim() }
+  }
 
   // A question block is required to be the final item in an AI response.
   // While a stream is incomplete, malformed, or unexpectedly contains more
@@ -84,15 +94,17 @@ export function parseAiCoachAnswer(content: string): AiCoachAnswer | undefined {
     const answer = text(value.answer, 2000)
     if (!questionId || !ID_PATTERN.test(questionId) || !answer) return undefined
     if (value.questionType !== 'single_choice' && value.questionType !== 'fill_blank') return undefined
-    return { questionId, questionType: value.questionType, answer }
+    const questionMessageId = value.questionMessageId === undefined ? undefined : text(value.questionMessageId, 100)
+    if (value.questionMessageId !== undefined && (!questionMessageId || !ID_PATTERN.test(questionMessageId))) return undefined
+    return { questionId, questionType: value.questionType, answer, ...(questionMessageId ? { questionMessageId } : {}) }
   } catch {
     return undefined
   }
 }
 
-export function buildAiCoachAnswerMessage(question: AiCoachQuestion, answer: string): string {
+export function buildAiCoachAnswerMessage(question: AiCoachQuestion, answer: string, questionMessageId?: string): string {
   const normalized = answer.trim()
   const visible = question.type === 'single_choice' ? `我的选择：${normalized}` : `我的答案：${normalized}`
-  const payload: AiCoachAnswer = { questionId: question.id, questionType: question.type, answer: normalized }
+  const payload: AiCoachAnswer = { questionId: question.id, questionType: question.type, answer: normalized, ...(questionMessageId ? { questionMessageId } : {}) }
   return `${visible}\n\n[AI_COACH_ANSWER]${JSON.stringify(payload)}[/AI_COACH_ANSWER]`
 }

@@ -366,7 +366,7 @@
                 <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
               <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
-                <input :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
+                <input aria-label="题卡答案" maxlength="2000" :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
                 <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading">提交答案</button>
               </form>
               <small v-if="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id)">已作答，Seven 老师的批改见下方对话。</small>
@@ -1395,7 +1395,9 @@ function coachAnswerKey(index: number, message: any) {
 }
 
 function coachAnswerDraft(index: number, message: any) {
-  return coachAnswerDrafts[coachAnswerKey(index, message)] || ''
+  const id=coachQuestionForMessage(message)?.id
+  const saved=messages.value.slice(index+1).filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content||'')).find(a=>a?.questionId===id)
+  return saved?.answer || coachAnswerDrafts[coachAnswerKey(index, message)] || ''
 }
 
 function setCoachAnswerDraft(index: number, message: any, answer: string) {

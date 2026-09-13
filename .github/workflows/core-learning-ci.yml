@@ -117,7 +117,6 @@ jobs:
           test/wrong-question-coach-route.spec.mjs
           test/wrong-question-correction-status.spec.mjs
           test/wrong-question-load-failure.spec.mjs
-          test/wrong-question-post-recovery.spec.mjs
           test/wrong-question-request-elapsed.spec.mjs
           test/wrong-question-upload-inputs.spec.mjs
       - run: npm run build
