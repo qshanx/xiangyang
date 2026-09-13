@@ -25,9 +25,9 @@ export class StudentUploadedWrongQuestionController {
   @Post('wrong-question-uploads')
   @UseInterceptors(upload)
   @Header('Cache-Control', 'private, no-store')
-  async recognize(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
+  async recognize(@UploadedFile() file: Express.Multer.File, @Req() req: any, @Body() body?: any) {
     if (!req.user?.roles?.includes('student') || !file) throw new BadRequestException('请上传一张清晰的 JPEG、PNG 或 WebP 题图')
-    try { return await this.uploads.recognize(req.user.id, file) } finally { try { unlinkSync(file.path) } catch {} }
+    try { return body?.mode === 'conversation' ? await this.uploads.startImageConversation(req.user.id, file, body) : await this.uploads.recognize(req.user.id, file) } finally { try { unlinkSync(file.path) } catch {} }
   }
 
   @Post('wrong-question-uploads/stream')
@@ -158,7 +158,7 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   async coachingImage(@Param('id', ParseIntPipe) id: number, @UploadedFile() file: Express.Multer.File, @Req() req: any, @Body() body: any) {
     if (!file) throw new BadRequestException('请选择解题图片')
-    try { return await this.uploads.coachingImage(req.user.id, id, file, body) } finally { try { unlinkSync(file.path) } catch {} }
+    try { return body?.mode === 'conversation' ? await this.uploads.saveConversationImage(req.user.id, id, file, body) : await this.uploads.coachingImage(req.user.id, id, file, body) } finally { try { unlinkSync(file.path) } catch {} }
   }
 
   @Post('wrong-questions/:id/coaching/action')
@@ -167,7 +167,7 @@ export class StudentUploadedWrongQuestionController {
 
   @Post('wrong-questions/:id/coaching/action/stream')
   async actionStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: any, @Res() res: Response) {
-    if (body?.action !== 'chat') throw new BadRequestException('流式入口只接收追问')
+    if (!['chat', 'conversation_send'].includes(body?.action)) throw new BadRequestException('流式入口只接收对话消息')
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'private, no-store')
@@ -181,6 +181,7 @@ export class StudentUploadedWrongQuestionController {
       const result = await this.uploads.learningAction(req.user.id, id, body, {
         signal: cancellation.signal,
         onDelta: content => writeEvent(res, 'delta', { content }),
+        onAccepted: conversation => writeEvent(res, 'accepted', { conversation }),
       })
       if (!cancellation.signal.aborted) writeEvent(res, 'done', result)
     } catch (error) {
@@ -241,5 +242,5 @@ function safeLearningMapMessage(error: unknown) {
     if (typeof response === 'string') return response
     if (response && typeof response === 'object' && typeof (response as { message?: unknown }).message === 'string') return (response as { message: string }).message
   }
-  return '完整解题暂时未生成完成，请重试。'
+  return '教练回复暂未完成，已保存的内容会保留，请重试。'
 }

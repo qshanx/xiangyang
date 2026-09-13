@@ -93,3 +93,7 @@
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 与内部 Insight 已拥有单一写入者，旧 `StudentPortrait`、任务创建/反馈和角色投影仍未归一。
 - `knowledge-admin`、`document-parser`、`outline`、`blockify`、`rag` 和 `ocr` 形成高耦合导入链，需通过教材导入用例而不是目录名验证改动。
 - 文档数量多且存在大量历史交付副本；治理审计将其标为疑似孤儿文档，当前先通过地图声明真相层级，不做批量删除。
+
+### 本地在制｜2026-09-13 错题自然对话（#597）
+
+独立工作区已实现四步自然流式对话、先存原图、消息/草稿恢复与持久后台整理。原版界面适配已完成；真实模型与故障模拟使用不同测试库，验收详情见下文。尚未做线上验收或多学科模型质量评估。最终测试明细见 `docs/wrongbook-conversation/VALIDATION.md`，不以此替代当前生产状态。

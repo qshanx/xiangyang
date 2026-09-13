@@ -28,6 +28,7 @@ test('PostgreSQL: 上传到辅导跨连接恢复原图、隔离权限、旧题�
     const service = new StudentUploadedWrongQuestionService(db, ai)
     await writeFile(image.path, bytes)
     const draft = await new StudentUploadedWrongQuestionController(service).recognize(image, { user: { id: user.id, roles: ['student'] } })
+    assert.ok('draftId' in draft, 'legacy recognition request returns a draft')
     await assert.rejects(access(image.path))
     const results = await Promise.allSettled([service.confirm(user.id, { draftId: draft.draftId }), service.confirm(user.id, { draftId: draft.draftId })])
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)

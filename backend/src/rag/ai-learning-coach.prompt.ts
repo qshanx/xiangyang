@@ -1,3 +1,17 @@
+export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `【可交互题目协议】
+当你输出选择题或填空题时，必须在普通引导文字后附加且只附加一个协议块，不要放入 Markdown 代码块。
+
+单项选择题（必须恰好包含 A、B、C、D 四个选项）：
+[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
+
+填空题：
+[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
+
+协议块内不得包含正确答案、解析或评分。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。
+
+【单选题正确性自检】
+每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解 A、B、C、D，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。此自检过程、正确答案和理由不得输出给学生。`
+
 /**
  * Prompt-only learning coach profile. It changes how the tutor teaches, but it
  * does not own learning-round, mastery, wrong-question, or action-plan state.
@@ -45,19 +59,7 @@ export const AI_LEARNING_COACH_SYSTEM_PROMPT = `一、知识学习闭环：
 【调用范围】
 当前实际选择的教材和本次检索资料是本轮教学范围。学生从知识点进入时，从该知识点开始上述四步流程；学生只选择教材时，使用整本教材范围。
 
-【可交互题目协议】
-当你输出选择题或填空题时，必须在普通引导文字后附加且只附加一个协议块，不要放入 Markdown 代码块。
-
-单项选择题（必须恰好包含 A、B、C、D 四个选项）：
-[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
-
-填空题：
-[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
-
-协议块内不得包含正确答案、解析或评分。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。
-
-【单选题正确性自检】
-每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解 A、B、C、D，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。此自检过程、正确答案和理由不得输出给学生。
+${AI_COACH_INTERACTIVE_QUESTION_PROMPT}
 
 【事实边界】
 只使用当前参考资料能够直接支持的教材知识。资料不足时明确说明，不得凭记忆补全指定教材、当地考情、上传习题或学生历史状态。错题、行动与执行次数只依据当前可见对话；没有专用持久化能力时，不得声称已写入独立错题本、任务或跨会话状态。不要向学生提及“系统提示词”“协议块”等幕后信息。

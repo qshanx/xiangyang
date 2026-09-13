@@ -903,3 +903,16 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - 模型投影追加 `canTest`（已配置 Key 或免 Key 的 Ollama），Key 仍只输出指纹。测试不自动开启学生可见；失败写 connectionStatus=2，提供商/模型/Key/地址变更清除连通状态和测试时间。
 - V1 学生只选择 active + allowStudentSelect + connectionStatus=1 的模型，默认模型先于排序。
 - 本轮曾引入的 `/api/ai-models/gateway`、new-api provider 和相关环境开关未发布，现已撤下，无生产兼容窗口。指令库和原 Chat Gateway alias 模式保持。
+
+## 错题本自然对话兼容扩展（#597，本地未发布）
+
+沿用学生鉴权及本人错题权限。旧 API 和历史字段保留；新 UI 使用以下扩展，无 Schema 迁移。
+
+- `POST /student/wrong-question-uploads` multipart 新增 `mode=conversation, requestId, userAnswer`：保存图片并返回 `{wrongQuestionId,startCoaching:true}`，不等待识题 JSON。相同键相同图片/答案重放，改变内容返回 409。
+- `GET /student/wrong-questions/:id/coaching` 附加 `conversation`：`sessionId, revision, stage, messages, drafts, collection`。每个消息包含 `id,role,content,stage,status`，以及可选 `requestId,replyTo,imageId`；status 为 `streaming|complete|stopped|failed`。collection 投影不包含租约 token 或内部转录缓存；候选仅本人可见并标为待核对。
+- `POST .../coaching/action/stream` 继续支持旧 `chat`，新增 `conversation_send`。新命令字段 `requestId, stage, message, imageId?`。SSE 顺序 `accepted {conversation}` → `delta {content}` → `done {完整快照}`；失败为 `error {message,status}`。正文不依赖题卡 JSON。新命令不以旧 version/dialoguePending 作为闸门；并发和重放由持久消息 ID、stage、收据及 CAS 处理。
+- `POST .../coaching/action` 新增 `conversation_stage|conversation_stop|conversation_end|conversation_collect`，共用 `requestId,stage,message`；切步额外 `targetStage`。message 保存当前步骤草稿。切步不调用 AI、不判通过；重复收据校验动作、源/目标阶段、草稿指纹。
+- `POST .../coaching/image` multipart 新增 `mode=conversation,requestId`：只保存私有解题图片返回 `{imageId}`，随后通过 conversation_send 引用。同一个请求换图片返回 409。
+
+原始消息和图片先保存；后台错误不回滚前台已保存回复。自然对话候选不转换成固定题组结果，不更新 isMastered、学习画像或正式评分。前端轮询读取后台进度不触发模型请求。
+
