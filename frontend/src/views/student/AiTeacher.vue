@@ -3651,38 +3651,38 @@ onUnmounted(() => {
 }
 .teacher-picker { border-radius:var(--radius-lg); padding:20px; }
 .teacher-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); }
-.teacher-picker-heading h2 { margin:0; font-size:var(--font-size-xl); font-weight:600; color:var(--color-text-primary); }
-.teacher-picker-close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); color:var(--color-text-secondary); background:transparent; cursor:pointer; }
+.teacher-picker-heading h2 { margin:0; font-size:var(--font-size-xl); font-weight:600; color:#28353d; }
+.teacher-picker-close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); color:#63717b; background:transparent; cursor:pointer; }
 .teacher-picker-close svg { width:18px; height:18px; }
-.teacher-picker-close:hover:not(:disabled) { background:var(--color-secondary-bg); }
-.teacher-picker-close:focus-visible { outline:2px solid var(--color-focus-ring); }
-.teacher-picker-description { margin:4px 0 0; font-size:var(--font-size-sm); line-height:1.6; color:var(--color-text-secondary); }
+.teacher-picker-close:hover:not(:disabled) { background:#eaf4fa; }
+.teacher-picker-close:focus-visible { outline:2px solid #237ba9; }
+.teacher-picker-description { margin:4px 0 0; font-size:var(--font-size-sm); line-height:1.6; color:#63717b; }
 .teacher-picker .model-panel { position:static; width:100%; margin:0; border:0; border-radius:0; box-shadow:none; background:transparent; display:flex; flex-direction:column; gap:4px; max-height:55dvh; overflow-y:auto; }
 .teacher-picker .model-item { min-height:68px; padding:12px 14px; border:0; border-radius:var(--radius-md); gap:var(--space-md); background:transparent; }
-.teacher-picker .model-item:hover:not(:disabled) { background:var(--color-secondary-bg); }
-.teacher-picker .model-item.active { background:var(--color-bg-secondary); border:0; }
+.teacher-picker .model-item:hover:not(:disabled) { background:#eaf4fa; }
+.teacher-picker .model-item.active { background:#f3f6f8; border:0; }
 .teacher-picker .model-item-copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .teacher-picker .model-item-name { font-size:var(--font-size-lg); font-weight:500; overflow-wrap:anywhere; }
-.teacher-picker .model-item-tag { font-size:var(--font-size-sm); line-height:1.5; color:var(--color-text-secondary); overflow-wrap:anywhere; }
-.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:var(--color-brand-ink); }
-.teacher-picker .model-item:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:-2px; }
-.teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:var(--color-text-secondary); }
-.instruction-settings-button { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--color-text-secondary); font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.teacher-picker .model-item-tag { font-size:var(--font-size-sm); line-height:1.5; color:#63717b; overflow-wrap:anywhere; }
+.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:#195674; }
+.teacher-picker .model-item:focus-visible { outline:2px solid #237ba9; outline-offset:-2px; }
+.teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:#63717b; }
+.instruction-settings-button { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:#63717b; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
 .instruction-settings-button svg { width:16px; height:16px; }
-.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:var(--color-secondary-bg); color:var(--color-primary); }
-.instruction-settings-button.active { border-color:var(--color-border); }
-.instruction-settings-button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:#eaf4fa; color:#237ba9; }
+.instruction-settings-button.active { border-color:#e1e7eb; }
+.instruction-settings-button:focus-visible { outline:2px solid #237ba9; outline-offset:2px; }
 .instruction-settings-button:disabled { cursor:not-allowed; opacity:.55; }
-.instruction-editor-label { display:block; margin:4px 0 8px; color:var(--color-text-primary); font-size:var(--font-size-sm); font-weight:600; }
-.instruction-editor { display:block; box-sizing:border-box; width:100%; min-height:180px; resize:vertical; padding:12px; border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-bg); color:var(--color-text-primary); font:inherit; font-size:15px; line-height:1.65; }
-.instruction-editor:focus { border-color:var(--color-primary); outline:2px solid color-mix(in srgb, var(--color-primary) 18%, transparent); outline-offset:1px; }
-.instruction-editor-meta { display:flex; justify-content:space-between; gap:var(--space-md); margin-top:8px; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
-.instruction-project-note { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:13px; line-height:1.6; }
-.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:var(--color-primary); font:inherit; font-weight:600; cursor:pointer; }
+.instruction-editor-label { display:block; margin:4px 0 8px; color:#28353d; font-size:var(--font-size-sm); font-weight:600; }
+.instruction-editor { display:block; box-sizing:border-box; width:100%; min-height:180px; resize:vertical; padding:12px; border:1px solid #e1e7eb; border-radius:var(--radius-md); background:var(--color-bg); color:#28353d; font:inherit; font-size:15px; line-height:1.65; }
+.instruction-editor:focus { border-color:#237ba9; outline:2px solid color-mix(in srgb, #237ba9 18%, transparent); outline-offset:1px; }
+.instruction-editor-meta { display:flex; justify-content:space-between; gap:var(--space-md); margin-top:8px; color:#63717b; font-size:12px; line-height:1.5; }
+.instruction-project-note { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:#f3f6f8; color:#63717b; font-size:13px; line-height:1.6; }
+.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:#237ba9; font:inherit; font-weight:600; cursor:pointer; }
 .instruction-dialog-actions { display:flex; justify-content:space-between; gap:10px; width:100%; }
 .instruction-clear, .instruction-save { min-height:36px; padding:7px 14px; border-radius:var(--radius-md); font:inherit; cursor:pointer; }
-.instruction-clear { border:1px solid var(--color-border); background:var(--color-bg); color:var(--color-text-secondary); }
-.instruction-save { border:1px solid var(--color-primary); background:var(--color-primary); color:#fff; }
+.instruction-clear { border:1px solid #e1e7eb; background:var(--color-bg); color:#63717b; }
+.instruction-save { border:1px solid #237ba9; background:#237ba9; color:#fff; }
 .instruction-clear:disabled, .instruction-save:disabled { cursor:not-allowed; opacity:.6; }
 @media(max-width:768px) {
   .teacher-picker { padding:16px; }
