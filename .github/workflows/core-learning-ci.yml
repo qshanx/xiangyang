@@ -106,6 +106,7 @@ jobs:
       - name: 只验证高风险交互
         run: >-
           node --experimental-strip-types --test
+          test/wrong-coach-presentation.spec.mjs
           test/ai-coach-question.spec.mjs
           test/coach-conversation-presentation.spec.mjs
           test/coach-edit-interaction.spec.mjs
@@ -134,4 +135,5 @@ jobs:
           curl --fail --silent http://127.0.0.1:4173/student/ai-teacher >/dev/null
           TEST_BASE_URL=http://127.0.0.1:4173 CHROME_EXECUTABLE_PATH="$CHROME_EXECUTABLE_PATH" node --experimental-strip-types --test \
             test/ai-coach-flow.browser.integration.spec.mjs \
+            test/ai-call-statistics.browser.integration.spec.mjs \
             test/wrong-question-coach-entry.browser.integration.spec.mjs
