@@ -147,7 +147,7 @@ export class StudentUploadedWrongQuestionService {
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
-    const { evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state
+    const { reportProgress: _progress, evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state as CoachingState & { reportProgress?: unknown }
     // Attach existing text-only rounds to their original assistant message without rewriting stored history.
     publicState.messages = publicState.messages.map(message => {
       if (message.role !== 'assistant' || message.roundId) return message
@@ -568,6 +568,8 @@ export class StudentUploadedWrongQuestionService {
     if (row.coachingState?.dialoguePending && state.dialoguePending && state.version !== row.coachingState.version) throw new ConflictException('请先处理已保存的练习回答')
     const updated = await saveUploadedCoaching(this.prisma, { id: row.id, userId: row.userId }, { expected: row.coachingState, next: state as any })
     if (updated.count !== 1) throw new ConflictException('学习进度已更新，请刷新后继续')
+    // Pending-dialogue continuation must reuse the exact JSON committed by CAS.
+    Object.assign(state, updated.coachingState)
   }
 
   async prepareCoachingPractice(userId: number, id: number) {

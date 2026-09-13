@@ -64,6 +64,21 @@ export class ParentLearningProjectionController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Get('children/:childId/progress-report')
+  @Header('Cache-Control', 'private, no-store')
+  async getProgressReport(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      if (Object.keys(query).some(key => !['from', 'to'].includes(key))
+        || (Object.keys(query).length > 0 && (typeof query.from !== 'string' || typeof query.to !== 'string'))) {
+        throw new LearningCoreError('invalid_range', '请选择完整的起止日期')
+      }
+      const result = await this.projection.read({ view: 'guardian_progress_report', actor: this.parentActor(req), learnerRef: this.learnerRef(childId),
+        dates: query.from === undefined ? undefined : { from: query.from as string, to: query.to as string }, context: learningCoreHttpContext(req) })
+      if (result.view !== 'guardian_progress_report') throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+      return result.report
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('learning-children')
   async getBoundLearningChildren(@Req() req: any) {
     try {

@@ -203,6 +203,7 @@ export type LearnerAttentionSummaryProjectionQuery = {
 }
 
 export type LearningProjectionQuery =
+  | (Omit<GuardianWrongQuestionSummaryProjectionQuery, 'view'> & { view: 'guardian_progress_report'; dates?: import('./guardian-progress-report').GuardianReportDates })
   | (Omit<GuardianWrongQuestionSummaryProjectionQuery, 'view'> & { view: 'guardian_practice_report' })
   | IndividualProjectionQuery
   | LearnerDashboardProjectionQuery
@@ -546,6 +547,7 @@ export type GuardianWrongQuestionSummaryProjection = GuardianWrongQuestionSummar
 }
 
 export type LearningProjectionResult =
+  | { view: 'guardian_progress_report'; scope: 'guardian_summary'; learnerRef: string; report: import('./guardian-progress-report').GuardianProgressReport }
   | { view: 'guardian_practice_report'; scope: 'guardian_summary'; learnerRef: string; report: import('./guardian-practice-report').GuardianPracticeReport }
   | LearnerFullProjection
   | LearnerDashboardProjection

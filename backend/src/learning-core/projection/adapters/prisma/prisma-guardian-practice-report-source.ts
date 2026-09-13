@@ -1,9 +1,15 @@
 import type { PrismaClient } from '@prisma/client'
 import type { GuardianPracticeReport } from '../../public/v1/guardian-practice-report'
+import { PrismaGuardianProgressReportSource } from './prisma-guardian-progress-report-source'
+import type { GuardianReportDates } from '../../public/v1/guardian-progress-report'
 
 // Private read source. Called only after LearningAccess has authorized this learner.
 export class PrismaGuardianPracticeReportSource {
   constructor(private readonly prisma: PrismaClient, private readonly now = () => new Date()) {}
+
+  readProgress(dates: Partial<GuardianReportDates>, learnerId: number) {
+    return new PrismaGuardianProgressReportSource(this.prisma, this.now).read(learnerId, dates)
+  }
 
   async read(learnerId: number): Promise<GuardianPracticeReport> {
     const until = this.now()
