@@ -2,6 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
+test('pausing sends unsent draft and resuming restores it', async () => {
+  const source = await readFile(new URL('../src/views/student/WrongQuestionCoach.vue', import.meta.url), 'utf8')
+  const control = source.slice(source.indexOf('async function dialogueControl('), source.indexOf('async function continueDialogue(')).replace('action: string', 'action')
+  const input = { value: 'AB=DF，我准备证明两个三角形全等。' }
+  const original = input.value, snapshot = { value: { version: 1, dialoguePractice: { status: 'active' } } }
+  const post = async (_path, body) => {
+    if (body.action === 'dialogue_pause') { assert.equal(body.message, original); snapshot.value.dialoguePractice.draftAnswer = body.message }
+    return true
+  }
+  const run = new Function('input', 'snapshot', 'post', `const busy={value:false}; let requestId='', requestText=''; const load=async()=>{}; ${control}; return dialogueControl;`)(input, snapshot, post)
+  await run('dialogue_pause')
+  await run('dialogue_resume')
+  assert.equal(input.value, original)
+})
+
 test('practice follow-up uses action endpoint and retains its draft and request identity on failure', async () => {
   const source = await readFile(new URL('../src/views/student/WrongQuestionCoach.vue', import.meta.url), 'utf8')
   const send = source.slice(source.indexOf('async function send()'), source.indexOf('function handleComposerKeydown('))

@@ -204,7 +204,7 @@ async function post(path: string, body: any, label: string) {
 async function dialogueControl(action: string) {
   if (!snapshot.value || busy.value) return
   const pending = snapshot.value.dialoguePending
-  const body = pending && action !== 'dialogue_pause' ? { ...pending, ...(pending.action === 'navigate' ? { viewPhase: 'practice' } : {}), version: snapshot.value.version } : { action, message: action === 'dialogue_start' ? (input.value.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。') : '', requestId: crypto.randomUUID(), version: snapshot.value.version }
+  const body = pending && action !== 'dialogue_pause' ? { ...pending, ...(pending.action === 'navigate' ? { viewPhase: 'practice' } : {}), version: snapshot.value.version } : { action, message: action === 'dialogue_start' ? (input.value.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。') : action === 'dialogue_pause' ? input.value : '', requestId: crypto.randomUUID(), version: snapshot.value.version }
   if (await post('/action', body, '教练正在整理练习…')) { input.value = action === 'dialogue_resume' ? (snapshot.value.dialoguePractice?.draftAnswer || '') : ''; requestId = ''; requestText = '' }
   else await load()
 }

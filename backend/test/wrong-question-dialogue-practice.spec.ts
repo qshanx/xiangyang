@@ -4,6 +4,19 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题',async()=>{
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'中间项不同',feedback:'判断正确。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'submit_answer',message:'中间项不同',messages:[{role:'user',content:'上一题的答案'}],practice:{status:'active',target:'核对中间项',rounds:[{id:'current-2',closed:false,hinted:false,responses:[],question:ask.question as any}]}})
+ const turn=JSON.parse(request.messages.at(-1).content)
+ assert.equal(turn.currentQuestion.id,'current-2');assert.equal(turn.currentQuestion.prompt,ask.question.prompt)
+ assert.equal(turn.studentAnswer,'中间项不同');assert.equal(turn.intent,'submit_answer')
+ assert.equal(turn.currentQuestion.answer,undefined)
+ assert.match(request.messages[0].content,/currentQuestion/)
+})
 test('生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题',async()=>{
  let calls=0
  const payload={...ask,decision:'explain',assessment:{verdict:'correct',quote:'不相等',feedback:'中间项不同。'},question:{...ask.question,options:[]}}
@@ -109,6 +122,16 @@ function fixture() {
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
 }
+test('暂停未提交的答案会保存草稿，恢复不调用模型也不增加评估',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ const text='AB=DF，我准备证明两个三角形全等。'
+ const paused=await f.command('dialogue_pause',text)
+ assert.equal(paused.dialoguePractice?.draftAnswer,text)
+ const resumed=await f.command('dialogue_resume')
+ assert.equal(resumed.dialoguePractice?.draftAnswer,text)
+ assert.equal(f.calls.length,1)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,0)
+})
 test('用此前原话出题，答案私有，刷新暂停继续不改变变式',async()=>{
  const f=fixture();const first=await f.command('dialogue_start')
  assert.match(JSON.stringify(f.calls[0].messages),/只看首尾平方/)

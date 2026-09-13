@@ -345,6 +345,7 @@ export class StudentUploadedWrongQuestionService {
       practice.status = body.action === 'dialogue_pause' ? 'paused' : 'active'
       const pending = state.dialoguePending
       if (pending) practice.draftAnswer = pending.message
+      else if (body.action === 'dialogue_pause') practice.draftAnswer = body.message
       await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice,
         messages: pending?.message ? [...state.messages, { role: 'user', content: pending.message, requestId: pending.requestId }, { role: 'assistant', content: '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。' }] : state.messages,
         learningRequests: [...(state.learningRequests || []), ...(pending ? [{ requestId: pending.requestId, fingerprint: pending.fingerprint }] : []), { requestId: body.requestId, fingerprint }] })

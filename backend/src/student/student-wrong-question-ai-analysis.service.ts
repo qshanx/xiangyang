@@ -394,9 +394,10 @@ export class StudentWrongQuestionAiAnalysisService {
         return { ...round, question } as typeof round
       }) }
     }
-    const assessmentInstruction = independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : ''
+    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : message
+    const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
     return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + assessmentInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
-      [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: message }],
+      [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
         const result = validateDialogueTurn(value, message, current)
         if (context.intent === 'start_practice' && (result.decision !== 'ask' || !result.question || result.assessment)) {
