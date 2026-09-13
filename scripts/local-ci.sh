@@ -50,7 +50,7 @@ step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtur
 step backend-build npm --prefix backend run build || true
 step frontend npm --prefix frontend run test:ci || true
 if step frontend-build npm --prefix frontend run build; then
-  step browser bash scripts/local-ci-browser.sh || true
+  step core-learning bash scripts/run-core-learning-ci.sh --prepared || true
 fi
 step ocr npm --prefix ocr-service test || true
 step gateway npm --prefix prototypes/ai-gateway-prototype test || true

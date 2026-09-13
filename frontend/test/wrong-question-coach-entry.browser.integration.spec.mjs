@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -109,5 +110,5 @@ async function withConversation(content,verify) {
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
     await verify(page,requests)
-  } finally {await browser.close()}
+  } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }

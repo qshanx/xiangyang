@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -46,7 +47,7 @@ test('desktop return remains visible with history collapsed and restores student
       await page.waitForSelector('[aria-label="学生导航"]')
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('one new-chat action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
@@ -141,7 +142,7 @@ test('one new-chat action creates in the selected folder and folder links open t
       if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/contextual-new-chat-${width}.png` })
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('projects remain visible above long history and composer stays compact', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
@@ -305,7 +306,7 @@ test('projects remain visible above long history and composer stays compact', { 
       if (process.env.CAPTURE_SCREENSHOTS && width === 1440) await (await page.$('.input-area')).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-composer-light.png` })
     }
     assert.deepEqual(pageErrors, [])
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('one composer instruction entry separates conversation preferences from project defaults', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
@@ -359,5 +360,5 @@ test('one composer instruction entry separates conversation preferences from pro
       assert.equal(await page.$eval('#coach-conversation-instruction', e => e.value), '本次简洁一些', 'project changes do not replace the current draft preference')
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })

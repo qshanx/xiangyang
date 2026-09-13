@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 const baseUrl=process.env.TEST_BASE_URL,chromeExecutablePath=process.env.CHROME_EXECUTABLE_PATH
@@ -34,5 +35,5 @@ test('管理员调用统计在手机宽度展示样本、筛选空态和错误�
   await page.select('.filters select','1');await page.waitForFunction(()=>document.body.innerText.includes('暂无调用记录'))
   fail=true;await clickButton(page,'刷新');await page.waitForFunction(()=>document.body.innerText.includes('暂时无法读取'))
   fail=false;await clickButton(page,'重试');await page.waitForFunction(()=>document.body.innerText.includes('暂无调用记录'))
- } finally {await browser.close()}
+ } catch (error) { await captureCoreFailure(browser, 'ai-call-statistics').catch(() => {}); throw error } finally {await browser.close()}
 })

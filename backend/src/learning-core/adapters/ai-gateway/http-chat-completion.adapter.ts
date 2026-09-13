@@ -156,6 +156,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
         }),
         timeout: this.config.timeoutMs || 45000,
         streamResponse: stream,
+        signal: request.signal,
         redirect: 'error',
       })
     } catch (error: any) {
