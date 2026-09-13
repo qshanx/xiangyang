@@ -16,11 +16,12 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft">
+        <button type="button" class="new-chat-btn" :disabled="isCreatingSession || isLoading" @click="startNewSessionDraft()">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
+        <div class="project-list-heading">最近对话 · 全部学科</div>
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
@@ -38,35 +39,50 @@
           </div>
         </div>
         <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
+        <div class="project-list-heading">学习项目<button type="button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }">＋</button></div>
+        <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
+        <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
+          <button type="button" :class="{active:activeLearningProjectId===project.id}" :disabled="isLoading || isCreatingSession" @click="openLearningProject(project)"><FolderOpened class="coach-icon" aria-hidden="true" /> {{project.name}}</button>
+          <template v-if="activeLearningProjectId===project.id">
+            <button v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="switchSession(s.id)">{{s.title||'新对话'}}</button>
+            <button type="button" class="project-conversation" :disabled="isLoading || isCreatingSession" @click="startNewSessionDraft(project)">＋ 项目内对话</button>
+          </template>
+        </div>
       </div>
       <div v-if="sessions.length > 0" class="sidebar-footer">
         <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">清空所有对话</button>
       </div>
     </div>
 
-    <div class="chat-main" :inert="mobileHistoryOpen">
+    <div v-if="$slots.vocabularyDemo" v-show="vocabularyPreviewOpen" class="chat-main vocabulary-preview-surface" :inert="mobileHistoryOpen">
+      <div class="chat-header"><div class="chat-header-left"><button type="button" class="round-button secondary" @click="vocabularyPreviewOpen = false">← 返回对话</button><div><div class="chat-header-title">背单词 · Seven老师</div><div class="chat-header-sub">卡片练习 · 前端体验</div></div></div></div>
+      <slot name="vocabularyDemo" />
+    </div>
+    <div v-if="projectOverview && activeLearningProject" v-show="!vocabularyPreviewOpen" class="chat-main project-overview" :inert="mobileHistoryOpen">
+      <small>我的学习项目</small><h1>{{activeLearningProject.name}}</h1><p>把同一个学习目标下的对话放在一起。</p>
+      <div class="project-actions"><button class="new-chat-btn" @click="startNewSessionDraft(activeLearningProject)">＋ 项目内对话</button><button @click="editLearningProject">管理教材与要求</button></div>
+      <section><h3>项目教材</h3><span v-for="id in activeLearningProject.kbIds" :key="id" class="project-book">{{availableKBs.find(k=>k.id===id)?.name||'教材暂不可用'}}</span><p v-if="!activeLearningProject.kbIds.length">未选教材，也可以直接开始对话。</p><p>{{activeLearningProject.requirements||'尚未添加学习要求'}}</p><small>用于之后的新对话，已有对话保留原范围。</small></section>
+      <h3>项目对话</h3><button v-for="s in sessions.filter(s=>s.learningProjectId===activeLearningProjectId)" :key="s.id" class="project-history" @click="switchSession(s.id)">{{s.title||'新对话'}} →</button>
+    </div>
+    <div v-else v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
           <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand class="coach-icon" /></button>
           <span class="chat-header-icon"><Sunny class="coach-icon" aria-hidden="true" /></span>
           <div>
-            <div class="chat-header-title">Seven老师</div>
+            <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
             <div class="chat-header-sub">AI 学习教练 · {{ currentSubject || '学习教练' }}<template v-if="currentGrade"> / {{ currentGrade }}</template></div>
           </div>
         </div>
-        <div class="chat-header-right">
-          <label class="subject-select-wrap">
-            <span class="subject-select-label">学科</span>
-            <select class="subject-select" :value="currentSubject" aria-label="切换学科" :disabled="isLoading || isSwitchingSubject" @change="handleSubjectChange">
-              <option v-for="sub in subjects" :key="sub" :value="sub">{{ sub }}</option>
-            </select>
-          </label>
-        </div>
       </div>
 
+      <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
+        {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
+        <button v-if="sessionHistoryState === 'failed' && currentSessionId" @click="switchSession(currentSessionId)">重新加载对话</button>
+      </div>
       <div v-if="isLearningRoundReleased && activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
-      <section v-if="!currentSessionId" class="coach-scope-panel" aria-label="选择学习教材">
+      <section v-if="!currentSessionId && hasRoutedCoachTarget" class="coach-scope-panel" aria-label="选择学习教材">
         <div class="coach-scope-copy">
           <strong>选择教材</strong>
           <span>选一本教材开始学习，也可以直接在下方提问。</span>
@@ -97,7 +113,7 @@
           </div>
         </template>
         <div v-else class="coach-scope-empty">
-          <span>当前学科暂无就绪教材。可以切换学科，或直接提问。</span>
+          <span>当前暂无就绪教材。你可以直接提问。</span>
           <button type="button" @click="refreshCoachKnowledgeBases">刷新</button>
         </div>
       </section>
@@ -211,7 +227,7 @@
 
       <section ref="learningRoundPanel" v-if="activeCoachSurface === 'dialogue' && isLearningRoundReleased && hasLearningRoundContext && !scopePickerForcedOpen && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
         <div class="learning-round-copy">
-          <strong>AI 教练学习轮次</strong>
+          <strong>{{ roundTaskRef ? '老师布置的任务' : 'AI 教练学习轮次' }}</strong>
           <p v-if="roundState.status === 'loading'">正在同步本课学习目标…</p>
           <p v-else-if="roundState.status === 'failed'">
             学习目标暂时不可用。
@@ -221,15 +237,21 @@
           <template v-else-if="roundState.round">
             <p>{{ roundTargetText(roundState.round.target) }} · {{ roundPhaseText(roundState.round.phase) }}</p>
             <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
-            <button type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
+            <button v-if="!roundTaskRef" type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
             <p v-if="roundResultNotice" class="round-result-notice">{{ roundResultNotice }}</p>
             <div class="round-actions">
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
               <button v-else-if="roundState.round.primaryAction.code === 'resume_learning'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
             </div>
             <p v-if="roundState.round.primaryAction.code === 'continue_explanation'" class="round-action-hint">
-              请继续在下方和老师交流本课内容。
-              <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
+              <template v-if="roundTaskRef">
+                先复习本节方法，再完成题卡；提交后可以让 AI 教练讲解你的错因。
+                <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="openLearningRoundWorkspace('micro_assessment')">开始 {{ teacherTaskQuestionCount }} 题练习</button>
+              </template>
+              <template v-else>
+                请继续在下方和老师交流本课内容。
+                <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
+              </template>
             </p>
             <section v-if="roundState.round.primaryAction.code === 'continue_explanation' && roundState.round.target.kind === 'knowledge_point'" class="round-socratic-starter" aria-label="苏格拉底式引导">
               <strong>先想一想</strong>
@@ -237,8 +259,8 @@
               <button type="button" class="round-button secondary" @click="focusCoachComposer">写下我的想法</button>
             </section>
             <section v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" aria-label="课时微测">
-              <p>本次微测将在独立答题页完成，支持选择、填空和判断题。</p>
-              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">进入三题微测</button>
+              <p>{{ roundTaskRef ? '老师布置的题目将在独立答题卡完成，提交后会保存作答结果。' : '本次微测将在独立答题页完成，支持选择、填空和判断题。' }}</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">{{ roundTaskRef ? `进入 ${teacherTaskQuestionCount} 题练习` : '进入三题微测' }}</button>
             </section>
             <section v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" aria-label="订正练习">
               <p>订正题将在独立答题页完成。</p>
@@ -437,6 +459,7 @@
           <div class="welcome-icon"><Sunny class="coach-icon" aria-hidden="true" /></div>
           <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
           <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '写下题目、卡住的步骤，或上传题目图片。' }}</p>
+          <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
         </div>
       </div>
 
@@ -469,9 +492,9 @@
             </span>
             <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '管理教材' }}</button>
           </div>
-          <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
-            <span class="kb-bar-label">未引用知识库</span>
-            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+          <div v-else class="selected-kb-bar kb-bar-empty">
+            <span class="kb-bar-label">未引用教材</span>
+            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '选择教材' }}</button>
           </div>
 
           <div class="model-selector-row">
@@ -482,7 +505,7 @@
               aria-haspopup="listbox"
               aria-controls="teacher-model-list"
               :aria-expanded="showModelPanel"
-              :disabled="modelSwitchPending || isSwitchingSubject"
+              :disabled="modelSwitchPending"
               @click="showModelPanel = !showModelPanel"
               @keydown.down.prevent="openModelPanelFromKeyboard"
             >
@@ -503,13 +526,13 @@
           </div>
         </div>
 
-        <div v-if="showKbSelector && currentSessionId" class="kb-selector-dropdown">
+        <div v-if="showKbSelector" class="kb-selector-dropdown">
           <div class="kb-selector-header">
-            <div class="kb-header-title">📚 可选知识库（{{ currentSubject }}）</div>
+            <div class="kb-header-title">选择教材 · 全部学科</div>
             <button class="kb-close-btn" @click="closeKbSelector">✕</button>
           </div>
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
-            <div class="kb-selected-label">已引用知识库：</div>
+            <div class="kb-selected-label">已选教材：</div>
             <div class="kb-selected-tags">
               <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">
                 <span class="kb-tag-name">{{ kb.name }}</span>
@@ -518,6 +541,7 @@
             </div>
           </div>
           <div class="kb-list-scroll">
+            <input v-model="kbSearchQuery" class="coach-material-search" placeholder="搜索教材、学科或年级" aria-label="搜索教材、学科或年级" />
             <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty">暂无可用知识库</div>
             <div v-for="(group, textbook) in groupedKBs" :key="textbook" class="kb-group">
               <div class="kb-group-header" @click="toggleGroup(textbook)">
@@ -525,7 +549,7 @@
                 <span class="kb-group-name">{{ textbook || '未设置教材' }}</span>
                 <span class="kb-group-count">（{{ group.length }}）</span>
               </div>
-              <div v-if="expandedGroups.has(textbook)" class="kb-group-items">
+              <div v-if="kbSearchQuery.trim() || expandedGroups.has(textbook)" class="kb-group-items">
                 <div v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
                   <div class="kb-check">{{ isKbSelected(kb.id) ? '✅' : (kb.studentUsable === false ? '🚫' : '⬜') }}</div>
                   <div class="kb-option-name">{{ getKbDisplayName(kb) }}</div>
@@ -556,7 +580,7 @@
             <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
             <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
           </div>
-          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           <span>发送</span></button>
         </div>
@@ -564,6 +588,7 @@
       </div>
     </div>
 
+    <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
     <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
       <img :src="previewImageUrl" class="lightbox-img" @click.stop />
@@ -600,14 +625,19 @@
 </template>
 
 <script setup lang="ts">
-import { Sunny, User, Fold, Expand, EditPen, Delete, CircleCheck, ChatLineRound } from '@element-plus/icons-vue'
+import { Sunny, User, Fold, Expand, EditPen, Delete, CircleCheck, ChatLineRound, FolderOpened } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
+const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
+const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
+import LearningProjectEditor from './components/LearningProjectEditor.vue'
 import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
@@ -628,8 +658,8 @@ import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, typ
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
-// AI 教练入口只由教材/知识点上下文和系统提示词驱动；旧 LearningRound UI 保持关闭。
-const isLearningRoundReleased = false
+// 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
+const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
 const routeCoachContentRef = computed(() => {
   const value = route.query.contentRef
@@ -660,6 +690,9 @@ const roundTaskRef = computed(() => {
   const canonical = route.query.taskRef
   return typeof canonical === 'string' && /^daily-task:[1-9]\d*$/.test(canonical) ? canonical : undefined
 })
+const teacherTaskQuestionCount = computed(() => roundState.value.round?.target.source === 'teacher_task'
+  ? roundState.value.round.microAssessment?.questions.length ?? 0
+  : 0)
 const roundWrongQuestionRef = computed(() => {
   const canonical = route.query.wrongQuestionRef
   return typeof canonical === 'string' && /^wrong-question:[1-9]\d*$/.test(canonical) ? canonical : undefined
@@ -683,7 +716,7 @@ const reflectionAction = ref<LearningCoachTodayAction | null>(null)
 const reflectionSubmitting = ref(false)
 const reflectionIdempotencyKey = ref<string | null>(null)
 const roundResultNotice = ref('')
-const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
+const hasLearningRoundContext = computed(() => isLearningRoundReleased.value && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
 const preClassAssessmentContext = ref<{ assessmentRef: string; lessonTitle: string; knowledgePointTitle: string }>()
 const preClassStarting = ref(false)
 const completedAssessmentContext = computed(() => {
@@ -768,8 +801,10 @@ async function initializeLearningRound() {
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
-    await learningRound.loadCurrent()
-    if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+    // A newly published teacher task has no active learning round yet. Loading
+    // the generic current round first returns 404 and prevents its task-owned
+    // preview from being requested.
+    await refreshLearningRoundPreview()
     return
   }
   if (wrongQuestionRef) {
@@ -932,7 +967,7 @@ function goalSuggestionReasonText(reason: GoalSuggestionCandidate['reasonCode'])
 }
 
 async function previewSuggestedGoal(message: { goalSuggestion?: GoalSuggestion }, candidate: GoalSuggestionCandidate) {
-  if (!isLearningRoundReleased || !messages.value.includes(message)) return
+  if (!isLearningRoundReleased.value || !messages.value.includes(message)) return
   const suggestion = message.goalSuggestion
   if (!suggestion?.candidates.includes(candidate)) return
   const operation = goalSuggestionResource.begin()
@@ -1055,6 +1090,7 @@ function openLearningRoundWorkspace(workspaceKind: LearningRoundWorkspaceKind) {
   if (!actionMatches) return
   const query: Record<string, string> = { returnTo: 'ai-coach' }
   if (roundLessonRef.value) query.lessonRef = roundLessonRef.value
+  if (roundTaskRef.value) query.taskRef = roundTaskRef.value
   void router.push({
     name: 'StudentLearningAnswerWorkspace',
     params: { workspaceKind, ownerRef: current.roundRef },
@@ -1236,19 +1272,74 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
   preClassAssessmentContext.value = undefined
   preClassStarting.value = false
   learningRound.reset()
-  if (isLearningRoundReleased && next) void initializeLearningRound()
+  if (isLearningRoundReleased.value && next) void initializeLearningRound()
 })
 
 // ─── Session state ───
-const subjects = ref<string[]>([])
 const currentSubject = ref('')
+const learningProjects = ref<LearningProject[]>([])
+const projectsError = ref(false)
+const activeLearningProjectId = ref<number | null>(null)
+const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
+const projectOverview = ref(false)
+const projectEditor = ref<{ project: LearningProject | null } | null>(null)
+const draftProjectVersion = ref<number>()
+let sessionSwitchRun = 0
+const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
+function contextMutationPending() {
+  if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
+    ElMessage.info('请等待上传或教材、老师切换完成')
+    return true
+  }
+  return false
+}
+const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
+function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
+function saveComposerDraft() {
+  if (!projectOverview.value) composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
+}
+function restoreComposerDraft() {
+  const draft = composerDrafts.get(draftKey())
+  userInput.value = draft?.text || ''; pendingAttachments.value = [...(draft?.attachments || [])]
+  if (!currentSessionId.value && draft) {
+    if (activeLearningProject.value && draft.version !== activeLearningProject.value.version) {
+      ElMessage.info('项目已更新，已保留草稿文字并同步最新教材与学习要求')
+    } else { selectedKBs.value = [...draft.books]; draftProjectVersion.value = draft.version }
+  }
+}
+async function loadProjects() {
+  projectsError.value = false
+  try { const res = await learningProjectsApi.list(); learningProjects.value = res.data }
+  catch { projectsError.value = true }
+}
+async function openLearningProject(project: LearningProject) {
+  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
+  saveComposerDraft(); ++sessionSwitchRun; invalidateGoalSuggestion()
+  sessionHistoryState.value = 'ready'
+  activeLearningProjectId.value = project.id; currentSessionId.value = null; projectOverview.value = true; mobileHistoryOpen.value = false
+  await router.replace({ query: { project: String(project.id) } })
+}
+async function editLearningProject() {
+  await Promise.all([loadKBs(), loadProjects()])
+  if (activeLearningProject.value) projectEditor.value = { project: activeLearningProject.value }
+}
+function savedLearningProject(project: LearningProject) {
+  learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
+  const draft = composerDrafts.get(`project:${project.id}`)
+  if (draft) {
+    draft.books = project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false })
+    draft.version = project.version
+  }
+  projectEditor.value = null
+  void openLearningProject(project)
+}
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
 const isNewSessionDraft = ref(false)
 const isCreatingSession = ref(false)
-const isSwitchingSubject = ref(false)
 let createSessionRequest: Promise<boolean> | null = null
+const creationRetries = new Map<string, { payload: string; key: string }>()
 const messages = ref<any[]>([])
 const desktopHistoryOpen = ref(true)
 const mobileHistoryOpen = ref(false)
@@ -1371,7 +1462,7 @@ async function startHealthCheck() {
           ElMessage.success('网络连接已恢复')
           await loadAvailableModels()
           await loadSubjects()
-          if (currentSubject.value) {
+          {
             await loadKBs(currentSubject.value)
             await loadSessions()
           }
@@ -1401,7 +1492,7 @@ async function retryConnection() {
   ElMessage.info('正在重新连接...')
   await loadAvailableModels()
   await loadSubjects()
-  if (currentSubject.value) {
+  {
     await loadKBs(currentSubject.value)
     await loadSessions()
   }
@@ -1573,6 +1664,7 @@ function getKbDisplayName(kb: any): string {
 const groupedKBs = computed(() => {
   const groups: Record<string, any[]> = {}
   for (const kb of availableKBs.value) {
+    if (kbSearchQuery.value.trim() && !`${getKbDisplayName(kb)} ${kb.subjectName} ${kb.gradeName}`.includes(kbSearchQuery.value.trim())) continue
     const key = getKbTextbookName(kb) || '未设置教材'
     if (!groups[key]) groups[key] = []
     groups[key].push(kb)
@@ -1643,10 +1735,13 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
     kbIds: normalizeKbIds(nextKBs.map(kb => kb.id)),
   }
   if (selectedModelId.value) payload.modelId = selectedModelId.value
+  if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
   const res = await createChatSession(payload)
   const session = res.data
   if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
   currentSessionId.value = session.id
+  currentSubject.value = session.subject || ''
+  await router.replace({ query: { ...route.query, session: String(session.id) } })
   isNewSessionDraft.value = false
   messages.value = []
   const persistedIds = parseSessionKbIds(session.selectedKbIds)
@@ -1691,7 +1786,8 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
     const persistedSession = res.data || res
     const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
     selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-    if (currentSession) currentSession.selectedKbIds = JSON.stringify(persistedIds)
+    currentSubject.value = persistedSession.subject || ''
+    if (currentSession) { currentSession.selectedKbIds = JSON.stringify(persistedIds); currentSession.subject = currentSubject.value }
     return true
   } catch (error: any) {
     if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
@@ -1917,24 +2013,7 @@ function onModelPanelKeydown(event: KeyboardEvent) {
   options[nextIndex].focus()
 }
 async function loadSubjects() {
-  try {
-    const res = await request.get('/student/subjects')
-    const list = res.data || []
-    const names = list.filter((s: any) => s.isActive).map((s: any) => s.name)
-    // A knowledge-point deep link already carries its canonical subject.  Do
-    // not let a temporarily empty subject list prevent its textbook scope
-    // from loading.
-    const routeSubject = routeCoachSubject.value
-    subjects.value = routeSubject && !names.includes(routeSubject) ? [routeSubject, ...names] : names
-    if (routeSubject && hasRoutedCoachTarget.value) currentSubject.value = routeSubject
-    if (names.length > 0 && !currentSubject.value) currentSubject.value = names[0]
-    if (names.length > 0 && !hasRoutedCoachTarget.value && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
-  } catch {
-    const routeSubject = routeCoachSubject.value
-    subjects.value = routeSubject && hasRoutedCoachTarget.value ? [routeSubject] : ['数学', '英语', '语文']
-    currentSubject.value = routeSubject && hasRoutedCoachTarget.value ? routeSubject : '数学'
-    connectionError.value = true
-  }
+  if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
 }
 const kbLoadState = ref<'loading' | 'loaded' | 'failed'>('loading')
 const kbSearchQuery = ref('')
@@ -1943,16 +2022,16 @@ const filteredCoachKBs = computed(() => {
   return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
 })
 let kbLoadRun = 0
-async function loadKBs(subject: string) {
+async function loadKBs(_subject?: string) {
   const current = ++kbLoadRun
   kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
-  if (!subject) { kbLoadState.value = 'loaded'; return }
   try {
-    const res = await request.get('/student/knowledge-bases', { params: { subject } })
-    if (current !== kbLoadRun || currentSubject.value !== subject) return
-    availableKBs.value = res.data || []; kbLoadState.value = 'loaded'
+    const res = await request.get('/student/learning-materials')
+    if (current !== kbLoadRun) return
+    availableKBs.value = (res.data.materials || []).map((m:any) => ({ id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade, textbookName: m.textbook, studentUsable: true }))
+    kbLoadState.value = 'loaded'
   } catch {
-    if (current !== kbLoadRun || currentSubject.value !== subject) return
+    if (current !== kbLoadRun) return
     availableKBs.value = []; kbLoadState.value = 'failed'; connectionError.value = true
   }
 }
@@ -1961,7 +2040,7 @@ async function refreshCoachKnowledgeBases() {
 }
 
 async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
-  if (isCreatingSession.value || isLoading.value || !currentSubject.value) return false
+  if (isCreatingSession.value || isLoading.value) return false
   isCreatingSession.value = true
   try {
     const res = await createChatSession({
@@ -2067,17 +2146,21 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
-  if (!currentSubject.value) return
   try {
-    const res = await getChatSessions(currentSubject.value)
+    const res = await getChatSessions()
     sessions.value = res.data || []
+    const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
+    if (!currentSessionId.value && requestedProject) { await openLearningProject(requestedProject); return }
     if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
       invalidateGoalSuggestion()
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
-      await switchSession(sessions.value[0].id)
+      const requested = Number(route.query.session)
+      const project = learningProjects.value.find(p => p.id === Number(route.query.project))
+      if (project) { await openLearningProject(project); return }
+      await switchSession(sessions.value.some(s=>s.id===requested) ? requested : sessions.value[0].id, true)
       return
     }
     if (currentSessionId.value) {
@@ -2090,70 +2173,92 @@ async function loadSessions() {
   }
 }
 
-async function switchSession(id: number) {
+async function switchSession(id: number, preserveRouteContext = false) {
+  if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
+  saveComposerDraft()
+  const run = ++sessionSwitchRun
+  sessionHistoryState.value = 'loading'
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
+  const session = sessions.value.find(s => s.id === id)
+  activeLearningProjectId.value = session?.learningProjectId ?? null
+  currentSubject.value = session?.subject || ''
+  projectOverview.value = false
+  restoreComposerDraft()
+  selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
+  await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
   try {
     const res = await getChatMessages(id)
+    if (run !== sessionSwitchRun) return
+    sessionHistoryState.value = 'ready'
     messages.value = Array.isArray(res.data)
       ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
       : []
-    const session = sessions.value.find(s => s.id === id)
     if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
-    if (session?.selectedKbIds) {
-      try {
-        const ids = JSON.parse(session.selectedKbIds)
-        if (ids.length > 0) {
-          const kbRes = await request.get('/student/knowledge-bases', { params: { subject: currentSubject.value } })
-          const allKBs = kbRes.data || []
-          selectedKBs.value = allKBs.filter((k: any) => ids.includes(k.id))
-        }
-      } catch {}
-    }
     scrollToBottom(true)
   } catch {
-    connectionError.value = true
+    if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
   }
 }
-function startNewSessionDraft() {
-  if (isLoading.value) {
+async function startNewSessionDraft(project?: LearningProject) {
+  vocabularyPreviewOpen.value = false
+  if (contextMutationPending()) return
+  if (isLoading.value || isCreatingSession.value) {
     ElMessage.warning('请等待当前回答完成后再新建对话')
     return
   }
+  saveComposerDraft(); ++sessionSwitchRun
+  sessionHistoryState.value = 'ready'
+  activeLearningProjectId.value = project?.id ?? null
+  projectOverview.value = false
+  draftProjectVersion.value = project?.version
+  currentSubject.value = ''
+  selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = true
   currentSessionId.value = null
+  restoreComposerDraft()
   messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
+  await router.replace({ query: {} })
 }
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
-  if (!currentSubject.value) return false
   if (createSessionRequest) return createSessionRequest
   isCreatingSession.value = true
   createSessionRequest = (async () => {
     mobileHistoryOpen.value = false
     invalidateGoalSuggestion()
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
-    if (selectedKBs.value.length > 0) payload.kbIds = selectedKBs.value.map(k => k.id)
+    payload.kbIds = selectedKBs.value.map(k => k.id)
+    if (activeLearningProjectId.value) { payload.learningProjectId = activeLearningProjectId.value; payload.learningProjectVersion = draftProjectVersion.value }
+    payload.title = userInput.value.trim().slice(0, 80) || '新对话'
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
-      const res = await createChatSession(payload)
+      const encoded = JSON.stringify(payload)
+      let retry = creationRetries.get(draftKey())
+      if (!retry || retry.payload !== encoded) { retry = { payload: encoded, key: crypto.randomUUID() }; creationRetries.set(draftKey(), retry) }
+      const res = await createChatSession(payload, retry.key)
       const session = res.data
+      creationRetries.delete(draftKey())
+      composerDrafts.delete(draftKey())
       if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
       currentSessionId.value = session.id
+      currentSubject.value = session.subject || ''
+      await router.replace({ query: { ...route.query, session: String(session.id) } })
       isNewSessionDraft.value = false
       messages.value = []
       showKbSelector.value = false
       if (session.selectedModel) selectedModelId.value = session.selectedModel.id
       return true
-    } catch {
+    } catch (error: any) {
       connectionError.value = true
-      ElMessage.error('创建对话失败，请检查网络连接')
+      if (activeLearningProjectId.value) await loadProjects()
+      ElMessage.error(error.response?.data?.message || '创建对话失败，请检查网络连接')
       return false
     }
   })()
@@ -2202,47 +2307,6 @@ async function clearAllSessions() {
     ElMessage.error(e?.response?.data?.message || '清空失败，请重试')
   }
 }
-async function switchSubject(sub: string) {
-  if (isSwitchingSubject.value) return
-  isSwitchingSubject.value = true
-  mobileHistoryOpen.value = false
-  invalidateGoalSuggestion()
-  try {
-    currentSubject.value = sub
-    isNewSessionDraft.value = false
-    currentSessionId.value = null
-    messages.value = []
-    selectedKBs.value = []
-    showKbSelector.value = false
-    showModelPanel.value = false
-    userInput.value = ''
-    pendingAttachments.value = []
-    await loadKBs(sub)
-    await loadSessions()
-  } finally {
-    isSwitchingSubject.value = false
-  }
-}
-
-async function handleSubjectChange(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const nextSubject = select.value
-  if (!nextSubject || nextSubject === currentSubject.value) return
-  if (userInput.value.trim() || pendingAttachments.value.length > 0) {
-    try {
-      await ElMessageBox.confirm(
-        '切换学科会丢弃当前未发送的内容和附件。',
-        '确认切换学科',
-        { confirmButtonText: '继续切换', cancelButtonText: '取消', type: 'warning' },
-      )
-    } catch {
-      select.value = currentSubject.value
-      return
-    }
-  }
-  await switchSubject(nextSubject)
-}
-
 // ─── Send message ───
 function resizeChatInput() {
   const element = chatInput.value
@@ -2262,7 +2326,9 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(skipUserPush?: boolean) {
-  if (isCreatingSession.value || isSwitchingSubject.value) return
+  if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
+  if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
+  if (isCreatingSession.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
@@ -2304,7 +2370,7 @@ async function sendMessage(skipUserPush?: boolean) {
 
   const assistantMessage = reactive<Record<string, unknown>>({
     role: 'assistant',
-    content: '正在检索教材并生成回答…',
+    content: sendingKbIds.length > 0 ? '正在检索教材并生成回答…' : '正在生成回答…',
     streaming: true,
   })
   sendingMessages.push(assistantMessage)
@@ -2384,7 +2450,7 @@ async function sendMessage(skipUserPush?: boolean) {
               if (!isCurrentOperation()) return
               assistantMessage.sources = decodeLearningSourceCitations(donePayload.sources)
               if (typeof donePayload.answerRef === 'string') assistantMessage.answerRef = donePayload.answerRef
-              const suggestion = isLearningRoundReleased
+              const suggestion = isLearningRoundReleased.value
                 ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
                 : null
               if (suggestion) assistantMessage.goalSuggestion = suggestion
@@ -2442,7 +2508,7 @@ async function sendMessage(skipUserPush?: boolean) {
       assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
       if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
       assistantMessage.debug = msg.debug || null
-      const suggestion = isLearningRoundReleased
+      const suggestion = isLearningRoundReleased.value
         ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
         : null
       if (suggestion) assistantMessage.goalSuggestion = suggestion
@@ -2462,19 +2528,24 @@ async function sendMessage(skipUserPush?: boolean) {
     }
   } finally {
     clearResponseDeadline()
-    if (isActiveOperation()) isLoading.value = false
+    if (isActiveOperation()) {
+      isLoading.value = false
+      void loadSessions()
+    }
   }
 }
 
 onMounted(async () => {
-  if (isLearningRoundReleased) {
+  if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
+  if (isLearningRoundReleased.value) {
     void initializeLearningRound()
   }
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
   if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
-  if (currentSubject.value) {
+  {
+    await loadProjects()
     await loadKBs(currentSubject.value)
     const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
     if (!enteredKnowledgePoint) await loadSessions()
@@ -2497,6 +2568,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.vocabulary-preview-surface { overflow: hidden; }
+.vocabulary-preview-entry { display:flex; align-items:center; gap:16px; margin:24px auto 0; padding:16px 20px; width:min(360px,100%); border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:var(--coach-accent-strong,#195674); text-align:left; cursor:pointer; }
+.vocabulary-preview-entry strong { display:block; font-size:15px; }
+.vocabulary-preview-entry small { display:block; margin-top:6px; color:var(--coach-text,#63717b); font-size:12px; }
+.vocabulary-preview-entry>span:last-child { margin-left:auto; }
+.vocabulary-preview-symbol { font:26px Georgia,serif; }
+.project-list-heading button { border:0; background:transparent; font-size:22px; cursor:pointer; }
+.learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:var(--coach-text); cursor:pointer; }
+.learning-project-item button.active { background:var(--coach-border); }
+.learning-project-item button:hover { background:var(--coach-border); }
+.learning-project-item .project-conversation { padding-left:24px; font-size:13px; }
+.project-overview { padding:clamp(24px,5vw,64px); overflow-y:auto!important; background:var(--coach-border); }
+.project-overview h1 { margin:12px 0; font-size:30px; }
+.project-overview p, .project-overview small { color:var(--coach-text); }
+.project-overview section { margin:24px 0; padding:22px; border:1px solid var(--coach-border); border-radius:14px; background:white; }
+.project-actions { display:flex; gap:12px; }
+.project-actions button { width:auto; border:1px solid var(--coach-border); border-radius:10px; padding:10px 16px; cursor:pointer; }
+.project-book { display:inline-block; margin:4px; padding:6px 10px; background:var(--coach-border); border-radius:8px; }
+.project-history { text-align:left; border:0; border-bottom:1px solid var(--coach-border); background:transparent; padding:16px 0; cursor:pointer; }
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .coach-context-entry { display: grid; gap: 14px; margin: 12px 20px 0; border: 1px solid var(--coach-border); border-radius: 13px; padding: 16px; background: var(--coach-border); color: var(--coach-text); }
 .coach-context-entry strong { color: var(--coach-text); }
@@ -2537,7 +2627,6 @@ onUnmounted(() => {
 .rename-input { width: 100%; height: 26px; border: 1px solid var(--coach-text); border-radius: 6px; padding: 0 6px; font-size: 12px; outline: none; }
 .no-conv { padding: 28px 16px; color: var(--coach-text); font-size: 12px; line-height: 1.7; text-align: center; }
 .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.chat-header-right { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .coach-scope-panel { display: grid; gap: 12px; padding: 14px clamp(24px, 5vw, 76px); border-bottom: 1px solid var(--coach-border); background: var(--coach-border); }
 .coach-scope-copy { display: grid; gap: 3px; align-self: center; }
 .coach-scope-copy strong { color: var(--coach-text); font-size: 13px; }
@@ -2714,7 +2803,6 @@ onUnmounted(() => {
 /* 过宽表格在当前消息气泡内横向滚动 */
 
 @media (max-width: 768px) {
-  .chat-header-right { max-width: 46%; }
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
   .coach-scope-panel { grid-template-columns: 1fr; align-items: stretch; padding: 12px 16px; }
@@ -2808,32 +2896,6 @@ onUnmounted(() => {
 .no-conv { color: var(--coach-muted); }
 
 .mobile-new-chat-btn { display: none; }
-.chat-header-right { flex-wrap: nowrap; }
-
-.subject-select-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--coach-muted);
-  font-size: 12px;
-}
-
-.subject-select {
-  min-width: 92px;
-  height: 34px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--meadow-line);
-  border-radius: 9px;
-  background: #fff;
-  color: var(--coach-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.subject-select:focus-visible {
-  outline: 2px solid rgb(124 181 24 / 28%);
-  outline-offset: 2px;
-}
 
 .coach-context-entry {
   margin: 12px clamp(24px, 4vw, 64px) 0;
@@ -2938,18 +3000,21 @@ onUnmounted(() => {
     border: 0;
     background: rgb(32 41 32 / 20%);
   }
-  .chat-header-right { max-width: none; }
-  .subject-select-label { display: none; }
   .selected-kb-bar, .kb-bar-empty { flex-basis: calc(100% - 150px); }
   .model-selector { max-width: 100%; }
   .model-label { display: none; }
 }
 
 .conv-select { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.conv-select .conv-info { display: block; }
-.conv-select .conv-title, .conv-select .conv-time { display: block; }
+.conv-select .conv-info { display: flex; align-items: center; gap: 10px; width: 100%; }
+.conv-select .conv-title { flex: 1; min-width: 0; }
+.conv-select .conv-time { flex: 0 0 auto; margin-top: 0; white-space: nowrap; }
 .conversation-item:focus-within .conv-actions { opacity: 1; }
-.no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); }
+.no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.coach-scope-copy strong { font-size: 16px; }
+.coach-scope-card { min-height: 44px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.coach-scope-empty button { min-height: 44px; font-size: 14px; }
+.welcome-message p { color: var(--color-text-secondary); font-size: 14px; line-height: 1.7; }
 .coach-scope-panel { max-height: min(38dvh, 360px); overflow-y: auto; flex-shrink: 1; }
 .coach-material-search { width: min(100%, 360px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 9px; background: #fff; color: var(--color-text-primary); font: inherit; font-size: 14px; }
 .coach-material-search::placeholder { color: var(--color-text-placeholder); }
@@ -2988,6 +3053,58 @@ onUnmounted(() => {
   .coach-scope-panel { max-height: 30dvh; min-height: 80px; }
   .coach-scope-card { width: 100%; max-width: none; }
 }
+
+
+.conversation-list.is-empty { display:block; }
+.conversation-list.is-empty .no-conv { display:block; }
+@media(max-width:768px) {
+  .project-overview h1 { font-size:24px; }
+  .project-actions { flex-wrap:wrap; }
+}
+
+
+/* 对话页视觉收束：保留学生端品牌色，但将注意力还给项目树和阅读内容。 */
+.project-list-heading button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--coach-text);
+  font-size: 21px;
+  line-height: 1;
+}
+.project-list-heading button:hover:not(:disabled) { background: var(--coach-border); }
+
+.learning-project-item { margin: 1px 0 8px; }
+.learning-project-item > button:first-child::first-letter { color: var(--coach-text); }
+.learning-project-item > button:first-child:hover:not(:disabled) { background: var(--coach-border); }
+.learning-project-item > .project-conversation {
+  position: relative;
+  width: calc(100% - 20px);
+  min-height: 34px;
+  margin-left: 20px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 7px;
+  color: var(--coach-text);
+  font-size: 13px;
+}
+.learning-project-item > .project-conversation::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--coach-border);
+  content: '';
+}
+.learning-project-item > .project-conversation:hover { background: var(--coach-border); color: var(--coach-text); }
+.learning-project-item > .project-conversation:last-child { color: var(--coach-text); }
+.conv-main { padding: 8px 6px; }
+.message-row.assistant .source-section { border-color: var(--coach-border); }
+.message-row.assistant .source-card { background: #fff; }
+
+.project-overview { background: var(--meadow-bg); }
+.project-overview section { border-color: var(--meadow-line); box-shadow: none; }
 
 /* Book blue is scoped to the approved learning-coach surface. */
 .ai-teacher-page {

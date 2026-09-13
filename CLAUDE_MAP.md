@@ -2,12 +2,15 @@
 
 > 这里只记录仅看文件树容易判断错的内容，不复制目录结构或架构正文。
 
-## 架构与知识入口
+## 当前真相与非显然入口
 
-- 错题固定指令临时来源 → `backend/src/student/wrong-question-coach-instructions.ts`；识别、互动辅导、变式生成不再依赖指令库记录，普通分析保持原行为。后续按已确认新 Spec 接公共指令解析，不将此独立预览视为共享教练已收敛。
-
+- 跨 Agent 入口桥接 → `AGENTS.md`（共享规则只在 `CLAUDE.md`）
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
-- 当前产品架构基线 → `docs/向阳学习产品-PRD与决策过程/README.md`
+- 当前产品架构基线 → `docs/PRD-学生家长教师协同学习平台V1.md`
+- 教师端两入口首期规格（草稿、未实施）→ `docs/教师端首期实施规格.md`；访谈依据 → `docs/教师端学情设计讨论.md`
+- 错题上传至 AI 教练的单题辅导 Spec（主路径与验收范围已确认，技术前置待核对）→ `docs/specs/错题上传与AI教练单题辅导-Spec.md`；旧上传规格中“错题本内训练/五题即长期掌握”等冲突约定以新 Spec 为准，不代表已上线。
+- AI 模型与超级管理员入口 → `docs/AI模型与超级管理员配置.md`；New API 独立后台方案已废止（ADR-0017）
+- AI 教练指令配置与兼容/启用条件 → `docs/AI教练指令库配置方案.md`；运行读取 Interface → `backend/src/prompt-admin/public.ts`
 - 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`
 - 深 Module、窄 Interface、状态所有权与 P1 票据 → `docs/深模块窄接口-可复用学习核心详细设计方案.md`
 - 稳定领域词汇 → `CONTEXT.md`
@@ -15,9 +18,10 @@
 - 对外 API、字段和 V1/V2 兼容线 → `CONTRACT.md`
 - 关键特征测试与缺口 → `TESTS.md`
 - 下游影响和回归命令 → `REGRESSION.md`
+- 开发与验证规范 → `docs/DEV-STANDARDS.md`
 - AI 凭据/直连迁移清单 → `docs/AI调用边界迁移清单-2026-08-23.md`
-- P0 工作树与 Git 基线边界 → `docs/audits/2026-08-23-p0-worktree-baseline.md`
 - 生产与 CI 当前风险 → `docs/AI全权CI-CD审查-2026-08-23.md`
+- Issue、分流标签与领域文档操作 → `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md`、`docs/agents/domain.md`
 
 ## 不好找的东西在哪
 
@@ -33,7 +37,7 @@
 | 学生端 V2 对话入口 | `backend/src/student-v2/` | 与 V1 并存，不能默认它已替代 V1 |
 | RAG 与模型调用链 | `backend/src/rag/`、`backend/src/ai-models/adapters/` | 仍有部分业务代码绕过 Adapter 直接请求模型 |
 | 教材导入编排 | `backend/src/knowledge-admin/` | 解析、Blockify、章节树、Embedding 和 OCR 在这里汇合 |
-| 产品需求当前真相 | `docs/向阳学习产品-PRD与决策过程/01-PRD/PRD-学生家长教师协同学习平台V1.md` | 历史 Phase 报告不自动代表当前产品范围 |
+| 产品需求当前真相 | `docs/PRD-学生家长教师协同学习平台V1.md` | 历史 Phase 报告不自动代表当前产品范围 |
 | 错题本 A 方案与本地验收 | `docs/错题本A方案实施验收.md`、`frontend/src/views/student/WrongBook.vue` | 正式页面复用既有列表/订正接口；`frontend/prototypes/wrong-book.prototype.html` 仅为内存交互原型，不代表自动入库等工单已完成 |
 
 ## 树真实但会骗你的
@@ -44,6 +48,7 @@
 | `deploy-package/` | 已跟踪的部署快照/副本，不是日常开发源码入口；变更前先确认发布流程是否仍消费它 |
 | `deliverables/` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
 | `prototypes/ai-gateway-prototype/` | 名字仍叫 prototype，但 `deploy/scripts/deploy-ai-gateway.sh` 当前会发布其中的 `server.mjs`；它不是国内业务服务，却是迁出前的真实网关运行源码 |
+| `prototypes/deeptutor-core-lab/` | 真正的隔离后端试验：固定 DeepTutor chat 核心 + 本机 Ollama + 合成教材/题库。`run.sh` 为终端入口；没有接入正式 RAG、批改、画像、网关或发布流程，不能据此判断正式 Agent 已上线 |
 | `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查当前架构、状态和 ADR |
 | `.github/`、`deploy/` | 当前尚未纳入本分支基线的发布资产；不能因本地存在就认定已进入主干 |
 | `.scratch/xiangyang-learning-product-wayfinder/` | 产品架构任务的决策地图与候选 Issue，不是运行代码；在收敛为 Spec/PRD 前保留原样，不与工程实施状态混写 |

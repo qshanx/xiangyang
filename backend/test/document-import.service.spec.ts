@@ -196,3 +196,19 @@ test('private versioned candidate rejects an untrusted staging ref before compil
 
   assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource'])
 })
+
+test('verified textbook candidate bypasses parser/OCR but still uses the same versioned compiler and CAS pipeline', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() })
+  const parsed = {
+    fullText: '第一页',
+    contents: [{ type: 'PAGE', pageNumber: 1, content: '第一页', metadata: { parser: 'codex-verified-textbook/v1' } }],
+    pageCount: 1,
+    documentType: 'textbook',
+    parserVersion: 'codex-verified-textbook/v1',
+  }
+
+  await harness.service.compileVerifiedTextbookCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf', parsed })
+
+  assert.equal(harness.calls[1].method, 'compile')
+  assert.deepEqual(harness.calls[1].input.parsed, parsed)
+})

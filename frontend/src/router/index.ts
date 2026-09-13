@@ -6,6 +6,12 @@ const routes: RouteRecordRaw[] = [
   ...(import.meta.env.DEV
     ? [
         {
+          path: '/prototype/vocabulary-coach',
+          name: 'VocabularyCoachPrototype',
+          component: () => import('@/views/prototype/VocabularyCoachIntegratedDemo.vue'),
+          meta: { title: '单词教练体验', isPublic: true },
+        },
+        {
           path: '/prototype/learning-loop',
           name: 'LearningLoopPrototype',
           component: () => import('@/views/prototype/LearningHomeDemo.vue'),
@@ -139,7 +145,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/layout/ParentLayout.vue'),
     meta: { roles: ['parent'] },
     children: [
-      { path: 'dashboard', name: 'ParentDashboard', component: () => import('@/views/parent/Dashboard.vue'), meta: { title: '成长看板' } },
+      { path: 'dashboard', name: 'ParentDashboard', component: () => import('@/views/parent/Dashboard.vue'), meta: { title: '学习报告' } },
       { path: 'report', name: 'ParentReport', component: () => import('@/views/parent/Report.vue'), meta: { title: '学习报告' } },
       { path: 'wrong-book', name: 'ParentWrongBook', component: () => import('@/views/parent/WrongBook.vue'), meta: { title: '错题概览' } },
       { path: 'notifications', name: 'ParentNotifications', component: () => import('@/views/parent/Notifications.vue'), meta: { title: '通知中心' } },
@@ -170,6 +176,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
       { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'teaching' } },
+      { path: 'lesson-question-banks', name: 'TeacherLessonQuestionBanks', component: () => import('@/views/admin/LessonQuestionBank.vue'), meta: { title: '课时固定题库', workspace: 'teaching' } },
       // 教学管理
       { path: 'my-classes', name: 'TeacherMyClasses', component: () => import('@/views/teacher/MyClasses.vue'), meta: { title: '我的班级', workspace: 'teaching' } },
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },

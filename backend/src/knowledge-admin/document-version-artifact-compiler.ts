@@ -26,6 +26,10 @@ export type ParsedDocumentCandidate = {
   rowCount?: number
   documentType?: string
   parserVersion?: string
+  /**
+   * A page-level reviewed textbook manifest may provide its deterministic
+   * chapter tree. Generic uploads still use OutlineService's extractor.
+   */
   reviewedOutline?: OutlineEntry[]
 }
 
@@ -162,22 +166,16 @@ export class DocumentVersionArtifactCompiler {
         parseVersion: parserVersion,
         pageCount: parsed.candidate.pageCount,
       })
-      const acceptedBlocks = blocks.filter(block => block.qualityLevel !== 'FAILED')
-      // A locally reviewed textbook manifest may include cover, imprint, or
-      // diagram-only pages. Keep their page records for provenance, but do not
-      // make those known non-retrievable fragments block the usable RAG body.
-      if (acceptedBlocks.length !== blocks.length && parserVersion !== 'codex-verified-textbook/v2') {
-        return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
-      }
-      const chunks = this.dependencies.blockify.buildChunksFromBlocks(acceptedBlocks, { docType: parsed.candidate.documentType || input.documentKind })
-      if (parsed.candidate.contents.length === 0 || acceptedBlocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
+      if (blocks.some(block => block.qualityLevel === 'FAILED')) return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
+      const chunks = this.dependencies.blockify.buildChunksFromBlocks(blocks, { docType: parsed.candidate.documentType || input.documentKind })
+      if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
 
       const outlines = input.documentKind === 'textbook'
         ? parsed.candidate.reviewedOutline || this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))
         : []
       if (input.documentKind === 'textbook' && (outlines.length === 0 || outlines.some(outline => outline.sections.length === 0))) return { ok: false, failureCode: 'OUTLINE_INCOMPLETE' }
 
-      const candidate = this.toCandidate(input, parsed.candidate, acceptedBlocks, chunks, outlines, parserVersion)
+      const candidate = this.toCandidate(input, parsed.candidate, blocks, chunks, outlines, parserVersion)
       return { ok: true, candidate }
     } catch {
       return { ok: false, failureCode: 'PARSE_FAILED' }

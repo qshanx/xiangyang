@@ -3,7 +3,7 @@ export type GuardianGuidanceSafeInput = {
   completedTasks: number
   initialMasteryCount: number
   weakKnowledgePointNames: string[]
-}
+} | { practiceReport: { practiced: number; corrected: number; needsPractice: number; variantOnly: number; topics: string[] } }
 
 export type GuardianGuidanceResult =
   | { status: 'unavailable' }

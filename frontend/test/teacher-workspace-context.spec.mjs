@@ -36,13 +36,13 @@ test('班级 accessScope 不允许时失败关闭', async () => {
   resource.dispose()
 })
 
-test('没有任课班级时显示空状态，运行故障仍不暴露此前数据', async () => {
+test('任课老师的有效学科范围可以进入共享教学工作区', async () => {
   const resource = createTeacherWorkspaceContextResource({
-    loadAuthorizedClasses: async () => { throw { response: { status: 403 } } },
+    loadAuthorizedClasses: async () => ({ ...classes, classes: [{ ...classes.classes[0], accessScope: { role: 'subject', coverage: 'subject_summary', subjectRefs: ['subject:8'] } }] }),
     loadAuthorizedLearners: async () => learners,
   })
   resource.refresh('2'); await tick()
-  assert.deepEqual(resource.state.value, { status: 'empty' })
+  assert.equal(resource.state.value.status, 'ready')
   resource.dispose()
 })
 
@@ -62,14 +62,16 @@ test('学生清单失败时只保留班级上下文并标记部分结果', async
   resource.dispose()
 })
 
-test('学生名册仅消费共享上下文，入口和路由只面向教师', () => {
+test('教师工作区仅保留看板和派发任务两个入口，旧学生页仍只面向教师', () => {
   const students = readFileSync(new URL('../src/views/teacher/Students.vue', import.meta.url), 'utf8')
   const layout = readFileSync(new URL('../src/layout/TeacherLayout.vue', import.meta.url), 'utf8')
   const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   const guard = readFileSync(new URL('../src/router/guard.ts', import.meta.url), 'utf8')
   assert.match(students, /createTeacherWorkspaceContextResource/)
   assert.doesNotMatch(students, /learnerRef|classRef|assignments|request\.get|学生管理/)
-  assert.match(layout, /学生名册/)
+  assert.match(layout, /看板/)
+  assert.match(layout, /派发任务/)
+  assert.doesNotMatch(layout, /学生名册/)
   assert.match(layout, /authStore\.activeRole === 'teacher'/)
   assert.match(router, /path: 'students'[\s\S]*workspace: 'teaching'/)
   assert.match(guard, /workspace === 'teaching' && authStore\.activeRole !== 'teacher'/)

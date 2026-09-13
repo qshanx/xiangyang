@@ -71,3 +71,13 @@ test('reuses the matching course tree and rejects ambiguous or drifting legacy s
   await assert.rejects(f.service.run(56, '八年级数学'), { message: 'GRADE8_LEGACY_RAG_COURSE_EXISTING_TREE_DRIFT' })
   assert.throws(() => grade8MathLegacyRagSource({ ...f.knowledgeBase, documents: [...f.knowledgeBase.documents, { ...f.knowledgeBase.documents[0], id: 468 }] }), /GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID/)
 })
+
+test('accepts an existing Grade 7 English legacy RAG source without rewriting it', () => {
+  const f = harness()
+  const source = studentTextbookLegacyRagSource({
+    ...f.knowledgeBase,
+    grade: { name: '七年级' },
+    subject: { name: '英语' },
+  })
+  assert.equal(source.id, 467)
+})

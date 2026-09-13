@@ -6,16 +6,14 @@ import { LearningCoreError } from '../learning-core/public/v1'
 type AssessmentKind = 'pre_class' | 'post_class'
 
 /**
- * Issue #530: student assessment creation only reads the teacher-prepared
- * fixed question bank. It never calls AI, never writes questions, and blocks
- * with 题库待准备 when the reviewed baseline is incomplete — students wait
- * for the teacher to generate the bank instead of receiving live items.
+ * Student assessment creation only reads the teacher-prepared question bank.
+ * It never calls AI or mutates questions while a student is learning.
  */
 @Injectable()
 export class StudentLearningAssessmentQuestionBootstrapService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
-  async ensure(input: { learnerId: number; lessonId: number; knowledgePointId: number; kind: AssessmentKind }) {
+  async ensure(input: { lessonId: number; knowledgePointId: number; kind: AssessmentKind }) {
     const lesson = await this.prisma.chapter.findFirst({
       where: { id: input.lessonId },
       select: { id: true },

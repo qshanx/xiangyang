@@ -244,7 +244,6 @@ test('TEST-TUTOR-010: V1 guided-learning streaming greeting emits its first resp
   assert.equal(firstEvent.value?.type, 'text_delta')
   assert.equal(firstEvent.value?.text, '你好！我是Seven老师。你可以问我当前教材里的知识点、课文内容或练习题，我会结合已选择的课程资料帮助你。')
 })
-
 test('TEST-TUTOR-010: V1 stream reports a stable error when the conversation is unavailable', async () => {
   const service = createV1Service({
     chatSession: { findFirst: async () => null },

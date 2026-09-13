@@ -160,7 +160,9 @@ export function grade8MathLegacyRagSource(knowledgeBase: LegacyKnowledgeBase | n
 }
 
 export function studentTextbookLegacyRagSource(knowledgeBase: LegacyKnowledgeBase | null): LegacyDocument {
-  if (knowledgeBase?.grade?.name === '八年级' && knowledgeBase.subject?.name === '数学' && String(knowledgeBase.name || '').includes('八年级上册数学')) throw new Error('STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY')
+  if (knowledgeBase?.grade?.name === '八年级' && knowledgeBase.subject?.name === '数学' && String(knowledgeBase.name || '').includes('八年级上册数学')) {
+    throw new Error('STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY')
+  }
   if (!['七年级', '八年级'].includes(String(knowledgeBase?.grade?.name)) || !['数学', '英语'].includes(String(knowledgeBase?.subject?.name)) || !knowledgeBase?.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) {
     throw new Error('STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }

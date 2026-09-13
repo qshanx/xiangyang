@@ -39,7 +39,7 @@
     <template v-else-if="todayPlan && todayPlan.mainItem">
       <div
         class="plan-main-card"
-        :class="{ 'plan-retest-card': todayPlan.mainItem.sourceType === 'spaced_retest' }"
+        :class="{ 'plan-retest-card': todayPlan.mainItem.sourceType === 'spaced_retest', 'plan-teacher-task-card': todayPlan.mainItem.sourceType === 'teacher_assignment' }"
       >
         <div class="plan-icon" :class="planItemIconClass(todayPlan.mainItem)">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2">
@@ -56,14 +56,15 @@
             {{ todayPlan.mainItem.priorityReason }}
             <template v-if="todayPlan.mainItem.description"> · {{ todayPlan.mainItem.description }}</template>
           </div>
+          <p v-if="todayPlan.mainItem.sourceType === 'teacher_assignment'" class="plan-task-flow">复习方法 → 完成题卡 → 说明思路</p>
         </div>
         <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(todayPlan.mainItem)">
-          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '开始今日学习') }}
+          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.sourceType === 'teacher_assignment' ? '进入任务' : (todayPlan.mainItem.taskRef ? '进入学习' : '开始今日学习')) }}
         </button>
       </div>
       <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
         <div
-          :class="['plan-card', { 'plan-retest-card': item.sourceType === 'spaced_retest' }]"
+          :class="['plan-card', { 'plan-retest-card': item.sourceType === 'spaced_retest', 'plan-teacher-task-card': item.sourceType === 'teacher_assignment' }]"
           v-for="item in todayPlan.optionalItems"
           :key="item.itemRef"
         >
@@ -78,10 +79,11 @@
               <span v-else-if="item.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
               {{ item.title }}
             </div>
-            <div class="plan-meta">{{ item.priorityReason }}</div>
+          <div class="plan-meta">{{ item.priorityReason }}</div>
+          <p v-if="item.sourceType === 'teacher_assignment'" class="plan-task-flow">复习方法 → 完成题卡 → 说明思路</p>
           </div>
           <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(item)">
-            {{ startingItemRef === item.itemRef ? '提交中…' : (item.taskRef ? '进入学习' : '开始这项学习') }}
+            {{ startingItemRef === item.itemRef ? '提交中…' : (item.sourceType === 'teacher_assignment' ? '进入任务' : (item.taskRef ? '进入学习' : '开始这项学习')) }}
           </button>
           <button v-if="item.sourceType !== 'student_choice'" class="plan-choice-btn" @click.stop="choosePlanItem(item)">自主选择</button>
         </div>
@@ -161,7 +163,6 @@
     </div>
 
     <StudentFamilyAgreements />
-    <StudentCollaborationReminderCard />
 
     <!-- ═══ 快捷入口 ═══ -->
     <div class="section-header"><h3 class="section-title">快捷入口</h3></div>
@@ -245,7 +246,6 @@ import {
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
-import StudentCollaborationReminderCard from '@/components/StudentCollaborationReminderCard.vue'
 
 const router = useRouter()
 const loading = ref(true)
@@ -481,6 +481,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-main-card:hover { box-shadow: 0 16px 38px rgba(124,181,24,.2); transform: translateY(-2px); }
 .plan-main-card .plan-title { font-size: 16px; }
 .plan-retest-card { border-color: rgba(30,155,224,.48); }
+.plan-teacher-task-card { border-color: rgba(255,149,0,.48); box-shadow: 0 10px 26px rgba(255,149,0,.12); }
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .plan-card { min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; transition: all var(--transition-normal); }
 .plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
@@ -491,6 +492,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-body { flex: 1; min-width: 0; }
 .plan-title { font-size: 15px; font-weight: 700; color: var(--color-brand-ink); white-space: normal; overflow-wrap: anywhere; }
 .plan-meta { font-size: 14px; line-height: 1.6; color: var(--color-text-placeholder); margin-top: 2px; }
+.plan-task-flow { margin: 7px 0 0; color: var(--color-primary-dark); font-size: 12px; font-weight: 650; }
 .plan-btn { min-height: 44px; padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
 .plan-btn-primary { color: var(--color-text-on-bright); background: var(--gradient-sun); box-shadow: var(--shadow-primary); }

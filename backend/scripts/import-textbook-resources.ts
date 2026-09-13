@@ -173,7 +173,8 @@ async function login(apiBase: string, username: string, password: string): Promi
   const data = await requestData<{ accessToken: string }>(`${apiBase}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, rememberMe: true }),
+    // 管理员账号通常同时拥有多个身份；显式选择管理员，避免生产端拒绝未选角色的登录。
+    body: JSON.stringify({ username, password, rememberMe: true, role: process.env.ADMIN_ROLE || 'admin' }),
   })
   if (!data?.accessToken) throw new Error('管理员登录未返回 accessToken')
   return data.accessToken

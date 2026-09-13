@@ -45,6 +45,7 @@ const emit = defineEmits<{ submit: [data: any] }>()
 const grades = GRADES
 const loading = ref(false)
 const errorMsg = ref('')
+
 const form = reactive({
   phone: '', password: '', passwordConfirm: '', name: '',
   gradeId: 0, agreement: false,

@@ -7,8 +7,6 @@ import { ReviewTutorFeedbackDto } from './dto/tutor-feedback-review.dto'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
-import { readFile, unlink } from 'fs/promises'
-import { createHash } from 'crypto'
 import { Response } from 'express'
 import { DocumentVersionReaderService } from './document-version-reader.service'
 import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-core/public/v1'
@@ -17,19 +15,15 @@ import { KnowledgeDocumentProcessingService } from './knowledge-document-process
 import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
-import { assertGrade3MathUpperProductionImport, GRADE3_MATH_UPPER_PRODUCTION_IMPORT } from './grade3-math-upper-production-import'
-import { Public } from '../auth/decorators/public.decorator'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
 const previewTempDir = join(uploadDir, 'preview_temp')
 const curriculumSourceTempDir = join(uploadDir, 'curriculum_source_bundle_temp')
-const curriculumSourceChunkTempDir = join(uploadDir, 'curriculum_source_bundle_chunk_temp')
 if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true })
 if (!existsSync(zipTempDir)) mkdirSync(zipTempDir, { recursive: true })
 if (!existsSync(previewTempDir)) mkdirSync(previewTempDir, { recursive: true })
 if (!existsSync(curriculumSourceTempDir)) mkdirSync(curriculumSourceTempDir, { recursive: true })
-if (!existsSync(curriculumSourceChunkTempDir)) mkdirSync(curriculumSourceChunkTempDir, { recursive: true })
 
 const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
 
@@ -57,18 +51,6 @@ function fileStorage(folder: string = '') {
       const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
       cb(null, name)
     },
-  })
-}
-
-/** Versioned textbook imports must land inside the private ingress root before
- * DocumentVersionWriteCutover can atomically accept them. */
-function versionedTextbookStorage(folder: string) {
-  const root = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || uploadDir
-  const destination = join(root, folder)
-  if (!existsSync(destination)) mkdirSync(destination, { recursive: true })
-  return diskStorage({
-    destination,
-    filename: (_req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)),
   })
 }
 
@@ -244,117 +226,12 @@ export class KnowledgeAdminController {
     return this.curriculumSourceBundles.retain({ knowledgeBaseId: id, actorId: req.user.id, archive })
   }
 
-  @Post(':id/source-bundles/chunks') @Permission('knowledge_base:edit')
-  @UseInterceptors(FileInterceptor('chunk', {
-    storage: fileStorage('curriculum_source_bundle_chunk_temp'),
-    fileFilter: curriculumSourceArchiveFilter,
-    limits: { fileSize: 8 * 1024 * 1024 },
-  }))
-  retainCurriculumSourceBundleChunk(
-    @Param('id', ParseIntPipe) id: number,
-    @UploadedFile() chunk: Express.Multer.File,
-    @Body() body: { uploadRef?: string; archiveFileName?: string; totalChunks?: string | number; chunkIndex?: string | number; totalSizeBytes?: string | number },
-    @Req() req: any,
-  ) {
-    if (!chunk) throw new BadRequestException('请上传资料包分片')
-    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '原始资料归档 capability 未装配' }, 503)
-    return this.curriculumSourceBundles.retainChunk({
-      knowledgeBaseId: id,
-      actorId: req.user.id,
-      uploadRef: body.uploadRef,
-      archiveFileName: body.archiveFileName,
-      totalChunks: body.totalChunks,
-      chunkIndex: body.chunkIndex,
-      totalSizeBytes: body.totalSizeBytes,
-      chunk,
-    })
-  }
-
-  @Post(':id/source-bundles/:bundleRef/verified-textbook-import') @Permission('knowledge_base:edit')
-  @UseInterceptors(FileInterceptor('manifest', {
-    storage: fileStorage(),
-    fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 64 * 1024 * 1024 },
-  }))
-  async importVerifiedTextbookFromSourceBundle(
-    @Param('id', ParseIntPipe) id: number,
-    @Param('bundleRef') bundleRef: string,
-    @UploadedFile() manifest: Express.Multer.File,
-    @Req() req: any,
-  ) {
-    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
-    if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
-    const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({ knowledgeBaseId: id, bundleRef, manifestPath: manifest.path })
-    const prepared = await this.verifiedTextbookImport.prepare({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest }, false)
-    void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => {
-      this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`)
-    })
-    return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
-  }
-
-  /**
-   * One narrowly scoped production ingress for the already-retained Grade 3 archive.
-   * It accepts only the reviewed manifest digest and a one-time capability token;
-  * no user-selected KB, source file, or archive path reaches this route.
-  */
-  @Post('production-imports/grade3-math-upper')
-  @Public()
-  @UseInterceptors(FileInterceptor('manifest', {
-    storage: versionedTextbookStorage('verified_textbook'),
-    fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 64 * 1024 * 1024 },
-  }))
-  async importGrade3MathUpperProduction(
-    @UploadedFile() manifest: Express.Multer.File,
-    @Req() req: any,
-  ) {
-    if (!manifest) throw new BadRequestException('请提供教材识别清单 JSON')
-    if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
-    try {
-      const manifestSha256 = createHash('sha256').update(await readFile(manifest.path)).digest('hex')
-      assertGrade3MathUpperProductionImport({ token: req.header('x-grade3-import-token'), manifestSha256 })
-      const bundle = await this.curriculumSourceBundles.findGrade3MathUpperProductionBundle({
-        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
-        sourceTextbookSha256: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.sourceTextbookSha256,
-      })
-      const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({
-        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
-        bundleRef: bundle.bundleRef,
-        manifestPath: manifest.path,
-      })
-      const prepared = await this.verifiedTextbookImport.prepare({
-        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
-        actorId: bundle.createdById,
-        source: source as Express.Multer.File,
-        manifest,
-      }, false)
-      void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => {
-        this.logger.error(`三年级教材生产 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`)
-      })
-      return {
-        status: 'building',
-        knowledgeBaseId: GRADE3_MATH_UPPER_PRODUCTION_IMPORT.knowledgeBaseId,
-        bundleRef: bundle.bundleRef,
-        documentId: prepared.receipt.documentId,
-      }
-    } catch (error) {
-      await unlink(manifest.path).catch(() => undefined)
-      throw error
-    }
-  }
-
-  @Post(':id/source-bundles/:bundleRef/lesson-plans/import') @Permission('knowledge_base:edit')
-  importGrade3MathUpperLessonPlans(@Param('id', ParseIntPipe) id: number, @Param('bundleRef') bundleRef: string, @Req() req: any) {
-    if (!this.curriculumSourceBundles) throw new HttpException({ code: 'dependency_unavailable', message: '教案导入 capability 未装配' }, 503)
-    return this.curriculumSourceBundles.importGrade3MathUpperLessonPlans({ knowledgeBaseId: id, bundleRef, actorId: req.user.id })
-  }
-
   @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
   ], {
-    storage: versionedTextbookStorage('verified_textbook'),
+    storage: fileStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
   }))
@@ -368,44 +245,6 @@ export class KnowledgeAdminController {
     if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
     if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
     return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
-  }
-
-  /** Publishes reviewed page text, chapter paths and vectors without retaining the source PDF. */
-  @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
-  @UseInterceptors(FileInterceptor('manifest', {
-    storage: versionedTextbookStorage('verified_textbook'),
-    fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 64 * 1024 * 1024, files: 1 },
-  }))
-  importVerifiedTextbookRag(
-    @Param('id', ParseIntPipe) id: number,
-    @UploadedFile() manifest: Express.Multer.File,
-    @Req() req: any,
-  ) {
-    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
-    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
-    return this.verifiedTextbookImport.importRagOnly({ knowledgeBaseId: id, actorId: req.user.id, manifest })
-  }
-
-  @Post(':id/documents/candidate-import') @Permission('knowledge_base:edit')
-  @UseInterceptors(FileFieldsInterceptor([
-    { name: 'source', maxCount: 1 },
-    { name: 'manifest', maxCount: 1 },
-  ], {
-    storage: versionedTextbookStorage('candidate_textbook'),
-    fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
-  }))
-  importCandidateTextbook(
-    @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: { source?: Express.Multer.File[]; manifest?: Express.Multer.File[] },
-    @Req() req: any,
-  ) {
-    const source = files?.source?.[0]
-    const manifest = files?.manifest?.[0]
-    if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
-    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '候选教材导入 capability 未装配' }, 503)
-    return this.verifiedTextbookImport.importCandidate({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
   }
 
   /**

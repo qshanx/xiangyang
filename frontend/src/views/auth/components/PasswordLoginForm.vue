@@ -1,9 +1,9 @@
 <template>
   <form class="login-form" :aria-busy="loading" @submit.prevent="handleLogin" novalidate>
     <div class="form-item">
-      <label for="login-account">账号或手机号</label>
-      <input id="login-account" ref="accountRef" v-model.trim="form.account" type="text"
-        name="username" autocomplete="username" placeholder="账号或手机号" class="form-input" :disabled="loading"
+      <label for="login-account">手机号</label>
+      <input id="login-account" ref="accountRef" v-model.trim="form.account" type="text" inputmode="tel"
+        name="username" autocomplete="username" placeholder="手机号" class="form-input" :disabled="loading"
         :aria-invalid="!!errorMsg" :aria-describedby="errorMsg ? 'login-error' : undefined" @input="clearError" />
     </div>
     <div class="form-item">
@@ -47,7 +47,7 @@ function clearError() { errorMsg.value = ''; emit('clearError') }
 watch(() => props.role, () => { clearError(); showPassword.value = false })
 function handleLogin() {
   if (loading.value) return
-  if (!form.account) { errorMsg.value = '请输入账号或手机号'; accountRef.value?.focus(); return }
+  if (!form.account) { errorMsg.value = '请输入手机号'; accountRef.value?.focus(); return }
   if (!form.password) { errorMsg.value = '请输入密码'; passwordRef.value?.focus(); return }
   loading.value = true
   errorMsg.value = ''

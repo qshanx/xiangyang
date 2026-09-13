@@ -16,7 +16,7 @@ type BindingPlan = {
 }
 
 /**
- * One controlled bootstrap for the Grade 8 whole-book test course. It creates
+ * One controlled bootstrap for a whole-book textbook course. It creates
  * only navigation units/lessons; reviewed atomic knowledge points are a later
  * content-catalog concern and are never inferred from section titles here.
  */
@@ -29,10 +29,10 @@ export class Grade8MathCourseBootstrap {
   async run(raw: RunInput) {
     const input = this.input(raw)
     const prepared = await this.prisma.$transaction(async tx => {
-      await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', `grade8-course-bootstrap:${input.knowledgeBaseId}:${input.courseName}`)
+      await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', `student-textbook-course-bootstrap:${input.knowledgeBaseId}:${input.courseName}`)
       const knowledgeBase = await tx.knowledgeBase.findUnique({
         where: { id: input.knowledgeBaseId },
-        select: { id: true, gradeId: true, subjectId: true, textbookId: true },
+        select: { id: true, gradeId: true, subjectId: true, textbookId: true, grade: { select: { name: true } }, subject: { select: { name: true } } },
       })
       if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) throw new Error('GRADE8_COURSE_KNOWLEDGE_BASE_INVALID')
       const versions = await tx.knowledgeDocumentVersion.findMany({
@@ -65,7 +65,7 @@ export class Grade8MathCourseBootstrap {
           data: {
             name: input.courseName, templateType: 'whole_book', gradeId: knowledgeBase.gradeId, subjectId: knowledgeBase.subjectId,
             textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: 0,
-            description: '教材 RAG 学习课程；章节和内容范围均由已验收教材版本生成。',
+            description: `${knowledgeBase.grade?.name || ''}${knowledgeBase.subject?.name || ''}教材 RAG 学习课程；知识点目录待审核后单独接入。`,
           },
         })
       }

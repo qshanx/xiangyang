@@ -9,6 +9,7 @@ import * as bcrypt from 'bcryptjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { encrypt } from '../src/common/crypto.util'
 import { PrismaGuardianRelationChanges } from '../src/learning-core/access/adapters/prisma/prisma-guardian-relation-changes'
+import { canonicalReviewedQuestionContentHash } from '../src/learning-core/content/implementation/reviewed-question-content'
 
 const DEMO_DATABASE = 'xiangyang_demo_1900'
 const DEMO_CONFIRMATION = 'three-role-auth-1900'
@@ -62,7 +63,16 @@ async function main() {
     create: { name, displayName, description: '本地演示角色', isSystem: 1 },
   })))
   const parentRole = roles.find(role => role.name === 'parent')
-  if (!parentRole) throw new Error('demo_seed_parent_role_missing')
+  const teacherRole = roles.find(role => role.name === 'teacher')
+  if (!parentRole || !teacherRole) throw new Error('demo_seed_required_role_missing')
+  const questionCreatePermission = await prisma.permission.upsert({
+    where: { code: 'question:create' }, update: { name: '题库管理-创建', module: 'question', moduleName: '题库管理', action: 'create' },
+    create: { code: 'question:create', name: '题库管理-创建', module: 'question', moduleName: '题库管理', action: 'create' },
+  })
+  await prisma.rolePermission.upsert({
+    where: { roleId_permissionId: { roleId: teacherRole.id, permissionId: questionCreatePermission.id } }, update: {},
+    create: { roleId: teacherRole.id, permissionId: questionCreatePermission.id },
+  })
 
   const grade = await prisma.grade.upsert({
     where: { code: 'grade_7' },
@@ -239,6 +249,14 @@ async function main() {
     documentId: demoDocument.id,
     classId: demoClass.id,
   })
+  await ensureDemoApprovedQuestions({
+    userId: user.id,
+    courseId: demoCourse.courseId,
+    lessonId: demoCourse.lessonId,
+    knowledgePointId: demoCourse.knowledgePointId,
+    gradeId: grade.id,
+    subjectId: subject.id,
+  })
 
   const demoTask = await prisma.studyTasksDaily.upsert({
     where: {
@@ -323,7 +341,7 @@ async function ensureDemoCourseScope(input: {
     : await prisma.chapter.create({ data: lessonData })
 
   const existingKnowledgePoint = await prisma.knowledgePoint.findFirst({ where: { chapterId: lesson.id, name: DEMO_KNOWLEDGE_POINT_NAME } })
-  await (existingKnowledgePoint
+  const knowledgePoint = await (existingKnowledgePoint
     ? prisma.knowledgePoint.update({ where: { id: existingKnowledgePoint.id }, data: { description: '掌握 2+3=5 的加法基础。', difficulty: 1, sortOrder: 1 } })
     : prisma.knowledgePoint.create({ data: { chapterId: lesson.id, name: DEMO_KNOWLEDGE_POINT_NAME, description: '掌握 2+3=5 的加法基础。', difficulty: 1, sortOrder: 1 } }))
 
@@ -394,7 +412,43 @@ async function ensureDemoCourseScope(input: {
     }),
   ])
 
-  return { bindingRef: binding.bindingRef }
+  return { bindingRef: binding.bindingRef, courseId: course.id, lessonId: lesson.id, knowledgePointId: knowledgePoint.id }
+}
+
+async function ensureDemoApprovedQuestions(input: { userId: number; courseId: number; lessonId: number; knowledgePointId: number; gradeId: number; subjectId: number }): Promise<void> {
+  const bank = await prisma.questionBank.upsert({
+    where: { courseId: input.courseId },
+    update: { name: '19:00 演示数学题库', status: 1, createdById: input.userId },
+    create: { courseId: input.courseId, name: '19:00 演示数学题库', gradeId: input.gradeId, subjectId: input.subjectId, status: 1, createdById: input.userId },
+  })
+  const questions = [
+    { title: '计算 24 + 18 的结果。', answer: '42', options: ['40', '41', '42', '43'] },
+    { title: '计算 36 + 27 的结果。', answer: '63', options: ['53', '63', '73', '83'] },
+    { title: '计算 45 + 29 的结果。', answer: '74', options: ['64', '73', '74', '75'] },
+    { title: '计算 58 + 16 的结果。', answer: '74', options: ['64', '73', '74', '75'] },
+    { title: '计算 67 + 25 的结果。', answer: '92', options: ['82', '91', '92', '93'] },
+  ]
+  for (const [index, item] of questions.entries()) {
+    const sourceRef = `demo-1900-question:${index + 1}`
+    const options = item.options.map((content, optionIndex) => ({ label: String.fromCharCode(65 + optionIndex), content, isCorrect: content === item.answer ? 1 : 0 }))
+    const analysis = `把十位和个位分别相加，得到 ${item.answer}。`
+    const contentHash = canonicalReviewedQuestionContentHash({ type: 'single_choice', title: item.title, correctAnswer: item.answer, analysis, difficulty: 1, chapterId: input.lessonId, knowledgePointId: input.knowledgePointId, origin: 'demo_seed', sourceLabel: '本地演示题库', options })
+    const existing = await prisma.question.findFirst({ where: { sourceRef } })
+    const questionData = {
+      questionBankId: bank.id, type: 'single_choice', title: item.title, content: { format: 'plain_text_v1', stem: item.title },
+      analysis, correctAnswer: item.answer, difficulty: 1, status: 1, origin: 'demo_seed', sourceRef, sourceLabel: '本地演示题库',
+      reviewStatus: 'approved', reviewedById: input.userId, reviewedAt: DEMO_TASK_DATE, reviewVersion: 1, contentHash,
+      authoringState: 'published_ready', contentVersion: 1, placementVersion: 1, chapterId: input.lessonId,
+      knowledgePointId: input.knowledgePointId, gradeId: input.gradeId, subjectId: input.subjectId, createdById: input.userId,
+    }
+    const question = existing
+      ? await prisma.question.update({ where: { id: existing.id }, data: questionData })
+      : await prisma.question.create({ data: questionData })
+    await prisma.questionOption.deleteMany({ where: { questionId: question.id } })
+    await prisma.questionOption.createMany({ data: options.map((option, optionIndex) => ({ questionId: question.id, ...option, sortOrder: optionIndex + 1 })) })
+    await prisma.questionKnowledgePoint.upsert({ where: { questionId_knowledgePointId: { questionId: question.id, knowledgePointId: input.knowledgePointId } }, update: {}, create: { questionId: question.id, knowledgePointId: input.knowledgePointId } })
+  }
+  await prisma.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: questions.length } })
 }
 
 function demoScopeHash(value: string): string {
@@ -408,7 +462,7 @@ async function activateDemoGuardianRelation(parentId: number, studentId: number)
   })
   if (current?.status === 'active') return
 
-  const changes = new PrismaGuardianRelationChanges(prisma)
+  const changes = new PrismaGuardianRelationChanges(prisma as any)
   const relationContext = (suffix: string) => ({
     requestId: `demo-parent-student-${suffix}`,
     idempotencyKey: `demo-parent-student-${suffix}`,

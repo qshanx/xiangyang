@@ -15,7 +15,12 @@ test('student AI entry mode has one safe build-time parser', () => {
   const layout = source('../src/layout/StudentLayout.vue')
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI 学习教练/)
+  assert.equal(layout.includes(':hide-navigation="isAiTeacherRoute"'), true)
   assert.match(layout, /!isStudentAiV1EntryMode \? \[\{ path: '\/student\/ai-teacher-v2'/)
+
+  const mainLayout = source('../src/layout/AppMainLayout.vue')
+  assert.equal(mainLayout.includes('hideNavigation?: boolean'), true)
+  assert.equal(mainLayout.includes('v-if="!props.hideNavigation"'), true)
 })
 
 test('all released learning-coach sources use V1 stable hints and V2 remains a deep-link compatibility page', () => {
@@ -80,12 +85,13 @@ test('AI coach attaches a whole textbook or directly starts one routed knowledge
   assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)
 })
 
-test('AI coach keeps the legacy LearningRound surface disabled', () => {
+test('AI coach only enables LearningRound for a teacher task', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 
-  assert.match(coach, /const isLearningRoundReleased = false/)
+  assert.match(coach, /const isLearningRoundReleased = computed\(\(\) => Boolean\(roundTaskRef\.value\)\)/)
+  assert.match(coach, /\^daily-task:\[1-9\]\\d\*\$/)
   assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
-  assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
+  assert.match(coach, /<section v-if="!currentSessionId && hasRoutedCoachTarget" class="coach-scope-panel"/)
 })
 
 test('wrong-book correction remains on its working review surface when the legacy coach round is disabled', () => {

@@ -8,18 +8,11 @@ export function getChatSessions(subject?: string) {
   return request.get('/student/chat-sessions', { params })
 }
 
-function newChatSessionRequestId() {
-  const randomUUID = globalThis.crypto?.randomUUID
-  return typeof randomUUID === 'function'
-    ? randomUUID.call(globalThis.crypto)
-    : `chat-session-${Date.now()}`
-}
-
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number; learningRequirements?: string | null }, requestId: string = newChatSessionRequestId()) {
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number; learningProjectId?: number; learningProjectVersion?: number }, requestId: string = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`) {
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
-export function updateChatSession(id: number, data: { title?: string; kbIds?: number[]; learningRequirements?: string | null }) {
+export function updateChatSession(id: number, data: { title?: string; kbIds?: number[] }) {
   return request.patch(`/student/chat-sessions/${id}`, data)
 }
 
@@ -69,8 +62,8 @@ export function getStudentDashboard() {
 }
 
 // ─── Courses ───
-export function getStudentCourses(signal?: AbortSignal) {
-  return request.get('/student/courses', { signal })
+export function getStudentCourses() {
+  return request.get('/student/courses')
 }
 
 export function getStudentCourseDetail(id: number) {
@@ -276,11 +269,6 @@ export function getStudentAccount(signal?: AbortSignal) {
 
 export function updateStudentDisplayName(input: { schemaVersion: 1; displayName: string; expectedAccountStateVersion: string }, idempotencyKey: string, signal: AbortSignal) {
   return request.patch('/student/account', input, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
-}
-
-export function updateStudentAvatarPreset(input: { schemaVersion: 1; avatarPreset: string; expectedAccountStateVersion: string }) {
-  const idempotencyKey = globalThis.crypto?.randomUUID?.() || `student-avatar-${Date.now()}`
-  return request.patch('/student/account/avatar', input, { headers: { 'Idempotency-Key': idempotencyKey } })
 }
 
 export function changeStudentAccountPassword(input: { schemaVersion: 1; oldPassword: string; newPassword: string }, signal: AbortSignal) {

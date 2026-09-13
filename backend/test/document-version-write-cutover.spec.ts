@@ -152,6 +152,20 @@ test('cutover creates one reservation/root then distinct command receipts for a 
   assert.equal(receipts.length, 4)
 })
 
+test('verified textbook cutover rejects a source whose computed hash differs from the approved manifest before writing a root', async () => {
+  let cleaned = 0
+  const service = new DocumentVersionWriteCutover({ $transaction: async () => { throw new Error('must not write') } } as any, {
+    acceptStaging: async () => ({ storageObjectRef: 'staging/verified/source', sha256: 'b'.repeat(64), sizeBytes: 3 }),
+    authorizeStagingCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
+    cleanupStaging: async () => { cleaned++ },
+  } as any)
+
+  await assert.rejects(service.acceptVerifiedTextbook({
+    knowledgeBaseId: 3, actorId: 7, incomingPath: '/trusted/book.pdf', fileName: 'book.pdf', fileType: 'pdf', expectedSourceHash: 'a'.repeat(64), reviewFingerprint: 'c'.repeat(64),
+  }), /哈希不一致/)
+  assert.equal(cleaned, 1)
+})
+
 test('PostgreSQL reservation makes two online commands with one KB/hash share exactly one root', async (t) => {
   const url = process.env.ISSUE_B2B_DATABASE_URL
   if (!url) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }

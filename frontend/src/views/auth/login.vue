@@ -4,7 +4,7 @@
     <h1>欢迎回到向阳学力</h1>
     <p class="auth-subtitle">开启今天的学习成长之旅</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
-    <p class="role-hint" aria-live="polite">{{ selectedRole === 'parent' ? '家长请使用学生账号，以家长身份登录' : '请选择你的身份，使用账号或手机号和密码登录' }}</p>
+    <p class="role-hint" aria-live="polite">{{ selectedRole === 'parent' ? '家长请使用学生账号，以家长身份登录' : '请选择你的身份，使用手机号和密码登录' }}</p>
     <PasswordLoginForm ref="passwordFormRef" :role="selectedRole" @login="handlePasswordLogin" />
     <p class="register-entry">还没有账号？ <router-link to="/register">立即注册</router-link></p>
     <router-link to="/admin/login" class="admin-entry">管理员登录 →</router-link>
@@ -15,7 +15,6 @@
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { loginErrorMessage } from '@/utils/loginError'
 import BrandLogo from '@/components/BrandLogo.vue'
 import type { UserRole } from '@/types'
 import RoleSelector from './components/RoleSelector.vue'
@@ -64,7 +63,13 @@ async function handlePasswordLogin(params: {
     })
     await router.push(getRedirectPath(authStore.activeRole))
   } catch (error: unknown) {
-    passwordFormRef.value?.setError(loginErrorMessage(error))
+    const failure = error as { response?: { status?: number }; code?: string }
+    const message = failure.code === 'ECONNABORTED' || failure.code === 'ERR_NETWORK'
+      ? '网络连接未完成，请稍后重试'
+      : failure.response?.status && failure.response.status >= 500
+        ? '服务暂时不可用，请稍后再试'
+        : '账号信息需要再确认一下，请检查手机号、密码和登录身份'
+    passwordFormRef.value?.setError(message)
   } finally {
     submitting.value = false
     passwordFormRef.value?.setLoading(false)

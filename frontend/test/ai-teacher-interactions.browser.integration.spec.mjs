@@ -150,11 +150,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
 
     const textarea = await page.waitForSelector('textarea.chat-input')
     await textarea.type('这是一道数学题')
-    await page.select('.subject-select', '英语')
-    await page.waitForFunction(() => document.body.innerText.includes('切换学科会丢弃当前未发送的内容'))
-    await clickButton(page, '取消')
-    await page.waitForSelector('.el-message-box', { hidden: true })
-    assert.equal(await page.$eval('.subject-select', element => element.value), '数学')
+    assert.equal(await page.$('.subject-select'), null, 'chat header does not duplicate subject switching')
     assert.equal(await page.$eval('textarea.chat-input', element => element.value), '这是一道数学题')
 
     await page.$eval('textarea.chat-input', element => {
@@ -305,22 +301,21 @@ test('book-blue coach preserves readable layouts, both drawers and the shared si
     page.on('request', request => void mockApi(request, []))
     await openCoach(page)
     const style = await page.evaluate(() => ({
-      nav: document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width,
+      hasGlobalNav: Boolean(document.querySelector('.app-main-layout > .sidebar')),
+      hasTopbar: Boolean(document.querySelector('.app-main-layout > .topbar')),
+      workspace: document.querySelector('.main-area').getBoundingClientRect().width,
       history: document.querySelector('.conversation-sidebar').getBoundingClientRect().width,
       text: getComputedStyle(document.querySelector('.msg-text')).fontSize,
       blue: getComputedStyle(document.querySelector('.ai-teacher-page')).getPropertyValue('--coach-accent').trim(),
       globalPrimary: getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim(),
     }))
-    assert.equal(style.nav, 76)
+    assert.equal(style.hasGlobalNav, false)
+    assert.equal(style.hasTopbar, false)
+    assert.equal(style.workspace, 1440)
     assert.equal(style.history, 244)
     assert.equal(style.text, '17px')
     assert.equal(style.blue, '#2786b7')
     assert.equal(style.globalPrimary.toLowerCase(), '#ff9500', 'the rest of the site keeps its orange brand')
-    await page.click('.focus-nav-toggle')
-    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width === 208)
-    assert.equal(await page.$eval('.focus-nav-toggle', e => e.getAttribute('aria-expanded')), 'true')
-    await page.click('.focus-nav-toggle')
-    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().width === 76)
     await page.click('.history-collapse')
     assert.equal(await page.$eval('.conversation-sidebar', e => getComputedStyle(e).display), 'none')
     await page.click('.history-expand')
@@ -341,13 +336,6 @@ test('book-blue coach preserves readable layouts, both drawers and the shared si
       assert.ok(dimensions.send.height >= 44)
     }
     await page.setViewport({ width: 390, height: 844 })
-    await page.click('.collapse-btn')
-    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getAttribute('aria-modal') === 'true')
-    assert.ok(await page.$eval('.app-main-layout > .sidebar', e => e.getBoundingClientRect().width > 200))
-    assert.notEqual(await page.$eval('.nav-label', e => getComputedStyle(e).display), 'none')
-    await page.keyboard.press('Escape')
-    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').hasAttribute('inert'))
-    await page.waitForFunction(() => document.querySelector('.app-main-layout > .sidebar').getBoundingClientRect().right <= 0)
     await page.click('.mobile-history-toggle')
     await page.waitForSelector('.conversation-sidebar.mobile-open')
     await page.keyboard.press('Escape')

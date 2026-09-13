@@ -50,6 +50,7 @@ const VISION_BATCH_TIMEOUT_MS = boundedInteger(
 );
 const APPLE_VISION_SCRIPT = path.resolve(__dirname, '../backend/scripts/ocr-page-images.swift');
 const OCR_UPLOAD_DIRECTORY = os.tmpdir() + '/xy-ocr-uploads/';
+fs.mkdirSync(OCR_UPLOAD_DIRECTORY, { recursive: true });
 const PAPER_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = boundedInteger(process.env.OCR_MAX_UPLOAD_BYTES, 2_000_000_000, PAPER_MAX_UPLOAD_BYTES, 2_000_000_000);
 const SUPPORTED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);

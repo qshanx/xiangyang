@@ -124,12 +124,9 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     const knowledgePointId = readCanonicalNumericLearningRef(request?.knowledgePointRef, 'knowledge-point')
     if (learnerId === null || lessonId === null || knowledgePointId === null
       || !Number.isSafeInteger(request?.count) || request.count < 1 || request.count > 8
-      || !this.bounded(request.selectionBusinessKey, 160)
-      || (request.questionRefs !== undefined && (request.questionRefs.length !== request.count || new Set(request.questionRefs).size !== request.questionRefs.length
-        || request.questionRefs.some(ref => readCanonicalNumericLearningRef(ref, 'question') === null)))) {
+      || !this.bounded(request.selectionBusinessKey, 160)) {
       throw new LearningCoreError('invalid_command', '教师任务选题请求格式错误')
     }
-    if (request.questionRefs !== undefined) return this.selectExactForTeacherTask(request)
     const selected = await this.select({
       requesterRef: request.anchorLearnerRef,
       learnerRef: request.anchorLearnerRef,
@@ -155,57 +152,6 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       items: snapshot.items,
       gradingSnapshot: snapshot.grades.map(item => ({ questionRef: item.questionRef, correctAnswer: item.answer })),
     }
-  }
-
-  private async selectExactForTeacherTask(request: Parameters<TeacherTaskQuestionSelectionOwner['selectForTeacherTask']>[0]) {
-    const learnerId = readCanonicalNumericLearningRef(request.anchorLearnerRef, 'student')!
-    const lessonId = readCanonicalNumericLearningRef(request.lessonRef, 'lesson')!
-    const knowledgePointId = readCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point')!
-    const ids = request.questionRefs!.map(ref => readCanonicalNumericLearningRef(ref, 'question')!)
-    const fingerprint = this.hash({
-      anchorLearnerRef: request.anchorLearnerRef, lessonRef: request.lessonRef, knowledgePointRef: request.knowledgePointRef,
-      count: request.count, selectionBusinessKey: request.selectionBusinessKey, questionRefs: request.questionRefs,
-    })
-    try {
-      return await this.store.$transaction(async tx => {
-        const existing = await tx.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId, businessKey: request.selectionBusinessKey } } })
-        if (existing) return this.toTeacherTaskSelection(existing, fingerprint)
-        const candidates = await tx.question.findMany({
-          where: { id: { in: ids }, reviewStatus: 'approved', status: 1, chapterId: lessonId, knowledgePointId,
-            OR: [{ authoringState: null }, { authoringState: 'published_ready' }], contentHash: { not: null }, sourceLabel: { not: null },
-            type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
-          },
-          select: {
-            id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-            origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-            options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-            knowledgePoints: { select: { knowledgePointId: true } },
-          },
-        })
-        const byId = new Map(candidates.filter(item => this.isUsable(item, { chapterId: lessonId, knowledgePointId })).map(item => [item.id, item]))
-        const selected = ids.map(id => byId.get(id)).filter((item): item is QuestionRow => item !== undefined)
-        if (selected.length !== request.count) return { status: 'insufficient' as const, required: request.count, available: selected.length }
-        const items = selected.map(item => this.presentation(item))
-        const snapshot: StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1', items, grades: selected.map(item => ({ questionRef: `question:${item.id}`, answer: item.correctAnswer })) }
-        const selectionRef = `question-selection:${this.hash({ learnerRef: request.anchorLearnerRef, businessKey: request.selectionBusinessKey }).slice(0, 40)}`
-        const created = await tx.questionSelectionDecision.create({ data: { learnerId, businessKey: request.selectionBusinessKey, fingerprint, selectionRef, policyVersion: snapshot.policyVersion, snapshot } })
-        return this.toTeacherTaskSelection(created, fingerprint)
-      })
-    } catch (error) {
-      if (error instanceof LearningCoreError) throw error
-      if ((error as { code?: unknown })?.code === 'P2002') {
-        const existing = await this.store.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId, businessKey: request.selectionBusinessKey } } })
-        if (existing) return this.toTeacherTaskSelection(existing, fingerprint)
-      }
-      throw new LearningCoreError('dependency_unavailable', '教师任务题组暂时不可用')
-    }
-  }
-
-  private toTeacherTaskSelection(row: { fingerprint: string; selectionRef: string; snapshot: unknown }, fingerprint: string) {
-    const selected = this.readStored(row, fingerprint)
-    const snapshot = decodeReviewedQuestionSelectionSnapshot(row.snapshot)
-    return { status: 'ready' as const, selectionRef: selected.selectionRef, items: selected.items,
-      gradingSnapshot: snapshot.grades.map(item => ({ questionRef: item.questionRef, correctAnswer: item.answer })) }
   }
 
   /** Private round composition: selection is persisted by LearningRound, not QuestionSupply. */
@@ -306,102 +252,6 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '课前课后测题目供给暂时不可用')
     }
-  }
-
-  async selectForLessonPostClass(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLessonPostClass']>[0]) {
-    const ids = this.validateLessonPostClassSelection(request)
-    try {
-      const candidates = await this.store.question.findMany({
-        where: {
-          reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, knowledgePointId: { in: ids.knowledgePointIds },
-          OR: [{ authoringState: null }, { authoringState: 'published_ready' }],
-          contentHash: { not: null }, sourceLabel: { not: null },
-          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'] },
-        },
-        select: {
-          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
-          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
-          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-          knowledgePoints: { select: { knowledgePointId: true } },
-        },
-      })
-      const usable = candidates
-        .filter(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId })
-          && !ids.excludeQuestionIds.has(item.id))
-        .sort((left, right) => this.kpOrder(ids.knowledgePointIds, left) - this.kpOrder(ids.knowledgePointIds, right)
-          || Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || left.id - right.id)
-      const selected = this.lessonPostClassComposition(usable, ids.knowledgePointIds)
-      if (selected.length < 3) {
-        throw new LearningCoreError('dependency_unavailable', '题库暂不足以生成整课课后小测（需至少 3 题），请等待老师补充题库')
-      }
-      const fingerprint = this.hash({
-        learnerRef: request.learnerRef, lessonRef: request.lessonRef, knowledgePointRefs: request.knowledgePointRefs,
-        excludeQuestionRefs: request.excludeQuestionRefs, selectionBusinessKey: request.selectionBusinessKey,
-        questions: selected.map(item => [item.id, item.reviewVersion, item.contentHash]),
-      })
-      return {
-        selectionRef: `learning-assessment-selection:${fingerprint.slice(0, 40)}`,
-        items: selected.map(item => this.presentation(item)),
-        gradingSnapshot: selected.map(item => item.type === 'written_response'
-          ? {
-              questionRef: `question:${item.id}`, kind: 'written_response' as const, correctAnswer: item.correctAnswer,
-              scoringRubric: [...(item.content as { scoringRubric: Array<{ criterion: string; points: number }> }).scoringRubric],
-            }
-          : { questionRef: `question:${item.id}`, kind: 'objective' as const, correctAnswer: item.correctAnswer }),
-      }
-    } catch (error) {
-      if (error instanceof LearningCoreError) throw error
-      throw new LearningCoreError('dependency_unavailable', '整课课后测题目供给暂时不可用')
-    }
-  }
-
-  private lessonPostClassComposition(candidates: QuestionRow[], knowledgePointIds: number[]) {
-    const picked: QuestionRow[] = []
-    const used = new Set<number>()
-    const objective = (item: QuestionRow) => ['choice', 'single_choice', 'multiple_choice', 'true_false'].includes(item.type)
-    const choiceBudget = 2
-    const fillBudget = 2
-    for (const type of ['objective', 'fill_blank'] as const) {
-      for (const knowledgePointId of knowledgePointIds) {
-        const budget = type === 'objective' ? choiceBudget : fillBudget
-        const taken = picked.filter(item => type === 'objective' ? objective(item) : item.type === 'fill_blank').length
-        if (taken >= budget) break
-        const found = candidates.find(item => !used.has(item.id) && item.knowledgePointId === knowledgePointId
-          && (type === 'objective' ? objective(item) : item.type === 'fill_blank'))
-        if (found) { used.add(found.id); picked.push(found) }
-      }
-    }
-    const written = candidates.find(item => !used.has(item.id) && item.type === 'written_response' && isWrittenResponseContent(item.content))
-    if (written) { used.add(written.id); picked.push(written) }
-    return picked.slice(0, 5)
-  }
-
-  private kpOrder(knowledgePointIds: number[], item: QuestionRow) {
-    const index = knowledgePointIds.indexOf(item.knowledgePointId ?? -1)
-    return index === -1 ? knowledgePointIds.length : index
-  }
-
-  private validateLessonPostClassSelection(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLessonPostClass']>[0]) {
-    const learnerId = readCanonicalNumericLearningRef(request?.learnerRef, 'student')
-    const lessonId = readCanonicalNumericLearningRef(request?.lessonRef, 'lesson')
-    if (learnerId === null || lessonId === null || !Array.isArray(request?.knowledgePointRefs) || request.knowledgePointRefs.length < 1 || request.knowledgePointRefs.length > 20
-      || !Array.isArray(request?.excludeQuestionRefs) || request.excludeQuestionRefs.length > 50
-      || !this.bounded(request?.selectionBusinessKey, 160)) {
-      throw new LearningCoreError('invalid_command', '整课课后测题目选择请求格式错误')
-    }
-    const knowledgePointIds: number[] = []
-    for (const ref of request.knowledgePointRefs) {
-      const id = readCanonicalNumericLearningRef(ref, 'knowledge-point')
-      if (id === null || knowledgePointIds.includes(id)) throw new LearningCoreError('invalid_command', '整课课后测知识点引用不合法')
-      knowledgePointIds.push(id)
-    }
-    const excludeQuestionIds = new Set<number>()
-    for (const ref of request.excludeQuestionRefs) {
-      const id = readCanonicalNumericLearningRef(ref, 'question')
-      if (id === null) throw new LearningCoreError('invalid_command', '整课课后测排除题目引用不合法')
-      excludeQuestionIds.add(id)
-    }
-    return { learnerId, lessonId, knowledgePointIds, excludeQuestionIds }
   }
 
   async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {

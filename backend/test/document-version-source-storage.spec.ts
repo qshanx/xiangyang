@@ -16,11 +16,12 @@ test('default source storage limit accepts the reviewed grade 3 textbook size', 
 async function fixture() {
   const root = await fs.mkdtemp(join(tmpdir(), 'issue107-source-'))
   const legacy = join(root, 'legacy')
+  const incoming = join(root, 'incoming')
   const staging = join(root, 'staging')
   const objects = join(root, 'objects')
-  await fs.mkdir(legacy); await fs.mkdir(staging); await fs.mkdir(objects)
-  const storage = new LocalDocumentVersionSourceStorage({ legacySourceRoot: legacy, stagingRoot: staging, sourceRoot: objects, maxBytes: 32 })
-  return { root, legacy, staging, objects, storage, dispose: () => fs.rm(root, { recursive: true, force: true }) }
+  await fs.mkdir(legacy); await fs.mkdir(incoming); await fs.mkdir(staging); await fs.mkdir(objects)
+  const storage = new LocalDocumentVersionSourceStorage({ legacySourceRoot: legacy, incomingRoot: incoming, stagingRoot: staging, sourceRoot: objects, maxBytes: 32 })
+  return { root, legacy, incoming, staging, objects, storage, dispose: () => fs.rm(root, { recursive: true, force: true }) }
 }
 
 test('backfill copies an audited legacy source into staging without deleting the original', async () => {
@@ -69,6 +70,19 @@ test('backfill accepts an audited absolute legacy path only when it remains insi
     const staged = await f.storage.copyLegacyToStaging({ legacyPath: source, receiptScope: 'backfill-467', sha256: hash(bytes), sizeBytes: bytes.length })
     assert.deepEqual(await fs.readFile(source), bytes)
     assert.deepEqual(await fs.readFile(join(f.staging, staged.storageObjectRef.slice('staging/'.length))), bytes)
+  } finally { await f.dispose() }
+})
+
+test('verified textbook staging accepts the internal verified_import receipt scope', async () => {
+  const f = await fixture()
+  try {
+    const bytes = Buffer.from('verified textbook')
+    const source = join(await fs.realpath(f.incoming), 'book.pdf')
+    await fs.writeFile(source, bytes)
+    const staged = await f.storage.acceptStaging({ incomingPath: source, receiptScope: 'verified_import:58' })
+    assert.match(staged.storageObjectRef, /^staging\/verified_import:58\/[0-9a-f-]+$/)
+    assert.deepEqual(await fs.readFile(join(f.staging, staged.storageObjectRef.slice('staging/'.length))), bytes)
+    await assert.rejects(fs.stat(source))
   } finally { await f.dispose() }
 })
 

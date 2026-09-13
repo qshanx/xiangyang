@@ -1,10 +1,10 @@
-import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { Module } from '@nestjs/common'
-import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import type { PrismaClient } from '@prisma/client'
+import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
 import { RagModule } from '../rag/rag.module'
+import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
 import { AiModule } from '../ai/ai.module'
 import { AuthModule } from '../auth/auth.module'
 import { SourceFileTicketService } from './source-file-ticket.service'
@@ -32,9 +32,7 @@ import { StudentSelfAccountController } from './student-self-account.controller'
 import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from './student-learning-material-catalog.controller'
 import { StudentLearningAssessmentController } from './student-learning-assessment.controller'
-import { StudentLessonFiveStepController } from './student-lesson-five-step.controller'
-import { LESSON_FIVE_STEP_PROGRESS, createLessonFiveStepProgress } from './student-lesson-five-step.tokens'
-import { StudentLessonFiveStepGuidedService } from './student-lesson-five-step-guided.service'
+import { StudentLessonFiveStepController, LESSON_FIVE_STEP_PROGRESS, createLessonFiveStepProgress } from './student-lesson-five-step.controller'
 import { StudentLearningAssessmentQuestionBootstrapService } from './student-learning-assessment-question-bootstrap.service'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import { CoursesAdminModule } from '../courses-admin/courses-admin.module'
@@ -71,7 +69,6 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
-    { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
     StudentChatSessionService,
     StudentWrongQuestionAiAnalysisService,
@@ -91,9 +88,8 @@ import {
       useFactory: (prisma: PrismaClient) => createLessonFiveStepProgress(prisma),
       inject: ['PRISMA'],
     },
-    StudentLessonFiveStepGuidedService,
   ],
   exports: [StudentService],
-  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
+  imports: [RagModule, PromptAdminModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
 export class StudentModule {}
