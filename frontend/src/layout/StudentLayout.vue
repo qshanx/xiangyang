@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow class="student-layout" user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isWrongQuestionCoachRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
+  <AppMainLayout data-student-meadow class="student-layout" user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
     <template #sidebar="{ compact }">
       <nav aria-label="学生导航" :class="{ 'compact-nav': compact }">
         <div v-for="group in navigationGroups" :key="group.title" class="nav-section" :class="`nav-section--${group.tone}`">
@@ -30,7 +30,6 @@ const route = useRoute()
 const router = useRouter()
 const { navigateTo, navigationResetVersion } = useNavigationReset()
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
-const isWrongQuestionCoachRoute = computed(() => route.path.startsWith('/student/ai-teacher/wrong-question/'))
 const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
 const coachNavigationIcons: Record<string, Component> = {
   '/student/dashboard': House,
