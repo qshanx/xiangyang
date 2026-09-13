@@ -51,6 +51,7 @@ import { SelfAccountError } from '../identity-self-account/identity-self-account
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
+const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
 
 const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
@@ -578,6 +579,8 @@ export class StudentController {
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
+    const abort = new AbortController()
+    const onClose = () => abort.abort()
     try {
       const coaching = this.readCoaching(dto, true)
       if (coaching) {
@@ -619,14 +622,20 @@ export class StudentController {
         this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
         return
       }
+      res.on?.('close', onClose)
       let started = false
       const ensureStarted = () => {
         if (!started) {
+          res.flushHeaders?.()
+          res.write(sseProxyFlushPadding)
           res.write('event: start\ndata: {}\n\n')
+          ;(res as Response & { flush?: () => void }).flush?.()
           started = true
         }
       }
-      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
+      ensureStarted()
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
+        if (abort.signal.aborted) return
         if (event.type === 'text_delta') {
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
@@ -651,7 +660,9 @@ export class StudentController {
       }
       this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
     } catch (error: unknown) {
-      this.writeStreamError(res, error)
+      if (!abort.signal.aborted) this.writeStreamError(res, error)
+    } finally {
+      res.off?.('close', onClose)
     }
   }
 
