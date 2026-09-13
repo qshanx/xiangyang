@@ -278,6 +278,11 @@ export function updateStudentDisplayName(input: { schemaVersion: 1; displayName:
   return request.patch('/student/account', input, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
 }
 
+export function updateStudentAvatarPreset(input: { schemaVersion: 1; avatarPreset: string; expectedAccountStateVersion: string }) {
+  const idempotencyKey = globalThis.crypto?.randomUUID?.() || `student-avatar-${Date.now()}`
+  return request.patch('/student/account/avatar', input, { headers: { 'Idempotency-Key': idempotencyKey } })
+}
+
 export function changeStudentAccountPassword(input: { schemaVersion: 1; oldPassword: string; newPassword: string }, signal: AbortSignal) {
   return request.post('/student/account/password', input, { signal })
 }

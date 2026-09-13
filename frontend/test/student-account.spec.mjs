@@ -4,6 +4,7 @@ import { createStudentAccountResource, decodeStudentAccount } from '../src/modul
 
 const account = {
   username: 'student1', name: '小明', maskedPhone: '138****8000', createdAt: '2026-08-01T08:00:00.000Z', accountStateVersion: 'A'.repeat(43),
+  avatarPreset: 'rocket',
   capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
   enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: null, viewVersion: 'B'.repeat(43) },
 }
@@ -14,6 +15,11 @@ test('student account decoder accepts only the safe canonical projection includi
   const { createdAt, ...withoutCreatedAt } = account
   assert.throws(() => decodeStudentAccount(withoutCreatedAt))
   assert.throws(() => decodeStudentAccount({ ...account, createdAt: '2026-08-01' }))
+})
+
+test('student account decoder defaults legacy account responses to the original avatar', () => {
+  const { avatarPreset, ...legacyAccount } = account
+  assert.equal(decodeStudentAccount({ data: legacyAccount }).avatarPreset, 'sun')
 })
 
 test('student account decoder accepts unavailable enrollment without a grade fallback', () => {

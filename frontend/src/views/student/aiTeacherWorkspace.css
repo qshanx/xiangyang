@@ -1,6 +1,6 @@
 /* Workspace presentation; conversation state and teaching behavior stay in AiTeacher. */
-.coach-desktop-return { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 44px; padding: 0 8px; color: var(--workspace-muted); font-size: 13px; text-decoration: none; white-space: nowrap; }
-.coach-desktop-return:hover { color: var(--workspace-green); }
+.coach-desktop-return { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #b7d6e8; border-radius: 8px; background: #eaf4fa; color: #195674; font-size: 14px; font-weight: 650; text-decoration: none; white-space: nowrap; grid-column: 2; }
+.coach-desktop-return:hover { color: #12435d; background: #dceefa; border-color: #83b8d5; }
 .coach-desktop-return:focus-visible { outline: 2px solid var(--workspace-green); outline-offset: -3px; }
 .ai-teacher-page {
   --workspace-content-width: 1080px;
@@ -77,7 +77,10 @@
 .ordinary-history .project-list-heading > .history-section-toggle { order: 1; margin-left: 4px; }
 .ordinary-history .project-list-heading > .ordinary-scope-button { order: -1; }
 .ordinary-history .conversation-item { margin: 3px 0; }
-.chat-header { min-height: 64px; padding: 10px 24px; background: var(--workspace-panel); border-color: var(--workspace-line); }
+.chat-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; min-height: 64px; padding: 10px 24px; background: var(--workspace-panel); border-color: var(--workspace-line); }
+.chat-header-left { overflow: hidden; }
+.chat-header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-header > .new-chat-btn { grid-column: 3; justify-self: end; }
 .chat-header-icon { width: 34px; height: 34px; }
 .chat-header-title { color: var(--workspace-ink); font-size: 16px; }
 .chat-header-sub { display: block; margin-top: 4px; color: var(--workspace-muted); font-size: 12px; }

@@ -161,6 +161,7 @@
     </div>
 
     <StudentFamilyAgreements />
+    <StudentCollaborationReminderCard />
 
     <!-- ═══ 快捷入口 ═══ -->
     <div class="section-header"><h3 class="section-title">快捷入口</h3></div>
@@ -244,6 +245,7 @@ import {
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
+import StudentCollaborationReminderCard from '@/components/StudentCollaborationReminderCard.vue'
 
 const router = useRouter()
 const loading = ref(true)

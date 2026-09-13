@@ -48,6 +48,17 @@ export class ParentLearningProjectionController {
     }
   }
 
+  @Get('children/:childId/practice-report')
+  @Header('Cache-Control', 'private, no-store')
+  async getPracticeReport(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      this.emptyQuery(query)
+      const result = await this.projection.read({ view: 'guardian_practice_report', actor: this.parentActor(req), learnerRef: this.learnerRef(childId), context: learningCoreHttpContext(req) })
+      if (result.view !== 'guardian_practice_report') throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+      return result.report
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('learning-children')
   async getBoundLearningChildren(@Req() req: any) {
     try {

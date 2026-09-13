@@ -16,6 +16,7 @@ const user = {
   id: 7,
   username: 'shared-user',
   name: '原姓名',
+  avatar: null,
   phone: null,
   password: bcrypt.hashSync('Current123', 4),
   tokenVersion: 3,
@@ -42,6 +43,10 @@ function createPrisma(options: { authorized?: boolean; password?: string; status
         writes.push(args.data)
         if (typeof args.data.name === 'string') {
           currentUser.name = args.data.name
+          currentUser.updatedAt = new Date('2026-08-03T00:00:00.000Z')
+        }
+        if (typeof args.data.avatar === 'string') {
+          currentUser.avatar = args.data.avatar
           currentUser.updatedAt = new Date('2026-08-03T00:00:00.000Z')
         }
         return { ...currentUser, ...args.data }
@@ -278,6 +283,23 @@ test('student display-name no-op persists a replay result without writing User o
   assert.equal(prisma.receipts.length, 1)
   assert.equal(prisma.receipts[0].disposition, 'noop')
   assert.equal(result.accountStateVersion, initial.accountStateVersion)
+})
+
+test('student avatar write accepts only a preset, participates in CAS, and replays safely', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+  const studentActor = { userId: 7, activeRole: 'student' as const }
+  const initial = await service.readStudentSelfAccount(studentActor, audit)
+  const payload = { schemaVersion: 1 as const, avatarPreset: 'rocket', expectedAccountStateVersion: initial.accountStateVersion }
+
+  const first = await service.updateStudentAvatar(studentActor, payload, 'student-avatar-1', audit)
+  const replay = await service.updateStudentAvatar(studentActor, payload, 'student-avatar-1', audit)
+
+  assert.deepEqual(prisma.writes, [{ avatar: 'student-preset:rocket' }])
+  assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ changedFields: ['avatar'] }])
+  assert.deepEqual(replay, first)
+  assert.equal(prisma.receipts[0].commandType, 'student_avatar_v1')
+  assert.equal((await service.readStudentSelfAccount(studentActor, audit)).avatarPreset, 'rocket')
 })
 
 test('student display-name controller requires idempotency and maps canonical conflicts', async () => {

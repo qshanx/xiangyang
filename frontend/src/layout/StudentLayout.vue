@@ -5,7 +5,11 @@
         <div v-for="group in navigationGroups" :key="group.title" class="nav-section" :class="`nav-section--${group.tone}`">
           <p class="nav-section-title"><span>{{ group.title }}</span><span class="nav-section-en">· {{ group.titleEn }}</span></p>
           <el-tooltip v-for="item in group.items" :key="item.path" :content="item.label" :disabled="!compact" :trigger="['hover', 'focus']" placement="right">
-            <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)">
+            <button v-if="item.action === 'profile'" type="button" class="nav-item" :aria-label="item.label" @click="profileDrawerOpen = true">
+              <span class="nav-icon" aria-hidden="true"><component :is="coachNavigationIcons[item.path]" v-if="isAiTeacherRoute" /><template v-else>{{ item.icon }}</template></span>
+              <span class="nav-label">{{ item.label }}</span>
+            </button>
+            <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)" v-else>
               <span class="nav-icon" aria-hidden="true"><component :is="coachNavigationIcons[item.path]" v-if="isAiTeacherRoute" /><template v-else>{{ item.icon }}</template></span>
               <span class="nav-label">{{ item.label }}</span>
             </a>
@@ -14,21 +18,24 @@
       </nav>
     </template>
     <router-view :key="studentPageKey" />
+    <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { House, Reading, ChatDotRound, MagicStick, Notebook, DataAnalysis, Bell, Connection, User } from '@element-plus/icons-vue'
+import { computed, onMounted, ref } from 'vue'
+import { House, Reading, ChatDotRound, MagicStick, Notebook, DataAnalysis, User } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
+import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
 import { useNavigationReset } from '@/composables/useNavigationReset'
 import { isStudentAiV1EntryMode } from '@/config/student-ai-entry-mode'
 
 const route = useRoute()
 const router = useRouter()
 const { navigateTo, navigationResetVersion } = useNavigationReset()
+const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
 const coachNavigationIcons: Record<string, Component> = {
@@ -38,8 +45,6 @@ const coachNavigationIcons: Record<string, Component> = {
   '/student/ai-teacher-v2': MagicStick,
   '/student/wrong-book': Notebook,
   '/student/report': DataAnalysis,
-  '/student/attention-center': Bell,
-  '/student/collaboration-reminders': Connection,
   '/student/profile': User,
 }
 const navigationGroups = [
@@ -52,9 +57,7 @@ const navigationGroups = [
   ] },
   { title: '成长', titleEn: 'GROWTH', tone: 'growth', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },
-    { path: '/student/attention-center', label: '待回应', icon: '🔔' },
-    { path: '/student/collaboration-reminders', label: '协作提醒', icon: '🤝' },
-    { path: '/student/profile', label: '个人中心', icon: '👤' },
+    { path: '/student/profile', label: '个人中心', icon: '👤', action: 'profile' },
   ] },
 ]
 
