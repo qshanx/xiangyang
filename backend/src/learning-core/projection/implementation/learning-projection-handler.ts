@@ -65,6 +65,7 @@ import type { Intervention } from '../../public/v1/intervention.interface'
 import { AttentionCenterCursorCodec } from './attention-center-cursor'
 import type { ClassTeachingReviewApi } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 import type { PaperAssessmentBatchResultReader } from '../../implementation/paper-assessment-batch-result-reader'
+import type { GuardianPracticeReport } from '../public/v1/guardian-practice-report'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -87,9 +88,23 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly teacherClassCourseProgress?: TeacherClassCourseProgressSource,
     private readonly classTeachingReviews?: ClassTeachingReviewApi,
     private readonly teacherPaperBatchResults?: Pick<PaperAssessmentBatchResultReader, 'read'>,
+    private readonly guardianPracticeReport?: { read(learnerId: number): Promise<GuardianPracticeReport> },
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
+    if (query.view === 'guardian_practice_report') {
+      const authorizedQuery = { ...query, view: 'guardian_wrong_question_summary' as const }
+      this.assertValidGuardianWrongQuestionSummaryQuery(authorizedQuery)
+      const decision = await this.access.authorize({ ...authorizedQuery, capability: 'guardian_wrong_question_summary.read' })
+      if (decision.decision !== 'allow' || decision.projectionScope !== 'guardian_summary'
+        || decision.learnerRef !== query.learnerRef || decision.capability !== 'guardian_wrong_question_summary.read'
+        || !decision.auditRef?.trim()) throw new LearningCoreError('forbidden', '学习报告未获授权')
+      if (!this.guardianPracticeReport) throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+      try {
+        const report = await this.guardianPracticeReport.read(Number(query.learnerRef.slice('student:'.length)))
+        return { view: 'guardian_practice_report', scope: 'guardian_summary', learnerRef: query.learnerRef, report }
+      } catch { throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用') }
+    }
     if (query.view === 'periodic_learning_summary_history') return this.readPeriodicHistory(query)
     if (query.view === 'periodic_learning_summary_detail') return this.readPeriodicDetail(query)
     if (query.view === 'periodic_learning_summary_revisions') return this.readPeriodicRevisions(query)

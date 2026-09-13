@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { PrismaGuardianPracticeReportSource } from './adapters/prisma/prisma-guardian-practice-report-source'
 import type { PrismaClient } from '@prisma/client'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
@@ -47,6 +48,7 @@ import { PaperAssessmentBatchResultReader } from '../implementation/paper-assess
 @Module({
   imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningEventsNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule, PaperAssessmentBatchResultNestModule],
   providers: [
+    { provide: PrismaGuardianPracticeReportSource, useFactory: (prisma: PrismaClient) => new PrismaGuardianPracticeReportSource(prisma), inject: ['PRISMA'] },
     {
       provide: PrismaLearningProjectionFreshness,
       useFactory: (prisma: PrismaClient) => new PrismaLearningProjectionFreshness(prisma),
@@ -117,7 +119,8 @@ import { PaperAssessmentBatchResultReader } from '../implementation/paper-assess
         courseProgress: PrismaTeacherClassCourseProgressSource,
         classTeachingReviews: ClassTeachingReviewApi,
         paperBatchResults: PaperAssessmentBatchResultReader,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress, classTeachingReviews, paperBatchResults),
+        practiceReport: PrismaGuardianPracticeReportSource,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress, classTeachingReviews, paperBatchResults, practiceReport),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -138,6 +141,7 @@ import { PaperAssessmentBatchResultReader } from '../implementation/paper-assess
         PrismaTeacherClassCourseProgressSource,
         CLASS_TEACHING_REVIEW_API,
         PaperAssessmentBatchResultReader,
+        PrismaGuardianPracticeReportSource,
       ],
     },
     {
