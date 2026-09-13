@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: xiangyang-domestic-release
@@ -33,6 +34,7 @@ jobs:
         name: 确认 release 标签指向 main 提交
         env:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           release_tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -43,6 +45,7 @@ jobs:
           git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
           release_sha="$(git rev-parse "$release_tag^{commit}")"
           test "$(git rev-parse origin/main)" = "$release_sha"
+          bash scripts/require-successful-ci.sh "$release_sha"
           echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
 

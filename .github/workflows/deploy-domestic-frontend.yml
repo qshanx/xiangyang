@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: xiangyang-domestic-release
@@ -31,11 +32,13 @@ jobs:
         name: 验证 main SHA
         env:
           DEPLOY_SHA: ${{ inputs.commit_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           git fetch --force origin main
           test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
           test "$(git rev-parse origin/main)" = "$DEPLOY_SHA"
+          bash scripts/require-successful-ci.sh "$DEPLOY_SHA"
           echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
       - name: 锁定依赖并构建前端
