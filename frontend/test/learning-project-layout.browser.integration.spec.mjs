@@ -5,7 +5,7 @@ test('desktop return remains visible with history collapsed and restores student
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 390, 320]) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: 1000 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-return-test'))
@@ -22,6 +22,13 @@ test('desktop return remains visible with history collapsed and restores student
       await page.waitForSelector('.coach-desktop-return', { visible: true })
       assert.equal(await page.$('[aria-label="学生导航"]'), null)
       assert.equal(await page.$eval('.coach-desktop-return', el => el.getAttribute('href')), '/student/dashboard')
+      assert.equal(await page.$eval('.coach-desktop-return', el => el.textContent.trim()), '返回桌面')
+      const checkCentered = async () => assert.ok(await page.$eval('.coach-desktop-return', el => {
+        const box = el.getBoundingClientRect()
+        const header = el.closest('.chat-header').getBoundingClientRect()
+        return Math.abs(box.left + box.width / 2 - header.left - header.width / 2) < 2 && box.left >= header.left && box.right <= header.right
+      }), 'return button stays centered within the existing header')
+      await checkCentered()
       if (width > 768) await page.click('.history-collapse')
       else {
         await page.click('.mobile-history-toggle')
@@ -33,6 +40,7 @@ test('desktop return remains visible with history collapsed and restores student
         const workspace = document.querySelector('.ai-teacher-page').getBoundingClientRect()
         return header && box.width > 0 && box.top >= header.top && box.bottom <= header.bottom && Math.abs(header.top - document.querySelector('.chat-main').getBoundingClientRect().top) < 1 && Math.abs(document.querySelector('.ai-teacher-layout').getBoundingClientRect().top - workspace.top) < 1
       }))
+      await checkCentered()
       await page.click('.coach-desktop-return')
       await page.waitForFunction(() => location.pathname === '/student/dashboard')
       await page.waitForSelector('[aria-label="学生导航"]')

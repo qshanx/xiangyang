@@ -70,7 +70,7 @@
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
           </div>
         </div>
-        <router-link to="/student/dashboard" class="coach-desktop-return">← 返回桌面</router-link>
+        <router-link to="/student/dashboard" class="coach-desktop-return">返回桌面</router-link>
         <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
