@@ -1,48 +1,7 @@
 name: AI 教练与错题本 CI
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'backend/src/student/**'
-      - 'backend/src/learning-core/**'
-      - 'backend/src/ai-models/**'
-      - 'backend/test/**'
-      - 'frontend/src/views/student/AiTeacher.vue'
-      - 'frontend/src/views/student/aiTeacherWorkspace.css'
-      - 'frontend/test/learning-project-layout.browser.integration.spec.mjs'
-      - 'frontend/src/views/student/WrongQuestionCoach.vue'
-      - 'frontend/src/views/student/components/**'
-      - 'frontend/src/components/student/**'
-      - 'frontend/src/modules/wrong-question-*.ts'
-      - 'frontend/src/modules/auth-session.ts'
-      - 'frontend/test/ai-*.mjs'
-      - 'frontend/test/coach-*.mjs'
-      - 'frontend/test/learning-coach-action.spec.mjs'
-      - 'frontend/test/student-ai-*.mjs'
-      - 'frontend/test/wrong-question-*.mjs'
-      - '.github/workflows/core-learning-ci.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'backend/src/student/**'
-      - 'backend/src/learning-core/**'
-      - 'backend/src/ai-models/**'
-      - 'backend/test/**'
-      - 'frontend/src/views/student/AiTeacher.vue'
-      - 'frontend/src/views/student/aiTeacherWorkspace.css'
-      - 'frontend/test/learning-project-layout.browser.integration.spec.mjs'
-      - 'frontend/src/views/student/WrongQuestionCoach.vue'
-      - 'frontend/src/views/student/components/**'
-      - 'frontend/src/components/student/**'
-      - 'frontend/src/modules/wrong-question-*.ts'
-      - 'frontend/src/modules/auth-session.ts'
-      - 'frontend/test/ai-*.mjs'
-      - 'frontend/test/coach-*.mjs'
-      - 'frontend/test/learning-coach-action.spec.mjs'
-      - 'frontend/test/student-ai-*.mjs'
-      - 'frontend/test/wrong-question-*.mjs'
-      - '.github/workflows/core-learning-ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

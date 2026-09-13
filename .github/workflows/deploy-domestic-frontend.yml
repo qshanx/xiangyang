@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  statuses: read
 
 concurrency:
   group: xiangyang-domestic-release
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   verify:
-    name: 校验指定版本并构建前端
+    name: 校验指定版本和本地 CI
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.version.outputs.sha }}
@@ -41,27 +41,6 @@ jobs:
           bash scripts/require-successful-ci.sh "$DEPLOY_SHA"
           echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: 锁定依赖并构建前端
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run test:ci
-          npm run build
-
-      - name: Chrome 验证错题确认后进入 AI 教练
-        working-directory: frontend
-        run: |
-          CHROME_EXECUTABLE_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
-          test -n "$CHROME_EXECUTABLE_PATH"
-          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/xiangyang-frontend-preview.log 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid"' EXIT
-          for attempt in $(seq 1 20); do
-            curl --fail --silent http://127.0.0.1:4173/student/wrong-book >/dev/null && break
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:4173/student/wrong-book >/dev/null
-          TEST_BASE_URL=http://127.0.0.1:4173 CHROME_EXECUTABLE_PATH="$CHROME_EXECUTABLE_PATH" node --experimental-strip-types --test test/wrong-question-coach-entry.browser.integration.spec.mjs
 
   preflight:
     name: 前端受限发布通道预检

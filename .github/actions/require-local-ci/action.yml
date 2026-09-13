@@ -1,0 +1,17 @@
+name: Require local CI
+description: Reject deployments without a successful local-ci status for the exact SHA.
+inputs:
+  sha:
+    required: true
+    description: Immutable deployment commit
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEPLOY_SHA: ${{ inputs.sha }}
+      run: |
+        [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+        state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEPLOY_SHA/status" --jq '[.statuses[] | select(.context == "local-ci")][0].state // "missing"')" || exit 1
+        test "$state" = success || { echo "该 SHA 未通过本地 CI：$state" >&2; exit 1; }

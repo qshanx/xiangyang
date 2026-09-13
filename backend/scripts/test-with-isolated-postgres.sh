@@ -38,6 +38,7 @@ ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versio
 ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versions_document_idempotency_key UNIQUE (document_id, idempotency_key);
 ALTER TABLE knowledge_documents ADD CONSTRAINT knowledge_documents_ready_pointer_fkey FOREIGN KEY (current_ready_version_document_id, current_ready_version_id) REFERENCES knowledge_document_versions(document_id, id) ON DELETE RESTRICT;
 SQL
+export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   node --test --require ts-node/register test/document-versioning-postgres.integration.spec.ts

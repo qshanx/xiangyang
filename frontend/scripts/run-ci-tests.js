@@ -19,9 +19,13 @@ const result = spawnSync(process.execPath, [
   '--experimental-strip-types',
   '--test',
   ...testFiles,
-], { encoding: 'utf8' })
+], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
 
 if (result.error) throw result.error
+if (result.signal || result.status === null) {
+  process.stderr.write(`CI test process terminated: ${result.signal || 'unknown status'}\n`)
+  process.exit(1)
+}
 
 process.stdout.write(result.stdout || '')
 process.stderr.write(result.stderr || '')
@@ -34,7 +38,10 @@ const unexpectedFailures = [...observedFailures]
   .filter(name => !knownFailures.has(name))
   .sort()
 
-if (unexpectedFailures.length > 0) {
+if (process.env.LOCAL_CI_STRICT === '1' && result.status !== 0) {
+  process.stderr.write('\n本地 CI 严格模式：任何失败均阻断推送，不使用历史失败豁免。\n')
+  process.exitCode = 1
+} else if (unexpectedFailures.length > 0) {
   process.stderr.write(
     `\nCI 被新增失败阻断（${unexpectedFailures.length} 项）：\n` +
     unexpectedFailures.map(name => `- ${name}`).join('\n') +

@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+// Exercise the real gate with cheap stand-ins for expensive project checks.
+test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xiangyang-ci-contract-'))
+  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } })
+  const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
+  const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
+  try {
+    for (const path of ['scripts', 'backend/scripts', 'frontend', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
+    put('.githooks/pre-push', readFileSync(new URL('../.githooks/pre-push', import.meta.url)))
+    put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
+    put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\n')
+    for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/local-ci-browser.sh']) put(path, 'exit 0\n')
+    put('bin/npm', '#!/bin/sh\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nexit 0\n')
+    put('.gitignore', '.runtime/\n')
+    git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')
+    git('add', '.'); git('commit', '-qm', 'fixture')
+    assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
+    let r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
+    const oldSha = git('rev-parse', 'HEAD')
+    put('change.txt', 'changed\n')
+    assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
+    r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stderr)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false, 'dirty checks must not certify HEAD')
+    git('add', '.'); git('commit', '-qm', 'new commit')
+    r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stderr)
+    assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
+    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8' })
+    const sha = git('rev-parse', 'HEAD'); const zero = '0'.repeat(40)
+    assert.equal(push(`refs/heads/test ${sha} refs/heads/test ${zero}\n`).status, 0)
+    assert.notEqual(push(`refs/heads/test ${oldSha} refs/heads/test ${zero}\n`).status, 0)
+    r = run('bash', ['scripts/local-ci.sh'], { FAIL_CI: '1' })
+    assert.notEqual(r.status, 0, 'failed installation must block')
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false, 'failed rerun must revoke cached success')
+    assert.equal(existsSync(join(root, '.runtime/local-ci/lock')), false, 'failure must clean lock')
+    assert.equal(push(`(delete) ${zero} refs/heads/test ${sha}\n`).status, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('deployment requires an exact SHA and a successful local-ci status', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xiangyang-deploy-gate-'))
+  try {
+    const action = readFileSync(new URL('../.github/actions/require-local-ci/action.yml', import.meta.url), 'utf8')
+    const script = action.split('      run: |\n')[1].split('\n').map(line => line.replace(/^        /, '')).join('\n')
+    writeFileSync(join(root, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$MOCK_STATE"\nexit "${MOCK_EXIT:-0}"\n', { mode: 0o755 })
+    const check = (state, sha = 'a'.repeat(40), apiExit = '0') => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, DEPLOY_SHA: sha, GITHUB_REPOSITORY: 'fixture/repo', MOCK_STATE: state, MOCK_EXIT: apiExit },
+    })
+    assert.equal(check('success').status, 0)
+    for (const state of ['missing', 'pending', 'failure', 'error']) assert.notEqual(check(state).status, 0)
+    assert.notEqual(check('success', 'main').status, 0)
+    assert.notEqual(check('success', 'a'.repeat(40), '1').status, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

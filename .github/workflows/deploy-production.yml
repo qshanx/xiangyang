@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  statuses: read
 
 concurrency:
   group: xiangyang-domestic-release

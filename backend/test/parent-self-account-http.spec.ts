@@ -62,6 +62,7 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
   const receivedPayloads: unknown[] = []
   const accountView = { username: 'parent1', name: '家长', phone: null, createdAt: '2026-08-28T00:00:00.000Z', accountStateVersion: 'A'.repeat(43) }
   const accounts: IdentitySelfAccount = {
+    updateStudentAvatar: async () => assert.fail('unexpected student avatar change'),
     changeStudentPassword: async () => assert.fail('unexpected student password change'),
     updateStudentDisplayName: async () => assert.fail('unexpected student display name change'),
     readSelfAccount: async () => {
@@ -74,6 +75,7 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
         username: 'student2',
         name: '测试学生',
         maskedPhone: null,
+        avatarPreset: 'sun',
         createdAt: '2026-08-28T00:00:00.000Z',
         accountStateVersion: 'C'.repeat(43),
         capabilities: {

@@ -1,0 +1,53 @@
+# 本地 CI 与 GitHub Actions 部署
+
+## 分工
+
+本地 Node 22 执行锁定依赖安装、仓库检查、Prisma、后端回归、RAG 配置验证、前后端构建、前端回归、Chrome 关键交互、OCR 和 AI 网关验证。严格模式不豁免历史失败。
+
+GitHub Actions 校验部署 SHA 的 `local-ci` commit status 后调用已有受限部署入口，保留生产参数预检、备份、回滚和健康检查。服务器仍按自己的操作系统构建产物，不使用 Mac 的原生依赖。独立的云端测试工作流仅供手动复核；生产数据与真实 AI 验收仍是独立手动流程。
+
+## 首次安装（每个 worktree）
+
+要求 Node 22、npm、PostgreSQL 16（或兼容版本）、Chrome、Git。登记 GitHub 状态还需已登录的 `gh`，账号应有仓库 commit status 写权限。
+
+```bash
+bash scripts/setup-local-ci.sh --check
+bash scripts/setup-local-ci.sh
+```
+
+安装器按 package-lock 安装 backend/frontend/ocr-service 依赖，在当前 worktree 设置钩子，并串联原先的 pre-commit/pre-push 保护。现有主分支集成规则继续生效。新建 worktree 后需要单独运行安装器。
+
+## 日常使用
+
+```bash
+bash scripts/local-ci.sh
+```
+
+报告位于被 Git 忽略的 `.runtime/local-ci/<时间>-<进程号>/`，每个阶段独立日志，`summary.txt` 汇总结果。失败继续收集其他可运行阶段，最终返回非零。Chrome 自动发现 macOS Chrome，也可以指定 `CHROME_EXECUTABLE_PATH`。
+
+后端使用随机端口、仅监听 127.0.0.1 的临时 PostgreSQL。退出后停止并删除测试数据库，不接入业务库。与原 CI 一样，缺少专用验收环境的集成测试仍可能跳过；依赖本地教材的 10 个验收文件不属于代码 CI。浏览器阶段强制启动本地预览，运行原核心学习工作流的两个 Chrome 测试文件，不依赖线上站点。
+
+工作区未提交时可运行诊断，但不会生成可推送的通过记录。提交后的干净工作区通过全部检查，才生成绑定 HEAD SHA 与 Node 版本的 `.runtime/local-ci/success`。提交有变化必须重新测试。没有有效记录时 pre-push 自动运行 CI，失败阻止推送；删除远端分支无需测试。一次只能推送当前已测提交，其他提交需检出后分别验证。
+
+```bash
+# 在项目允许提交的任务 worktree 内提交改动后：
+bash scripts/local-ci.sh
+git push
+bash scripts/publish-local-ci.sh
+```
+
+登记脚本只向 GitHub 写当前 SHA 的 `local-ci=success` 元数据，不上传日志、环境文件或数据。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 重新测试与登记。
+
+本地钩子和 commit status 是仓库维护者工作流约束，不是防恶意提交的安全隔离：有仓库写权限的人可绕过钩子或写状态；生产 Environment 审批仍应按现有规则保留。
+
+## 维护
+
+并发运行被 `.runtime/local-ci/lock` 阻止。强制杀死进程后如有残留，先确认没有测试/临时数据库进程，再移除空 lock 目录重试。
+
+卸载只恢复当前 worktree 原来的钩子路径（先检查记录的路径）：
+
+```bash
+git config --get xiangyang.previousHooksPath
+# 项目已启用 extensions.worktreeConfig：
+git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooksPath)"
+```
