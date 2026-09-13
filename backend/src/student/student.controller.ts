@@ -624,7 +624,6 @@ export class StudentController {
       }
       res.on?.('close', onClose)
       let started = false
-      res.on?.('close', onClose)
       const ensureStarted = () => {
         if (!started) {
           res.flushHeaders?.()
