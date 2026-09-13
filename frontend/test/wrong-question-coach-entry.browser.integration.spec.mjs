@@ -107,7 +107,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
     assert.equal(await page.$eval('aside.source-panel > details', element => element.open), false, '展开原图后仍能收起原题')
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       await page.setViewport(viewport)
-      if (viewport.width < 768) await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 1)
+      if (viewport.width < 768) assert.equal(await page.$('.app-main-layout > .sidebar'), null)
       const layout = await page.evaluate(() => {
         const source = document.querySelector('.source-panel > details').getBoundingClientRect()
         const chat = document.querySelector('.conversation').getBoundingClientRect()
