@@ -21,6 +21,7 @@
     "prisma:studio": "prisma studio",
     "seed": "ts-node --project prisma/tsconfig.json prisma/seed.ts",
     "prisma:seed": "ts-node --project prisma/tsconfig.json prisma/seed.ts",
+    "seed:vocabulary:starter": "ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-starter.ts",
     "seed:demo-three-role": "ts-node --project prisma/tsconfig.json prisma/seed-demo-three-role.ts",
     "knowledge:audit": "node scripts/knowledge-audit.js"
   },
