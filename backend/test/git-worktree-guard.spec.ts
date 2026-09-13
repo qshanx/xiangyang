@@ -31,6 +31,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
 
   const fixtureRoot = mkdtempSync(resolve(tmpdir(), 'xiangyang-git-guard-'))
   const linkedWorktree = `${fixtureRoot}-feature`
+  const integrationWorktree = `${fixtureRoot}-main`
   try {
     mustRun('git', ['init'], fixtureRoot)
     mustRun('git', ['config', 'user.email', 'test@example.com'], fixtureRoot)
@@ -46,6 +47,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     writeFileSync(resolve(fixtureRoot, 'README.md'), 'initial\n')
     mustRun('git', ['add', 'README.md'], fixtureRoot)
     mustRun('git', ['commit', '--no-verify', '-m', 'initial'], fixtureRoot)
+    mustRun('git', ['branch', '-M', 'source'], fixtureRoot)
 
     writeFileSync(resolve(fixtureRoot, 'README.md'), 'root edit\n')
     mustRun('git', ['add', 'README.md'], fixtureRoot)
@@ -69,16 +71,34 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['commit', '-m', 'allowed fresh feature commit'], freshWorktree)
 
     const directMainPush = run(
-      resolve(hooksPath, 'pre-push'),
+      resolve(installedHooksPath, 'pre-push'),
       ['origin', 'https://example.invalid/repo.git'],
       fixtureRoot,
       'refs/heads/main deadbeef refs/heads/main deadbeef\n',
     )
     assert.notEqual(directMainPush.status, 0)
-    assert.match(`${directMainPush.stderr}${directMainPush.stdout}`, /禁止从本机直接更新 main/)
+    assert.match(`${directMainPush.stderr}${directMainPush.stdout}`, /尚未配置本地 main 集成 worktree/)
+
+    mustRun('git', ['branch', 'main', 'refs/remotes/origin/main'], fixtureRoot)
+    mustRun('git', ['worktree', 'add', integrationWorktree, 'main'], fixtureRoot)
+    mustRun('git', ['config', '--local', 'xiangyang.integrationWorktree', integrationWorktree], fixtureRoot)
+    const integrationPush = run(
+      resolve(installedHooksPath, 'pre-push'),
+      ['origin', 'https://example.invalid/repo.git'],
+      integrationWorktree,
+      'refs/heads/main deadbeef refs/heads/main deadbeef\n',
+    )
+    assert.equal(integrationPush.status, 0, integrationPush.stderr || integrationPush.stdout)
+
+    writeFileSync(resolve(integrationWorktree, 'README.md'), 'forbidden main edit\n')
+    mustRun('git', ['add', 'README.md'], integrationWorktree)
+    const mainCommit = run('git', ['commit', '-m', 'blocked main commit'], integrationWorktree)
+    assert.notEqual(mainCommit.status, 0)
+    assert.match(`${mainCommit.stderr}${mainCommit.stdout}`, /本地 main 是集成分支/)
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true })
     rmSync(linkedWorktree, { recursive: true, force: true })
     rmSync(`${fixtureRoot}-fresh`, { recursive: true, force: true })
+    rmSync(integrationWorktree, { recursive: true, force: true })
   }
 })

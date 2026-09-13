@@ -2,12 +2,32 @@
 
 set -euo pipefail
 
+current_root="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
+integration_root="$(git config --local --get xiangyang.integrationWorktree || true)"
+
 while read -r local_ref _local_sha remote_ref _remote_sha; do
   if [[ "$remote_ref" == "refs/heads/main" ]]; then
-    cat >&2 <<'EOF'
-已拒绝推送：禁止从本机直接更新 main。
-请推送任务分支并创建 PR；合入 main 后，再由 CI 验证并允许发布。
+    if [[ -z "$integration_root" || ! -d "$integration_root" ]]; then
+      echo "已拒绝推送：尚未配置本地 main 集成 worktree。" >&2
+      exit 1
+    fi
+
+    integration_root="$(cd "$integration_root" && pwd -P)"
+    if [[ "$current_root" != "$integration_root" || "$(git branch --show-current)" != "main" ]]; then
+      cat >&2 <<'EOF'
+已拒绝推送：只有配置好的本地 main 集成 worktree 可以更新远端 main。
+请先把任务分支合并到该 worktree，再从那里推送。
 EOF
-    exit 1
+      exit 1
+    fi
+
+    if ! git merge-base --is-ancestor refs/remotes/origin/main HEAD; then
+      echo "已拒绝推送：本地 main 未包含已拉取的 origin/main，请先同步后再合并任务分支。" >&2
+      exit 1
+    fi
+
+    cat >&2 <<'EOF'
+已确认：将从本地 main 集成 worktree 更新远端 main。
+EOF
   fi
 done

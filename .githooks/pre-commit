@@ -4,11 +4,20 @@ set -euo pipefail
 
 git_dir="$(cd "$(git rev-parse --git-dir)" && pwd -P)"
 common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+branch="$(git branch --show-current)"
 
 if [[ "$git_dir" == "$common_dir" ]]; then
   cat >&2 <<'EOF'
 已拒绝提交：当前是项目主目录，不是独立 worktree。
 请从最新 origin/main 创建任务 worktree，在该 worktree 内提交并通过 PR 合入 main。
+EOF
+  exit 1
+fi
+
+if [[ "$branch" == "main" ]]; then
+  cat >&2 <<'EOF'
+已拒绝提交：本地 main 是集成分支，不能直接手改提交。
+请在任务 worktree 提交；再将任务分支合并到本地 main 集成 worktree。
 EOF
   exit 1
 fi
