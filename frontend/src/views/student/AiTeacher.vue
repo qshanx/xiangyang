@@ -4,7 +4,7 @@
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
-        <div class="coach-workspace-brand"><span class="coach-brand-mark" aria-hidden="true">AI</span><div><strong>AI 学习教练</strong><span>向阳 · 自主学习</span></div></div>
+        <div class="coach-workspace-brand"><span class="coach-brand-mark" aria-hidden="true">AI</span><div><strong>AI 学习教练</strong></div></div>
         <button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold /></button>
         <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
         <button
@@ -69,7 +69,6 @@
           <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
             <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
-            <div class="chat-header-sub">{{ activeLearningProject ? '当前项目内的对话' : '一起把问题想明白' }}</div>
           </div>
         </div>
         <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
