@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+while read -r local_ref _local_sha remote_ref _remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" ]]; then
+    cat >&2 <<'EOF'
+已拒绝推送：禁止从本机直接更新 main。
+请推送任务分支并创建 PR；合入 main 后，再由 CI 验证并允许发布。
+EOF
+    exit 1
+  fi
+done
