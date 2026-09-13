@@ -13,6 +13,7 @@ fail() {
 }
 
 while IFS= read -r -d '' path; do
+  [[ -f "$path" ]] || continue
   size="$(wc -c < "$path")"
   if (( size > 95000000 )); then
     fail "Git 跟踪文件超过 95 MB: $path ($size bytes)"

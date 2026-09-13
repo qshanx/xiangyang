@@ -60,6 +60,7 @@ const subjects = SUBJECTS
 const experienceOptions = EXPERIENCE_OPTIONS
 const loading = ref(false)
 const errorMsg = ref('')
+
 const form = reactive({
   phone: '', password: '', passwordConfirm: '', name: '',
   subjectId: 0, gradeIds: [] as number[], school: '', experience: '', agreement: false,

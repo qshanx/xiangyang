@@ -1,0 +1,37 @@
+{
+  "baseline": "cc43f4d0",
+  "syntheticOnly": true,
+  "realDatabaseCalls": 0,
+  "modelCalls": 0,
+  "findings": [
+    {
+      "case": "older_computation_overwrites_newer_snapshot",
+      "reproduced": true,
+      "beforeVersion": 2,
+      "afterVersion": 1,
+      "receiptCount": 2
+    },
+    {
+      "case": "duplicate_does_not_repair_regression_and_reloads_history",
+      "reproduced": true,
+      "remainingVersion": 1,
+      "additionalFullHistoryReads": 1
+    },
+    {
+      "case": "reinforcement_results_do_not_change_mastery_or_assessment_counts",
+      "reproduced": true,
+      "beforeMasteryIndex": 25,
+      "afterMasteryIndex": 25,
+      "beforeAssessmentCount": 1,
+      "afterAssessmentCount": 1,
+      "afterEvidenceCount": 3
+    },
+    {
+      "case": "shared_200_row_limit_hides_older_weak_point_scope",
+      "reproduced": true,
+      "requestedPoints": 2,
+      "resolvedWith201Rows": 1,
+      "resolvedWith2Rows": 2
+    }
+  ]
+}

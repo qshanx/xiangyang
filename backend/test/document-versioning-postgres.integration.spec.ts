@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
 
 const databaseUrl = process.env.ISSUE107_DATABASE_URL
+const databaseTest = databaseUrl ? test : test.skip
 
 let savepointSequence = 0
 async function assertPgReject(tx: any, operation: () => Promise<unknown>) {
@@ -21,8 +22,7 @@ async function assertPgReject(tx: any, operation: () => Promise<unknown>) {
   await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`)
 }
 
-test('PostgreSQL #107 migration exposes same-root and immutable-version database guards', async () => {
-  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
+databaseTest('PostgreSQL #107 migration exposes same-root and immutable-version database guards', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   try {
     const constraints = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
@@ -56,8 +56,7 @@ test('PostgreSQL #107 migration exposes same-root and immutable-version database
   }
 })
 
-test('PostgreSQL #107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows', async () => {
-  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
+databaseTest('PostgreSQL #107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const rollback = new Error('issue107 service fixture rollback')
   const suffix = `${process.pid}-${Date.now()}`
@@ -94,8 +93,7 @@ test('PostgreSQL #107 service promotion atomically projects root/KB from private
   } finally { await prisma.$disconnect() }
 })
 
-test('PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers', async () => {
-  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
+databaseTest('PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const suffix = `${process.pid}${Date.now()}`
   const hash = (value: string) => 'a'.repeat(63) + value

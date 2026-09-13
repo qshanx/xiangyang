@@ -12,13 +12,13 @@
 
 ### 未决违规 / P0 行动
 
-- P0：预 P0 的 204 项、收口时的 212 项未提交状态已全部归入治理、产品 Wayfinder、发布网关和 RAG 可追溯提交；P1-A/P1-B 已合并并推送到 `main`。当前只保留本地 `main` 与 `origin/main` 两条同步线，不再沿用 `codex/rag-source-traceability` 作为实施分支。详见 `docs/audits/2026-08-23-p0-worktree-baseline.md`。
+- P0：2026-09-02 核验 GitHub `origin/main` 为 `63ef53c`，本地 `main` 为 `4d6071a`，本地落后 11 个提交。分离当前工作区改动后，必须先 fast-forward 本地 `main`，再把它作为发布或架构审查基线。
 - P0：已接受的 ADR 要求“业务服务 → 无状态 AI 网关 → 模型提供商”。P1-C/P1-D 已建立默认关闭的 V2 非流式与 V1 SSE Chat Port 试点，开启后不读取/解密模型 Key、不做国内直连 fallback；但 Courses Admin、Embedding、AI Models 管理和默认关闭的兼容路径仍未迁完，且生产未启用。不得宣称 ADR 已完全落地。详见 `docs/AI调用边界迁移清单-2026-08-23.md`。
 - P0：正式生产发布仍被无效模型 Key、国内 SSH 不可达、域名/证书、GitHub 生产参数、隔离恢复演练和 uploads 异机备份缺失阻断；工作流已改为在发布任何服务器前统一预检，但不得把健康页 200 或代码 CI 当成完整上线成功。详见 `docs/audits/2026-08-24-production-release-review.md`。
 
 ### 审计保鲜度
 
-上次治理审计：2026-08-23 ｜ 基线范围：`f9c7067..HEAD`（P0 四个本地提交） ｜ 之后 commit 数：1 ｜ 阈值：超过 30 个 commit 或 30 天未审计时重新运行治理审计。
+上次可复核治理审计：2026-08-23 ｜ 基线范围：`f9c7067..origin/main` ｜ 之后提交：528 ｜ 阈值：超过 30 个提交或 30 天必须重审 ｜ 状态：红；本轮仅完成脊柱收敛与主分支静态复核，完整治理审计仍待执行。
 
 ---
 
@@ -26,8 +26,8 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | 间隔复测与稳定掌握本票和持续变动的家庭提醒、家长页面、学生练习页、教材脚本及产品架构/UI 原型工作树分离 | 本票只提交 LearningUnit 复测闭环、Intervention 完成权威校验、Insight/Projection 稳定掌握与契约回归；其他工作树不纳入；保持本地/远程 `main` 同步 | 黄 |
-| 最大业务源码文件 | 本轮提交后 3363 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
+| Git 基线 | GitHub `origin/main` 为 `63ef53c`；本地 `main` 落后 11 个提交，当前工作区另有未提交改动 | 分离工作区后保持本地/远程 `main` 同步 | 红 |
+| 最大业务源码文件 | GitHub `origin/main` 的 `backend/src/student/student.service.ts` 为 2523 行 | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 当前合并工作树 43 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
 | 后端测试基线 | #449 当前隔离工作树 `codex/issue-449-mastery-profile` 尚未提交：Insight/Projection/Outbox 定向 21/21、`tsc`、Nest build 通过；未跑无关全量与 CI。#109 教师可发布范围核心/HTTP 定向 13/13、#55 LearningAccess 家长关系管理定向核心/HTTP/Nest 45/45、guardian family 5/5、真实 PostgreSQL 生命周期审计 3/3 通过 | 后续票只跑与改动直接相关的关键集；保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningPlan/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度 | 黄 |
@@ -39,6 +39,16 @@
 | ADR 索引 | 已建立 | 新难回退决策可发现、状态明确 | 绿 |
 
 ## P1 关注项
+
+- 2026-09-05 数据飞轮审查：沿用 cc43f4d0 固定基线，合成复现并发旧计算覆盖新画像（2→1，重复新事件不修复）、强化结果不进入诊断/测评计数、最近 200 条共享上限漏掉旧薄弱点；重复事件仍全历史重算。未做真实数据库并发或生产状态复查；事实更正与推荐版本追溯另有设计缺口。仅评审，未修复/发布，见 `docs/audits/2026-09-05-data-flywheel-adversarial-review.md`。
+
+- 2026-09-05 RAG 对抗性审查：固定已发布 cc43f4d0，7 项合成方法级复现确认新版切片 ID 与旧表冲突导致错误引用、语义新旧混读、旧向量为空时阻断新版，以及完整问题/片段日志；另确认整库就绪与关键词主导排序行为。生产版本表仍为空，未宣称线上已触发新版缺陷；本轮仅评审，未修复或发布。详见 `docs/audits/2026-09-05-rag-adversarial-review.md`。
+
+- 2026-09-05 DeepTutor 隔离教学试验：程序预检索、无依据掌握结论的整句过滤/拒绝、纠错先回应后取题已落在 `prototypes/deeptutor-core-lab/`；12项离线回归通过，真实本机模型四轮运行完成，另完成正反纠错补测。但第三轮将最大公约数与最小公倍数混淆，一次一问及简洁表达也未稳定达标。教学质量仍未通过，不接正式学生路径；正式RAG、评分、画像及生产配置未修改。详见该目录 `PROJECT-RULES-TEST-RESULTS.md`。
+
+- 2026-09-04 模型配置范围收敛：按阿磊要求撤下独立 New API 后台/目录接入/部署模板，保留向阳现有模型页、超级管理员权限、配置变更重测、学生可见设置及默认优先。默认地址已修正为完整提供商调用路径。定向 23/23、原指令库真实测试库回归 15/15、前后端类型检查和构建通过。线上业务健康接口可达，但公开前端包 `index-DQukVVVL.js` 未注册 `/admin/login`，该 URL 会落回普通登录页。工作区已有三文件最小入口修复，已验证点击与直接刷新均进入管理员页；尚未发布、尚未创建线上账号。见 `docs/AI模型与超级管理员配置.md`。
+
+- 2026-09-04 AI 教练指令库：现有超级管理员统一配置通用/教材指令，PromptAdmin 通过窄读取 Interface 提供自动选择与不可变版本，会话 CAS 固定当前版本；V1 SSE/普通问答共用配置路径。独立 PostgreSQL/真实 HTTP/Nest 装配新增 15/15、相关后端定向合计 30/30、前后端类型检查与构建、Chromium 1440/390 发布→新建无教材对话路径通过；模型为确定性夹具，真实模型及线上未验收。生产须先应用 additive migration 并配置现有 V1 Gateway alias；新路径附件尚未接入。既有删除夹具与 Gateway 测试文件类型错误另见 `docs/AI教练指令库配置方案.md`。
 
 - #12 已实现后端 `CollaborationReminder`：三端浅 HTTP 只经根 public/v1；提醒事实、固定回执、senderKind 幂等/own-outbox 隔离、事务内 guardian/head-teacher+任务归属重验、CAS 与安全时间线均归本 Module。additive migration 未实跑，未连真实 PostgreSQL，前端交互验收另行进行；最小核心/HTTP happy-path、Prisma validate、tsc 与 backend build 通过。
 

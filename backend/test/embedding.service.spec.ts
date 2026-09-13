@@ -170,3 +170,28 @@ test('lexical mode treats parsed chunks as ready without vector rows', async () 
 
   assert.equal(await service.areKnowledgeBasesReady([5]), true)
 })
+
+test('lexical mode treats current ready document-version chunks as ready after read cutover', async () => {
+  const previous = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+  process.env.DOCUMENT_VERSION_RETRIEVAL_READ = 'enabled'
+  try {
+    const prisma: any = {
+      knowledgeChunk: { count: async () => 0 },
+      knowledgeDocument: { findMany: async () => [{ currentReadyVersionId: 12 }] },
+      documentVersionChunk: {
+        count: async ({ where }: any) => {
+          assert.deepEqual(where, { documentVersionId: { in: [12] } })
+          return 30
+        },
+      },
+    }
+    const service = new EmbeddingService(prisma, undefined, {
+      provider: 'lexical', model: 'lexical-bigram-v1', dimension: 1,
+    })
+
+    assert.equal(await service.areKnowledgeBasesReady([5]), true)
+  } finally {
+    if (previous === undefined) delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+    else process.env.DOCUMENT_VERSION_RETRIEVAL_READ = previous
+  }
+})

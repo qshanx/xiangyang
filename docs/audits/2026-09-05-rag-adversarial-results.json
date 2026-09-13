@@ -1,0 +1,49 @@
+{
+  "baseline": "cc43f4d0",
+  "syntheticOnly": true,
+  "databaseCalls": 0,
+  "modelCalls": 0,
+  "cases": [
+    {
+      "case": "version_chunk_id_collision",
+      "reproduced": true,
+      "requestedDocument": 20,
+      "citedDocument": 10,
+      "wrongSnippet": true,
+      "wrongPage": true
+    },
+    {
+      "case": "semantic_cutover_mixes_legacy_and_current",
+      "reproduced": true,
+      "returnedRows": 2,
+      "legacyExclusionMissing": true
+    },
+    {
+      "case": "version_only_index_rejected_before_lookup",
+      "reproduced": true,
+      "versionReads": 0
+    },
+    {
+      "case": "keyword_match_dominates_opposite_semantic_score",
+      "reproduced": true,
+      "keywordScore": 19999,
+      "semanticOnlyScore": 1
+    },
+    {
+      "case": "negative_similarity_without_keywords_is_returned",
+      "reproduced": true,
+      "returnedRows": 1,
+      "score": -1
+    },
+    {
+      "case": "full_question_and_excerpt_logged",
+      "reproduced": true,
+      "fullQuery": true,
+      "excerpt": true
+    },
+    {
+      "case": "kb_wide_incomplete_chunk_blocks_ready_check",
+      "reproduced": true
+    }
+  ]
+}

@@ -101,7 +101,7 @@ export class TeacherQuestionAuthoringController {
       const input = this.markdownImport(body, classId, file)
       return await this.authoring.importMarkdown({
         actor: this.teacher(req), classRef: `class:${input.classId}`, bindingRef: input.bindingRef, courseRef: input.courseRef,
-        lessonRef: input.lessonRef, primaryKnowledgePointRef: input.knowledgePointRef, markdown: input.markdown, sourceLabel: input.sourceLabel, test: input.test,
+        lessonRef: input.lessonRef, primaryKnowledgePointRef: input.knowledgePointRef, markdown: input.markdown, sourceLabel: input.sourceLabel,
         context: requiredLearningCoreCommandHttpContext(req),
       })
     } catch (error) { throwLearningCoreHttpException(error) }
@@ -255,11 +255,10 @@ export class TeacherQuestionAuthoringController {
   private markdownImport(body: unknown, classIdPath: unknown, file: { originalname?: unknown; buffer?: unknown } | undefined) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || ![Object.prototype, null].includes(Object.getPrototypeOf(body))) this.invalid()
     const value = body as Record<string, unknown>
-    if (Object.keys(value).length !== 6 || !Object.keys(value).every(key => ['bindingRef', 'courseRef', 'lessonRef', 'knowledgePointRef', 'testTitle', 'testKind'].includes(key))) this.invalid()
+    if (Object.keys(value).length !== 4 || !Object.keys(value).every(key => ['bindingRef', 'courseRef', 'lessonRef', 'knowledgePointRef'].includes(key))) this.invalid()
     const classId = this.positivePathId(classIdPath)
     const refs = ['bindingRef', 'courseRef', 'lessonRef', 'knowledgePointRef'] as const
-    if (!refs.every(key => typeof value[key] === 'string') || typeof value.testTitle !== 'string' || !value.testTitle.trim() || value.testTitle.trim().length > 200
-      || typeof value.testKind !== 'string' || !['unit_test', 'midterm', 'final', 'custom'].includes(value.testKind)) this.invalid()
+    if (!refs.every(key => typeof value[key] === 'string')) this.invalid()
     const bindingRef = value.bindingRef as string; const courseRef = value.courseRef as string
     const lessonRef = value.lessonRef as string; const knowledgePointRef = value.knowledgePointRef as string
     if (!/^course-content-binding:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(bindingRef)
@@ -267,7 +266,7 @@ export class TeacherQuestionAuthoringController {
       || typeof file?.originalname !== 'string' || !/\.md$/i.test(file.originalname) || typeof file.buffer !== 'object' || !Buffer.isBuffer(file.buffer) || !file.buffer.length) this.invalid()
     const markdown = file.buffer.toString('utf8')
     if (markdown.includes('\uFFFD')) this.invalid()
-    return { classId, bindingRef, courseRef, lessonRef, knowledgePointRef, markdown, sourceLabel: file.originalname.slice(0, 200), test: { title: value.testTitle.trim(), kind: value.testKind as 'unit_test' | 'midterm' | 'final' | 'custom' } }
+    return { classId, bindingRef, courseRef, lessonRef, knowledgePointRef, markdown, sourceLabel: file.originalname.slice(0, 200) }
   }
 
   private command(value: unknown): { classId: number; courseId: number; bindingId: string; expectedContentVersion: number } {

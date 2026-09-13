@@ -30,9 +30,16 @@ test('今日学习保留晨光田野与多色学习语义，不得回退单绿�
   assert.doesNotMatch(dashboard, /--dashboard-accent|#41633b|#2f4d2e|hero-sun,\s*\.hero-field \{ display: none/)
 })
 
-test('学生页不得重新定义 Meadow 主色令牌', () => {
+test('仅已确认的 AI 教练可在页面作用域内使用书本蓝', () => {
   for (const page of studentViews) {
-    const content = source(`src/views/student/${page}`)
+    let content = source(`src/views/student/${page}`)
+    if (page === 'AiTeacher.vue') {
+      const theme = content.match(/\.ai-teacher-page \{[^}]+\}/)?.[0]
+      assert.ok(theme)
+      assert.match(theme, /--color-primary: var\(--coach-accent\);/)
+      assert.doesNotMatch(content, /:root\s*\{|:global\(/)
+      content = content.replace(theme, '')
+    }
     assert.doesNotMatch(content, /--color-primary\s*:|--color-secondary\s*:/, page)
   }
 })

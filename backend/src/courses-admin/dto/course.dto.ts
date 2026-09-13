@@ -67,14 +67,6 @@ export class ImportCurriculumQuestionBankDto {
   unresolved?: unknown[]
 }
 
-export class BootstrapVerifiedTextbookCourseDto {
-  @IsInt()
-  knowledgeBaseId!: number
-
-  @IsString() @MinLength(1) @MaxLength(200)
-  courseName!: string
-}
-
 export class UpdateCourseDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(200)
   name?: string

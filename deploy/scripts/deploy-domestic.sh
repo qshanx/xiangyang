@@ -6,12 +6,7 @@ DEPLOY_SHA="${1:?deploy SHA is required}"
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
-# shellcheck disable=SC1091
-source "$PROJECT_DIR/deploy/scripts/release-retention.sh"
 export AI_LEARNING_ROUND_ENABLED="${AI_LEARNING_ROUND_ENABLED:-false}"
-export RELEASE_RETENTION_COUNT="${RELEASE_RETENTION_COUNT:-3}"
-export BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
-export RELEASE_MIN_FREE_GB="${RELEASE_MIN_FREE_GB:-20}"
 
 if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   echo "国内服务器源码目录必须是 /data/xiangyang-source" >&2
@@ -41,20 +36,6 @@ restore_path() {
   cp -a "$backup" "$target"
 }
 
-# Vite's entry script can remain in a student's HTTP cache during a release.
-# Keep its immutable hashed chunks while replacing index.html and the new build.
-stage_frontend_dist() {
-  local current="$1"
-  local next="$2"
-  rm -rf "$next"
-  if [[ -d "$current" ]]; then
-    cp -a "$current" "$next"
-  else
-    mkdir -p "$next"
-  fi
-  cp -a "$release_dir/frontend/dist/." "$next/"
-}
-
 rollback() {
   local exit_code=$?
   trap - ERR
@@ -75,7 +56,6 @@ rollback() {
 }
 trap rollback ERR
 
-release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
@@ -139,8 +119,22 @@ fi
 (
   cd "$release_dir/backend"
   if ! pg_isready --host=127.0.0.1 --port=5432 >/dev/null 2>&1; then
-    echo "PostgreSQL 不可用，停止发布；数据库恢复必须单独授权执行。" >&2
-    exit 1
+    recovery_request="$PROJECT_DIR/deploy/requests/2026-09-01-restore-postgres.flag"
+    recovery_marker=/data/xiangyang-postgres-recovery-20260901.done
+    if [[ ! -f "$recovery_request" ]]; then
+      echo "PostgreSQL 不可用，且没有已授权的数据库恢复请求" >&2
+      exit 1
+    fi
+    if [[ -f "$recovery_marker" ]]; then
+      echo "PostgreSQL 不可用，数据库恢复请求已执行过，拒绝重复恢复" >&2
+      exit 1
+    fi
+    DOTENV_CONFIG_PATH="$backend_dir/.env" node -r dotenv/config \
+      "$PROJECT_DIR/deploy/scripts/recover-domestic-postgres.cjs" \
+      "$BACKUP_PATH" \
+      /data/xiangyang-pg \
+      /data/xiangyang-postgres-secret \
+      "$recovery_marker"
   fi
   if [[ -z "${PG_BACKUP_DOCKER_CONTAINER:-}" ]] \
     && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then
@@ -148,31 +142,11 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
-  if ! npx prisma migrate deploy; then
-    echo "Prisma 迁移失败；以下为只读诊断，不会修改数据库或迁移记录：" >&2
-    node -r dotenv/config scripts/inspect-prisma-migration.cjs \
-      20260904150000_student_uploaded_wrong_questions >&2 || true
-    if node -r dotenv/config scripts/inspect-prisma-migration.cjs \
-      20260904150000_student_uploaded_wrong_questions --assert-recoverable; then
-      echo "已确认失败迁移未写入目标对象，恢复其迁移记录后重试。" >&2
-      npx prisma migrate resolve --rolled-back 20260904150000_student_uploaded_wrong_questions
-      npx prisma migrate deploy
-    else
-      exit 1
-    fi
-  fi
+  npx prisma migrate deploy
 )
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
 # 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
-textbook_course_marker=/data/xiangyang-student-textbook-course-bootstrap-20260908.done
-if [[ ! -f "$textbook_course_marker" ]]; then
-  (
-    cd "$release_dir/backend"
-    npx ts-node scripts/bootstrap-student-textbook-courses.ts --apply
-  )
-  install -m 600 /dev/null "$textbook_course_marker"
-fi
 
 (
   cd "$release_dir/backend"
@@ -201,13 +175,13 @@ fi
   exit 1
 )
 
-rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
+rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next" "$public_frontend_dir/dist.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
-stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
+cp -a "$release_dir/frontend/dist" "$frontend_dir/dist.next"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
-  stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
+  cp -a "$release_dir/frontend/dist" "$public_frontend_dir/dist.next"
 fi
 
 switched=1
@@ -278,8 +252,5 @@ acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
 )
 
 trap - ERR
-if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
-  echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
-fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
 echo "备份与数据库恢复点: $backup_dir"

@@ -47,10 +47,10 @@ test('GuardianGuidance caches one safe authorized summary and stays inert while 
   assert.equal(first.status, 'ready')
   assert.deepEqual(second, first)
   assert.equal(chat.requests.length, 1)
-  const prompt = chat.requests[0].messages[1].content
-  assert.ok(typeof prompt === 'string')
-  assert.deepEqual(JSON.parse(prompt), input)
-  assert.doesNotMatch(prompt, /latestScore|attempts|displayName/i)
+  const content = chat.requests[0].messages[1].content
+  assert.equal(typeof content, 'string')
+  assert.deepEqual(JSON.parse(content as string), input)
+  assert.doesNotMatch(content as string, /latestScore|attempts|displayName/i)
 
   const disabledCache = new InMemoryGuardianGuidanceCache()
   const disabledChat = new InMemoryChatCompletionAdapter({ 'guardian-primary': '{}' })
@@ -58,4 +58,15 @@ test('GuardianGuidance caches one safe authorized summary and stays inert while 
   assert.deepEqual(await disabled.read({ guardianId: 3, learnerId: 8, safeInput: input }), { status: 'unavailable' })
   assert.equal(disabledCache.calls, 0)
   assert.equal(disabledChat.requests.length, 0)
+})
+
+test('practice guidance accepts only consistent summary counts and bounded topic names', async () => {
+  const cache = new InMemoryGuardianGuidanceCache()
+  const chat = new InMemoryChatCompletionAdapter({ 'guardian-primary': JSON.stringify({ focus: '肯定孩子的尝试。', supportAction: '听听孩子的想法。', communicationScript: null }) })
+  const handler = new GuardianGuidanceHandler(cache, chat, { enabled: true, modelAlias: 'guardian-primary' })
+  const safeInput = { practiceReport: { practiced: 2, corrected: 1, needsPractice: 0, variantOnly: 1, topics: ['方程'] } }
+  assert.equal((await handler.read({ guardianId: 8, learnerId: 8, safeInput })).status, 'ready')
+  assert.deepEqual(JSON.parse(chat.requests[0].messages[1].content as string), safeInput)
+  await assert.rejects(() => handler.read({ guardianId: 8, learnerId: 8, safeInput: { practiceReport: { ...safeInput.practiceReport, practiced: 3 } } }))
+  assert.equal(chat.requests.length, 1)
 })

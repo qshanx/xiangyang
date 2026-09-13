@@ -1,0 +1,209 @@
+diff --git a/backend/src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox.ts b/backend/src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox.ts
+index bc8e03a..eb289cd 100644
+--- a/backend/src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox.ts
++++ b/backend/src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox.ts
+@@ -28,7 +28,8 @@ export class InMemoryLearningEventOutbox implements LearningEventOutbox {
+     return this.events
+       .filter(stored => stored.status === 'pending' && stored.availableAt <= now)
+       .sort((left, right) => (
+-        left.event.occurredAt.localeCompare(right.event.occurredAt)
++        left.availableAt.getTime() - right.availableAt.getTime()
++        || left.event.occurredAt.localeCompare(right.event.occurredAt)
+         || left.event.eventId.localeCompare(right.event.eventId)
+       ))
+       .slice(0, limit)
+diff --git a/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts b/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts
+index f55d269..0bb1238 100644
+--- a/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts
++++ b/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts
+@@ -39,7 +39,7 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
+   async readPending(now: Date, limit: number): Promise<PendingLearningEvent[]> {
+     const rows = await this.store.learningEventOutbox.findMany({
+       where: { status: 'pending', availableAt: { lte: now } },
+-      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
++      orderBy: [{ availableAt: 'asc' }, { occurredAt: 'asc' }, { id: 'asc' }],
+       take: limit,
+     })
+     const pending: PendingLearningEvent[] = []
+diff --git a/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts b/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts
+index 39f64c6..679afda 100644
+--- a/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts
++++ b/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts
+@@ -37,10 +37,11 @@ export class LearningEventOutboxDispatcher {
+         published++
+       } catch (error) {
+         const message = error instanceof Error ? error.message : String(error)
++        const retryDelayMs = Math.min(300_000, this.retryDelayMs * 2 ** Math.min(item.attempts, 16))
+         await this.outbox.markFailed(
+           item.event.eventId,
+           message,
+-          new Date(input.now.getTime() + this.retryDelayMs),
++          new Date(input.now.getTime() + retryDelayMs),
+         )
+         failed++
+       }
+diff --git a/backend/src/learning-core/insight/implementation/learner-insight-handler.ts b/backend/src/learning-core/insight/implementation/learner-insight-handler.ts
+index e0dc33d..a881a65 100644
+--- a/backend/src/learning-core/insight/implementation/learner-insight-handler.ts
++++ b/backend/src/learning-core/insight/implementation/learner-insight-handler.ts
+@@ -1,3 +1,4 @@
++import { isDeepStrictEqual } from 'node:util'
+ import type { LearningEvidenceReader, LearningEvidenceRecord } from '../../evidence/public/v1'
+ import type { LearningEvidenceRecordedEvent } from '../../events/public/v1'
+ import type {
+@@ -174,10 +175,10 @@ export class LearnerInsightHandler implements LearnerInsightReader {
+       && this.sameInstant(record.occurredAt, event.occurredAt)
+       && record.correlationId === event.correlationId
+       && record.causationId === event.causationId
+-      && JSON.stringify(record.source) === JSON.stringify(event.payload.source)
++      && isDeepStrictEqual(record.source, event.payload.source)
+       && JSON.stringify(record.contentRefs) === JSON.stringify(event.payload.contentRefs)
+       && JSON.stringify(record.knowledgePointRefs) === JSON.stringify(event.payload.knowledgePointRefs)
+-      && JSON.stringify(record.result) === JSON.stringify(event.payload.result)
++      && isDeepStrictEqual(record.result, event.payload.result)
+   }
+
+   private sameInstant(left: string, right: string): boolean {
+diff --git a/backend/test/learner-insight-json-roundtrip.spec.ts b/backend/test/learner-insight-json-roundtrip.spec.ts
+new file mode 100644
+index 0000000..570a0be
+--- /dev/null
++++ b/backend/test/learner-insight-json-roundtrip.spec.ts
+@@ -0,0 +1,66 @@
++import { test } from 'node:test'
++import * as assert from 'node:assert/strict'
++import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
++import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
++import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
++
++process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'test-learning-evidence-source-version-secret'
++
++async function fixture() {
++  const evidence = new InMemoryLearningEvidence()
++  const event = recordedEvent('learning-evidence-recorded:1')
++  event.payload.contentRefs = ['lesson:41', 'lesson:42']
++  await evidence.record([{
++    idempotencyKey: event.eventId,
++    ...structuredClone(event.payload),
++    occurredAt: event.occurredAt,
++  }], { requestId: 'request:json-roundtrip', correlationId: event.correlationId })
++  return { event, handler: new LearnerInsightHandler(new InMemoryLearnerInsightStore(), evidence) }
++}
++
++test('insight accepts JSON object key reordering after storage and still deduplicates', async () => {
++  const { event, handler } = await fixture()
++  event.payload.source = { ref: event.payload.source.ref, type: event.payload.source.type }
++  event.payload.result = { correct: false, score: 67, stateVersion: 1, status: 'completed' }
++  assert.equal((await handler.consume(event)).status, 'applied')
++  assert.equal((await handler.consume(event)).status, 'duplicate')
++  assert.equal((await handler.snapshot({ learnerRef: event.payload.learnerRef })).evidenceCount, 1)
++})
++
++for (const mismatch of ['source', 'result', 'extra-key', 'array-order'] as const) {
++  test(`insight continues rejecting a ${mismatch} mismatch`, async () => {
++    const { event, handler } = await fixture()
++    if (mismatch === 'source') event.payload.source.ref = 'micro-assessment:other'
++    if (mismatch === 'result') event.payload.result.score = 100
++    if (mismatch === 'extra-key') Object.assign(event.payload.result, { unexpected: true })
++    if (mismatch === 'array-order') event.payload.contentRefs.reverse()
++    await assert.rejects(() => handler.consume(event), /学习画像无法重建提交的学习事实/)
++    assert.equal((await handler.snapshot({ learnerRef: event.payload.learnerRef })).evidenceCount, 0)
++  })
++}
++
++function recordedEvent(eventId: string) {
++  const evidenceId = eventId.slice('learning-evidence-recorded:'.length)
++  return {
++    eventId,
++    eventType: 'learning-evidence.recorded.v1' as const,
++    aggregateRef: `learning-evidence:${evidenceId}`,
++    stateVersion: 1,
++    correlationId: 'cycle-insight-subscriber-1',
++    occurredAt: '2026-08-24T16:00:00.000Z',
++    payload: {
++      evidenceRef: `learning-evidence:${evidenceId}`,
++      learnerRef: 'student:8',
++      behaviorType: 'practice_submitted' as const,
++      source: { type: 'practice' as const, ref: 'micro-assessment:41-1' },
++      contentRefs: ['lesson:41'],
++      knowledgePointRefs: ['knowledge-point:12'],
++      result: {
++        status: 'completed' as const,
++        stateVersion: 1,
++        score: 67,
++        correct: false,
++      },
++    },
++  }
++}
+diff --git a/backend/test/learning-events-retry-fairness.spec.ts b/backend/test/learning-events-retry-fairness.spec.ts
+new file mode 100644
+index 0000000..cb0dab1
+--- /dev/null
++++ b/backend/test/learning-events-retry-fairness.spec.ts
+@@ -0,0 +1,65 @@
++import { test } from 'node:test'
++import * as assert from 'node:assert/strict'
++import { InMemoryLearningEventOutbox } from '../src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox'
++import { LearningEventOutboxDispatcher } from '../src/learning-core/events/implementation/learning-event-outbox-dispatcher'
++import type { LearningCoreEvent } from '../src/learning-core/events/public/v1'
++
++function event(id: number): LearningCoreEvent {
++  return {
++    eventId: `learning-evidence-recorded:${id}`,
++    eventType: 'learning-evidence.recorded.v1',
++    aggregateRef: `learning-evidence:${id}`,
++    stateVersion: 1,
++    correlationId: 'retry-fairness',
++    occurredAt: new Date(Date.UTC(2026, 0, 1, 0, 0, id)).toISOString(),
++    payload: {
++      evidenceRef: `learning-evidence:${id}`,
++      learnerRef: 'student:1',
++      behaviorType: 'tutor_answered',
++      source: { type: 'learning_unit', ref: 'student-v2:41' },
++      contentRefs: [],
++      knowledgePointRefs: [],
++      result: { status: 'completed', stateVersion: 1 },
++    },
++  }
++}
++
++test('a full batch of failed old events cannot starve a newer healthy event', async () => {
++  const outbox = new InMemoryLearningEventOutbox()
++  for (let id = 1; id <= 101; id++) await outbox.append(event(id))
++  let healthyDeliveries = 0
++  const dispatcher = new LearningEventOutboxDispatcher(outbox, {
++    hasSubscribers: () => true,
++    publish: async item => {
++      if (item.eventId !== event(101).eventId) throw new Error('projection unavailable')
++      healthyDeliveries++
++    },
++  })
++  const now = Date.UTC(2026, 0, 2)
++  assert.equal((await dispatcher.dispatchPending({ now: new Date(now), limit: 100 })).failed, 100)
++  // All old failures are eligible again: ordering, not an empty retry window,
++  // must let the healthy event advance.
++  const second = await dispatcher.dispatchPending({ now: new Date(now + 6_000), limit: 100 })
++  assert.equal(second.published, 1)
++  assert.equal(healthyDeliveries, 1)
++})
++
++test('failure backoff is capped and a long outage can still recover without losing the event', async () => {
++  const outbox = new InMemoryLearningEventOutbox()
++  await outbox.append(event(1))
++  let unavailable = true
++  const dispatcher = new LearningEventOutboxDispatcher(outbox, {
++    hasSubscribers: () => true,
++    publish: async () => { if (unavailable) throw new Error('temporary outage') },
++  })
++  let now = Date.UTC(2026, 0, 2)
++  for (const delay of [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]) {
++    assert.equal((await dispatcher.dispatchPending({ now: new Date(now), limit: 100 })).failed, 1)
++    assert.equal((await outbox.readPending(new Date(now + delay - 1), 100)).length, 0)
++    assert.equal((await outbox.readPending(new Date(now + delay), 100)).length, 1)
++    now += delay
++  }
++  unavailable = false
++  assert.equal((await dispatcher.dispatchPending({ now: new Date(now), limit: 100 })).published, 1)
++  assert.equal((await outbox.readPending(new Date(now + 300_000), 100)).length, 0)
++})

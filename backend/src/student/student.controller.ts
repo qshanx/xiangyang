@@ -51,7 +51,6 @@ import { SelfAccountError } from '../identity-self-account/identity-self-account
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
-const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
 
 const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
@@ -135,7 +134,6 @@ export class StudentController {
         subject: dto.subject,
         grade: dto.grade,
         ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
-        ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
         ...(dto.modelId && dto.modelId > 0 ? { modelRef: `model:${dto.modelId}` } : {}),
       })
@@ -163,7 +161,6 @@ export class StudentController {
           conversationRef: `student-v1:${id}`,
           ...(dto.title !== undefined ? { title: dto.title } : {}),
           ...(dto.kbIds !== undefined ? { knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`) } : {}),
-          ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         })
         return this.toLegacyRenamedSession(id, req.user.id, outcome)
       }
@@ -190,8 +187,7 @@ export class StudentController {
 
   private toLegacyRenamedSession(id: number, userId: number, outcome: TutorConversationRenameOutcome) {
     return {
-      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId } : {}),
-      ...(outcome.learningRequirements ? { learningRequirements: outcome.learningRequirements } : {}),
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
       id,
       userId,
       projectId: outcome.projectId,
@@ -213,8 +209,7 @@ export class StudentController {
 
   private toLegacyListedSession(userId: number, outcome: TutorConversationsProjection['conversations'][number]) {
     return {
-      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId } : {}),
-      ...(outcome.learningRequirements ? { learningRequirements: outcome.learningRequirements } : {}),
+      ...(outcome.learningProjectId !== undefined ? { learningProjectId: outcome.learningProjectId, learningRequirements: outcome.learningRequirements ?? null } : {}),
       id: Number(outcome.conversationRef.slice('student-v1:'.length)),
       userId,
       projectId: outcome.projectId,
@@ -480,8 +475,6 @@ export class StudentController {
       ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
       ...(contentScope ? { contentScope } : {}),
       ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
-      ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
-      ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
     }
   }
 
@@ -585,8 +578,6 @@ export class StudentController {
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
-    const abort = new AbortController()
-    const onClose = () => abort.abort()
     try {
       const coaching = this.readCoaching(dto, true)
       if (coaching) {
@@ -628,25 +619,14 @@ export class StudentController {
         this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
         return
       }
-      res.on?.('close', onClose)
       let started = false
       const ensureStarted = () => {
         if (!started) {
-          // Some reverse proxies buffer small SSE frames until the response ends.
-          // A comment frame is ignored by SSE clients but makes the first flush large enough
-          // to keep the student from waiting on persistence before seeing streamed text.
-          res.flushHeaders?.()
-          res.write(sseProxyFlushPadding)
           res.write('event: start\ndata: {}\n\n')
-          ;(res as Response & { flush?: () => void }).flush?.()
           started = true
         }
       }
-      // Flush the SSE response before waiting for the provider's first token.
-      // Otherwise a slow upstream connection looks like a permanently hung UI.
-      ensureStarted()
-      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
-        if (abort.signal.aborted) return
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
         if (event.type === 'text_delta') {
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
@@ -671,9 +651,7 @@ export class StudentController {
       }
       this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
     } catch (error: unknown) {
-      if (!abort.signal.aborted) this.writeStreamError(res, error)
-    } finally {
-      res.off?.('close', onClose)
+      this.writeStreamError(res, error)
     }
   }
 
@@ -1451,6 +1429,7 @@ export class StudentController {
     }))
   }
 
+  /** The coach selects canonical course knowledge points, not PDF heading text. */
   @Get('knowledge-bases/:id/learning-scope')
   async getKnowledgeBaseLearningScope(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')

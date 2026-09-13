@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { TEACHING_INSTRUCTIONS, type TeachingInstructions } from '../prompt-admin/public'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, type LearningRoundStreamParticipant } from '../learning-core/round/implementation/learning-round-stream-participant'
 import {
   TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT,
@@ -23,7 +24,23 @@ export class StudentChatSessionService {
     @Inject(LEARNING_ROUND_STREAM_PARTICIPANT) private readonly streamParticipant: LearningRoundStreamParticipant,
     @Inject(TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT)
     private readonly feedbackDeletionParticipant?: TutorQualityFeedbackDeletionParticipant,
+    @Inject(TEACHING_INSTRUCTIONS) private readonly teachingInstructions?: TeachingInstructions,
   ) {}
+
+  async resolveTeachingInstruction(sessionId: number, userId: number, input: Omit<Parameters<TeachingInstructions['resolve']>[0], 'currentVersionId'>) {
+    if (!this.teachingInstructions) throw new Error('TeachingInstructions is unavailable')
+    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
+    if (!session) throw new NotFoundException('对话不存在')
+    const result = await this.teachingInstructions.resolve({ ...input, currentVersionId: session.instructionVersionId })
+    if (result.kind === 'selected' && result.instruction.versionId !== session.instructionVersionId) {
+      const changed = await this.prisma.chatSession.updateMany({
+        where: { id: sessionId, userId, status: 1, instructionVersionId: session.instructionVersionId, selectedKbIds: session.selectedKbIds },
+        data: { instructionVersionId: result.instruction.versionId },
+      })
+      if (changed.count !== 1) throw new ConflictException('学习目标已在其他页面变化，请重试')
+    }
+    return result
+  }
 
   async list(userId: number, subject?: string) {
     const where: any = { userId, status: 1 }
@@ -150,7 +167,7 @@ export class StudentChatSessionService {
   private async getFirstAvailableModel(): Promise<number | null> {
     const model = await this.prisma.aiModel.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null

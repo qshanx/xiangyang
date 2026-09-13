@@ -63,6 +63,22 @@ export class ParentLearningController {
     }
   }
 
+  @Get('children/:childId/practice-report-guidance')
+  @Header('Cache-Control', 'private, no-store')
+  async getPracticeReportGuidance(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
+    try {
+      this.assertRole(req, 'parent')
+      const learnerRef = `student:${childId}`
+      const result = await this.projection.read({ view: 'guardian_practice_report', actor: { actorId: `parent:${req.user.id}`, role: 'parent' }, learnerRef, context: learningCoreHttpContext(req) })
+      if (result.view !== 'guardian_practice_report' || result.scope !== 'guardian_summary' || result.learnerRef !== learnerRef) throw new LearningCoreError('dependency_unavailable', '学习报告暂不可用')
+      if (!result.report.summary.practiced || result.report.coverage !== 'complete') return { status: 'unavailable' }
+      return await this.guidance.read({ guardianId: req.user.id, learnerId: childId, safeInput: { practiceReport: {
+        ...result.report.summary,
+        topics: [...new Set(result.report.items.map(item => item.knowledgePoint).filter((name): name is string => !!name))].slice(0, 3),
+      } } })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('children/:childId/ai-guidance')
   @Header('Cache-Control', 'private, no-store')
   async getAiGuidance(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {

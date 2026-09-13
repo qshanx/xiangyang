@@ -58,7 +58,10 @@ export class InMemoryClassTeachingReviewAutomationCursorStore implements ClassTe
   }
 
   snapshot(): ClassTeachingReviewAutomationCursor[] {
-    return [...this.cursors.values()].map(({ key: _key, ...cursor }) => structuredClone(cursor)).sort((left, right) => `${left.classRef}:${left.type}`.localeCompare(`${right.classRef}:${right.type}`))
+    return [...this.cursors.values()].map(({ key: _key, leaseUntil, ...cursor }) => {
+      const snapshot = structuredClone(cursor)
+      return leaseUntil ? { ...snapshot, leaseUntil } : snapshot
+    }).sort((left, right) => `${left.classRef}:${left.type}`.localeCompare(`${right.classRef}:${right.type}`))
   }
 }
 

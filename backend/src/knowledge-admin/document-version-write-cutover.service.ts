@@ -124,6 +124,8 @@ export class DocumentVersionWriteCutover {
         })
         return this.summary({ ...receipt, sourceSha256: staged.sha256, document }, duplicate)
       })
+      // A new reviewed-manifest revision reuses the immutable document root,
+      // but still needs its staging source to compile the next version.
       cleanupRequired = result.duplicate && input.entryKind !== 'verified_import'
       if (cleanupRequired) await this.cleanupAcceptedStaging(staged.storageObjectRef)
       cleanupRequired = false

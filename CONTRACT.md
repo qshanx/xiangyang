@@ -1,35 +1,16 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
-## 学生私人学习项目（2026-09-10，发布候选）
+## 学生私人学习项目（2026-09-10）
 
-- `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`，private/no-store。
+- `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。
 - `POST /student/learning-projects`：`{name}` 与 `idempotency-key`，按学生隔离重放。
-- `PATCH /student/learning-projects/:id`：`{name,kbIds,requirements,version}`，所有权、教材授权与乐观锁复核；名称最多 80 字、教材 20 项、要求 2000 字。
-- V1 创建对话增加可选 `learningProjectId`、`learningProjectVersion`；显式 `kbIds:[]` 不引用教材，同键重放返回原快照，内容变化需新键。
-- V1 会话投影追加 `learningProjectId`、`learningRequirements`；教师 `projectId` 不变。省略 subject 读取全部学科；旧会话不自动归项目。
-- 新页面使用 `?project=`、`?session=`，仍支持旧 `?chatSession=` 链接恢复；URL 不是授权依据。
+- `PATCH /student/learning-projects/:id`：`{name,kbIds,requirements,version}`；所有权与教材授权复核、乐观锁冲突拒绝。项目名最长 80 字、教材最多 20 项、要求最长 2000 字。
+- V1 创建对话追加可选 `learningProjectId`、`learningProjectVersion`，服务端保存项目教材/学习要求快照；显式 `kbIds:[]` 表示不引用教材。创建请求支持同键重放，内容变更需新键。
+- V1 会话投影追加 `learningProjectId`、`learningRequirements`；原教师 `projectId` 不变。省略 subject 读取所有学科会话；旧会话维持原范围，不自动归入项目。
 
-上线先备份、追加迁移，再发布应用；应用回滚保留新增表列及数据。未部署。
-
-2026-09-09 本地实现（未部署）：`POST /student/wrong-question-uploads/stream` 在 `first_content` 与 `done` 之间可重复发送 `preview`，payload 为 `{title?, userAnswer?, subject?, diagramDescription?}`，值仅为目前已识别的字符串快照。客户端不得以它确认入库；只接收合法完整卡片及 `draftId` 的 `done` 才能进入核对确认。现有非流式接口不变，旧客户端忽略新增事件；新客户端也兼容只发送 first_content/done 的旧后端。无 Schema 迁移，回滚前后端不影响已确认记录。
+仅应用到本地实现；上线须先应用追加 migration，回退应用时保留新增数据，具体见学习项目验收文档。
 
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
-
-## Issue #530：学生课时五步学习
-
-所有以下路由均要求 `activeRole=student`，`lessonRef` 为 canonical `lesson:<正整数>`；服务端从登录身份取得 learner，拒绝未来步骤和陈旧 `expectedRevision`，不接受客户端传递课程、题库或答案身份。
-
-| 方法 | 路径 | 请求 | 响应与约束 |
-|---|---|---|---|
-| GET | `/student/learning-lessons/:lessonRef/five-step` | 无 body | 返回当前轮次、五步状态、revision、首测复习范围安全引用和下一动作；不返回历史对话内容。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/steps/:step/enter` | `{ expectedRevision }` | 仅可进入当前或已完成步骤，不能跳步。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/steps/:step/complete` | `{ expectedRevision }` | 仅当前步骤；服务端验证对应评测、引导、订正和反思事实。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/pre-class/not-applicable` | `{ expectedRevision }` | 仅无可读同课程历史学习会话的首次学习；成功进入第 2 步。 |
-| GET | `/student/learning-lessons/:lessonRef/five-step/guided/relations` | 无 body | 仅第 2 步；创建/重读服务端关系快照，响应只含知识点、进度与 revision，不返回关系答案。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/guided/turn` | `{ knowledgePointId, relationIndex, message, expectedRevision }` | 仅当前知识点及当前关系序号；保存 AI 判定事实并返回下一提示和安全进度。 |
-| GET | `/student/learning-lessons/:lessonRef/five-step/question-type-summary` | 无 body | 仅第 3 步；读取本课已审核固定题库的题型、示例和解析。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/post-class` | 无 body | 仅第 4 步；固定整课 3—5 题并排除本轮课前题，题库未达下限失败关闭。 |
-| POST | `/student/learning-lessons/:lessonRef/five-step/reflection` | `{ stuckPoints, errorPatterns, nextAction }` | 仅第 5 步；持久化三项反思，随后由完成步骤命令结束本轮。 |
 
 ## 学生 AI 教练提示词入口
 
@@ -42,6 +23,12 @@
 根 `learning-core/public/v1` 的 `COLLABORATION_REMINDER` 是三端 HTTP Adapter 唯一依赖。`send/listInbox/reply/listOwnOutbox/listTimeline/listParentNotificationSafe` 均只接受稳定 ref 与服务端 actor；发送者正文只返回学生和同角色 senderKind 的 own-outbox。timeline 是严格白名单 `{senderKind,sentAt,reminderType,task:{title,destination},receiptStatus,receipt?,repliedAt?}`，不含 reminder/learner/task/sender ID 或正文。cursor 是受密钥配置的 opaque token，跨 actor/role/learner/view 复用或篡改均为 `invalid_command`。
 
 ## 全局 HTTP 契约
+
+### 学生 AI 教练
+
+- `GET /api/student/knowledge-bases/:id/learning-scope` 只通过 `ContentCatalog` 返回已授权教材的 `courseRef/courseTitle/lessonRef/lessonTitle/knowledgePointRef/displayName`。
+- AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口以 `contentRef + knowledgePointRef` 调用同一页面；客户端必须经授权 scope 重新解析展示名，然后用 `displayName` 作为会话标题并保留所属 `subject`，不信任路由传入的名称。两种入口共用同一 AI 教练提示词。
+- AI 可在助手消息中输出单个 `[AI_COACH_QUESTION]` JSON 标记，类型仅为恰好 A–D 四选项的 `single_choice` 或 `fill_blank`；客户端作答以可见文字和 `[AI_COACH_ANSWER]` JSON 一起进入既有聊天记录。
 
 - 业务 API 前缀为 `/api`，默认使用 Bearer Token 认证。
 - 请求和响应字段使用 `camelCase`；整数 ID 保持 number；时间序列化为 ISO 8601 字符串。
@@ -603,6 +590,7 @@ interface LearningPlan {
 - `STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED=false` 为默认值。开启且 `AI_GATEWAY_MODEL_ALIASES` 含该 `provider:modelCode` 时，分析服务只通过 `ChatCompletionPort` 传业务 alias、提示词和生成参数；此路径不读取 `encryptedApiKey`，不拼 provider endpoint，也不直接发起 provider `fetch`。
 - 未映射的存量模型暂由该深 Module 内唯一的 `AdapterRegistry` 兼容路径处理，保留既有 `{ analysis }` 响应和“模型未配置 / API 错误”提示；兼容逻辑不得回流到 `StudentService` 或 Controller。
 - 回滚只需关闭开关或移除 alias。Gateway 配置与模型凭据完成迁移、并经灰度验证后，才可另票删除兼容路径。
+- 上传错题是该兼容窗之外的失败关闭路径：`POST /student/wrong-question-uploads` 仅允许已启用 `openai`（GPT）或 `moonshot`（Kimi）模型经同一 alias 路由发送标准 `text + image_url` 多模态消息；它不读取 `encryptedApiKey`、不直连 provider、也不调用 OCR。没有 alias、模型不是 GPT/Kimi 或模型返回非完整五题卡时统一失败，临时原图随请求结束删除。
 
 ## P2-G Student V1 Chat-session 生命周期契约
 
@@ -870,32 +858,16 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解正文、私有备注、模型输出、文件路径或内部错误。家长 delivery 只允许 `{ contractVersion, feedbackRef, taskRef, deliveredAt, parentDestination }` 的安全元数据；反馈正文只可由独立详情路由在重新授权、核对 task 属于目标 learner 后返回。delivery/detail 由生产 V2 processor 执行这些授权与白名单约束。
 
-## 学生上传错题（2026-09-05）
+## 学生上传错题闭环
 
-- `POST /api/student/wrong-question-uploads`：当前学生以 `multipart/form-data` 上传字段 `file`，仅 JPEG/PNG/WebP 且最大 10MB；返回私有 `{ draftId, recognized, warnings }`，`recognized` 为可编辑结构化识别卡，服务端草稿 30 分钟后失效。文件不进入公开题库，处理完成即删除。
-- `POST /api/student/wrong-question-uploads/confirm`：仅接收 `{ draftId, title?, userAnswer? }`。服务端原子消费有效草稿；新识别卡 `variants=[]` 时只创建原题，返回 `trainingAttempt:null`，不创建空训练组；学生通过复述后由既有 `/coaching/practice` 生成恰好五题（2 basic、2 intermediate、1 advanced）。仍兼容有效期内旧版五题卡，确认时保存其五题并返回 `trainingAttempt:1`。公开归因仅为“学生上传”，学生作答、错因、教练卡与训练记录不公开。
-- `GET /api/student/wrong-questions/:id/upload-training` 返回当前学生当前轮次的五道无答案训练题；`POST` 同路径只接收五个唯一题目 ID 的答案。五题全对才 resolved；否则创建下一组五题。非本人、过期草稿、题目集合不完整或旧订正绕过均失败关闭。所有响应为 `Cache-Control: private, no-store`。
-- 图片识别和变式生成复用已配置且测试可用的 GPT/Kimi 模型：有 alias 时走现有 Chat Gateway，否则复用现有模型兼容 Adapter 及管理员设置的中转端点，传 OpenAI 兼容 `text + image_url`；不新建网关契约、不调用 OCR、不另建提供商直连或降级文本识别路径。
+| 方法 | 路径 | 请求 | 约束 |
+|---|---|---|---|
+| POST | `/student/wrong-question-uploads` | `multipart/form-data`，`file` 为 JPEG/PNG/WebP，最大 10MB | 仅学生本人；临时图仅在当前请求中作为既有 Chat Gateway 的 GPT/Kimi 多模态消息发送，响应完成后删除。没有已配置的视觉模型 alias 时失败关闭，绝不降级 OCR。返回 30 分钟内只能由上传学生确认的 `draftId` 与结构化卡。 |
+| POST | `/student/wrong-question-uploads/confirm` | `{ draftId, title?, userAnswer? }` | 仅本人未过期草稿；服务端用保留的 AI 卡创建原题与固定五道变式题。公共题库只标记“学生上传”，身份、原作答、错因和训练结果不公开。 |
+| GET | `/student/wrong-questions/:id/upload-training` | 无 body | 仅本人；返回当前一轮五道题的安全题面，不返回答案或解析。 |
+| POST | `/student/wrong-questions/:id/upload-training` | `{ answers: [{ questionId, answer }] }`，恰 5 项 | 仅本人；全对才标记错题已掌握。任意错误保留旧轮结果，并生成下一轮五题。 |
 
 ## 变更规则
-
-### 单题错题辅导（2026-09-05，本地验收版）
-
-本地性能增量（未部署）：上传只等待原题识别与备课解析，不等待变式生成；公开路径和鉴权不变，`recognized.variants` 可为空，准备/提交训练仍必须恰好五题。无 Schema 迁移；前后端需配套发布和回滚。回滚旧后端后，尚未确认的新空变式草稿需重新上传，已确认原题可用旧版已有的 `/coaching/practice` 准备训练。模型尝试日志只记录随机 traceId、操作、模型数值 ID、尝试序号、耗时、安全失败类别及可获得的 HTTP 状态，不记录内容或凭据。页面计时是客户端整次请求耗时，不是模型首字时间或服务 SLA。
-
-2026-09-05 本地费曼增量（未发布）：`explain` 展示为“费曼复述”。原模型回复增加私有评估供服务端核对，缺失/引文不支持时不接受 practice 建议；错误返回 guide，学生可在同次复述分轮补充。公开命令不变，快照可附带私有范围标记 `teachBackStartIndex`；旧客户端忽略即可，不将其解释为掌握事实。该门禁不替代真实模型教学质量验收。
-
-前缀 `/api/student/wrong-questions/:id/coaching`，均仅当前学生本人，`private, no-store`；复用现有 Student Controller/Service 与 GPT/Kimi 模型配置，不新建网关契约。
-
-| 方法/后缀 | 输入 | 行为 |
-|---|---|---|
-| GET 根路径 | 无 | 返回本人 `{wrongQuestionId,version,phase,messages,question,training,results,reflection?}`；question 不含参考答案/完整解析；training 仅 practice 阶段无答案五题，results 仅 review 阶段 |
-| POST `/messages` | `{version,requestId,message}` | message 非空且 ≤4000 字，requestId 为 8–80 位字母/数字/连字符；同键同内容重放，异内容/旧版本/并发 CAS 失败为 409；先 guide，再 explain，模型建议且完成学生复述后才 practice |
-| POST `/practice` | `{}` | 仅 practice 可准备/恢复五题；所有权和阶段校验先于模型调用 |
-| POST `/practice/submit` | `{answers:[{questionId,answer}]}` | 恰好当前五题；原子领取当前轮次并判分，全对进入 review，答错返回 guide；不把本轮通过解释为长期掌握 |
-| POST `/reflection` | `{reflection}` | 仅 review 可保存非空 ≤2000 字反思；不自动创建任务或提醒 |
-
-`GET /wrong-questions` 追加可选 `coachingStarted`；旧字段和路由保留。上传确认初始化 guide，旧 upload-training 提交对新题同样执行阶段门禁。迁移仅新增 `wrong_questions.coaching_state JSONB NULL`；旧数据无需回填，先迁移后应用发布。代码回滚不删除列或辅导记录；前后端需配套回滚，不允许仅旧前端承接带新阶段门禁的上传题。
 
 ### ParentTaskSummary calendar_future
 
@@ -909,69 +881,25 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 4. 未通过契约与回归验证，不得将新 Tutor 路径设为默认。
 
 
-## 上传错题手动下一步（2026-09-07，#539）
+## AI 教练指令库（2026-09-04）
 
-新增 `POST /api/student/wrong-questions/:id/coaching/advance`，沿用 student active role 和本人错题授权。请求 `{ version: 非负整数, fromPhase: "guide" | "explain", requestId: 8–80位字母数字连字符, message?: 最多4000字 }`；不接受客户端指定目标阶段。guide 仅进入 explain，explain 仅进入 practice；practice/review 不能通过该命令跳过提交。
+`/teacher/prompts` 复用现有指令管理 HTTP。`POST /prompt-admin`、`PUT /prompt-admin/:id`、`DELETE /prompt-admin/:id` 和排序要求服务端当前角色为 `admin_super`；既有角色或权限清单不替代当前角色校验。读取仍要求 `prompt:view`。
 
-响应沿用 coaching 快照，新增 `manualAdvance: boolean` 表明当前阶段最近的进入决定来自学生手动操作，旧客户端可忽略。手动命令会保存 trim 后的未发送输入；不会判定复述通过或改掌握字段。相同命令重放不重复推进，改内容重用请求号/过期版本或阶段为409，非法格式/阶段为400，非本人错题为404。状态与私有审计沿用现有 JSON CAS，无 Schema 迁移。
+创建/修改新增 `coachEnabled?: boolean`、`requiresKnowledgeBase?: boolean`，同时使用已有 `description` 作为适用场景（教练指令必填，最多 1000 字）、`systemPrompt`（1–30000 字）、`knowledgeBaseIds` 和 `status: 0 | 1 | 2`。省略 coachEnabled 保持已有指令用途；前端新建默认为教练指令草稿。通用指令不绑定知识库；教材指令绑定为空时适用于当前学生已授权教材。已发布配置最多 100 条进入选择候选，超限返回 unavailable。
 
-## #541 错题地图与单题练习（2026-09-07）
+发布在事务中生成不可变 KnowledgePromptVersion，并更新 currentVersionId；同内容保存不生成重复版本。升级为教练指令时脱离旧知识库 1:1 写入口；旧 N:N 默认指令保留兼容。DELETE 语义改为停用并保留历史，不再物理删除；释放默认绑定。停用后下一轮提问停止使用该指令，已经开始的模型请求不做远程撤回。
 
-学生本人 `/student/wrong-questions/:id/coaching` 新增 learningMap（content/recordedAt）；实践失败时 results 返回已提交题反馈，active 题目不含答案。新增命令均 private/no-store，沿用认证及错题 owner 校验：
+内部 `TeachingInstructions.resolve` 返回 selected / legacy / clarify / unavailable。服务端会话参与者持久化指令版本引用，客户端不提供指令正文或版本；模型只能选已发布、适用的候选。普通追问使用旧版本，明确换目标后切换；回答落库会重新检查会话版本，另一页面已换目标时不写入旧回答。选择和教学均使用 ChatCompletionPort，复用 `STUDENT_V1_SSE_AI_GATEWAY_ENABLED` 与 `AI_GATEWAY_MODEL_ALIASES`；未配置时新路径失败关闭，不直连模型。
 
-- POST `/map`：生成并保存地图，已有地图直接返回快照。
-- POST `/action`：{version, requestId, action:chat|guide|explain|practice, message}；非空 chat，输入最多4000字，响应为权威快照；同键同内容重放、异内容/旧版本409；review不重新开轮。
-- POST `/single-practice`：practice 阶段生成1道；当前 active 复用。旧5题组新页面只使用首题，原接口保留。
-- POST `/single-practice/answer`：{version, requestId, attempt, questionId, answer}；答案最多4000字。只提交当前首题；正确进入review，错误留practice并保存解析。相同请求重放不重复判分；不确定503且不保存结果。旧五题接口语义不变。
-- GET `/history`：只读 {wrongQuestionId, learningMap, messages, practices:[{attempt,results}],reflection}，仅已提交题含答案/解析；没有历史不伪造内容或时间。
+V1 普通问答与 SSE 的响应形状保持兼容。通用学习无教材时也可回答，教材学习继续要求资料。新配置路径暂仅接文字/授权教材，收到附件时返回可理解的文字输入要求。问答事实沿用原 LearningUnit 链，不直接写掌握度或任务完成。
 
-single-practice 新图形随 Question.content 保存，刷新从相同记录恢复；不提前泄露正确选项/解析。不以单题通过写长期掌握状态。旧客户端仍能使用旧接口，但旧发布二进制不支持新单题题组，回退需保留兼容读取能力。
+Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，只新增 ChatSession 可空版本 FK。先 migrate 后运行新代码；回滚代码保留字段与版本，旧代码继续原教材行为。生产未应用此迁移。
 
-### #559 错题观测兼容性
-新增只读 GET /ai-models/call-statistics，要求管理员活动身份与 ai_model:view 权限。days=1|7|30，operation/model可选，返回asOf/since/days、groups/recent/options；样本不足时firstContentMs=null，不用0替代。分页显示上限为200分组/50最近记录/500筛选选项，聚合保留全部范围内样本。
-新增独立 ai_call_metrics 表，TIMESTAMPTZ 时间、耗时检查约束及索引；不修改学生事实/原表，不补历史。数据库备份及发布审批仍须在部署前执行。
-识别超时/取消不返回可确认题卡；原前端字段、draftId及人工确认接口保持兼容。取消与完成并发时已提交的私有草稿仍按现有30分钟规则到期，不能保证撤销已完成事务。
+## AI 模型管理收敛（2026-09-04）
 
-## #563 错题上传确认的可编辑选项
-
-- `POST /student/wrong-question-uploads/confirm` 在既有 draftId/title/userAnswer/diagramDescription 外，兼容新增可选 `options: Array<{label:string,content:string}>`。
-- 标签为唯一 A–H，保留原标签；最多8项，每项非空且内容最多20000字符。选择题需至少2项，单选原作答需一个有效标签，多选以逗号分隔；未作答使用既有 `未填写`。空题干、空原作答、无效标签/重复标签/缺项返回400，不写题库。
-- 识别可返回需用户补齐的选项，不在识别阶段丢弃整张可编辑草稿；确认前必须补齐。旧客户端省略 options 时使用草稿原选项，仍进行确认校验。
-- 修改题面后服务器独立核验标准答案；失败返回503并保留未确认草稿。客户端保留编辑并重试；不接收客户端标准答案或解析。确认成功响应保持 wrongQuestionId/trainingAttempt，导航失败不能再次确认。
-
-## 2026-09-09 错题追问流式增量接口（本地实现，未发布）
-
-- `POST /student/wrong-questions/:id/coaching/action/stream`：沿用学生身份权限，body 为 `{action:"chat", message, version, requestId}`，与 action 的字段限制、CAS 和幂等一致；其他 action 拒绝。
-- `text/event-stream`：`delta` 携带 `{content}`；`done` 携带已持久化的 coaching 快照；`error` 携带安全 message 与 status（冲突为409）。前端只把 done 当成完整成功。断流/取消/校验失败不写对话；保存成功但 done 未被浏览器接收时，相同 requestId 重试返回原快照。
-- 旧 action 和 map 接口兼容保留。地图与追问的兼容模型流缺少完成标记时报错；追问公式未闭合也不保存。原有模型调用统计复用，无 Schema/迁移变更；回滚应用即可退回旧接口，不删除已有记录。
-
-## 2026-09-10 #564 错题对话练习补充（本地实现）
-
-- 入口：错题辅导 guide/explain 页的“针对这里练一下”，同一输入框作答/追问；可暂停继续。题型与总题数不固定，目标是当前知识点的独立运用。
-- 现有 POST `/student/wrong-questions/:id/coaching/action` 增加 `dialogue_start`、`dialogue_pause`、`dialogue_resume`；仍要求 version/requestId/message。active 时 `chat`（含原 SSE 入口）由自适应练习处理，paused 时 chat 回普通自由对话。进入原变式时自动暂停对话练习。
-- 快照新增可选 dialoguePractice：status/target/conclusion/draftAnswer/rounds（题面、回答及反馈），不含参考答案、rubric 或内部证据引文。dialoguePending 仅公开原 requestId/message/action 供刷新重试，不能改内容复用请求。
-- 原始作答先保存待处理请求；失败可按原版本和请求重试，同请求完成回执幂等，过期版本/并发提交冲突；暂停待处理请求会保留未评估原话与草稿，取消其结果提交资格，不伪造评估。完成仅表示本次检验，不写 isMastered、订正状态或变式成绩。
-- 兼容：旧会话无新字段可正常读取；无数据库迁移。此次不统一首页 AI 教练，不接长期画像，不自动重写既有讲解。
-- 验证边界：合成模型与内存存储下已验证浏览器完整路径；真实模型语义质量和真实数据库/线上验收未完成，不能把结构校验当作掌握判断正确的证明。
-
-### #564 停止规则（2026-09-10 补充，以本条为准）
-
-后端执行连续两道独立答对、连续三道答错、最多五道已评估题的停止规则。普通追问不计题数也不清零；关键提示会中断独立正确计数。每道题只按首次评估计数，重试及再次改答不重复计数；unclear 计入评估数但不算对/错。第五题达到两连对优先通过。快照 dialoguePractice 新增 progress（correctStreak/incorrectStreak/assessed/stop）、endReason（passed/needs_review）、canContinue；完成文案不能把 needs_review 显示为通过。学生可主动新开一轮，sessionStart 隔离计数且历史保留。第一次独立正确后下一题要求开放作答或解释，目标保持同一知识点且换角度。此规则替代此前不限制总题数、由模型建议完成即结束的行为。
-
-
-### 2026-09-09 普通对话运行时取消（本地未发布）
-
-`LearningUnit.stream(AskLearningCommand, options?: { signal?: AbortSignal })` 新增可选运行参数，既有单参数调用兼容，HTTP 请求体与 SSE 格式不变；信号不属于命令或持久化状态。V1 普通聊天断开取消生成，失败保留 error 终止语义，客户端不得把无 done 的部分文本认作完成或自动重发。正式 CoachLearningCommand 持久流续播语义保持。取消不撤销已提交/提交中的消息事务。
-
-
-### 2026-09-10 普通教练兼容性补充（本地候选）
-
-- AiModule 引用 RagModule 导出的 LlmService。普通附件处理通过 AiRouter → LlmService.recognizeChatImages 将原图一次交给已启用的 zhipu/glm-5.3-flash，再将识别文本交给会话选定的老师。沿用 AdapterRegistry、proxyFetch、V1 网关路由；配置网关但没有 GLM alias 时失败，不绕过网关。普通识图提示词只转写与描述，不走错题卡生成链路。
-- 识图仅接受既有 `/uploads/chat/<数字>-<数字>.(png|jpg|jpeg|webp)` 文件，拒绝软链接、无效文件头、空文件及超过 10MB 的单图。沿用旧上传资产机制，不宣称新增资产 owner 绑定。图片只是对话输入，不写错题或学习事实。
-- 模型总超时优先使用所选模型配置；首字默认 30 秒且不超过总超时，显式 DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS 仍生效。识图使用独立 60 秒直连总期限，停止信号贯穿识图与回答，失败不继续伪装无图回答。
-- 既有 ai_call_metrics 新增 coach_context、coach_recognition、coach_chat 用途。数据仅含模型/路由/用途/耗时/结果，正文和学生身份不入观测；取消独立于失败。管理员原统计页面提供对应中文标签，历史缺失数据不补造。
-- 普通教练 URL 的 chatSubject/chatSession 仅为刷新定位提示。会话内容、所选教材和模型仍通过当前用户授权接口恢复，正式任务/知识点/错题入口忽略这些提示。没有 Schema 迁移。
-
-## #589 错题教练增量契约
-
-`POST /student/wrong-questions/:id/coaching/action` 新增 navigate（viewPhase）、dialogue_chat、dialogue_adjust、dialogue_answer（questionId）；沿用 version/requestId。快照增加可选 viewPhase，消息可带 roundId/imageId；公开题卡包含 options/multiple/responseMode，不含 answer/rubric。`POST .../coaching/image` 接收 multipart file/version/requestId/message；`GET .../coaching/images/:imageId` 为当前学生私有图片。旧 action 保留兼容。新增表迁移先于应用发布，见 #589 实施说明。
+- 沿用 `/api/ai-models` 与既有 provider、模型列表、加密 Key 字段，不新增网关后台、账号同步或业务 Schema。
+- 写入、删除、排序、刷新模型与测试要求当前 `admin_super`；普通管理员有基础权限也不能写入。
+- `/api/ai-models/provider-endpoints` 返回各提供商完整调用地址，避免自动填入截短 Base URL 后测试/聊天调用错误。
+- 模型投影追加 `canTest`（已配置 Key 或免 Key 的 Ollama），Key 仍只输出指纹。测试不自动开启学生可见；失败写 connectionStatus=2，提供商/模型/Key/地址变更清除连通状态和测试时间。
+- V1 学生只选择 active + allowStudentSelect + connectionStatus=1 的模型，默认模型先于排序。
+- 本轮曾引入的 `/api/ai-models/gateway`、new-api provider 和相关环境开关未发布，现已撤下，无生产兼容窗口。指令库和原 Chat Gateway alias 模式保持。

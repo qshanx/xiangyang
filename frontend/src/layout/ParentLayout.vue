@@ -1,22 +1,10 @@
 <template>
-  <AppMainLayout page-title="成长看板" user-name="家长" brand-subtitle="家长端 · 有限支持" avatar-variant="green">
+  <AppMainLayout page-title="学习报告" user-name="家长" brand-subtitle="家长端 · 陪伴成长" avatar-variant="green">
     <template #sidebar>
       <div class="nav-section">
         <p class="nav-section-title">了解孩子 · FAMILY</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/dashboard') }" @click="goTo('/parent/dashboard')">
-          <span class="nav-icon">🏠</span><span class="nav-label">成长看板</span>
-        </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/report') }" @click="goTo('/parent/report')">
           <span class="nav-icon">📊</span><span class="nav-label">学习报告</span>
-        </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/wrong-book') }" @click="goTo('/parent/wrong-book')">
-          <span class="nav-icon">📕</span><span class="nav-label">错题概览</span>
-        </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/notifications') }" @click="goTo('/parent/notifications')">
-          <span class="nav-icon">🔔</span><span class="nav-label">通知中心</span>
-        </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/collaboration-reminders') }" @click="goTo('/parent/collaboration-reminders')">
-          <span class="nav-icon">🤝</span><span class="nav-label">学习协作</span>
         </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/profile') }" @click="goTo('/parent/profile')">
           <span class="nav-icon">👤</span><span class="nav-label">个人中心</span>
@@ -36,7 +24,7 @@ const route = useRoute()
 const { navigateTo } = useNavigationReset()
 
 function goTo(path: string) { navigateTo(path) }
-function isActive(basePath: string): boolean { return route.path === basePath || route.path.startsWith(basePath + '/') }
+function isActive(basePath: string): boolean { return route.path === basePath || route.path.startsWith(basePath + '/') || basePath === '/parent/dashboard' && route.path === '/parent/report' }
 </script>
 
 <style scoped>

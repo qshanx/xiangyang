@@ -3,7 +3,7 @@
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
-| TEST-AI-COACH-PROMPT-001 | AI 教练独立提示词、整本教材入口、课程 `lessonRef` 到授权知识点直达、ABCD/填空题与作答标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`rich-markdown.spec.mjs`、`ai-coach-flow.browser.integration.spec.mjs`、`student-ai-entry.spec.mjs` | 2026-09-04：知识点入口缺参用例先红后绿，前端定向 10/10、生产构建通过；初始发布后端定向 25/25，且全量结果与未改动主线对照无新增失败（后端基线 126、本分支 125；前端均为 10）。同日补充：网关与直连流提示词均含逐题执行约束；多协议/半截协议不泄露、题卡 KaTeX、学科空列表深链单次建会话和无匹配重试的 Chromium 模拟回归均通过。 |
+| TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
 
 ## #28 PeriodicLearningSummary 自动化
 
@@ -40,13 +40,11 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 
 ### 学生上传错题
 
-`TEST-WRONG-COACHING-001`：`backend/test/wrong-question-coaching.spec.ts` 覆盖本人隔离、无提前答案、阶段门禁、消息重放、并发 CAS、复述和模型/提示词复用。`frontend/test/wrong-book-answer-visibility.spec.mjs` 保护收藏与辅导的页面边界。
-
-`frontend/test/wrong-book-workspace.browser.integration.spec.mjs` 为显式 opt-in 本地联测，配合 `backend/test/support/wrong-question-coaching-preview.ts`；使用真实 Nest HTTP、实际服务和专用 PostgreSQL，仅 AI 回复为确定性夹具。覆盖上传核对、guide→explain→practice、答错补讲、第二轮通过、反思和刷新恢复；1440×900/390×844 无横向溢出，手机输入按钮可见。它不代表生产认证或真实 GPT/Kimi 教学质量验收。
-
-| TEST-ID | 要保护的行为 | 文件 | 当前证据 |
+| 测试项 | 验收断言 | 覆盖 | 状态 |
 |---|---|---|---|
-| TEST-UPLOADED-WRONG-QUESTION-001 | 题图仅经既有 Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；确认后公开入库 1+5 题、私有保存教练卡；五题全对才掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 定向测试、Prisma validate、前端 build 待本次隔离构建复核 |
+| TEST-UPLOADED-WRONG-QUESTION-001 | 题图通过既有 Chat Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；不调用 OCR、模型返回必须是完整原题卡与 5 道变式；确认创建私有错题与匿名公共 1+5 题；仅五题全对才能掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 定向覆盖 |
+
+`backend/test/student-uploaded-wrong-question.spec.ts` 覆盖确认时一题原题加五题变式的匿名公共归因、五题全对才掌握，以及不完整提交失败关闭。改动上传、草稿或训练集合时，同时运行它与 `student-wrong-question-ai-analysis.spec.ts`，再执行 Prisma validate 与前端类型检查。
 
 | TEST-ID | 要保护的行为 | 现有证据 | 状态 |
 |---|---|---|---|
@@ -104,9 +102,6 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果；家长/教师不能因数字 ID 与学生重合而继承学生项目/班级教材绑定，显式用户/角色授权仍有效 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 的 semantic、outline、section-location Ask 只经 ContentSupply 完成授权、就绪、检索模式和来源解析；缺失供给模块时失败关闭，document 级稳定来源经 HTTP 兼容为旧 `chunkId: 0` | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-QUESTION-SUPPLY-001 | 仅完整审核的客观题可进入固定选择；库存不足、非法引用和幂等冲突失败关闭；公开快照不含答案/解析，审核版本与收据不可覆盖 | `question-supply-interface.spec.ts`、`learning-core-public-interface.spec.ts`、Prisma validate、backend build | 已覆盖（未实跑 PostgreSQL） |
-| TEST-QUESTION-TAXONOMY-001 | 题库分类把教材版本、导入批次、命名测试及版本编排分开保存；批次/测试范围、题库归属、题目归属、内容快照和顺序均由数据库约束，跨课程、跨题库或重复编排失败关闭 | `question-bank-taxonomy-postgres.integration.spec.ts` | 专用本机 `issue511` PostgreSQL 库：先同步 main 基线 schema，再执行本 migration；不覆盖上传或发布 HTTP。 |
-| TEST-LEARNER-PROFILE-RAG-EVIDENCE-001 | 一次作答固定题目快照和知识点；作答和画像快照不可改写，错误频率可按事实重建；测试证据只能引用同课时 active 教材范围内的 ready 文档块，发布后不可更改 | `learner-profile-rag-evidence-postgres.integration.spec.ts` | 专用本机 `issue511` PostgreSQL：main 基线 + 题库迁移 + 本迁移，2/2 集成测试通过；不包含学生作答 HTTP、画像聚合 worker 或运行时 RAG 切换。 |
-| TEST-QUESTION-IMPORT-PREVIEW-001 | 教师任务预览只读取当前授权课时/知识点内、已确认的导入批次；必须恰好五题，题目版本或 hash 漂移失败关闭，题组选择保持导入顺序而非从库存重排 | `question-import-batch-preview.spec.ts`、`question-supply-interface.spec.ts` | 本轮定向覆盖；HTTP 组装由后端 build 与前端生产 build 校验。 |
 | TEST-QUESTION-AUTHORING-001 | 教师仅在当前 class/binding/course/lesson/主要知识点范围内，把自己的 `manual` 已发布未关联题一次性关联为 `published_ready`；命令锁定并写前重验授权事实、所有权与 placement CAS，撤权/退役先提交必须失败关闭，未关联题始终不进入安全选题。已发布题只能复制为独立无 placement 的新草稿；停用以 contentVersion CAS 软迁移为 `retired`，保留原题、选择、作答、错题和证据历史，且不再进入新选择。课程旧重生成器只删除标记为 `generated` 且未进入 authoring 的题，绝不触及手工发布题。 | `question-authoring-guard.spec.ts`、`question-authoring-scope.spec.ts`、`question-authoring-copy-retire-store.spec.ts`、`courses-admin-question-regeneration.spec.ts`、`teacher-question-authoring-http-adapter.spec.ts`、`teacher-question-authoring.spec.mjs` | 本轮定向覆盖；复制与停用已实现。 |
 | TEST-ACCESS-001 | 学生本人、已绑定家长和有效任课教师经同一 Interface 获得不同投影范围；班主任授权班级包含零学生班级；伪造角色、禁用账号/班级、无 head_teacher、未绑定和未特授管理员默认拒绝 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | #105 定向核心测试 31/31 通过；班级授权使用单次 ClassTeacher 查询同步复核 actor 与班级范围，无逐班 N+1 |
 | TEST-ACCESS-002 | 授权班级只审计去重稳定排序后的 classRefs；canonical 非法输入持久 invalid_input，无法 canonicalize 时仅受控进程日志；forbidden、invalid_state、dependency_failure 均记录空 classRefs，关系或审计存储故障不返回无审计 allow | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts` | #105 含 HTTP Adapter 定向测试 43/43 与后端 build 通过；固定运维事件日志不含 actor、请求或班级原值，非法输入/依赖故障 HTTP 分别为 invalid_command/400、dependency_unavailable/503；未运行全量 |
@@ -370,8 +365,10 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
 | 阶段总结消费 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-nest.spec.ts` | Stage summary 仅把日期映射为 `normalizeClosedPeriod(range)`；Calendar 独占关闭判定，Summary 保留 366 天、授权、幂等与 job/revision 行为。 |
 
-### #589 四步错题对话
+## TEST-COACH-INSTRUCTION-001：配置指令驱动教练
 
-后端：`node --test --require ts-node/register test/wrong-question-dialogue-practice.spec.ts test/student-uploaded-wrong-question.spec.ts test/student-wrong-question-ai-analysis.spec.ts`。
-前端：`node --experimental-strip-types --test test/ai-coach-question.spec.mjs test/wrong-question-coach-route.spec.mjs test/wrong-question-load-failure.spec.mjs test/wrong-book-answer-visibility.spec.mjs`。
-Computer Use 和迁移隔离验证范围见 `docs/specs/589-wrong-book-dialogue.md`，不能替代真实模型/生产验收。
+`backend/test/coach-instruction-library.spec.ts` 在专用 `/coach_test` PostgreSQL 上验证迁移、超级管理员权限、生产 Nest Module 装配、版本发布/固定/停用、通用学习、教材权限与草稿隔离、并发和真实 HTTP。`frontend/test/coach-instruction-library.browser.integration.spec.mjs` 使用生产控制器与同一真实测试库，验证后台发布、390px 弹窗可见、新建无教材对话与 SSE；认证与模型为测试夹具。真实模型质量、附件路径及线上仍未验收。
+
+## AI 模型配置（2026-09-04）
+
+`backend/test/ai-model-management.spec.ts` 经真实 Nest HTTP 检查现有提供商目录、普通管理员拒绝、超级管理员配置加密 Key、调用本机合成上游测试、可见性保持、配置变更清除测试结果、默认模型优先与网关错误脱敏。数据库/身份为隔离夹具，不代表真实 Key 或生产账号验收。与 Chat Port/KB 定向合计 23/23 通过；原指令库专用 PostgreSQL 回归 15/15。原 New API 独立接入测试已随废止方案移除。

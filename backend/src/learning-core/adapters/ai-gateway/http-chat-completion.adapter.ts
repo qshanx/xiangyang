@@ -61,55 +61,50 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned no response stream')
     }
 
-    try {
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let receivedContent = false
-      const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
-      while (true) {
-        let readResult: ReadableStreamReadResult<Uint8Array>
-        try {
-          const timeoutMs = receivedContent
-            ? this.streamTimeoutMs()
-            : firstContentDeadline - Date.now()
-          if (timeoutMs <= 0) {
-            void reader.cancel()
-            throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
-          }
-          readResult = await this.readStreamChunk(reader, timeoutMs)
-        } catch (error: any) {
-          if (error instanceof ChatCompletionError) throw error
-          if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
-            throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
-          }
-          throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream failed')
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let receivedContent = false
+    const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
+    while (true) {
+      let readResult: ReadableStreamReadResult<Uint8Array>
+      try {
+        const timeoutMs = receivedContent
+          ? this.streamTimeoutMs()
+          : firstContentDeadline - Date.now()
+        if (timeoutMs <= 0) {
+          void reader.cancel()
+          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
         }
-        if (readResult.done) break
-        buffer += decoder.decode(readResult.value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        for (const line of lines) {
-          const event = this.parseStreamLine(line)
-          if (event === 'done') return
-          if (event) {
-            receivedContent = true
-            yield event
-          }
+        readResult = await this.readStreamChunk(reader, timeoutMs)
+      } catch (error: any) {
+        if (error instanceof ChatCompletionError) throw error
+        if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
+          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
         }
+        throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream failed')
       }
-      if (buffer.trim()) {
-        const event = this.parseStreamLine(buffer)
+      if (readResult.done) break
+      buffer += decoder.decode(readResult.value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        const event = this.parseStreamLine(line)
         if (event === 'done') return
         if (event) {
           receivedContent = true
           yield event
         }
       }
-      throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
-    } finally {
-      await reader.cancel().catch(() => undefined)
-      reader.releaseLock()
     }
+    if (buffer.trim()) {
+      const event = this.parseStreamLine(buffer)
+      if (event === 'done') return
+      if (event) {
+        receivedContent = true
+        yield event
+      }
+    }
+    throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
   }
 
   private streamTimeoutMs(): number {
@@ -135,7 +130,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
   }
 
   private async requestGateway(request: ChatCompletionRequest, stream: boolean): Promise<Response> {
-    const baseUrl = String(this.config.baseUrl || '').trim().replace(/\/+$/, '')
+    const baseUrl = String(this.config.baseUrl || '').trim().replace(/\/+$/, '').replace(/\/v1$/, '')
     const accessSecret = String(this.config.accessSecret || '').trim()
     if (!baseUrl || !accessSecret) {
       throw new ChatCompletionError(
@@ -161,7 +156,7 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
         }),
         timeout: this.config.timeoutMs || 45000,
         streamResponse: stream,
-        ...(request.signal ? { signal: request.signal } : {}),
+        redirect: 'error',
       })
     } catch (error: any) {
       if (error instanceof ChatCompletionError) throw error
@@ -199,10 +194,13 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     const candidateCode = data?.error?.code as ChatCompletionErrorCode | undefined
     const code = candidateCode && gatewayErrorCodes.has(candidateCode)
       ? candidateCode
-      : 'gateway_request_failed'
+      : status === 401 || status === 403 ? 'unauthorized'
+        : status === 429 ? 'upstream_unavailable'
+          : status === 504 ? 'upstream_timeout'
+            : status >= 500 ? 'upstream_unavailable' : 'upstream_rejected'
     throw new ChatCompletionError(
       code,
-      data?.error?.message || 'AI Gateway request failed',
+      `AI Gateway request failed (${code})`,
       status,
     )
   }

@@ -106,6 +106,7 @@ export class AiModelsService {
       encryptedApiKey: fingerprint,
       keyFingerprint: fingerprint,
       hasKey,
+      canTest: hasKey || m.provider === 'ollama',
       displayLabel,
       apiEndpoint: m.apiEndpoint,
       maxTokensLimit: m.maxTokensLimit,
@@ -203,6 +204,14 @@ export class AiModelsService {
     if (dto.isDefault !== undefined) data.isDefault = dto.isDefault
     if (dto.fallbackModelId !== undefined) data.fallbackModelId = dto.fallbackModelId ?? null
     if (dto.systemPrompt !== undefined) data.systemPrompt = dto.systemPrompt || null
+
+    if ((dto.provider !== undefined && dto.provider !== existing.provider)
+      || (dto.modelCode !== undefined && dto.modelCode !== existing.modelCode)
+      || (dto.apiBaseUrl !== undefined && dto.apiBaseUrl !== existing.apiEndpoint)
+      || !!dto.apiKey) {
+      data.connectionStatus = 0
+      data.lastTestedAt = null
+    }
 
     const updated = await this.prisma.aiModel.update({
       where: { id },
@@ -339,12 +348,6 @@ export class AiModelsService {
       connectionStatus: result.success ? 1 : 2,
       lastTestedAt: new Date(),
     }
-    // 连接成功后自动开启学生端选择
-    if (result.success && model.allowStudentSelect !== 1) {
-      updateData.allowStudentSelect = 1
-      this.logger.log(`[testConnection] 模型 ${model.id} 连接成功，自动开启学生端选择`)
-    }
-
     await this.prisma.aiModel.update({ where: { id }, data: updateData })
 
     return result
@@ -435,7 +438,10 @@ export class AiModelsService {
 
   /** 返回前端需要的端点地图 */
   getProviderEndpoints(): Record<string, string> {
-    return this.adapterRegistry.getProviderEndpoints()
+    // 测试和聊天均按完整地址发送请求，不能把提供商路径截成 Base URL。
+    return Object.fromEntries(this.adapterRegistry.getAll()
+      .filter(adapter => adapter.defaultEndpoint)
+      .map(adapter => [adapter.providerName, adapter.defaultEndpoint]))
   }
 
   async getProviderModels(provider: string, aiModelId?: number) {

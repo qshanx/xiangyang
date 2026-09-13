@@ -5,28 +5,13 @@
         <div class="nav-section nav-section--grouped">
           <p class="nav-section-title"><span>教学</span><span class="nav-section-en">· TEACHING</span></p>
           <a class="nav-item" :href="router.resolve('/teacher/dashboard').href" :class="{ 'router-link-active': isActive('/teacher/dashboard') }" :aria-current="isActive('/teacher/dashboard') ? 'page' : undefined" @click="goTo($event, '/teacher/dashboard')">
-            <span class="nav-icon" aria-hidden="true">🏠</span><span class="nav-label">教师工作台</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/my-classes').href" :class="{ 'router-link-active': isActive('/teacher/my-classes') }" :aria-current="isActive('/teacher/my-classes') ? 'page' : undefined" @click="goTo($event, '/teacher/my-classes')">
-            <span class="nav-icon" aria-hidden="true">🏫</span><span class="nav-label">我的班级</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/students').href" :class="{ 'router-link-active': isActive('/teacher/students') }" :aria-current="isActive('/teacher/students') ? 'page' : undefined" @click="goTo($event, '/teacher/students')">
-            <span class="nav-icon" aria-hidden="true">👥</span><span class="nav-label">学生名册</span>
+            <span class="nav-icon" aria-hidden="true">📊</span><span class="nav-label">看板</span>
           </a>
           <a class="nav-item" :href="router.resolve('/teacher/tasks').href" :class="{ 'router-link-active': isActive('/teacher/tasks') }" :aria-current="isActive('/teacher/tasks') ? 'page' : undefined" @click="goTo($event, '/teacher/tasks')">
-            <span class="nav-icon" aria-hidden="true">✅</span><span class="nav-label">班级任务</span>
+            <span class="nav-icon" aria-hidden="true">✅</span><span class="nav-label">派发任务</span>
           </a>
           <a class="nav-item" :href="router.resolve('/teacher/paper-assessments').href" :class="{ 'router-link-active': isActive('/teacher/paper-assessments') }" :aria-current="isActive('/teacher/paper-assessments') ? 'page' : undefined" @click="goTo($event, '/teacher/paper-assessments')">
             <span class="nav-icon" aria-hidden="true">📝</span><span class="nav-label">试卷代收</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/collaboration-reminders').href" :class="{ 'router-link-active': isActive('/teacher/collaboration-reminders') }" :aria-current="isActive('/teacher/collaboration-reminders') ? 'page' : undefined" @click="goTo($event, '/teacher/collaboration-reminders')">
-            <span class="nav-icon" aria-hidden="true">🤝</span><span class="nav-label">学习协作</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/reviews').href" :class="{ 'router-link-active': isActive('/teacher/reviews') }" :aria-current="isActive('/teacher/reviews') ? 'page' : undefined" @click="goTo($event, '/teacher/reviews')">
-            <span class="nav-icon" aria-hidden="true">🗂️</span><span class="nav-label">教学复盘</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/analytics').href" :class="{ 'router-link-active': isActive('/teacher/analytics') }" :aria-current="isActive('/teacher/analytics') ? 'page' : undefined" @click="goTo($event, '/teacher/analytics')">
-            <span class="nav-icon" aria-hidden="true">📊</span><span class="nav-label">学情分析</span>
           </a>
         </div>
       </template>
@@ -62,7 +47,6 @@
           <a class="nav-item" :href="router.resolve('/teacher/knowledge-base').href" :class="{ 'router-link-active': isActive('/teacher/knowledge-base') }" :aria-current="isActive('/teacher/knowledge-base') ? 'page' : undefined" @click="goTo($event, '/teacher/knowledge-base')"><span class="nav-icon" aria-hidden="true">📖</span><span class="nav-label">知识库管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/questions').href" :class="{ 'router-link-active': isActive('/teacher/questions') }" :aria-current="isActive('/teacher/questions') ? 'page' : undefined" @click="goTo($event, '/teacher/questions')"><span class="nav-icon" aria-hidden="true">❓</span><span class="nav-label">题库管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/lesson-question-banks').href" :class="{ 'router-link-active': isActive('/teacher/lesson-question-banks') }" :aria-current="isActive('/teacher/lesson-question-banks') ? 'page' : undefined" @click="goTo($event, '/teacher/lesson-question-banks')"><span class="nav-icon" aria-hidden="true">🧩</span><span class="nav-label">课时固定题库</span></a>
-          <a class="nav-item" :href="router.resolve('/teacher/lesson-question-banks').href" :class="{ 'router-link-active': isActive('/teacher/lesson-question-banks') }" :aria-current="isActive('/teacher/lesson-question-banks') ? 'page' : undefined" @click="goTo($event, '/teacher/lesson-question-banks')"><span class="nav-icon" aria-hidden="true">🧩</span><span class="nav-label">课时固定题库</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/classes').href" :class="{ 'router-link-active': isActive('/teacher/classes') }" :aria-current="isActive('/teacher/classes') ? 'page' : undefined" @click="goTo($event, '/teacher/classes')"><span class="nav-icon" aria-hidden="true">🏫</span><span class="nav-label">班级管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/projects').href" :class="{ 'router-link-active': isActive('/teacher/projects') }" :aria-current="isActive('/teacher/projects') ? 'page' : undefined" @click="goTo($event, '/teacher/projects')"><span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">教学项目</span></a>
         </div>
@@ -70,7 +54,7 @@
           <p class="nav-section-title"><span>AI</span><span class="nav-section-en">· DATA</span></p>
           <a class="nav-item" :href="router.resolve('/teacher/models').href" :class="{ 'router-link-active': isActive('/teacher/models') }" :aria-current="isActive('/teacher/models') ? 'page' : undefined" @click="goTo($event, '/teacher/models')"><span class="nav-icon" aria-hidden="true">🤖</span><span class="nav-label">AI 模型管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/prompts').href" :class="{ 'router-link-active': isActive('/teacher/prompts') }" :aria-current="isActive('/teacher/prompts') ? 'page' : undefined" @click="goTo($event, '/teacher/prompts')"><span class="nav-icon" aria-hidden="true">🔧</span><span class="nav-label">指令库管理</span></a>
-          <a class="nav-item" :href="router.resolve('/teacher/tokens').href" :class="{ 'router-link-active': isActive('/teacher/tokens') }" :aria-current="isActive('/teacher/tokens') ? 'page' : undefined" @click="goTo($event, '/teacher/tokens')"><span class="nav-icon" aria-hidden="true">💰</span><span class="nav-label">AI 调用统计</span></a>
+          <a class="nav-item" :href="router.resolve('/teacher/tokens').href" :class="{ 'router-link-active': isActive('/teacher/tokens') }" :aria-current="isActive('/teacher/tokens') ? 'page' : undefined" @click="goTo($event, '/teacher/tokens')"><span class="nav-icon" aria-hidden="true">💰</span><span class="nav-label">Token 统计</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/login-logs').href" :class="{ 'router-link-active': isActive('/teacher/login-logs') }" :aria-current="isActive('/teacher/login-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/login-logs')"><span class="nav-icon" aria-hidden="true">🔑</span><span class="nav-label">登录日志</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/audit-logs').href" :class="{ 'router-link-active': isActive('/teacher/audit-logs') }" :aria-current="isActive('/teacher/audit-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/audit-logs')"><span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">审计日志</span></a>
         </div>

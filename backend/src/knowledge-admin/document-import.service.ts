@@ -399,6 +399,7 @@ export class DocumentImportService {
       : undefined
   }
 
+  /** Artifact metadata such as source pages is part of an immutable revision. */
   private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate): string {
     const artifactFingerprint = createHash('sha256').update(JSON.stringify({
       parserVersion: this.parserVersion(candidate) || null,

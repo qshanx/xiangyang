@@ -18,26 +18,24 @@ test('learning lesson renders authored Markdown as semantic lesson content', () 
   assert.doesNotMatch(lesson, /<article class="content">\{\{ lesson\.content \}\}<\/article>/)
 })
 
-test('AI coach composer groups context and input in one responsive surface', () => {
+test('AI coach keeps context, upload and input on the same working surface', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
-
   assert.match(coach, /class="composer-shell"/)
   assert.match(coach, /class="composer-toolbar"/)
-  assert.match(coach, /\.composer-shell \{[\s\S]*width: min\(920px, calc\(100% - 48px\)\);[\s\S]*border-radius: 16px;/)
-  assert.match(coach, /\.composer-toolbar \{[\s\S]*display: flex;[\s\S]*align-items: center;/)
-  assert.match(coach, /\.composer-shell:focus-within/)
-  assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
+  assert.match(coach, /class="input-row"/)
+  assert.match(coach, /@paste="handlePaste"/)
+  assert.match(coach, /@change="handleFileSelect"/)
+  assert.match(coach, /@keydown="handleKeydown"/)
 })
 
-test('AI coach applies the meadow palette without changing the learning flow', () => {
+test('approved book-blue theme is scoped to the coach with readable action text', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
-
-  assert.match(coach, /--meadow-green: #7CB518;/)
-  assert.match(coach, /--meadow-blue: #1E9BE0;/)
-  assert.match(coach, /--meadow-sun: #FF9500;/)
-  assert.match(coach, /--meadow-bg: #F3FAE9;/)
-  assert.match(coach, /\.round-button\.primary \{[\s\S]*background: var\(--meadow-sun-deep\);/)
-  assert.match(coach, /\.source-label,[\s\S]*color: var\(--meadow-blue-deep\);/)
-  assert.match(coach, /\.coach-context-entry \{[\s\S]*background: var\(--meadow-top\);/)
-  assert.match(coach, /\.composer-shell \{[\s\S]*border-color: var\(--meadow-line\);/)
+  const theme = coach.match(/\.ai-teacher-page \{([^}]+)\}/)?.[1]
+  assert.ok(theme)
+  assert.match(theme, /--coach-accent: #2786b7;/)
+  assert.match(theme, /--coach-action: #237ba9;/)
+  assert.match(theme, /--color-primary: var\(--coach-accent\);/)
+  assert.match(coach, /<style scoped>/)
+  assert.match(coach, /createLearningRoundResource/)
+  assert.match(coach, /@click="openSource\(source\)"/)
 })

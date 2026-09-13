@@ -71,6 +71,11 @@ export class Grade8MathCourseBootstrapService {
   }
 }
 
+/**
+ * Creates a student-visible whole-book course for the supported junior-high
+ * textbook catalog. It only reads already published RAG sources and never
+ * reimports or rewrites the textbook document.
+ */
 @Injectable()
 export class StudentTextbookCourseBootstrapService {
   constructor(
@@ -98,8 +103,12 @@ export class StudentTextbookCourseBootstrapService {
       documentVersionRefs = studentTextbookReadySourceRefs(source)
     } catch (error) {
       const code = (error as Error).message
-      if (code === 'STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY') throw new BadRequestException('八年级上册数学仅作教材格式参照，不建立或改写课程')
-      if (code === 'STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID') throw new BadRequestException('仅支持七、八年级数学或英语教材建课')
+      if (code === 'STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY') {
+        throw new BadRequestException('八年级上册数学仅作教材格式参照，不建立或改写课程')
+      }
+      if (code === 'STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID') {
+        throw new BadRequestException('仅支持七、八年级数学或英语教材建课')
+      }
       const readySourceCount = (source.documents || []).filter(document => {
         const version = document.currentReadyVersion
         return version?.status === 'ready' && typeof version.versionRef === 'string' && version.outlines?.length
@@ -108,7 +117,8 @@ export class StudentTextbookCourseBootstrapService {
       try {
         return await new Grade8MathLegacyRagCourseBootstrap(this.prisma as any).run(knowledgeBaseId, courseName)
       } catch (legacyError) {
-        if ((legacyError as Error).message === 'STUDENT_TEXTBOOK_COURSE_LEGACY_SOURCE_SET_INVALID') {
+        const legacyCode = (legacyError as Error).message
+        if (legacyCode === 'STUDENT_TEXTBOOK_COURSE_LEGACY_SOURCE_SET_INVALID') {
           throw new ConflictException('知识库尚未形成可建课的教材目录，请等待教材识别完成')
         }
         throw legacyError

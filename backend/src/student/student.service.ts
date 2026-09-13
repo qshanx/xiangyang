@@ -1,4 +1,3 @@
-import { ConversationContext } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
@@ -102,7 +101,6 @@ class StudentMessageStreamError extends Error {
 @Injectable()
 export class StudentService {
   private readonly logger = new Logger(StudentService.name)
-  private readonly conversation: ConversationContext
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly retrieval: RetrievalService,
@@ -117,7 +115,7 @@ export class StudentService {
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
-  ) { this.conversation = new ConversationContext(prisma, retrieval) }
+  ) {}
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
     id: number
@@ -135,7 +133,7 @@ export class StudentService {
         isActive: 1,
         allowStudentSelect: 1,
       },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
       select: {
         id: true,
         provider: true,
@@ -225,7 +223,7 @@ export class StudentService {
         allowStudentSelect: 1,
         connectionStatus: 1,
       },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
       select: {
         id: true,
         name: true,
@@ -248,7 +246,7 @@ export class StudentService {
   private async getFirstAvailableModel(): Promise<number | null> {
     const model = await this.prisma.aiModel.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null
@@ -277,41 +275,7 @@ export class StudentService {
       const available = await this.isModelAvailableForStudent(model.fallbackModelId)
       if (available) return model.fallbackModelId
     }
-    const alternative = await this.prisma.aiModel.findFirst({
-      where: {
-        id: { not: modelId },
-        isActive: 1,
-        allowStudentSelect: 1,
-        connectionStatus: 1,
-      },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
-      select: { id: true },
-    })
-    return alternative?.id && alternative.id !== modelId ? alternative.id : null
-  }
-
-  private async answerWithFallbackModel(
-    sessionId: number,
-    modelId: number,
-    question: string,
-    chunks: ChunkResult[],
-    options: Parameters<LlmService['answerWithModel']>[3],
-  ) {
-    try {
-      return { result: await this.llm.answerWithModel(question, chunks, modelId, options), modelId, fallbackUsed: false }
-    } catch (primaryError: any) {
-      const fallbackModelId = await this.getFallbackModel(modelId)
-      if (!fallbackModelId) throw primaryError
-      try {
-        const result = await this.llm.answerWithModel(question, chunks, fallbackModelId, options)
-        await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
-        this.logger.warn(`[sendMessage] 模型 ${modelId} 调用失败，已切换备用模型 ${fallbackModelId}`)
-        return { result, modelId: fallbackModelId, fallbackUsed: true }
-      } catch (fallbackError: any) {
-        this.logger.warn(`[sendMessage] 备用模型 ${fallbackModelId} 也不可用: ${fallbackError?.message || '未知错误'}`)
-        throw primaryError
-      }
-    }
+    return this.getFirstAvailableModel()
   }
 
   // LearningRuntime 的 V1 兼容 Adapter 仍以 StudentService 作为入口；会话读取本身由深模块拥有。
@@ -354,6 +318,89 @@ export class StudentService {
     }
   }
 
+  private async prepareTeachingInstruction(session: { id: number; selectedKbIds: string | null; selectedModelId: number | null; subject: string | null }, userId: number, dto: LearningUnitMessageDto) {
+    if (!this.chatSessions?.resolveTeachingInstruction) return null
+    const kbIds = await this.filterAccessibleKbIds(userId, this.parseSessionKbIds(session.selectedKbIds))
+    // 未选择教材时是普通模型对话，不加载教练配置或预设提示词。
+    if (kbIds.length === 0) return null
+    const model = this.streamGatewayRouting.enabled
+      ? (await this.findGatewayStreamModel(session.selectedModelId || undefined) || await this.findGatewayStreamModel())
+      : null
+    const resolution = await this.chatSessions.resolveTeachingInstruction(session.id, userId, {
+      question: dto.content, subject: session.subject || '', authorizedKnowledgeBaseIds: kbIds,
+      modelAlias: model?.modelAlias || null, requireKnowledgeBase: !!dto.taskRef || !!dto.contentScope,
+    })
+    return { resolution, model, kbIds }
+  }
+
+  private async *streamConfiguredCoach(
+    session: { id: number; selectedKbIds: string | null; subject: string | null; grade: string | null; learningRequirements?: string | null }, userId: number,
+    dto: LearningUnitMessageDto, studentName: string | undefined,
+    teaching: NonNullable<Awaited<ReturnType<StudentService['prepareTeachingInstruction']>>>,
+    evidenceContext?: LearningUnitEvidenceContext,
+  ): AsyncIterable<StudentMessageStreamEvent> {
+    const { resolution, model, kbIds } = teaching
+    if (resolution.kind === 'legacy') return
+    if (resolution.kind === 'unavailable') throw new StudentMessageStreamError('COACH_UNAVAILABLE', resolution.message)
+    let content = resolution.kind === 'clarify' ? resolution.message : ''
+    let sources: SourceCitation[] = []
+    if (resolution.kind === 'selected') {
+      if (!model) throw new StudentMessageStreamError('COACH_UNAVAILABLE', 'AI 教练暂时不可用，请稍后重试。')
+      if (dto.attachments?.length) throw new StudentMessageStreamError('COACH_TEXT_REQUIRED', '本次学习请先用文字描述问题或粘贴要学习的单词。')
+      const instruction = resolution.instruction
+      let chunks: ChunkResult[] = []
+      if (instruction.requiresKnowledgeBase) {
+        const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
+        if (!kbIds.length || stillAccessible.length !== kbIds.length || !(await this.embedder.areKnowledgeBasesReady(kbIds))) {
+          throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
+        }
+        if (dto.contentScope) {
+          const scoped = await this.resolveScopedContent(userId, kbIds, dto.content, dto.contentScope, 5)
+          chunks = scoped?.chunks || []
+          sources = scoped?.sources || []
+        } else {
+          const documents = await this.prisma.knowledgeDocument.findMany({
+            where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
+          })
+          if (documents.length) chunks = await this.retrieval.retrieve(dto.content, kbIds, 5, documents.map(d => d.id))
+          sources = await this.sourceCitations.resolve(chunks)
+        }
+        if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
+      }
+      const historyMessages = await this.buildConversationHistory(session.id)
+      if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+      try {
+        const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
+          coachInstruction: instruction,
+          promptProfile: 'ai_learning_coach',
+          subject: session.subject || '数学',
+          grade: session.grade || '',
+          historyMessages,
+        })
+        for await (const token of result.stream) { content += token; yield { type: 'text_delta', text: token } }
+      } catch {
+        throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
+      }
+      if (!content.trim()) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
+    } else {
+      yield { type: 'text_delta', text: content }
+    }
+    const responseSources = this.sourceCitations.selectForAnswer(content, sources)
+    const persistence = await this.persistLearningUnitTurn({
+      sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
+      expectedInstructionVersionId: resolution.kind === 'selected' ? resolution.instruction.versionId : undefined,
+      dto, studentName, assistantContent: content, responseSources, evidenceContext,
+    })
+    const replay = persistence.kind === 'replay' ? persistence.response : null
+    const turn = persistence.kind === 'recorded' ? persistence.turn : null
+    yield { type: 'completed', content: replay?.content || content, sources: replay?.sources || responseSources,
+      stateVersion: replay?.stateVersion || turn?.assistantMessage.sequence || 0,
+      evidenceRefs: replay?.evidenceRefs || turn?.evidenceRefs || [], evidenceCorrelationId: evidenceContext?.correlationId,
+      userMessage: replay?.userMessage || turn?.userMessage,
+      assistantMessage: replay?.assistantMessage || (turn ? { ...turn.assistantMessage, sources: responseSources } : undefined),
+    }
+  }
+
   // ─── Send Message with selected model ───
   async sendMessage(
     sessionId: number,
@@ -377,6 +424,16 @@ export class StudentService {
       evidenceContext,
     )
     if (replay) return replay
+
+    const teaching = await this.prepareTeachingInstruction(session, userId, dto)
+    if (teaching && teaching.resolution.kind !== 'legacy') {
+      for await (const event of this.streamConfiguredCoach(session, userId, dto, studentName, teaching, evidenceContext)) {
+        if (event.type === 'completed') return this.attachLearningUnitEvidenceMetadata({
+          role: 'assistant', content: event.content, sources: event.sources, modelName: 'Seven老师',
+        }, { userMessage: event.userMessage!, assistantMessage: event.assistantMessage!, evidenceRefs: event.evidenceRefs || [], evidenceCorrelationId: event.evidenceCorrelationId, stateVersion: event.stateVersion })
+      }
+      throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
+    }
 
     let answer: string
     let llmCalled = false
@@ -416,15 +473,14 @@ export class StudentService {
       }
     }
 
-    selectedKbIds = kbList.map(kb => kb.id)
-    const conversationTurn = await this.conversation.prepare({
-      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
-      learningRequirements: session.learningRequirements,
-      ordinary: !dto.contentScope && !dto.learningMode,
-      subject: session.subject || undefined, grade: session.grade || undefined, studentName,
-    })
-    const { instructionPrompts = [], instructionNames = [], historyMessages = [] } = conversationTurn.options
-    const instructionPromptSource = conversationTurn.instructionSource
+    const legacyInstruction = teaching?.resolution.kind === 'legacy' ? teaching.resolution : null
+    const instructionPrompts = legacyInstruction?.prompts || []
+    const instructionNames = legacyInstruction?.names || []
+    const instructionPromptSource = instructionPrompts.length ? 'KnowledgeBaseInstruction' : 'safeDefaultInstruction'
+
+    // ═══ Phase24-G.3: 读取对话历史上下文 ═══
+    const historyMessages = await this.buildConversationHistory(sessionId)
+    if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
 
     // Phase26-B: 非流式路径也解析附件内容
     let llmQuestion = dto.content
@@ -433,7 +489,6 @@ export class StudentService {
         const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
-        if (dto.attachments.some(att => att.type === 'image')) throw e
         this.logger.warn(`[sendMessage] 附件解析失败: ${e.message}`)
       }
     }
@@ -477,47 +532,19 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode) {
-      const { options, chunks } = conversationTurn
-      const llmStartTime = Date.now()
-      try {
-        const response = activeModelId
-          ? await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, chunks, options)
-          : { result: await this.llm.answer(llmQuestion, chunks, options), modelId: null, fallbackUsed: true }
-        activeModelId = response.modelId
-        fallbackUsed = response.fallbackUsed
-        answer = response.result.content
-        llmCalled = true
-        responseLength = answer.length
-      } catch (e: any) {
-        llmError = e.message || '未知错误'
-        this.logger.warn('[sendMessage] 选库对话模型调用失败')
-        answer = '当前老师暂时无法回答，请稍后再试。'
-      } finally {
-        llmLatencyMs = Date.now() - llmStartTime
-      }
-      candidateSources = await this.sourceCitations.resolve(chunks)
-      retrievedChunkCount = chunks.length
-    } else if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
-      answer = buildStudentGreetingReply()
-      responseLength = answer.length
-      this.logger.log('[sendMessage] 本地问候语回复')
-    } else if (selectedKbIds.length === 0) {
+    if (selectedKbIds.length === 0) {
       if (!activeModelId) {
         answer = '暂无可用老师，请联系老师配置AI模型。'
       } else {
         const llmStartTime = Date.now()
         try {
-          const response = await this.answerWithFallbackModel(sessionId, activeModelId, llmQuestion, [], {
-            ...conversationTurn.options,
+          const result = await this.llm.answerWithModel(llmQuestion, [], activeModelId, {
             rawConversation: true,
             historyMessages: historyMessages.length > 0 ? historyMessages : undefined,
           })
-          activeModelId = response.modelId
-          fallbackUsed = response.fallbackUsed
-          answer = response.result.content
+          answer = result.content
           llmCalled = true
-          responseLength = answer.length
+          responseLength = result.content.length
           llmLatencyMs = Date.now() - llmStartTime
         } catch (e: any) {
           llmLatencyMs = Date.now() - llmStartTime
@@ -526,6 +553,10 @@ export class StudentService {
           answer = '当前老师暂时无法回答，请稍后再试。'
         }
       }
+    } else if (!dto.attachments?.length && isStudentGreeting(dto.content)) {
+      answer = buildStudentGreetingReply()
+      responseLength = answer.length
+      this.logger.log('[sendMessage] 本地问候语回复')
     } else {
       if (!(await this.embedder.areKnowledgeBasesReady(selectedKbIds))) {
         answer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
@@ -575,8 +606,7 @@ export class StudentService {
               ? (activeModel.usageTag ? `${activeModel.displayName} - ${activeModel.usageTag}` : (activeModel.displayName || 'AI老师'))
               : 'AI老师'
             const llmStartTime = Date.now()
-            try {
-              const answerOptions = {
+            const answerOptions = {
                 instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
                 instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
                 instructionPromptSource,
@@ -589,6 +619,7 @@ export class StudentService {
                 ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
                 promptProfile: 'ai_learning_coach' as const,
               }
+            try {
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
               answer = result.content
               llmCalled = true
@@ -600,7 +631,7 @@ export class StudentService {
               llmError = e.message || '未知错误'
               this.logger.warn(`[sendMessage] 主模型调用失败，尝试降级: ${llmError}`)
               try {
-                const fallbackResult = await this.llm.answer(dto.content, chunks, { promptProfile: 'ai_learning_coach' })
+                const fallbackResult = await this.llm.answer(dto.content, chunks, answerOptions)
                 answer = fallbackResult.content
                 fallbackUsed = true
                 this.logger.log(`[sendMessage] 降级成功，使用answer()回退`)
@@ -702,6 +733,7 @@ export class StudentService {
     sessionId: number
     userId: number
     expectedSessionKbIds: string | null
+    expectedInstructionVersionId?: number
     dto: SendMessageDto
     studentName?: string
     assistantContent: string
@@ -722,13 +754,15 @@ export class StudentService {
       const turn = await this.prisma.$transaction(async tx => {
         const nextSeq = (await tx.chatMessage.count({ where: { sessionId } })) + 1
         const claimed = await tx.chatSession.updateMany({
-          where: { id: sessionId, userId, selectedKbIds: expectedSessionKbIds },
+          where: { id: sessionId, userId, selectedKbIds: expectedSessionKbIds,
+            ...(input.expectedInstructionVersionId !== undefined ? { status: 1, instructionVersionId: input.expectedInstructionVersionId } : {}),
+          },
           data: { totalMessages: nextSeq + 1, updatedAt: new Date() },
         })
         if (claimed.count !== 1) {
           throw new ConflictException({
-            code: 'KB_CONTEXT_MISMATCH',
-            message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+            code: input.expectedInstructionVersionId !== undefined ? 'COACH_CONTEXT_CHANGED' : 'KB_CONTEXT_MISMATCH',
+            message: input.expectedInstructionVersionId !== undefined ? '学习目标已变化，请重试' : '当前对话的知识库状态已变化，请刷新页面或新建对话',
           })
         }
         const userMessage = await tx.chatMessage.create({
@@ -940,6 +974,91 @@ export class StudentService {
     return response
   }
 
+
+  // ═══ Phase24-G.3: 构建对话历史上下文 ═══
+  private async buildConversationHistory(sessionId: number, excludeMessageId?: number) {
+    const where: any = { sessionId, role: { in: ['user', 'assistant'] } }
+    if (excludeMessageId) {
+      where.id = { not: excludeMessageId }
+    }
+
+    const recentMessages = await this.prisma.chatMessage.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 12,
+    })
+
+    // Reverse to chronological order
+    recentMessages.reverse()
+
+    const historyMessages: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    for (const msg of recentMessages) {
+      let content = msg.content || ''
+            // Clean: remove old prefix lines (emoji headers, 引用来源, etc.)
+      // Using simple string-based approach to avoid encoding issues
+      const lines = content.split('\n')
+      const cleanedLines: string[] = []
+      let inReferenceSection = false
+      for (const line of lines) {
+        if (line.includes('━━━ 引用来源') || line.includes('引用来源')) {
+          inReferenceSection = true
+          break
+        }
+        if (line.startsWith('📌') || line.startsWith('🧠') || line.startsWith('🗂️') || line.startsWith('📝')) {
+          continue
+        }
+        if (line.startsWith('📄 来源：') || line.startsWith('  [chunkId=') || line.startsWith('  · ')) {
+          continue
+        }
+        if (line.startsWith('⚠️')) continue
+        cleanedLines.push(line)
+      }
+      content = cleanedLines.join('\n').trim()
+      // Remove debug JSON at the end if present
+      const debugIdx = content.indexOf('{"llmCalled"')
+      if (debugIdx > -1) content = content.substring(0, debugIdx).trim()
+if (content && content.length > 0) {
+        historyMessages.push({
+          role: msg.role as 'user' | 'assistant',
+          content: content.length > 1500 ? content.substring(0, 1500) : content,
+        })
+      } else if (msg.role === 'user' && msg.attachments && Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+        const att = msg.attachments as any; const attNames = att.map((a) => a.fileName || '文件').join('、');
+        historyMessages.push({ role: 'user', content: '[上传了文件：' + attNames + ']' });
+      }
+    }
+
+    // Keep the most recent turns when trimming context. The previous oldest-first
+    // cap could discard the user's latest question while still sending stale history.
+    const maxHistoryChars = 6000
+    let totalChars = 0
+    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    for (let index = historyMessages.length - 1; index >= 0; index--) {
+      const h = historyMessages[index]
+      if (totalChars + h.content.length > maxHistoryChars) {
+        const remaining = maxHistoryChars - totalChars
+        if (remaining > 100) {
+          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, remaining) })
+          totalChars += remaining
+        }
+        break
+      }
+      cappedNewestFirst.push(h)
+      totalChars += h.content.length
+    }
+    const capped = cappedNewestFirst.reverse()
+
+    // Log
+    const lastRoles = capped.slice(-6).map(m => m.role)
+    this.logger.log('[CONTEXT_HISTORY_DEBUG] sessionId=' + sessionId)
+    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyMessageCount=' + capped.length)
+    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyLastRoles=' + JSON.stringify(lastRoles))
+    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyTotalChars=' + totalChars)
+    const preview = capped.map(m => '[' + m.role + '] ' + m.content.substring(0, 80)).join('\n').substring(0, 1000)
+    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyPreview前1000字: ' + preview)
+
+    return capped
+  }
 
   async getActiveSubjects() {
     return this.prisma.subject.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
@@ -1904,17 +2023,16 @@ export class StudentService {
     studentName: string | undefined,
     dto: LearningUnitMessageDto,
     evidenceContext?: LearningUnitEvidenceContext,
-    signal?: AbortSignal,
   ): AsyncIterable<StudentMessageStreamEvent> {
-    signal?.throwIfAborted()
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) {
       throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
+    let selectedKbIds = this.parseSessionKbIds(session.selectedKbIds)
+    selectedKbIds = await this.filterAccessibleKbIds(userId, selectedKbIds)
 
     const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
-      signal?.throwIfAborted()
       const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
       const persistence = await this.persistLearningUnitTurn({
         sessionId,
@@ -1953,11 +2071,7 @@ export class StudentService {
       }
     }.bind(this)
 
-    const initialSelectedKbIds = await this.filterAccessibleKbIds(
-      userId,
-      this.parseSessionKbIds(session.selectedKbIds),
-    )
-    if (initialSelectedKbIds.length > 0 && (dto.contentScope || dto.learningMode) && !dto.attachments?.length && isStudentGreeting(dto.content)) {
+    if (selectedKbIds.length > 0 && !dto.attachments?.length && isStudentGreeting(dto.content)) {
       const greeting = buildStudentGreetingReply()
       yield { type: 'text_delta', text: greeting }
       this.logger.log('[sendMessageStream] 本地问候语回复')
@@ -1987,26 +2101,72 @@ export class StudentService {
       return
     }
 
+    const teaching = await this.prepareTeachingInstruction(session, userId, dto)
+    if (teaching && teaching.resolution.kind !== 'legacy') {
+      yield* this.streamConfiguredCoach(session, userId, dto, studentName, teaching, evidenceContext)
+      return
+    }
+
     // Phase26: 处理附件——解析文档/表格内容，构建富文本问题
     const hasAttachments = dto.attachments && dto.attachments.length > 0
+    if (selectedKbIds.length > 0 && !hasAttachments && isStudentGreeting(dto.content)) {
+      const fullAnswer = buildStudentGreetingReply()
+      yield { type: 'text_delta', text: fullAnswer }
+      this.logger.log('[sendMessageStream] 本地问候语回复')
+
+      const persistence = await this.persistLearningUnitTurn({
+        sessionId,
+        userId,
+        expectedSessionKbIds: session.selectedKbIds,
+        dto,
+        studentName,
+        assistantContent: fullAnswer,
+        responseSources: [],
+        evidenceContext,
+      })
+      if (persistence.kind === 'replay') {
+        const replayAfterConflict = persistence.response
+        yield {
+          type: 'completed',
+          content: replayAfterConflict.content,
+          sources: replayAfterConflict.sources,
+          stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
+          evidenceRefs: replayAfterConflict.evidenceRefs || [],
+          evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
+          userMessage: replayAfterConflict.userMessage,
+          assistantMessage: replayAfterConflict.assistantMessage,
+        }
+        return
+      }
+      const turn = persistence.turn
+      yield {
+        type: 'completed',
+        content: fullAnswer,
+        sources: [],
+        stateVersion: turn.assistantMessage.sequence,
+        evidenceRefs: turn.evidenceRefs,
+        evidenceCorrelationId: evidenceContext?.correlationId,
+        userMessage: turn.userMessage,
+        assistantMessage: { ...turn.assistantMessage, sources: [] },
+      }
+      return
+    }
+
     let llmQuestion = dto.content
     let attachmentParsedContents: any[] = []
     let attachmentTextSections: string[] = []
 
     if (hasAttachments) {
       try {
-        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal)
+        const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
         attachmentParsedContents = result.parsed
         attachmentTextSections = result.textSections
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
-        if (signal?.aborted || dto.attachments!.some(att => att.type === 'image')) throw e
         this.logger.warn(`[sendMessageStream] 附件解析失败: ${e.message}`)
         llmQuestion = dto.content
       }
     }
-
-    const selectedKbIds = initialSelectedKbIds
 
     let activeModelId = session.selectedModelId
     let gatewayModel: Awaited<ReturnType<StudentService['findGatewayStreamModel']>> = null
@@ -2022,16 +2182,14 @@ export class StudentService {
       await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
     }
 
-    const ordinaryConversation = !dto.contentScope && !dto.learningMode
-    const conversationTurn = await this.conversation.prepare({
-      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
-      learningRequirements: session.learningRequirements,
-      subject: session.subject || undefined, grade: session.grade || undefined, studentName,
-    })
-    let chunks: ChunkResult[] = conversationTurn.chunks
+    const legacyInstruction = teaching?.resolution.kind === 'legacy' ? teaching.resolution : null
+    const instructionPrompts = legacyInstruction?.prompts || []
+    const instructionNames = legacyInstruction?.names || []
+
+    let chunks: ChunkResult[] = []
     let candidateSources: SourceCitation[] = []
     let indexNotReady = false
-    if (selectedKbIds.length > 0 && !ordinaryConversation) {
+    if (selectedKbIds.length > 0) {
       indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
       if (!indexNotReady) {
         // ─── 拦截 FAIL 文档 ───
@@ -2066,29 +2224,33 @@ export class StudentService {
       }
     }
 
-    const conversationBackground = conversationTurn.options.conversationBackground
-    if (conversationBackground !== undefined) candidateSources = await this.sourceCitations.resolve(chunks)
-    const options = ordinaryConversation || selectedKbIds.length === 0
-      ? conversationTurn.options
+    // ═══ Phase24-G.3: 读取对话历史上下文 ═══
+    const streamHistoryMessages = await this.buildConversationHistory(sessionId)
+    if (session.learningRequirements) streamHistoryMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+
+    const options = selectedKbIds.length === 0
+      ? {
+          rawConversation: true as const,
+          historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
+        }
       : {
-          ...conversationTurn.options,
+          historyMessages: streamHistoryMessages.length > 0 ? streamHistoryMessages : undefined,
+          instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
+          instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
+          subject: session.subject || '数学',
+          studentName,
           responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
           ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
           ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
           promptProfile: 'ai_learning_coach' as const,
         }
 
-    signal?.throwIfAborted()
-    if (signal) options.signal = signal
-
     let fullAnswer = ''
-    // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
-    // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
-    // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (conversationBackground === undefined && selectedKbIds.length > 0 && indexNotReady) {
+    // 已选择教材时维持 RAG 的索引与命中校验；未选择教材时直接进入普通模型对话。
+    if (selectedKbIds.length > 0 && indexNotReady) {
       fullAnswer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
       yield { type: 'text_delta', text: fullAnswer }
-    } else if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
+    } else if (selectedKbIds.length > 0 && chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
         fullAnswer = '当前选择的知识库中没有找到关于你指定的章节的内容，因此无法回答。'
@@ -2111,7 +2273,6 @@ export class StudentService {
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         let receivedFirstContent = false
         for await (const token of stream) {
-          signal?.throwIfAborted()
           if (!receivedFirstContent) {
             receivedFirstContent = true
             this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=first_content elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
@@ -2119,45 +2280,10 @@ export class StudentService {
           fullAnswer += token
           yield { type: 'text_delta', text: token }
         }
-        if (!fullAnswer.trim()) throw new Error('模型未返回正文')
         this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.log('[sendMessageStream] 完成: ' + fullAnswer.length + ' 字符')
       } catch (e: any) {
         this.logger.warn(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=stream_failed elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
-        signal?.throwIfAborted()
-        let recoveredWithFallback = false
-        // 没有输出任何正文时可以换备用老师；已有半段正文时绝不重试，避免学生看到两份回答。
-        if (!fullAnswer.trim()) {
-          const fallbackModelId = await this.getFallbackModel(activeModelId)
-          if (fallbackModelId) {
-            try {
-              const fallbackGateway = this.streamGatewayRouting.enabled
-                ? await this.findGatewayStreamModel(fallbackModelId)
-                : null
-              const fallback = fallbackGateway
-                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options)
-                : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, options)
-              for await (const token of fallback.stream) {
-                signal?.throwIfAborted()
-                fullAnswer += token
-                yield { type: 'text_delta', text: token }
-              }
-              if (!fullAnswer.trim()) throw new Error('备用模型未返回正文')
-              await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
-              this.logger.warn(`[sendMessageStream] 模型 ${activeModelId} 流式失败，已切换备用模型 ${fallbackModelId}`)
-              recoveredWithFallback = true
-            } catch (fallbackError: any) {
-              this.logger.warn(`[sendMessageStream] 备用模型 ${fallbackModelId} 流式调用失败: ${fallbackError?.message || '未知错误'}`)
-            }
-          }
-        }
-        if (fullAnswer.trim() && !recoveredWithFallback) {
-          throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
-        } else if (recoveredWithFallback) {
-          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=fallback_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length}`)
-        } else if (ordinaryConversation) {
-          throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
-        } else {
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
           const fallbackStartedAt = Date.now()
@@ -2176,12 +2302,12 @@ export class StudentService {
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
         } catch (e2: any) {
           this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)
-          if (gatewayModel) {
+          if (gatewayModel || selectedKbIds.length === 0) {
             fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
           } else {
             // Phase26-Fix: 最终降级 — 使用answer()至少返回chunk内容
             try {
-              const result = await this.llm.answer(llmQuestion, chunks)
+              const result = await this.llm.answer(llmQuestion, chunks, options)
               fullAnswer = result.content
             } catch {
               fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
@@ -2189,7 +2315,6 @@ export class StudentService {
           }
         }
         yield { type: 'text_delta', text: fullAnswer }
-        }
       }
     } else {
       fullAnswer = '暂无可用老师，请联系老师配置AI模型。'

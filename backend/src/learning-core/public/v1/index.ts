@@ -38,6 +38,3 @@ export type { PeriodicSummaryStudentNotifications, StudentPeriodicSummaryNotific
 export type { ClassTeachingReviewTeacherNotifications, TeacherClassTeachingReviewNotification } from '../../periodic-summary/public/v1/class-teaching-review-teacher-notification.interface'
 export { LEARNING_PROJECTS } from './learning-projects'
 export type { LearningProjects, LearningProject } from './learning-projects'
-
-export * from '../../five-step/public/v1/five-step-summary'
-export * from '../../teacher-task/public/v1/teacher-task-questions'

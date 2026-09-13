@@ -1,47 +1,30 @@
 # ARCHITECTURE.md —— 当前架构契约
 
-## 对话几何图示（2026-09-11，本地接入，未部署）
+## 词库内容结构（2026-09-13，迁移文件已准备）
 
-`LlmService` 的输出协议允许受限 `geometry` 代码块；原教学指令、模型路由和 `math-diagram` JSON 协议保留。消息正文仍由既有聊天存储持有，无 Schema/API 变化。
-前端 `richMarkdown` 通过 `geometryDiagram` 调用固定 Geometry DSL 源码快照，限制操作、长度、嵌套和对象数，计算中点/投影/交点并验证显式几何标记。校验通过才输出隔离的 SVG data image；失败只展示提示，不执行模型 HTML/JS，也不把图形渲染成功当作题意一致或证明正确。流式未闭合图块显示等待，历史正文按相同协议回放。无额外模型调用或自动修复回路；真实模型生成稳定性尚待验收。详见 `docs/specs/ai-coach-geometry-integration.md`。
+按阿磊确认的单表方案，Prisma 新增 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本。迁移仅新增这一张内容表、索引和约束，未执行业务数据库迁移、未导入正式词表。当前尚无词库运行时 owner、上传/发布 API 或学生读取接线；已有背词页仍是 DEV 预览。上传和版本生命周期的待实现约定见 `docs/specs/词库上传与存储.md`。词库不持有学生复习状态，也不替代 LearningEvidence 或 LearningPlan。
 
-## 私人学习项目（2026-09-10，发布候选）
+## 私人学习项目（2026-09-10，本地实现）
 
-`LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 只调用根 public/v1；不复用教师 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
+`LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 仅通过 public/v1 Interface 调用；不能复用教师教学方案 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
 
-V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材，将项目 ID、教材 ID、学习要求快照写入 `ChatSession`。同学生创建请求键唯一，指纹冲突拒绝；项目更新不改写历史。`StudentService` 将会话快照交给既有 `ConversationContext`，以 user-role 偏好加入普通及流式模型历史，不提升为系统指令、不混入其他对话。AI Gateway 仍无状态。
-
-候选基于最新主分支隔离整理，尚未发布。迁移、回滚与验证见 `docs/specs/ai-coach-learning-projects-verification.md`。
-
-2026-09-09 本地实现（未部署）：错题图片识别服务从上游正文流提取未完成 JSON 中的题干、原作答、学科和图形说明，通过 `preview` SSE 投影逐步展示。预览不是学习事实；完整 JSON 经既有卡片解析后，上传服务才创建私有草稿及原图。页面只显示预览文字，最终 `done` 替换成可编辑核对卡，中断不产生可确认的半成品。模型、识别提示词和确认入库流程不变。
+V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材，将项目 ID、教材 ID、学习要求快照写入原 `ChatSession`。同学生的创建请求键唯一，指纹冲突拒绝；项目更新不改写历史会话。`StudentService` 仅把当前会话快照作为学生偏好加入模型历史，不合并其他对话，也不提升为系统指令。AI Gateway 仍无状态。迁移与本地验证见 `docs/specs/ai-coach-learning-projects-verification.md`。
 
 > 本文只写当前可由代码、配置或已接受 ADR 验证的事实。未来目标与迁移阶段见 `docs/可复用学习核心模块改造方案.md`；当前 API 与 V1/V2 兼容边界见 `CONTRACT.md`。
 
 ## 1. 架构摘要
 
-Issue #508 画像一致性前置修复（本地实现，未部署）：`LearnerInsightHandler.consume` 在读取学习事实前保留当前画像快照，提交时在既有学生事务锁内比较该快照与当前状态；发生交错写入则回滚消费凭证并重新读取事实、重新计算，最多尝试三次，仍冲突时交给既有事件重试机制。比较不依赖题目编号、opaque Evidence token 的排序或掌握分数；较新的错误事实仍可降低掌握评价。内存 Adapter 的状态检查、回调和凭证提交保持同步原子段，以匹配生产事务语义。无 Schema、角色 API 或判分规则变更；#508 的公共题库、命名测试、知识点分类及 RAG 完整流程仍是后续范围。
+2026-09-05 Outbox 故障公平性修复（工作区已实现，生产未发布）：pending 候选按 `availableAt → occurredAt → id` 选择，失败后指数退避，默认从 5 秒增加并封顶 5 分钟；失败事件保留 pending，依赖恢复后继续至少一次交付。分发顺序不是事实因果顺序，消费者仍须通过自身幂等凭证、source fence 或版本归约处理重试与乱序。此改动没有增加数据库列、删除事件或改变学习事实的事务写入。
 
-Issue #530 课时五步学习（本地实现，未部署）：`LessonFiveStepLearning` 与追加式事件是课前小测、引导学习、题型归纳、课后小测、反思复盘的唯一进度脊柱。学生端只可操作服务端确认的当前步骤；revision 用于并发恢复，刷新与重登继续同一轮。第一步仅在同课程存在可读的实际 AI 学习会话时创建固定题库的三题复习，否则明确标记首次学习；第二步的关系答案及判定事实留在服务端，浏览器只读当前知识点和通过进度；第三步只读已审核固定题库摘要；第四步在整课知识点范围固定 3—5 题并排除本轮课前题，简答判定和错题订正仍由 Assessment/WrongQuestion owner 写入。第五步保存三项反思后才完成。教师/家长读取同一事实的安全摘要，不取得对话或作答内容；题库不足时失败关闭，不在学生入口实时出题。详见 ADR-0021。
+2026-09-05 课时五步学习数据库基础（工作区已实现，未迁移生产）：`LessonFiveStepLearning` 保存学生某课时某次五步学习的当前步骤、版本、活动/完成状态与时间；`LessonFiveStepLearningEvent` 按 revision 追加每步进入、完成或不适用，并且只允许保存安全阶段摘要和小测计数。它不替代聊天、`LearningRound`、`LearningAssessment`、错题订正、反思卡或掌握事实。学生、任课老师和家长未来均只能经 `LearningProjection` 读取同一份授权裁剪投影；角色页面不直接读表、不自行写状态或拼装学习结论。迁移为纯新增表、索引和外键；回滚应用时保留已写历史。
 
-Issue #511 题库分类与教师命名测试（本地实现，未部署）：公共 `QuestionBank` 继续按课程承载题目，`Grade`、`Subject`、`Chapter`、`KnowledgePoint` 保持教学目录；新增 `TextbookEdition` 表示年级、学科、版本与册别，`Course.textbookEditionId` 可空以兼容旧课程。`Question.estimatedDurationSeconds` 同样可空且仅接受正秒数，避免强迫历史题目回填。`QuestionImportBatch` 记录来源文件、AI 分类候选、教学范围和教师确认，`QuestionSet` 与不可变 `QuestionSetVersion`/item 固定“第一单元测试”、期中或期末的题目引用、排序、内容版本和哈希；新建批次或测试编排时数据库验证课程、课时、知识点和题库范围。Markdown 写入口现要求教师给出命名测试和恰好五题，在同一事务创建 confirmed batch 和 published set/version；教师预览仅以该 batch 的 opaque ref 读取，逐题复核当前版本/hash 和授权范围，然后按上传顺序冻结 `QuestionSelectionDecision` 并由 publication 认领。它们不复制 `Question.content`，学生作答仍引用统一题目；任务教材范围继续由既有 `documentVersionRef` 冻结。AI 分类确认的单独交互、学生五题评分分流和版本化 RAG 运行时读取仍未在本票切换。
+2026-09-06 固定题库学生侧门禁（工作区已实现，未发布）：既有课前/课后评测入口只读取已审核、可发布且内容哈希完整的课程题库题目，不再因学生进入而调用 AI 或写入题目。每个知识点须具备四道选择、三道填空和一道简答的固定基线；不足时服务端以“题库待准备”拒绝开始，供老师端后续的“AI 生成本课题库”补足。现有评测选择仍是旧单知识点组合，五步整课的三到五题编排尚未接线。
 
-2026-09-05 本地错题性能切片（未发布）：识别仅生成原题识别卡和备课解析，不再内联生成/补齐五道变式；确认新空变式卡只保存原题与私有错题记录，继续兼容旧五题草稿。变式生成及入库复用现有 `prepareCoachingPractice`，仅学生通过复述后执行，无新 Module/表/后台任务。模型选择和中转配置不改；增加无内容的单次模型尝试计时与错误分类。UI 等待计时与完成页按阶段显示，不能据此宣称真实中转已提速。
-
-2026-09-05 本地费曼切片（未发布）：既有单题兼容辅导在原模型调用内请求受限 `teachBack` 评估；业务端验证阶段和学生引文，空泛确认/单独答案不放行，错误回补讲。同次复述消息范围由私有 JSON 中可选 `teachBackStartIndex` 标识，支持分轮补充，无 Schema 迁移；不改变尚待收敛的共享教练会话所有权，不代表真实模型语义评估已验收。
-
-2026-09-07 #534 费曼评估恢复：`StudentWrongQuestionAiAnalysisService` 在 explain 阶段强制校验完整评估及本轮引文，协议或来源错误先修复一次，仍失败返回 503；系统评估失败不再生成“学生需要重新复述”的消息。`StudentUploadedWrongQuestionService` 用经校验的 verdict 统一决定回复与阶段；ready 进入 practice、incomplete 只反馈 gap、incorrect 回 guide。既有 `coachingState` 可选 `evaluations` 保存版本、请求、阶段前后、判定、缺口及原消息位置，和消息/阶段一起 CAS 保存；此字段不进入学生 HTTP 快照，失败日志仅记录安全分类并以 requestId 关联模型尝试。旧 JSON 缺少该字段仍可读，无 Schema 迁移；旧应用回滚可忽略该字段，既有消息和进度保持兼容。语义正确性仍需真实模型验收，引用校验本身不等于证明理解。
-
-2026-09-07 #539 手动下一步：按阿磊确认的规则，上传错题兼容辅导提供 `POST /student/wrong-questions/:id/coaching/advance`，仅由当前学生将 guide→explain 或 explain→practice。服务端校验 fromPhase/version/requestId，将未发送输入、阶段、消息和 `evaluations.verdict=manual` 一起 CAS 保存，不调用 AI、不写掌握/订正状态；当前阶段的安全快照新增可选 `manualAdvance` 提示来源，评估明细仍私有。相同命令重放返回当前快照，改内容重用请求号或过期阶段返回冲突。引导进入复述时重新界定本轮证据范围；AI 自动判断路径保留。五题提交/反思与判分规则未改变。本条替代下文“必须经 AI 判定引导和复述才能练习”的限制；没有 Schema 或依赖变更，旧客户端和旧 JSON 兼容。
-
-2026-09-05 发布安全边界：国内固定发布流程遇 PostgreSQL 不可用时直接停止，不再消费历史恢复请求自动恢复数据库；数据库恢复须独立授权。迁移前备份和失败时仅回滚应用的边界不变。
-
-2026-09-05 错题固定指令临时调整（本地未发布）：按阿磊要求，`StudentWrongQuestionAiAnalysisService` 的识别、互动辅导和变式生成改用同目录 `wrong-question-coach-instructions.ts` 中的固定 v1 指令，不读取/修改 KnowledgePrompt 或依赖新公共指令解析接口。三类调用分别使用自己的输出协议；系统指令与题图/对话/训练结果数据分开。模型选择、中转适配、普通错题分析和已有存储不变。后文“复用错题上传教练指令设置”的旧描述暂由本条替代；公共指令版本与正式共享教练接线仍待后续实施，代码版本标签不是持久化会话指令版本。
-
-学生可在学习入口选择任一已启用且已完成解析、向量化并含合格文档的教材；学生读取不再依赖项目、班级、课程或单独知识库授权。课程学习轮次仍可将项目显式知识库绑定与课程 `defaultKnowledgeBaseId` 作为本轮优先范围；它不按名称猜测、扫描或复制知识库，也不写入教材或学生数据。
-
-学生 V1 AI 教练入口由独立系统提示词驱动：页内选择教材时直接把整本教材绑定到新会话；外部知识点入口以稳定 `contentRef + knowledgePointRef` 调用同一页面，既有课程入口的稳定 `lessonRef` 也必须经 `ContentCatalog.listLearnerKnowledgeScopes` 解析为已授权教材和正式知识点，随后直接创建以知识点命名的会话。AI 生成的选择题或填空题及学生作答通过受限标记保存在既有聊天消息中，供后续统计；不直接写入掌握度、错题、任务或 LearningRound 状态。AI 教练页不再开放旧 LearningRound、测试中心或订正练习界面。
+AI 模型配置统一使用向阳现有 `/teacher/models` 与 AiModelsService / AdapterRegistry，支持 DeepSeek、千问、OpenAI 和 Gemini。模型写入与测试要求当前 `admin_super`；配置保存后测试，测试不覆盖管理员的学生可见选择，模型/提供商/Key/地址变更清除旧测试结果，新会话优先选择可用的默认模型。阿磊已收回独立 New API 后台范围，ADR-0017 已废止；不再注册 new-api provider、目录代理或独立管理入口。现有模型 Key 加密存储及直连兼容路径仍是既存迁移债务，ADR-0001 的无状态网关目标不变，配置指令教练仍需既有 ChatCompletionPort 网关试点配置。
 
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
+
+学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
 
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
 
@@ -81,7 +64,7 @@ LearningProjection 的 `guardian_wrong_question_summary` 在 LearningAccess 授�
 
 认证会话现在绑定一个服务端确认的 `activeRole`。access/refresh Token 分别固定为 `type=access`/`type=refresh`，每请求 `JwtStrategy` 只接受 access；角色端全局 Guard 与前端启动恢复共同保证当前请求只有一个角色及其权限。切换开始进入前端 session transition：Axios 请求拦截器在本地拒绝所有普通 HTTP 请求，不附带旧 Token；当前 Token 只允许完成 `/auth/active-role` 切换请求。仅对应切换响应能原子写入新双 Token、解除 transition 并推进新 epoch。401、登出或切换失败才清空会话，旧请求不得回填凭据或角色页面数据；`availableRoles` 只用于发起切换，不能替代当前授权。普通学生注册在一个用户上写入 `student + parent` 两条角色，默认以学生角色登录；切换角色必须调用 `/auth/active-role` 重新签发双 Token。共享账号的家长视角由 LearningAccess 识别同一用户的 `parent:<id> → student:<id>`，返回 `accessMode=shared_self` 且只给 `guardian_summary`，完全不创建或读取亲子关系记录；前端只显示本人摘要，不显示选择或绑定孩子控件。既有独立家长仍以 `accessMode=guardian_binding` 使用有效关系和多孩清单。详见 ADR-0012。
 
-根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程浏览、课程详情和课时详情的授权、目录、进度、内容与跨章导航：canonical 课程浏览由同一 `read({ view: 'courses' })` 在 Handler 内去重、过滤、按最近完成时间和课程引用排序，并用绑定学生/筛选/版本的 opaque cursor 有界续页；Prisma 的项目、班级、课程与学习记录关系仍不出 Module。已发布且绑定 `defaultKnowledgeBaseId` 的正式教材课程是显式全员可读范围，其 RAG 轮次只读使用该默认教材；未绑定教材的项目课程仍只由直接/班级项目授权进入，且公共结果不伪造 `projectRef`。Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。Journey 的课时详情和 Progress 用同一课时来源/进度版本生成器：canonical 完成命令带回两版本，Progress 在 learner+lesson 锁内复核，来源或进度冲突失败关闭；首次完成唯一，已完成快照与同键重放不再产生额外学习事实。学生自主学习已由 `/api/student/learning-entry`、`learning-courses`、`learning-lessons` 及完成命令使用稳定引用与 `activeRole=student` 接入两者；canonical 完成 body 不含客户端时长，时长由 Progress owner policy 决定。旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 仍停留在旧学生 HTTP Adapter，未删除，待兼容调用观察后另票退役。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
+根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程浏览、课程详情和课时详情的授权、目录、进度、内容与跨章导航：canonical 课程浏览由同一 `read({ view: 'courses' })` 在 Handler 内去重、过滤、按最近完成时间和课程引用排序，并用绑定学生/筛选/版本的 opaque cursor 有界续页；Prisma 的项目、班级、课程与学习记录关系仍不出 Module。Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。Journey 的课时详情和 Progress 用同一课时来源/进度版本生成器：canonical 完成命令带回两版本，Progress 在 learner+lesson 锁内复核，来源或进度冲突失败关闭；首次完成唯一，已完成快照与同键重放不再产生额外学习事实。学生自主学习已由 `/api/student/learning-entry`、`learning-courses`、`learning-lessons` 及完成命令使用稳定引用与 `activeRole=student` 接入两者；canonical 完成 body 不含客户端时长，时长由 Progress owner policy 决定。旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 仍停留在旧学生 HTTP Adapter，未删除，待兼容调用观察后另票退役。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
 
 `ContentSupply` 现也由 `LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`；它的 RAG 依赖由 `RagModule` 内部显式组装，不依赖 AppModule 的装配顺序。学生 V2 和未来 Module 只依赖根公共入口与核心 Nest Module，不知道内容模块的物理路径。
 
@@ -111,7 +94,6 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 - 本 PR 是 Partial #73：除 fixed-three 微测/阐述协调及 round 级恢复 claim 外，`LearningRoundHandler` 的私有 deterministic `coach-action.v1` matrix 已作为 Ask 的读侧 gate，Intervention 也已收口间隔复测调度。policy 只允许 active/explanation 的普通回答、提示和再教进入既有 Ask owner；开始微测及 micro/teachback 的合法动作仅返回建议，未知、越阶段和 `start_spaced_retest` 统一 `retry_current_step`，不写消息、事实或 phase。低分 correction→固定 variant→新三题现由 round 编排。round-aware SSE 另以 receipt-first claim 和私有安全 journal 持久化 `text_delta | completed | failed`，按 round + 幂等键隔离重放；`Last-Event-ID` 只允许续播既有收据，不能新建模型调用，同 round 仅一个 active stream。每个新 attempt 固化 canonical V1 conversation ref 与 `ChatSession` FK，journal 再以 FK 属于 attempt；单会话软删在会话 owner transaction 内先标记关联 receipt `invalidated`（live claim 同时终态失败），随后 replay/append/settle 均失败关闭。clearAll 在未授权 journal/attempt 物理清理 participant 前会在同一 transaction、删除消息前稳定拒绝存在绑定流记录的会话，绝不留下半删正文。普通非 round SSE 保持原兼容帧；Issue #73 保持开启。
 - #75 的普通 V1 Ask 只把现有用户文本交给 LearningUnit 私有的学习意图 gate；命中后，私有 matcher 仅从当前学生已授权课时与正式 Teaching membership 生成 canonical lesson/knowledge-point 候选及 server-derived version fence，HTTP、客户端与模型均不提供这些 ref。候选为空或 matcher 失败时保持既有 outcome。对命中候选，`RoutedLearningUnit` 在原 outcome 上追加可选 `goalSuggestion`，从而保留 Legacy Tutor 的不可枚举 V1 compatibility response；Student V1 Adapter 仅在普通非流响应或普通 SSE `done` 原子附加该安全字段。V2 与 round-aware stream 不走此建议传输路径。
 - 学生正式 AI 学习教练 UI 是 V1 `/student/ai-teacher`：构建期 `VITE_STUDENT_AI_ENTRY_MODE=v1` 时主导航只展示这一入口，缺失、空或非法值保留双入口以便无数据回滚；V2 `/student/ai-teacher-v2` 保留旧深链接、会话/API/反馈/删除语义，只显示兼容说明与不携带 V2 session 的 V1 跳转。今日学习里的教师任务/到期复测和自主课时，以及课时、错题和对话建议入口都只把已有 canonical `daily-task`、`lesson` 或 `wrong-question` 提示交给 V1；V1 再经 LearningUnit preview 恢复当前来源、授权和版本。没有 V1 Round source 的既有强化练习仍留在其原有练习页，不伪造为 AI 教练来源。旧数字课时兼容页先从服务端详情取得 `lessonRef`，不由路由 ID 组装。资源层以 session epoch、AbortController 和 run key 丢弃旧响应，并把 active 或 preview-only 的服务端 `completionPath` 显示为可读学习路线。切换由服务端返回带 active round ref/version 的 `confirm_switch` action；前端 dialog 以 `Teleport` 隔离背景、打开时聚焦确认按钮、Tab/Shift+Tab 限于 dialog、Esc 取消并恢复触发按钮焦点；成功后若触发按钮已卸载则聚焦稳定的轮次面板。失败响应只严格解码白名单 recovery action：有 action 时唯一操作是“返回课时”，没有 action 才显示“重试”；不向 V1 聊天写入任何轮次状态。V1/V2 会话并未合并，#78 的错题闭环已完成而 V2 兼容债务仍保留。
-- 当学习轮次处于讲解阶段，V1 聊天仅透传受限 `learningMode=socratic_guidance` 给 LearningUnit/Legacy Tutor；LLM 才追加一次一问一答的苏格拉底规则，普通问答不携带该字段。课前/课后 `LearningAssessment` 仍是唯一正式评测 writer；其 HTTP edge 只在当前学生已获该教材默认知识库授权、且正式已审核题库不足所需题型时，调用 Courses Admin 的私有 JSON 生成器补齐题目。补题记录带课程/课时/知识点、可验证 content hash、`published_ready` 与可辨识来源标签，随后由既有 QuestionSupply 选择；题库足够时绝不调用模型或写题。前端 `AssessmentAnswerCard` 是公共的纯作答界面：只接收服务端已创建的 `assessmentRef`，仅负责读取、草稿保存与提交。AI 教练在服务端 preview/创建评测成功后，以明确的 `assessmentRef` 卡片动作把同一组件嵌入助手消息；模型、聊天文本和前端都不能自造题目、范围或评测引用。每日入口由服务端 preview 同时签发昨日课时与知识点稳定引用，编排层据此创建昨日小测，提交后才显式进入当前课时的苏格拉底学习；课后创建仍由完成轮次编排并在测试中心复用同一组件。
 
 教师授权班级读取现由 `LearningAccess.listAuthorizedClasses` 统一拥有：`GET /api/teacher/authorized-classes` 只返回班主任可管理的活跃班级、活跃学生数与固定范围，保留零学生班级；它不从学生清单反推班级，也不暴露学生明细或通用班级 CRUD。
 
@@ -121,6 +103,7 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|
+| TeachingInstructions（现有 PromptAdmin） | 统一配置、发布版本、场景选择和生效校验 | KnowledgePrompt、KnowledgePromptVersion、其 N:N 教材绑定；会话引用仍由现有会话参与者维护 | 管理 `/prompt-admin`；教练仅消费 `TEACHING_INSTRUCTIONS` / `TeachingInstructions.resolve` | Prisma、ChatCompletionPort；不拥有学习事实和任务 | 新路径复用 V1 Gateway 开关与 alias；需先迁移，真实上游和生产尚未验收；目前支持文字及授权教材，附件未接入新路径 |
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 中服务端会话镜像 | `frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`frontend/src/modules/auth-session.ts`、`frontend/src/components/LearningInsightCard.vue`、`frontend/src/modules/learning-completion-feedback.ts`、`frontend/src/components/GrowthFeedback.vue`、`frontend/src/layout/AppMainLayout.vue` | 业务服务 HTTP | 启动经 `/auth/me` 恢复 `activeRole`，切换经服务端重新签发 Token；本地角色不再拥有授权决定；401/登出/切换以 epoch 失效旧请求，防止旧凭据或角色投影回填。#449 的共享画像 Module 只解码 allowlist 内的指数/等级/布尔证据摘要；`rebuild_required` 时不展示旧阶段，学生和家长复用同一卡片。其他学生画像字段仍待切流 |
 | Identity & Access | 登录、用户、角色、权限、当前角色凭据和班级成员维护 | `User`、角色权限和班级成员；JWT 携带单一 `activeRole` | `/auth/login`、`/auth/refresh`、`/auth/me`、`/auth/active-role` + Jwt/ActiveRole Guard | Prisma | 每请求复核账号、tokenVersion 与当前角色；不决定学习投影范围，亲子关系生命周期由 LearningAccess 拥有 |
 | IdentitySelfAccount | 家长本人资料/改密与学生本人安全账户投影的深 Module；隐藏原始载荷解码、角色复核、锁、密码 hash、tokenVersion 与最小审计 | 只修改当前 `User.name`、`User.phone`、`User.password`、`User.tokenVersion`；只读 StudentProfile/Grade，不拥有 Profile、UserRole、亲子关系或学习事实 | `IdentitySelfAccount.readSelfAccount/readStudentSelfAccount/updateSelfProfile/changeSelfPassword`；两个写用例接收 `unknown`。仅旧 `/student/profile` 可注入私有 `LegacyStudentProfileCompatibility`，将冻结旧投影和 name 写入转接到同一学生显示姓名 CAS | PostgreSQL `User/UserRole/StudentProfile/Grade/AuditLog`、bcrypt；不依赖角色 HTTP 或学习 Module | Student 投影固定提供 account/enrollment 版本、能力与 `grade:<id>` 稳定引用；档案缺失或无年级不会伪造默认值，失效年级失败关闭。旧 compatibility projection 对档案/年级异常显式失败，StudentController 不再通过 StudentService 读写 User/StudentProfile。角色 Controller 只传受信任 actor、原始 body与 IP；不存在 target ID 输入。成功审计只记录固定 changedFields/passwordChanged，拒绝审计只记录有限 reason code |
@@ -142,11 +125,9 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 `#39` 的受限 `QUESTION_AUTHORING_OWNER` 仅注入教师 Adapter；`GET /api/teacher/questions` 接受规范 `class/binding/course` scope、可选 `state`、`cursor`、`limit`，先复核持久化教师角色的 `question:view` 及当前课程范围。列表以 `id DESC` 和 `q1:<id>` cursor 续页，固定 `Cache-Control: private, no-store`，且仅返回题干摘要、题型、难度、来源、authoring/content/placement version 与 `isOwner`；答案、解析、content JSON、hash、审计和学生数据均不返回。经同一 current scope 的 `GET /api/teacher/questions/:questionId` 才可返回严格白名单的题干、选项、正确答案、解析和管理版本；它不返回任意 `content` JSON、hash、审计或学生数据。`POST /api/teacher/questions` 已接入同一私有 create-draft owner：仅接收 scope 与草稿白名单、必填幂等/追踪上下文，owner 在事务内重验持久 `question:create` 和当前 scope，并以 `teacherRef + idempotencyKey` receipt/canonical command hash 固定首次 `questionRef`；同键漂移冲突，不复用审核事件，响应同样为 private no-store。`POST /api/teacher/questions/:questionId/bind` 由同一 owner 在同一 Prisma 事务内锁定账号、班级/教师关系、binding、课时、主要知识点和项目课程关系后重新验证范围、本人手工题所有权和 `published_unbound` 的 placement CAS；只写同课程课时、主要知识点和对应 relation，迁移到 `published_ready` 后才符合安全 `QuestionSupply` 的新选择门槛。`POST /copy` 在同一锁和当前 scope 内仅复制本人已发布手工题的内容与选项为新 `draft`，不携带审核、placement、选择/作答或其他历史；`POST /retire` 以 contentVersion CAS 软停用本人已发布手工题，保留原题与历史快照但令其不再进入新选择。课程后台旧重生成器仅可删除自身标记、且未进入 authoring 状态的 `generated` 题，不能删除或改写手工题与其发布 placement。
 | Student V1 | 学生问答、练习、错题兼容写入、任务、报告与来源访问 | 多个学习相关表、聊天 V1；不再拥有课时完成写侧、Dashboard、学习分析或三种练习聚合 | `/student/*`；会话生命周期由 `StudentChatSessionService`、Dashboard/学习分析/智能/专项/同步练习由 LearningProjection、课程旅程读由 LearnerCourseJourney、课时完成由 LearnerCourseProgress、问答/练习由 LearningUnit、错题列表由 WrongQuestionBook、任务完成由 Intervention 适配；错题 AI 分析由私有深 Module 承担 | Prisma、RAG、Chat Gateway Port、Auth | 内部仍过宽；会话生命周期、Dashboard、学习分析、三种练习、课程旅程读、课时完成、SSE、错题列表、错题 AI 分析与任务完成已迁出复杂性。旧 LearningRuntime 仅保留消息读取薄转发；周期报告、日历和历史等读侧仍待复用 Projection |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply，模块缺失时失败关闭且无直连旁路；原始查询和其他路由仍在兼容窗 |
-| Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD；明确确认课时与不可变教材范围的正式 binding；课程方案/课时内容生成只交给私有 `CourseGenerationAiService.completeJson` | 教材、课程、章节、知识点、班级、项目；`CourseContentScopeBinding/Idempotency` 与知识点重绑审计 | 各管理 Controller；`CourseContentBindingService`；受控 `Grade8MathCourseBootstrapService`；内部 `completeJson` | Prisma、DocumentVersioning ready 读事实、RAG、AI Gateway Chat Port、AI 模型兼容 Adapter | binding 只接受 ready 同源 stable refs，新 ready 不自动替代；创建/替代/退役和知识点重绑经固定锁序、幂等与审计。八年级数学的正式版本化建课只取同一知识库的 current-ready 且已有目录版本，并由当前管理员作为 audit actor；历史八年级数学教材则可由受控发布脚本只读既有 RAG 分块与旧目录，创建全员可见的 `defaultKnowledgeBaseId` 课程树。该兼容路径仅在课程侧补齐缺失的课时导航文案，并为无既有知识点的课时建立一个同名学习主题，以定位学习轮次与可保存答题卡；不写入或回填教材/RAG，也不伪造 version binding。#109 仅通过 ContentCatalog 内部受限读侧消费 active binding，不写 binding、不自动采用新 ready version，也不把 Prisma model 暴露给教师 HTTP |
+| Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD；明确确认课时与不可变教材范围的正式 binding；课程方案/课时内容生成只交给私有 `CourseGenerationAiService.completeJson` | 教材、课程、章节、知识点、班级、项目；`CourseContentScopeBinding/Idempotency` 与知识点重绑审计 | 各管理 Controller；`CourseContentBindingService`；内部 `completeJson` | Prisma、DocumentVersioning ready 读事实、RAG、AI Gateway Chat Port、AI 模型兼容 Adapter | binding 只接受 ready 同源 stable refs，新 ready 不自动替代；创建/替代/退役和知识点重绑经固定锁序、幂等与审计。#109 仅通过 ContentCatalog 内部受限读侧消费 active binding，不写 binding、不自动采用新 ready version，也不把 Prisma model 暴露给教师 HTTP |
 | Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排；`KnowledgeDocumentProcessingService` 拥有 durable receipt、租约与重试，`DocumentImportService.run` 仍是 legacy 产物写入执行器 | 知识库、文档、内容块、章节树、Embedding、`KnowledgeDocumentProcessingJob`、版本质量复核 | `/knowledge-admin/*`；legacy 上传/ZIP/预览确认和单文档重解析/OCR/重向量化只受理任务；受控 `/versioned-pilot/*` 只受理环境精确声明的两份既有文档；内部 `run(documentId, standard | automatic | ocr)`、`rebuildExistingVersion` | Prisma、Parser、Blockify、Outline、RAG、OCR、DocumentVersioning、AI Gateway Chat Port | 管理 HTTP 不等待 OCR/向量化：worker 以 PostgreSQL 任务租约执行 `queued → recognizing → validating → quality_review → embedding → retrieval_validation → published`。`versioned` pilot 在私有 staging/version generation 中完成 OCR/解析、Gateway 质量复核、目标模型/维度向量和锚点检索验收；review、vector pointer 任一未 ready 时 promotion 失败且旧 ready pointer 不动。`DOCUMENT_VERSION_RETRIEVAL_READ=enabled` 时，RAG 只对有 ready pointer 的文档读取 version chunk/vector，其余仍读 legacy；关闭即回退。旧批量 parse/embed/reparse-all、replace 和保存编辑仍为兼容同步入口，未纳入 pilot。|
-| Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD；明确确认课时与不可变教材范围的正式 binding；课程方案/课时内容生成只交给私有 `CourseGenerationAiService.completeJson` | 教材、课程、章节、知识点、班级、项目；`CourseContentScopeBinding/Idempotency` 与知识点重绑审计 | 各管理 Controller；`CourseContentBindingService`；受控 `Grade8MathCourseBootstrapService`；内部 `completeJson` | Prisma、DocumentVersioning ready 读事实、RAG、AI Gateway Chat Port、AI 模型兼容 Adapter | binding 只接受 ready 同源 stable refs，新 ready 不自动替代；创建/替代/退役和知识点重绑经固定锁序、幂等与审计。八年级数学的正式版本化建课只取同一知识库的 current-ready 且已有目录版本，并由当前管理员作为 audit actor；历史八年级数学教材则可由受控发布脚本只读既有 RAG 分块与旧目录，创建全员可见的 `defaultKnowledgeBaseId` 课程树。该兼容路径仅在课程侧补齐缺失的课时导航文案，并为无既有知识点的课时建立一个同名学习主题，以定位学习轮次与可保存答题卡；不写入或回填教材/RAG，也不伪造 version binding。#109 仅通过 ContentCatalog 内部受限读侧消费 active binding，不写 binding、不自动采用新 ready version，也不把 Prisma model 暴露给教师 HTTP |
-| Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排；`KnowledgeDocumentProcessingService` 拥有 durable receipt、租约与重试，`DocumentImportService.run` 仍是 legacy 产物写入执行器。`RagRebuildOperator` 只消费已有的单文档一次性 grant | 知识库、文档、内容块、章节树、Embedding、`KnowledgeDocumentProcessingJob`、版本质量复核与一次性重建 grant | `/knowledge-admin/*`；`/rag-rebuild-operator/documents/:id/(ocr|reembed)`；受控 `/versioned-pilot/*` 只受理环境精确声明的两份既有文档；内部 `run(documentId, standard | automatic | ocr)`、`rebuildExistingVersion` | Prisma、Parser、Blockify、Outline、RAG、OCR、DocumentVersioning、AI Gateway Chat Port | 管理 HTTP 不等待 OCR/向量化：worker 以 PostgreSQL 任务租约执行 `queued → recognizing → validating → quality_review → embedding → retrieval_validation → published`。`versioned` pilot 在私有 staging/version generation 中完成 OCR/解析、Gateway 质量复核、目标模型/维度向量和锚点检索验收；review、vector pointer 任一未 ready 时 promotion 失败且旧 ready pointer 不动。`DOCUMENT_VERSION_RETRIEVAL_READ=enabled` 时，RAG 只对有 ready pointer 的文档读取 version chunk/vector，其余仍读 legacy；关闭即回退。|
-| DocumentVersioning | 不可变 `KnowledgeDocument` generation 的版本私有状态、策略快照、attempt/CAS、管理读侧和受控 generation-1 回填；隐藏 source、artifact 与 retrieval generation 的持久化细节 | version/source/content/block/chunk/outline/section、embedding generation/vector、retrieval pointer 与 backfill/cleanup audit；root ready pointer | 私有 `begin/inspectBuild/resumeBuilding/writeArtifacts/promote/markFailed` 与 retrieval 对等用例；三个 `/knowledge-admin/documents/:documentId/versions*` 管理只读 API；默认关闭的审计回填脚本 | PostgreSQL/Prisma、版本私有 source storage/embedding capability；不依赖课程、班级、教师 HTTP 或 ContentSupply | #128 已提供默认关闭的 B2 创建入口；受控 pilot 只在通过 Gateway 复核、向量完整性和检索验收后原子激活 generation。旧教材回填只复制审核 source、复核完整 artifact digest，并通过同一 lifecycle 激活 generation，禁止手改 pointer。课程 bootstrap 另经 Courses Admin binding，且不从节标题臆造知识点 |
+| DocumentVersioning B1 | 不可变 `KnowledgeDocument` generation 的版本私有状态、策略快照、attempt/CAS 和管理读侧；隐藏 source、artifact 与 retrieval generation 的持久化细节 | 新增 version/source/content/block/chunk/outline/section、embedding generation/vector、retrieval pointer 与 backfill/cleanup audit；root 的 nullable ready pointer | 私有 `begin/resumeBuilding/writeArtifacts/promote/markFailed` 与 retrieval 对等用例；三个 `/knowledge-admin/documents/:documentId/versions*` 管理只读 API | PostgreSQL/Prisma、版本私有 source storage/embedding capability；不依赖课程、班级、教师 HTTP 或 ContentSupply | #107-A 仅建立未接生产的私有候选编排，上传、确认、解析、OCR、reoutline、保存和替换仍写 legacy 表。它不满足 #108/#109 的 B2 前提；只有后续 B2 全入口切流与 generation-1 apply 票完成后才能解除该依赖，课程 binding 与前端仍不在本票范围 |
 | RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods、内部 `ChatCompletionPort` / `EmbeddingPort` | Prisma、Outline、AdapterRegistry、AI Gateway | V2 非流式与 V1 SSE 可走 Gateway；Embedding 已有独立 Gateway Port 与 alias/维度契约，但仅显式 `EMBEDDING_PROVIDER=gateway` 时切入，管理端及默认兼容路径仍可在业务服务内持有凭据并直连提供商 |
 | OCR | 调用独立 OCR 进程并把结果写回文档处理链 | OCR 结果及后续章节/向量派生状态 | `OcrService` | Prisma、Outline、RAG、Blockify、OCR HTTP | 远程进程是实际 Seam，但 Interface 仍与持久化编排耦合 |
 | Persistence | 提供 PostgreSQL 连接和 Prisma Client | 全部业务权威数据 | 全局 `PRISMA` token | PostgreSQL | 几乎所有 Module 可直接写库，领域状态缺少单一拥有者 |
@@ -284,9 +265,9 @@ flowchart LR
     EMBED --> DB
 ```
 
-`DocumentVersioning` 已在同一知识域建立版本私有表、管理读侧和默认关闭的 B2 创建入口。它以 `building → ready | failed`、attempt token 和 `stateVersion` CAS 管理 generation；`ready` document/retrieval artifact 由数据库约束与触发器保护为不可变，旧 ready 是否 current 只由 root/retrieval pointer 派生。`textbook | generic` 与 `lexical | vector`（后者连同 model alias/dimension）是 generation 的策略快照，不从运行环境或文件名反推。在线入口通过纯候选编译后调用 begin/writeArtifacts/promote；旧教材 generation 1 则按 ADR-0016 从经过审核的 repeatable-read artifact 快照转换，并仍调用同一 lifecycle。
+`DocumentVersioning B1` 已在同一知识域建立版本私有表与管理读侧，但尚未接入 legacy 写入口。它以 `building → ready | failed`、attempt token 和 `stateVersion` CAS 管理 generation；`ready` document/retrieval artifact 由数据库约束与触发器保护为不可变，旧 ready 是否 current 只由 root/retrieval pointer 派生。`textbook | generic` 与 `lexical | vector`（后者连同 model alias/dimension）是 generation 的策略快照，不从运行环境或文件名反推。受 `knowledge_base:edit` 保护的 `/knowledge-admin/:kbId/documents/verified-import` 是唯一例外：它接收原 PDF 与本地已审核的连续页级清单，先核对 SHA-256，再经 receipt-bound `compileVerifiedTextbookCandidate` 复用相同的 begin/writeArtifacts/quality/vector/promote 流程；客户端不得提交向量或任意 chunk。该路径不回填、替换或激活已有教材版本。
 
-版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）。B1 审计脚本继续只接受人工 policy manifest，默认 `--dry-run` 并拒绝 apply；独立 apply 入口还必须同时验证原报告、当前 input fingerprint、批准计数、备份引用和显式 cutover 环境门禁。legacy source 只复制不移动，artifact digest 漂移在分配 generation 前拒绝。课程内容 binding 只能使用 ready outline/section stable refs，不能复用旧数字 ID。
+版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表继续是 legacy 兼容 owner，直到后续 B2 全入口切流与 generation-1 apply 票完成。#107-A 的私有 seam 不解除 #108/#109 的 B2 依赖。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
 ### 课程学习旅程读侧
 
@@ -325,15 +306,7 @@ flowchart LR
 
 ### 错题本读取与订正
 
-学生 `WrongBook.vue` 只承担收藏、筛选、原作答/知识点记录与辅导入口，不内嵌讲解或作答表单。本人列表由既有 WrongQuestionBook 读侧提供；`coachingStarted` 仅投影是否已有辅导对话，不代表掌握。UI 状态为待学习、学习中、待复习，后者仍以 canonical resolved 为准。
-
-单题辅导页 `WrongQuestionCoach.vue` 位于 `/student/ai-teacher/wrong-question/:id`，复用 AI 教练导航和现有数学富文本渲染。桌面原题与引导并列，手机原题默认折叠；引导阶段每次一问，学生复述后才进入逐题变式练习，练习及反思阶段折叠历史对话。上传核对后可立即进入辅导，或先保存再从错题本开始。
-
-既有 `StudentUploadedWrongQuestionService` 拥有本人上传草稿、确认、辅导和五题训练闭环；新增 `WrongQuestion.coachingState` 私有 JSONB 保存阶段、版本、用户/助手消息及反思，状态只在业务 PostgreSQL。写入以旧 JSON 状态 CAS 防并发覆盖，消息 requestId 支持同内容重放；该兼容服务没有新建网关/会话 Module。`StudentWrongQuestionAiAnalysisService.guideWrongQuestion` 复用“错题上传教练”指令设置和现有 GPT/Kimi 已配置模型、alias/兼容 Adapter，返回 `{reply,nextStep}`，不建立独立网关契约。当前对话为文字交互，不含语音实时通话。
-
-上传题图仅接受 JPEG/PNG/WebP（≤10MB），临时文件送至既有多模态调用后删除，不调用 OCR。AI 返回私有、可编辑、30 分钟有效的识别卡，确认后创建公共原题和五道变式题；学生作答、错因、辅导对话、反思与结果不公开。知识点仅在学科目录唯一匹配时正式关联，歧义保留标签而不假造关联。新上传必须先经过引导、自己讲解，才能提交当前恰好五道训练；全对才 resolved，UI 仅称“本轮通过/待复习”，不生成稳定掌握事实或自动复习任务。答错回到引导并准备下一组五题；模型生成失败保留补讲进度，下次可重试。旧 upload-training 路由保留，但有 coachingState 的题同样检查 practice 阶段。
-
-迁移 `20260905160000_wrong_question_coaching_state` 只新增 nullable JSONB，无回填/删除；旧记录为空时从首次引导开始，先执行迁移再切换应用。代码回滚保留该列和已有辅导记录；旧客户端不具备新辅导入口，新上传应保留新版前端/后端配套，不能仅回滚前端后继续创建新辅导题。
+学生 `WrongBook.vue` 当前使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。默认兼容路径仍读取 `/student/wrong-questions`，重新作答由既有数字订正路由进入 LearningUnit；学习轮次开关开启时保留携带 `wrongQuestionRef` 跳转 V1 的路径。前端严格解码服务端 `isCorrect/resolved`，两者独立显示，网络重试复用本次答案的幂等键；不将会下降的兼容 `wrongCount` 说成历史错误累计。多选只兼容无歧义的旧标签序列化格式，不在前端判分。结构化 AI 错题自动入库、上传选五题、诊断档案和回顾排期不由该页面创建，验收边界见 `docs/错题本A方案实施验收.md`。
 
 ```mermaid
 flowchart LR
@@ -411,19 +384,23 @@ flowchart LR
 | 学习事实 Seam | 公共入口导出 `LearningEvidenceReader`；写入 Interface 保留在 `learning-core/evidence/public/v1` 内部 | 受信任的 LearningUnit/任务 Module 写；未来投影 Module 读 | 生产 `PrismaLearningEvidenceAdapter`；测试 `InMemoryLearningEvidence` | 角色 Controller 不得直接写入；批量写入必须原子化 |
 | 学习事件 Seam | 公共入口导出 `LearningEvents` 和 `LEARNING_EVENTS` | 当前 LearnerInsight；未来 LearningProjection 和干预 Module | 生产 `InProcessLearningEvents` + Prisma Outbox；测试使用 In-memory Outbox | 事实与事件同事务；提交后至少一次；无订阅者不确认；订阅者按 `eventId` 幂等；事件不含私密证据详情 |
 | 学习者洞察内部 Seam | `backend/src/learning-core/insight/public/v1/` 只导出 Reader；根公共入口不导出 | 后续 LearningProjection，不允许角色 Controller 直接依赖 | 生产 Prisma 快照/凭证 + 事件订阅；测试 In-memory Store | LearningEvidence 是真相；Insight 可重建；角色读取必须经 LearningAccess 和 LearningProjection |
-| 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系状态/事件 + active 兼容投影 + AuditLog Adapter；测试 In-memory Adapter | 只接受受信任 ActorContext；关系变更幂等、可审计并核对实际角色/账号；待确认不授权、解绑立即失效；教师决策携带可证范围与排除私密内容字段策略；依赖/审计失败则失败关闭 |
+| 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系状态/事件 + active 兼容投影 + AuditLog Adapter；测试 In-memory Adapter | 只接受受信任 ActorContext；关系变更幂等、可审计并核对实际角色/账号；待确认不授权、解绑立即失效。教师班级上下文可表达班主任全班范围，或由 `ClassTeacher.subjectId` 证明的任课学科范围；缺失学科关联不授权。教师决策携带可证范围与排除私密内容字段策略；依赖/审计失败则失败关闭 |
 | 三端投影 Seam | 根公共入口导出 `LearningProjection` 和 `LEARNING_PROJECTION` | 当前学生/家长/教师 HTTP Adapter；未来业务 Module | 生产组合 LearningAccess + 内部 LearnerInsight + 私有 Prisma 读取 Source；测试用 In-memory Source/新鲜度 Adapter；外层 `common/learning-core-http.ts` 统一转换 HTTP 错误与追踪上下文 | 必须先授权；`learner_insight` 才可表达掌握阶段，`learner_dashboard` 与 `learner_study_analysis` 只表达活跃度/进度/待订正数，`learner_practice` 只表达历史练习表现与推荐理由，`learner_sync_practice` 内聚有效项目授权、目录与练习进度；教师 `teacher_class_course_progress` 与 `teacher_preparation_workspace` 只在当前班主任班级授权后，以 active roster、active 项目课程和 `lesson_complete` 去重槽位返回聚合；后者的课时题量只能委托 Content owner `QuestionSupply.countAvailableForLessons` 判定，不能返回 learner/题目答案/Evidence 或由角色 Adapter 重算；#95 `teacher_paper_batch_result` 按 sealed kind 选择受限 source：整卷先用不含成员 scope 重验 class/course/binding 的完整分页唯一性，再读当前 roster、受 owner-scoped snapshot 约束的 child，并在输出前重验 decision 与 snapshot token；已确认 receipt 还须对应正确 learner/source 的 committed Evidence。白名单仅输出 batch/version/fixed count 与七桶 availability（`unavailable` 与 `failed` 分离，`access_revoked` 映射 `redactedItemCount`），不返回 learner/attempt/Evidence/OCR/答案/coverage，且不代表完整批改分析；角色 Adapter 只依赖根 `public/v1`，不 import 核心内部路径 |
-| 内容供给 Seam | 公共入口导出 `ContentSupply`/`CONTENT_SUPPLY` 与 `ContentCatalog`/`CONTENT_CATALOG` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask、学生教材目录、来源 availability/preview/file Adapter | 生产 `PrismaContentSupplyAdapter` 与 `PrismaContentCatalog`；测试 In-memory/窄 Store | 调用方不得读取解析、向量、文件路径或 ORM 字段；学生对已启用、已就绪教材的 `content.read` 不要求课程/班级/项目/单独 permission；目录仍只返回 stable ref、文件展示名、类型和 revision ref，未就绪教材不进入候选。canonical outline 的每份 document 同样携带已验证的 `revisionRef`。`/student/learning-materials`、`/student/learning-sources/availability`、`/preview` 与 `/file` 均为 no-store 只读；preview 只以 document/chunk/revision stable refs 返回最多 20,000 Unicode code points 的解析块，读取前后都复核当前 ContentAccess 与 revision。`/file` 只把 canonical refs 和单 Range 交给 ContentCatalog，后者以私有 descriptor 在首字节前复核授权与 revision；路径、storage key、ticket 和公开 URL 不出 Module。撤权、退役、chunk 不属于 document 或版本漂移均失败关闭。家长/教师原始内容访问仍须显式授权，三端学习摘要走 LearningProjection |
+| 内容供给 Seam | 公共入口导出 `ContentSupply`/`CONTENT_SUPPLY` 与 `ContentCatalog`/`CONTENT_CATALOG` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask、学生教材目录、来源 availability/preview/file Adapter | 生产 `PrismaContentSupplyAdapter` 与 `PrismaContentCatalog`；测试 In-memory/窄 Store | 调用方不得读取解析、向量、文件路径或 ORM 字段；目录与来源元数据逐教材经内部 ContentAccess 后只返回 stable ref、文件展示名、类型和 revision ref；canonical outline 的每份 document 同样携带已验证的 `revisionRef`。`/student/learning-materials`、`/student/learning-sources/availability`、`/preview` 与 `/file` 均为 no-store 只读；preview 只以 document/chunk/revision stable refs 返回最多 20,000 Unicode code points 的解析块，读取前后都复核当前 ContentAccess 与 revision。`/file` 只把 canonical refs 和单 Range 交给 ContentCatalog，后者以私有 descriptor 在首字节前复核授权与 revision；路径、storage key、ticket 和公开 URL 不出 Module。撤权、退役、chunk 不属于 document 或版本漂移均失败关闭。受信任 Projection 可通过 `QuestionSupply.countAvailableForLessons` 获取已审核安全题量，但不能读取答案或题目正文；旧 file/ticket 路径仍为兼容窗，未在本阶段退役。家长/教师原始内容访问仍须显式授权，三端学习摘要走 LearningProjection |
 | 错题生命周期 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | canonical 学生错题 lifecycle HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionLifecycleProcessor` + `WrongQuestionLifecycleReceipt`；测试窄 Store，统一经 `WrongQuestionBookHandler` | 只允许合法 `student:<id>` 与 `wrong-question:<id>`；公共投影仅含安全状态/动作/版本/计数/展示文案，答案、选项、解析、数字 ID 和 hash 均不出根 Interface；owner 以 `stateVersion` CAS + immutable receipt 保证重放，旧答案列表仅由 Student 私有 compatibility reader 提供且不是 writer |
-| 课程学习旅程 Seam | 公共入口导出 `LearnerCourseJourney` 和 `LEARNER_COURSE_JOURNEY` | 当前学生课程/课时 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearnerCourseJourneyReader`；测试 `InMemoryLearnerCourseJourneyReader`，统一经 `LearnerCourseJourneyHandler` | 只允许合法学生本人；直接/班级项目授权与“已发布且绑定默认教材”的全员可读范围均在 Adapter 内裁决，项目专属课程不能因全员教材规则外露；Prisma 多表关系、数字 ID 和旧 `0 | 1` 字段均不进入公共 Interface；越权详情失败关闭 |
+| 课程学习旅程 Seam | 公共入口导出 `LearnerCourseJourney` 和 `LEARNER_COURSE_JOURNEY` | 当前学生课程/课时 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearnerCourseJourneyReader`；测试 `InMemoryLearnerCourseJourneyReader`，统一经 `LearnerCourseJourneyHandler` | 只允许合法学生本人；直接/班级项目授权、Prisma 多表关系、数字 ID 和旧 `0 | 1` 字段均不进入公共 Interface；越权详情失败关闭 |
 | 课时完成 Seam | 公共入口导出 `LearnerCourseProgress` 和 `LEARNER_COURSE_PROGRESS` | 当前学生完成课时 HTTP Adapter；未来任务/推荐等受信任 Module | 生产 `PrismaLearnerCourseProgressProcessor` + 显式窄 Store；测试 `InMemoryLearnerCourseProgress`，统一经 Handler | 只信任 `lessonRef` 并反查课程；直接/班级授权、事务锁、StudyRecord、LearningEvidence/Outbox 均私有；重放不二次写，越权失败关闭 |
 | 今日学习计划 Seam | 公共入口导出 `LearningPlan` 和 `LEARNING_PLAN` | 当前学生今日学习/家庭约定、家长行动候选与家长约定状态 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearningPlanStore`（`pg_advisory_xact_lock` 串行 replan；私有约定分页为 PostgreSQL REPEATABLE READ snapshot）+ 候选源 Adapter + `LearningEvents` 订阅；强化项经根 `LearningUnit` 启动既有五题周期；测试 `InMemoryLearningPlan`，统一经 `LearningPlanHandler` | 优先级、本地日期与家庭约定规则只在核心实现；家长状态读取先经 `family_agreement.read`，私有快照仅保存白名单展示字段、按 TTL 级联清理；计划项不表达任务完成状态；普通项只经 Intervention `materialize_plan_item`，强化项不创建第二任务 |
 | V1 会话生命周期 Seam | `backend/src/student/student-chat-session.service.ts` 私有类 | 当前 Student V1 HTTP Adapter；未来同角色会话入口 | 生产 Prisma；LearningRuntime 仅经 `StudentService.getMessages` 薄转发兼容旧 Tutor Adapter | 归属、学生可选模型、可访问知识库过滤和“已有消息不得原地切换知识库”的并发比较全部内聚；不改变既有 HTTP JSON、V1 软删除或清空语义 |
-| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE、V1 错题 AI 分析与可选费曼评估 Gateway | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；OpenAI 兼容内容允许 `text + image_url`，但图片仅由错题上传的 GPT/Kimi alias 使用；`TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估维持既有 `LlmService` 兼容路径，明确开启后只经 `TeachbackEvaluator → ChatCompletionPort`，失败不回退；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
+| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE、V1 错题 AI 分析与可选费曼评估 Gateway | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；消息可为纯文本或 OpenAI 兼容的 `text + image_url` 块。错题上传只在映射到 GPT/Kimi 多模态 alias 时发送题图；`TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估维持既有 `LlmService` 兼容路径，明确开启后只经 `TeachbackEvaluator → ChatCompletionPort`，失败不回退；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |
 | 数据库连接 Interface | `backend/src/database/database.module.ts` 的 `PRISMA` token | 多数后端 Module | Prisma/PostgreSQL | Prisma Schema |
-| AI 网关部署 Seam | 境外网关 HTTP | 业务服务模型调用 | `prototypes/ai-gateway-prototype/` 当前验证实现 | ADR-0001；正式接入状态见 PROJECT_STATUS |
+| AI 网关部署 Seam | 网关 HTTP | 业务服务模型调用 | 现有发布脚本部署 `prototypes/ai-gateway-prototype/`；独立 New API 接入已按用户缩减范围撤下 | ADR-0001；生产切流状态见 PROJECT_STATUS |
+
+## 学生上传错题闭环
+
+`StudentUploadedWrongQuestionService` 是上传错题闭环唯一 owner：临时题图读取后委托 `StudentWrongQuestionAiAnalysisService`，后者读取已发布的本地提示词“错题上传教练”，经既有 `ChatCompletionPort` 和模型 alias 路由把标准 `text + image_url` 多模态消息送到 GPT/Kimi。没有映射 alias 或模型错误时失败关闭，绝不调用 OCR 或提供商直连。确认后，它在同一事务中创建学生私有 `WrongQuestion`、公共题库原题和固定五道变式题，并持久化每轮训练。公共题仅归因“学生上传”；身份、原作答、错因和成绩仅按授权读取。临时题图不进入公共题库或网关持久层，并在识别后删除。
 
 ## 6. 更新与验证
 
@@ -438,74 +415,11 @@ flowchart LR
 #43 将 `Intervention.progress(teacher_task_worklist)` 扩展为单独门禁的 V2 班级批次只读模型：每页先以 `LearningAccess.listAuthorizedClasses(teacher_class_context.read)` 重验班主任班级，私有 Prisma Store 在 read-only repeatable-read snapshot 内同时取得 `transaction_timestamp()`、source fence、摘要、keyset page 和卡片集合，禁止读取 LearningUnit 私表或从 roster/evidence 推断分母。V1 保持原回收字段。V2 cursor 仅由 active/previous 两把 HMAC key 验证，绑定 class、bucket、15 分钟 `issuedAt/expiresAt`、revision 与精确 fence；fence 改变稳定返回 `worklist_view_changed`。`TEACHER_TASK_BATCH_WORKLIST_V2_MODE` 默认/非法 `off`，显式 V2 仅 `enabled` 可读；`shadow` 仅 allowlist 的省略-contract V1 请求内部计算 V2、外部字节语义仍为 V1，并写入不含学生/标题/反馈/note/ref 的比较审计。migration 先增加 nullable `publisherDisplayNameSnapshot` 与索引，再部署兼容读写二进制且 mode 保持 off；历史 publication snapshot 不回填，按 NULL/unavailable 失败关闭。回滚先将 mode 置 off、再回退兼容二进制，保留 additive 列与索引，不执行破坏性 down migration。
 
 - 新增、删除、拆分或合并 Module，或改变状态拥有者、Interface、依赖和核心流转时，同次更新本文。
-- 教师任务 V2 的批次卡片另输出只读 `closure`：以 `StudyTasksDaily` 的 pending/completed/skipped 为基线，并仅在同一 target 存在 active `teacher_task` LearningRound 且 phase 为 correction 或 variant_practice 时标为 `correctionPending`；该状态只影响教师回收投影与 cursor source fence，不转移任务状态。固定教师题组可为 5 题，学习轮次微测提交校验接受冻结的 3—5 题。
 - `ParentTaskSummary.calendar_future` 是同一深 Module 的只读用例：LearningCalendarPolicy 唯一给出 Shanghai 今天及未来第 6 日，Intervention 既有 calendar reader Port 扩展 future summary/day/overdue 三个读操作并校验 canonical task 来源；Owner 在每个详情页重新授权、重新解析 policy/revision 后才读 reader。该用例不创建第二 reader 或第二 Module，不写任务状态。
 - 未来方案不得提前画入当前依赖图；完成一阶段迁移后再把对应边改成事实。
 - 审计时抽查 `app.module.ts`、各 `*.module.ts`、构造器注入、Controller 路由、Prisma 写入和环境配置。
 - 发现业务代码绕过既定 Interface、多个 Module 同写同一状态或图中 Module 已不存在时，记入 `PROJECT_STATUS.md`；难回退选择同时写 ADR。
 
-## 2026-09-07 #541 错题学习地图与单题练习
+### 2026-09-05 学习事件数据库往返修复（已发布）
 
-学生单题页使用既有 StudentUploadedWrongQuestionService 的 map/action/single-practice 命令：地图是 coachingState.learningMap 的持久内容，生成只执行一次；action 的原始输入、阶段与私有 learningRequests 幂等凭据同次 CAS 保存。按需费曼读取已有学生对话并针对关键理由反馈，不再由旧三项复述协议阻挡新页面导航。旧 messages/advance 和五题提交接口保留供旧客户端兼容，不把新规则扩展到课程学习。
-
-新题组每次仅含一个 Question ID，沿用训练表，每次错误和后续新题独立保存；生成前获取状态版本，事务内先 CAS 再创建题目，重复生成不能创建多个当前轮次。single-practice/answer 以版本、当前题及 attempt 校验，模型判断放在事务外，事务内再次 CAS 并认领 active 题组；重放按持久结果的 requestId/原请求内容验证。本轮正确写 resolved，但 isMastered=0，不宣称长期掌握。旧五题 active 题组在新页面只提交实际首题，未答四题不写结果；旧已交五题保留原记录。
-
-图形是变式 Question.content.diagram 的受限几何结构，读题只投影题干、选项和图形，不提前给答案；图形缺失/失效的依图题拒绝生成交付。单题判分先判断排版等价和客观题标签，其他答案经现有模型通道核对语义，uncertain/协议失败不写学生错误。history 是本人权限内只读投影，展示地图、原对话、历次已提交变式结果与反思，不触发模型、不更改学习状态。
-
-无 Schema/依赖变更。新增 JSON 字段可忽略，但发布前旧二进制仅支持五题题组：应用回退若涉及已生成的新单题记录，必须保留单题读取兼容修复，不能宣称旧二进制可完整恢复新学习流程；不回滚或改造已保存学生记录。
-
-2026-09-07 高效原题引导：地图提示词与原题引导规则集中在 wrong-question-coach-instructions.ts。新 action 的 mode=guide 和旧 guide 引导采用关键思维任务与动态提示粒度；新 explain 保持原可选费曼提示词，旧 explain 保持其原评估协议。本人错题查询仅额外投影关联 StudentProfile.grade.name，作为模型上下文的 grade；缺失返回 null，不猜年级，不读取其他身份字段，也不扩展学生 HTTP 结果。既有学习地图和历史消息不重写，新生成地图及后续追问使用新规则。无模型选择、Schema、阶段推进或单题变式规则变更。
-
-2026-09-08 错题对话呈现：WrongQuestionCoach 将 learningMap 置于对话开头，messages 始终可见，history.practices 按已有练习顺序显示于当前答题卡之前；不推断消息和练习之间未存储的逐条时间。原题折叠置顶，composer 紧凑显示；仅展示层调整，不改变后端阶段、评分、所有权或保存协议。
-
-### 2026-09-09 页内引导学习纠偏（独立工作区，未发布）
-
-第2步专用 GuidedService 在现有事件内持有教学快照（讲解/例子/理解题/应用题，标准答案仅服务端）和教学互动记录。浏览器把首轮讲解、学生作答、教练反馈和当前唯一任务渲染为连续对话，而非资料卡和历史折叠区；服务端保留概念理解证据，应用失误不再重置；仍需按顺序证明理解和应用才能通过。生成调用使用课程年级和默认模型；提示词明确一次只推进一个关键节点，并按求助次数逐级加强提示。首屏只为当前未完成知识点生成首轮内容（1200 tokens），通过后才追加下一个知识点的快照，避免为整课内容阻塞第一轮对话。快照与作答写入通过revision条件更新防并发覆盖；旧快照追加升级，旧事件不删。无Schema变更，不涉及整章跨课时编排。详见 `docs/specs/2026-09-09-guided-learning-three-rounds.md`。
-
-### 2026-09-09：错题教练先切换 GLM Flash
-错题分析、上传原图识别、学习地图、引导/复述及变式共用服务私有的模型筛选：已启用的 zhipu/glm-5.3-flash，沿用既有连接或网关资格检查。取消错题识图的 GPT/Kimi 白名单与 Kimi 优先选择；不改变普通 V1/V2 对话模型列表或会话选择。Flash 经兼容适配器显式使用 low reasoning。首段流式期限仅约束首段到达之前。
-
-### 2026-09-09：错题请求期限、取消与耗时观测（#558 / #559，本地候选）
-- 当前错题直连识别：非流式/流式总期限45秒，流式首正文等待15秒；学习地图仍保留12秒首正文及90秒总期限。直连 proxyFetch 的计时器延续到响应体完成；调用方取消与消费者退出关闭上游连接。共享代理分支及尚未启用的网关取消协议本期不扩张，网关仍沿用原有超时规则。
-- 上传弹窗50秒兜底，从上传到模型处理分阶段显示，关闭/卸载中止当前上传。原图保留；请求序号阻止已取消响应覆盖新结果；不自动重试或改变确认入库契约。
-- 业务 PostgreSQL 新增 ai_call_metrics，仅保存错题调用的操作名、模型、路由、状态、首正文/总耗时和时间，不保存用户标识或学习正文。旧版辅导的协议修复计入同次模型选择尝试，其余当前路径一次调用一次记录。写入失败不会替换业务结果。
-- 管理员经既有 ai_model:view 权限及管理员角色双重检查访问 GET /ai-models/call-statistics；数据库聚合近1/7/30天、按模型/环节筛选。既有 /teacher/tokens 页面展示观测，历史不补写。总耗时不含浏览器上传/渲染，首次正文只对实际有正文的流式样本统计。
-
-### #563 上传核对编辑与确认
-
-识别卡允许缺少选项/标准答案，仍仅作为本人私有草稿，不等同已可入库题目。核对端支持按原标签编辑、增删选项和原作答；删除不重排剩余标签，原作答涉及被删标签时要求重新确认。更多信息折叠、原图查看及保存反馈不新增学习事实。
-
-既有 `StudentUploadedWrongQuestionService.confirm` 接受可选 `options`，保持旧客户端兼容，但无效/不足选项在服务端阻断确认。先读取本人有效草稿、应用输入并校验；题干、选项或图形说明改变，或原标准答案缺失/不匹配时，经既有 AI service 的答案核验重新得到答案和解析，清除旧提示/错因/变式，模型调用在写事务外。写事务内重新确认草稿内容、状态、归属与有效期并 CAS 抢占，题库选项、错题卡、标准答案及辅导上下文同事务保存。不接收客户端标准答案，无新增 Schema。
-
-API 兼容新增 options 字段；部署需后端先兼容再切前端。回滚需前后端配套回退：旧前端不能补齐新产生的不完整草稿，需重新识别；已确认选项与原图保留，不回滚数据库。公共题库共享规则保持不变，原图及原作答仍通过本人访问控制。保存成功与导航结果在 UI 分开反馈，重试导航不再次发出确认请求。
-
-### 普通选库对话背景
-普通会话（无 contentScope/learningMode）每轮通过 RetrievalService 读取已授权知识库的背景节选，再补充本轮检索片段及历史消息。选库不是话题白名单，不命中片段也交给模型交流；指定教材事实仍不得编造。背景按所选知识库均分约24000字预算；每库最多列12份文档、每文档40项目录及8个已解析片段。短资料全部片段能放入时标记为全部已解析正文，否则标记节选。普通/流式消息共用 readConversationContext，指代追问带最近两条用户消息检索，读取/索引失败不当作教材没有内容。正式指定范围/学习任务保留原路径。无数据库结构变化。
-
-#### 轻量普通对话上下文（2026-09-09，本地未发布）
-
-`ConversationContext.prepare` 统一普通/流式的已授权选库指令与最近历史读取，普通聊天额外调用上述 `readConversationContext`；`buildConversationPrompt` 将教师指令、背景与相关资料组装，避免原早返回分支漏传教师指令。模块不拥有持久化、模型路由或任务状态，无新增依赖。最近 12 条消息按时间恢复，单条约1500字符、总约6000字符；只清理旧助手尾注，保留用户内容和不确定说明。教学流程固定要求只在明确任务中适用。
-
-普通流式失败在服务端与页面均不自动重试；半段或空回复不作为成功落库。页面“停止回复”/连接关闭把运行时 AbortSignal 经 LearningUnit 普通 stream 传到模型 HTTP 调用，消费者退出清理 reader；信号不进入持久命令和幂等内容，正式 coaching 事件续播保持原路径。已开始提交的事务不由断开回滚。直连首正文期限到首段即清除，整段时限独立使用模型配置或60秒，正文间隔30秒。验收范围见 `docs/acceptance/2026-09-09-lightweight-conversation.md`；本机小模型教学质量未通过，GLM 与线上完整路径未验收。
-
-### 2026-09-09 #557 完整讲解与追问流式修复（本地未发布）
-
-完整地图不再由识别卡短提示拼装。进入辅导时仍由 map/map-stream 命令生成并通过既有 CAS 保存；读取仅对精确匹配旧短提示模板的缓存隐藏 map 字段，让页面调用生成命令更新，保留阶段、学生对话与作答。真正的完整讲解继续复用；历史读取不调用模型。
-
-新增 `POST /student/wrong-questions/:id/coaching/action/stream` 仅接收 chat，复用 learningAction 的所有权、版本和 requestId 检查；delta 是临时显示，done 仅在完整回复保存后发送。旧 action JSON 接口和阶段切换保持兼容。讨论模型输出 Markdown；兼容流的地图和追问必须收到结束标志，追问公式必须闭合，失败不保存；首段/总耗时继续进入既有统计。前端仅临时隐藏未闭合公式，不修改原始作答或判分；断流保留输入，成功后用权威快照替换预览。未新增数据库字段或改变状态所有权。
-
-
-### 2026-09-10 普通教练可靠性候选（本地，尚未发布）
-
-- AiModule 引用 RagModule 导出的 LlmService。普通附件处理通过 AiRouter → LlmService.recognizeChatImages 将原图一次交给已启用的 zhipu/glm-5.3-flash，再将识别文本交给会话选定的老师。沿用 AdapterRegistry、proxyFetch、V1 网关路由；配置网关但没有 GLM alias 时失败，不绕过网关。普通识图提示词只转写与描述，不走错题卡生成链路。
-- 识图仅接受既有 `/uploads/chat/<数字>-<数字>.(png|jpg|jpeg|webp)` 文件，拒绝软链接、无效文件头、空文件及超过 10MB 的单图。沿用旧上传资产机制，不宣称新增资产 owner 绑定。图片只是对话输入，不写错题或学习事实。
-- 模型总超时优先使用所选模型配置；首字默认 30 秒且不超过总超时，显式 DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS 仍生效。识图使用独立 60 秒直连总期限，停止信号贯穿识图与回答，失败不继续伪装无图回答。
-- 既有 ai_call_metrics 新增 coach_context、coach_recognition、coach_chat 用途。数据仅含模型/路由/用途/耗时/结果，正文和学生身份不入观测；取消独立于失败。管理员原统计页面提供对应中文标签，历史缺失数据不补造。
-- 普通教练 URL 的 chatSubject/chatSession 仅为刷新定位提示。会话内容、所选教材和模型仍通过当前用户授权接口恢复，正式任务/知识点/错题入口忽略这些提示。没有 Schema 迁移。
-2026-09-10 #564 对话自适应练习（本地实现，未部署）：错题页复用 `StudentUploadedWrongQuestionService` 会话所有权与 `StudentWrongQuestionAiAnalysisService` 模型适配。私有 `wrong-question-dialogue-practice.ts` 定义出题/评估协议、学生引文校验和安全投影；既有 `coachingState` 增加可选 dialoguePractice 与 dialoguePending，无新表或公共题库写入。出题上下文包含原题、学习地图、近期师生原话与已保存练习轮次；模型决定题型、后续题数及下一步，后端保存提示使用和作答证据，拒绝无当前题的评估、伪造引文及提示后直接声称独立通过。回答先 CAS 保存为待评估命令，完成后 CAS 同步消息、结果和请求回执；失败刷新可重试或暂停保留未评估草稿。独立的 active/paused/complete 不替代原有变式阶段、订正或长期掌握。参考答案与 rubric 不投影给客户端；结构化回复完成校验后展示，普通自由追问继续 SSE 增量输出。旧 JSON 缺省兼容，但旧服务不消费新增练习状态；回滚不等于完成未评估请求。
-
-2026-09-10 #564 停止规则补充（替代上一条模型决定结束的描述）：`dialogueProgress` 从本轮不同题目的首次评估推导计数，后端以连续两道独立正确→passed、连续三道错误或累计五道评估→needs_review 停止；两连对优先于五题上限。AI 仅供题目/评估，finish 建议不拥有状态权，门槛达到后丢弃候选新题。关键提示影响该题独立性，普通追问和暂停不清零；正确回答后的解释不反向算作提示。首次独立正确后下一题限定开放作答或理由解释以避免连续猜选项，但不固定每题复述。可选 sessionStart 保留历史并界定新一轮计数；endReason 区分通过与需巩固；旧响应没有独立性标记时保守不算独立正确。不改变原变式、订正或长期掌握状态。
-
-### #589 四步错题对话
-
-错题页沿用 StudentUploadedWrongQuestionService/StudentWrongQuestionAiAnalysisService 的既有会话与 AI Gateway 通路。viewPhase 是浏览位置，独立于 phase/掌握事实；新版 dialogue_chat、dialogue_adjust、dialogue_answer 分开普通对话、调题和提交。共享 CoachAnswerOptions 提供可访问的单选/多选 UI。消息用 roundId/imageId 引用题卡及独立的私有附件表，附件与消息在同一事务写入，按错题所有权读取；不把图片内联到聊天 JSON。兼容、迁移顺序及验收边界见 docs/specs/589-wrong-book-dialogue.md。
+生产只读审计确认 JSONB 对象键顺序会使画像事件的字符串一致性判断误拒。已在本地将 source/result 改为严格结构比较，并验证 PostgreSQL 往返、重复消费和篡改拒绝；与 Outbox 公平重试修复共同发布至 cc43f4d0；线上 344 条事件均完成投递并持有消费凭证，48 个画像事实计数与 Evidence 一致，积压归零。此项不改变 Evidence 权威事实、流围栏或至少一次投递语义。进度见 docs/audits/2026-09-05-database-fix-progress.md。

@@ -57,9 +57,6 @@ export class PreviewTeacherTaskQuestionsDto {
   @IsString() @Matches(/^knowledge-point:[1-9]\d*$/)
   knowledgePointRef!: string
 
-  @IsString() @Matches(/^question-import-batch:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
-  importBatchRef!: string
-
   @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })
   learnerIds?: number[]
 }
