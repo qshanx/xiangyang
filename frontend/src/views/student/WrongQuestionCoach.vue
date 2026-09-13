@@ -219,6 +219,13 @@ async function send() {
   if (!snapshot.value || !input.value.trim() || busy.value) return
   if (snapshot.value.dialoguePending) { await retryDialogue(); return }
   if (requestText !== input.value.trim() || !requestId) { requestText = input.value.trim(); requestId = crypto.randomUUID() }
+  // Practice commands use the structured action protocol, not the chat-only SSE endpoint.
+  if (snapshot.value.dialoguePractice?.status === 'active') {
+    if (await post('/action', { action: 'dialogue_chat', message: requestText, requestId, version: snapshot.value.version }, '教练正在整理练习…')) {
+      input.value = ''; requestId = ''; requestText = ''
+    }
+    return
+  }
   busy.value = true; error.value = ''; conflict.value = false; streamedReply.value = ''; busyLabel.value = '教练正在看你的思路…'
   const epoch = captureSessionEpoch(), cancellation = new AbortController()
   activeStream = cancellation
@@ -228,7 +235,7 @@ async function send() {
     const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}${base}/action/stream`, {
       method: 'POST', signal: cancellation.signal,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ action: snapshot.value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', message: requestText, requestId, version: snapshot.value.version }),
+      body: JSON.stringify({ action: 'chat', message: requestText, requestId, version: snapshot.value.version }),
     })
     if (!response.ok) throw Object.assign(new Error(await learningMapError(response)), { status: response.status })
     const completed = await readLearningMapStream(response, content => {
@@ -244,7 +251,6 @@ async function send() {
     if (activeStream === cancellation) activeStream = null
     if (!disposed) { streamedReply.value = ''; busy.value = false }
   }
-  if (!disposed && error.value && snapshot.value?.dialoguePractice?.status === 'active') await load()
 }
 function handleComposerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
