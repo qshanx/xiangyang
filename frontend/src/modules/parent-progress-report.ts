@@ -2,9 +2,16 @@ export const progressLabels = {
   not_started: '待开始', guide: '学习讲解中', explain: '费曼讲解中',
   practice: '变式练习中', review: '待完成反思', complete: '流程已完成', unknown: '历史进度无法还原',
 } as const
+export const practiceLabels = { passed: '练习已通过', needs_review: '仍需巩固', unverified: '待验证' } as const
 export type ProgressItem = {
   key: string; subject: string; knowledgePoint: string | null; stage: keyof typeof progressLabels
   uploadedInPeriod: boolean; processedInPeriod: boolean; completedInPeriod: boolean; lastActivityAt: string | null
+  practiceResult: keyof typeof practiceLabels
+}
+export function summarizePractice(items: ProgressItem[]) {
+  const counts = { passed: 0, needs_review: 0, unverified: 0 }
+  for (const item of items) counts[item.practiceResult]++
+  return counts
 }
 export type ProgressReport = {
   period: { from: string; to: string; asOf: string; timezone: string }; generatedAt: string; coverage: 'complete' | 'partial'
@@ -27,11 +34,13 @@ export function decodeProgressReport(input: any, from: string, to: string): Prog
   const date = (s: unknown) => typeof s === 'string' && Number.isFinite(Date.parse(s))
   const item = (x: any) => x && typeof x.key === 'string' && typeof x.subject === 'string'
     && (x.knowledgePoint === null || typeof x.knowledgePoint === 'string') && Object.prototype.hasOwnProperty.call(progressLabels, x.stage)
+    && (x.practiceResult === undefined || Object.prototype.hasOwnProperty.call(practiceLabels, x.practiceResult))
     && ['uploadedInPeriod', 'processedInPeriod', 'completedInPeriod'].every(k => typeof x[k] === 'boolean')
     && (x.lastActivityAt === null || date(x.lastActivityAt))
   if (!value || value.period?.from !== from || value.period?.to !== to || value.period?.timezone !== 'Asia/Shanghai'
     || !date(value.period?.asOf) || !date(value.generatedAt) || !['complete', 'partial'].includes(value.coverage)
     || !number(value.summary?.uploaded) || !['processed', 'completed', 'unfinished'].every(k => number(value.summary?.[k]) || value.coverage === 'partial' && value.summary?.[k] === null)
     || !['items', 'backlog', 'unclassified'].every(k => Array.isArray(value[k]) && value[k].every(item))) throw new Error('invalid_progress_report')
-  return value
+  const normalize = (x: any): ProgressItem => ({ ...x, practiceResult: x.practiceResult ?? 'unverified' })
+  return { ...value, items: value.items.map(normalize), backlog: value.backlog.map(normalize), unclassified: value.unclassified.map(normalize) }
 }

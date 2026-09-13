@@ -3,6 +3,7 @@ export type GuardianProgressStage = 'not_started' | 'guide' | 'explain' | 'pract
 export type GuardianProgressItem = {
   key: string; subject: string; knowledgePoint: string | null
   stage: GuardianProgressStage; uploadedInPeriod: boolean; processedInPeriod: boolean
+  practiceResult: 'passed' | 'needs_review' | 'unverified'
   completedInPeriod: boolean; lastActivityAt: string | null
 }
 export type GuardianProgressReport = {

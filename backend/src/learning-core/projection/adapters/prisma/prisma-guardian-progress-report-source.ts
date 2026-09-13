@@ -42,8 +42,10 @@ export class PrismaGuardianProgressReportSource {
       if (!covered) partial = true
       const stage = events.at(-1)?.stage ?? (untouched ? 'not_started' : !period.historical ? observedProgress(row.coachingState).stage : 'unknown')
       const lastActivityAt = [...inPeriod.map(e => e.at), ...row.reviews.map(r => r.createdAt.toISOString())].sort().at(-1) || null
+      const lastEvidence = events.at(-1)
+      const practiceResult = lastEvidence?.practiceResult ?? (lastEvidence?.practicePassed === true ? 'passed' : 'unverified')
       const item: GuardianProgressItem = { key: `item-${index + 1}`, subject: row.question.subject?.name || '学科待补充', knowledgePoint: names.get(row.question.knowledgePointId!) || null,
-        stage, uploadedInPeriod, processedInPeriod, completedInPeriod, lastActivityAt }
+        stage, practiceResult, uploadedInPeriod, processedInPeriod, completedInPeriod, lastActivityAt }
       if (processedInPeriod) processed++
       if (completedInPeriod) completed++
       if (within(row.createdAt) || processedInPeriod) {

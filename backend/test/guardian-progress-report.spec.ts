@@ -70,3 +70,38 @@ test('history and coaching state share CAS; exact stored state can be reused by 
   const conflict = await saveUploadedCoaching(store as any, { id: 1, userId: 8 }, { expected: pending.coachingState, next: pending.coachingState })
   assert.equal(conflict.count, 0)
 })
+
+test('practice evidence is independent of completion, chronological and never inferred from navigation', async () => {
+  let state = start('2026-09-12T08:00:00')
+  state = change(state, '2026-09-12T09:00:00', {}, false)
+  state = change(state, '2026-09-13T09:00:00', {}, true)
+  const db = source([row(1, '2026-09-12T08:00:00', state)])
+  const yesterday = await db.read(8, { from: '2026-09-12', to: '2026-09-12' })
+  assert.equal(yesterday.items[0].practiceResult, 'needs_review')
+  const today = await db.read(8)
+  assert.equal(today.items[0].practiceResult, 'passed')
+  assert.equal(today.items[0].stage, 'review')
+  assert.equal(today.summary.completed, 0)
+  const nav = change(start('2026-09-13T08:00:00'), '2026-09-13T09:00:00', { phase: 'review', reflection: 'done' })
+  assert.equal((await source([row(2, '2026-09-13T08:00:00', nav)]).read(8)).items[0].practiceResult, 'unverified')
+})
+
+test('dialogue requires a terminal assessment; a later failed practice can coexist with completed flow', async () => {
+  let state = start('2026-09-13T08:00:00')
+  state = change(state, '2026-09-13T09:00:00', { dialoguePractice: { rounds: [{ responses: [] }] } })
+  assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'unverified')
+  state = change(state, '2026-09-13T10:00:00', { dialoguePractice: { endReason: 'needs_review', rounds: [{ responses: [{ verdict: 'incorrect' }] }] } })
+  assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'needs_review')
+  state = change(state, '2026-09-13T11:00:00', { dialoguePractice: { endReason: 'passed', rounds: [{ responses: [{ verdict: 'incorrect' }, { verdict: 'correct' }] }] }, reflection: 'done' })
+  assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'passed')
+  state = change(state, '2026-09-13T12:00:00', {}, false)
+  const item = (await source([row(1, '2026-09-13T08:00:00', state)]).read(8)).items[0]
+  assert.equal(item.stage, 'complete')
+  assert.equal(item.practiceResult, 'needs_review')
+})
+
+test('legacy snapshots accept explicit success, not false flags or completion alone', async () => {
+  const oldState = (practicePassed: boolean) => ({ reportProgress: { version: 1, since: at('2026-09-13T08:00:00').toISOString(), events: [{ at: at('2026-09-13T09:00:00').toISOString(), stage: 'complete', activity: true, completed: true, practicePassed }] } })
+  const report = await source([row(1, '2026-09-13T08:00:00', oldState(true)), row(2, '2026-09-13T08:00:00', oldState(false)), row(3, '2026-09-13T08:00:00', { phase: 'review', dialoguePractice: { endReason: 'passed' } })]).read(8)
+  assert.deepEqual(report.items.map(i => i.practiceResult), ['passed', 'unverified', 'unverified'])
+})

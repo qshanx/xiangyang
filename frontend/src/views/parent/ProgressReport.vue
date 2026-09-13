@@ -22,9 +22,14 @@
           <h2 v-else>已有学习进展，部分历史记录待补充</h2>
           <dl class="metrics"><div><dt>新上传</dt><dd>{{ report.summary.uploaded }}</dd></div><div><dt>实际处理</dt><dd>{{ report.summary.processed ?? '—' }}</dd></div><div class="metric-complete"><dt>流程完成</dt><dd>{{ report.summary.completed ?? '—' }}</dd></div><div><dt>本期仍在进行</dt><dd>{{ report.summary.unfinished ?? '—' }}</dd></div></dl>
           <p class="metric-note">单位：道。同一道题重复作答只算一道；完成的题可能来自此前上传。</p>
+          <section class="mastery-summary" aria-label="掌握情况">
+            <h3>掌握情况</h3>
+            <dl class="mastery-counts"><div v-for="(label, result) in practiceLabels" :key="result"><dt>{{ label }}</dt><dd :class="result">{{ masteryCounts[result] }}<span> 道</span></dd></div></dl>
+            <p class="metric-note">仅统计本期列出的 {{ report.items.length }} 道错题，依据截至所选日期的练习结果；练习通过不等于长期掌握，证据不足显示待验证。</p>
+          </section>
         </section>
         <section class="content-card" aria-label="学了什么"><header><h2>学了什么</h2><span>按题目查看进展</span></header><p v-if="!report.items.length" class="empty">{{ report.coverage === 'partial' ? '这段时间没有可确认的学习条目。' : '有了学习记录后，这里会显示具体内容。' }}</p>
-          <ul class="progress-list"><li v-for="item in report.items" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '知识点暂未关联' }}</h3><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p></div><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span></li></ul>
+          <ul class="progress-list"><li v-for="item in report.items" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '知识点暂未关联' }}</h3><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
         </section>
         <section class="content-card" aria-label="需要关注"><header><h2>需要关注</h2></header>
           <p v-if="pending.length">本期有 {{ pending.length }} 道错题仍在进行，可以了解一下孩子下一步准备做什么。</p><p v-else-if="report.coverage === 'complete' && report.items.length">本期涉及的错题流程均已完成。</p><p v-else-if="report.coverage === 'complete'">暂无本期需要关注的错题。</p><p v-else>部分进度缺少历史依据，暂不能判断是否全部完成。</p>
@@ -44,7 +49,7 @@ import request from '@/api/request'
 import { getParentTaskSummaryChildren } from '@/api/parent'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
-import { dateRangeError, decodeProgressReport, previousDate, progressLabels, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
+import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, summarizePractice, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
 
 const today = ref(shanghaiToday()), from = ref(today.value), to = ref(today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
 const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null)
@@ -52,6 +57,7 @@ const childResource = createParentTaskSummaryChildrenResource(getParentTaskSumma
 const { children, selectedChildId: selectedId, state: childState } = childResource
 const isToday = computed(() => from.value === today.value && to.value === today.value)
 const pending = computed(() => report.value?.items.filter(i => !['complete', 'unknown'].includes(i.stage)) || [])
+const masteryCounts = computed(() => summarizePractice(report.value?.items || []))
 let run = 0, controller: AbortController | undefined
 function clear() { ++run; controller?.abort(); report.value = null; loading.value = false; failed.value = false }
 const unsubscribe = subscribeSessionEpoch(clear)
@@ -134,6 +140,16 @@ input:hover, select:hover { border-color: var(--color-brand-ink); }
 .metrics dd { font-size: var(--font-size-3xl); font-weight: var(--font-weight-extrabold); font-variant-numeric: tabular-nums; line-height: 1.2; margin: 0; }
 .metric-complete dd { color: var(--color-brand-ink); }
 .metric-note { margin: 18px 0 0; }
+.mastery-summary { border-top: 1px solid var(--color-border-light); margin-top: 20px; padding-top: 20px; }
+.mastery-summary h3 { font-size: var(--font-size-lg); margin: 0 0 12px; }
+.mastery-counts { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 0; }
+.mastery-counts > div { display: flex; align-items: baseline; gap: 8px; }
+.mastery-counts dt, .mastery-counts dd span { font-size: var(--font-size-sm); color: var(--color-text-secondary); font-weight: var(--font-weight-regular); }
+.mastery-counts dd { font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); margin: 0; font-variant-numeric: tabular-nums; }
+.item-status { display: flex; align-items: flex-end; flex-direction: column; gap: 8px; flex-shrink: 0; max-width: 130px; }
+.practice-result { font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.passed { color: var(--color-brand-ink); }
+.needs_review { color: var(--color-focus-ring); }
 .content-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .content-card h2 { font-size: var(--font-size-xl); margin: 0; }
 .content-card header span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }

@@ -22,6 +22,7 @@ test('real HTTP login, role authorization, date validation and private report re
   assert.equal(response.status, 200); assert.match(response.headers.get('cache-control')!, /private, no-store/)
   const report = unpack(await response.json())
   assert.equal(report.summary.completed, 1); assert.equal(report.backlog.length, 1)
+  assert.deepEqual(report.items.map((i: any) => i.practiceResult).sort(), ['needs_review', 'passed', 'unverified'])
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE|userAnswer|coachingState|reflection/)
   assert.equal((await fetch(endpoint)).status, 401)
   assert.equal((await fetch(endpoint, { headers: { Authorization: `Bearer ${student.accessToken}` } })).status, 403)
