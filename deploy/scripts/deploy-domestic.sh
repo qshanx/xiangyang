@@ -6,7 +6,12 @@ DEPLOY_SHA="${1:?deploy SHA is required}"
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
+# shellcheck disable=SC1091
+source "$PROJECT_DIR/deploy/scripts/release-retention.sh"
 export AI_LEARNING_ROUND_ENABLED="${AI_LEARNING_ROUND_ENABLED:-false}"
+export RELEASE_RETENTION_COUNT="${RELEASE_RETENTION_COUNT:-3}"
+export BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
+export RELEASE_MIN_FREE_GB="${RELEASE_MIN_FREE_GB:-20}"
 
 if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   echo "国内服务器源码目录必须是 /data/xiangyang-source" >&2
@@ -70,6 +75,7 @@ rollback() {
 }
 trap rollback ERR
 
+release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
@@ -272,5 +278,8 @@ acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
 )
 
 trap - ERR
+if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
+  echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
+fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
 echo "备份与数据库恢复点: $backup_dir"

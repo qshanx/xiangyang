@@ -4,6 +4,71 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题',async()=>{
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'中间项不同',feedback:'判断正确。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'submit_answer',message:'中间项不同',messages:[{role:'user',content:'上一题的答案'}],practice:{status:'active',target:'核对中间项',rounds:[{id:'current-2',closed:false,hinted:false,responses:[],question:ask.question as any}]}})
+ const turn=JSON.parse(request.messages.at(-1).content)
+ assert.equal(turn.currentQuestion.id,'current-2');assert.equal(turn.currentQuestion.prompt,ask.question.prompt)
+ assert.equal(turn.studentAnswer,'中间项不同');assert.equal(turn.intent,'submit_answer')
+ assert.equal(turn.currentQuestion.answer,undefined)
+ assert.match(request.messages[0].content,/currentQuestion/)
+})
+test('生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题',async()=>{
+ let calls=0
+ const payload={...ask,decision:'explain',assessment:{verdict:'correct',quote:'不相等',feedback:'中间项不同。'},question:{...ask.question,options:[]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(payload)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'submit_answer',message:'不相等',practice:{status:'active',target:'核对中间项',rounds:[{id:'one',closed:false,hinted:false,responses:[],question:ask.question as any}]}})
+ assert.equal(result.assessment?.verdict,'correct');assert.equal(result.question,null);assert.equal(calls,1)
+})
+test('开放题评估从题干独立判断，不把生成时可能错误的答案当作判分依据',async()=>{
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'对边不相等',feedback:'因此不是矩形。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'submit_answer',message:'对边不相等',practice:{status:'active',target:'矩形判定',rounds:[{id:'one',closed:false,hinted:false,responses:[],question:{...ask.question,responseMode:'open',answer:'错误参考：矩形对边不需要相等',rubric:'错误判分依据'}}]}})
+ assert.doesNotMatch(JSON.stringify(request.messages),/错误参考|错误判分依据/)
+ assert.match(request.messages[0].content,/独立解答/)
+})
+for (const fenced of [false, true]) test(`生产首题含 options 数组时保留完整协议对象（fenced=${fenced}）`, async () => {
+ let calls=0
+ const payload={...ask,question:{...ask.question,options:[]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;const content=JSON.stringify(payload);return {content:fenced?'```json\n'+content+'\n```':content}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.decision,'ask');assert.equal(result.question?.prompt,payload.question.prompt)
+ assert.equal(calls,1,'完整 JSON 不应进入修复重试')
+})
+test('几何图校验失败时修复请求指出图形问题，而不是重复要求 JSON 字段',async()=>{
+ const requests:any[]=[]
+ const invalid={...ask,question:{...ask.question,options:[],prompt:'如图，判断两条边是否相等。',requiresDiagram:true,diagram:{type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:80,y:20},{id:'F',label:'F',x:110,y:20}],segments:[{from:'A',to:'B'},{from:'B',to:'F'}]}}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?invalid:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.match(requests[1].messages.at(-1).content,/练习图形无效/)
+ assert.match(requests[1].messages.at(-1).content,/不依赖示意图/)
+})
+test('开始动作收到合法 JSON 但只有解释时必须修复出题', async () => {
+ let calls=0
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>({content:JSON.stringify(++calls===1?{...ask,decision:'explain',question:null}:ask)})} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(calls,2)
+ assert.equal(result.question?.prompt,ask.question.prompt)
+})
 test('对话变式保存有效几何图，拒绝缺图和引用不存在的点',async()=>{
  const ai:any=Object.create(StudentWrongQuestionAiAnalysisService.prototype)
  const diagram={type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:20,y:80},{id:'C',label:'C',x:80,y:80}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
@@ -13,6 +78,36 @@ test('对话变式保存有效几何图，拒绝缺图和引用不存在的点',
  const result=await ai.dialoguePracticeTurn(context);assert.equal(result.question.diagram.points.length,3)
  value={...value,question:{...value.question,diagram:null}};await assert.rejects(()=>ai.dialoguePracticeTurn(context))
  value={...value,question:{...value.question,diagram:{...diagram,segments:[{from:'A',to:'Z'}]}}};await assert.rejects(()=>ai.dialoguePracticeTurn(context))
+})
+test('进入变式时合法 JSON 漏题目会按当前练习协议修复一次', async () => {
+ const calls: any[] = []
+ const service = new StudentWrongQuestionAiAnalysisService(
+  { aiModel: { findMany: async () => [{ id: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }] }, $executeRaw: async () => undefined } as any,
+  {} as any,
+  { complete: async (request: any) => {
+   calls.push(request)
+   return { content: JSON.stringify(calls.length === 1 ? { ...ask, question: null } : ask) }
+  } } as any,
+  { resolve: () => 'coach-deepseek' } as any,
+ )
+ const result = await service.dialoguePracticeTurn({ message: '开始练习', practice: { status: 'active', target: '', rounds: [] } })
+ assert.equal(calls.length, 2)
+ assert.equal(result.question?.prompt, ask.question.prompt)
+ assert.match(calls[1].messages.at(-1).content, /当前错题练习动作的必要字段/)
+})
+test('练习协议连续两次不完整时只修复一次且不写入题目', async () => {
+ let calls = 0
+ const service = new StudentWrongQuestionAiAnalysisService(
+  { aiModel: { findMany: async () => [{ id: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }] }, $executeRaw: async () => undefined } as any,
+  {} as any,
+  { complete: async () => ({ content: JSON.stringify({ ...ask, question: null, reply: `第 ${++calls} 次` }) }) } as any,
+  { resolve: () => 'coach-deepseek' } as any,
+ )
+ await assert.rejects(
+  () => service.dialoguePracticeTurn({ message: '开始练习', practice: { status: 'active', target: '', rounds: [] } }),
+  (error: any) => error.getResponse().errors.failure === 'dialogue_invalid_payload',
+ )
+ assert.equal(calls, 2)
 })
 function fixture() {
  const row:any = {id:7,userId:8,coachingState:{version:0,phase:'guide',messages:[{role:'user',content:'我以为只看首尾平方就行'}]},userAnswer:'B',correctAnswer:'A',question:{title:'分解因式',type:'single_choice',options:[],knowledgePoints:[],subject:{name:'数学'}}}
@@ -27,6 +122,16 @@ function fixture() {
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
 }
+test('暂停未提交的答案会保存草稿，恢复不调用模型也不增加评估',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ const text='AB=DF，我准备证明两个三角形全等。'
+ const paused=await f.command('dialogue_pause',text)
+ assert.equal(paused.dialoguePractice?.draftAnswer,text)
+ const resumed=await f.command('dialogue_resume')
+ assert.equal(resumed.dialoguePractice?.draftAnswer,text)
+ assert.equal(f.calls.length,1)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,0)
+})
 test('用此前原话出题，答案私有，刷新暂停继续不改变变式',async()=>{
  const f=fixture();const first=await f.command('dialogue_start')
  assert.match(JSON.stringify(f.calls[0].messages),/只看首尾平方/)
@@ -158,9 +263,29 @@ test('进入变式自动出题，离开暂停，返回恢复同题',async()=>{
  const f=fixture()
  const navigate=(viewPhase:string)=>f.service.learningAction(8,7,{action:'navigate',viewPhase,message:'',version:f.row.coachingState.version,requestId:`stage-request-${f.row.coachingState.version}`})
  const first=await navigate('practice');assert.equal(first.viewPhase,'practice');assert.equal(first.dialoguePractice?.rounds.length,1)
+ assert.equal(f.calls[0].intent,'start_practice')
  await navigate('guide');assert.equal(f.row.coachingState.dialoguePractice.status,'paused')
  const resumed=await navigate('practice');assert.equal(resumed.dialoguePractice?.status,'active');assert.equal(resumed.dialoguePractice?.rounds.length,1)
  assert.equal(f.calls.length,1)
+})
+test('费曼切入变式生成失败后可留在当前阶段，不创建空练习', async () => {
+ const f=fixture()
+ f.row.coachingState.viewPhase='explain'
+ const enter={action:'navigate',viewPhase:'practice',message:'',version:0,requestId:'enter-practice-0001'}
+ f.fail(true)
+ await assert.rejects(()=>f.service.learningAction(8,7,enter))
+ let pending=await f.service.coaching(8,7)
+ assert.equal(pending.viewPhase,'explain')
+ assert.equal(pending.dialoguePending?.action,'navigate')
+ assert.equal(pending.dialoguePractice,undefined)
+ const cancelled=await f.service.learningAction(8,7,{action:'dialogue_cancel',message:'',version:pending.version,requestId:'stay-explain-0001'})
+ assert.equal(cancelled.viewPhase,'explain')
+ assert.equal(cancelled.dialoguePending,undefined)
+ assert.equal(cancelled.dialoguePractice,undefined)
+ f.fail(false)
+ const entered=await f.service.learningAction(8,7,{...enter,version:cancelled.version,requestId:'enter-practice-0002'})
+ assert.equal(entered.viewPhase,'practice')
+ assert.equal(entered.dialoguePractice?.rounds.length,1)
 })
 test('调题保留旧题但不评估，失败重试保留原题',async()=>{
  const f=fixture();await f.command('dialogue_start');f.fail(true)

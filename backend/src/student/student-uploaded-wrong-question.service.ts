@@ -270,13 +270,20 @@ export class StudentUploadedWrongQuestionService {
 
   async learningAction(userId: number, id: number, body: any, stream?: { onDelta: (content: string) => void; signal: AbortSignal }) {
     learningCommand(body)
-    if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'navigate'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
+    if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'dialogue_cancel', 'navigate'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     const fingerprint = JSON.stringify([body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null])
     const old = state.learningRequests?.find(item => item.requestId === body.requestId)
     if (old) { if (old.fingerprint !== fingerprint) throw new ConflictException('请求内容已变化'); return this.coaching(userId, id) }
     if (state.version !== body.version) throw new ConflictException('学习进度已更新，请同步后继续')
-    if (body.action !== 'dialogue_pause' && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
+    if (!['dialogue_pause', 'dialogue_cancel'].includes(body.action) && state.dialoguePending && (state.dialoguePending.requestId !== body.requestId || state.dialoguePending.fingerprint !== fingerprint)) throw new ConflictException('有一条练习回答等待处理，请先重试该回答')
+    if (body.action === 'dialogue_cancel') {
+      const pending = state.dialoguePending
+      if (!pending) throw new BadRequestException('当前没有待处理的练习请求')
+      await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1,
+        learningRequests: [...(state.learningRequests || []), { requestId: pending.requestId, fingerprint: pending.fingerprint }, { requestId: body.requestId, fingerprint }] })
+      return this.coaching(userId, id)
+    }
     if (body.action === 'navigate') {
       if (!['guide', 'explain', 'practice', 'review'].includes(body.viewPhase)) throw new BadRequestException('请选择学习步骤')
       if (body.viewPhase === 'practice' && !state.dialoguePractice && ['guide', 'explain'].includes(state.phase)) {
@@ -338,6 +345,7 @@ export class StudentUploadedWrongQuestionService {
       practice.status = body.action === 'dialogue_pause' ? 'paused' : 'active'
       const pending = state.dialoguePending
       if (pending) practice.draftAnswer = pending.message
+      else if (body.action === 'dialogue_pause') practice.draftAnswer = body.message
       await this.saveCoaching(row, { ...state, dialoguePending: undefined, version: state.version + 1, dialoguePractice: practice,
         messages: pending?.message ? [...state.messages, { role: 'user', content: pending.message, requestId: pending.requestId }, { role: 'assistant', content: '练习已暂停，这条回答尚未评估。继续练习时可以重新提交。' }] : state.messages,
         learningRequests: [...(state.learningRequests || []), ...(pending ? [{ requestId: pending.requestId, fingerprint: pending.fingerprint }] : []), { requestId: body.requestId, fingerprint }] })
@@ -365,7 +373,7 @@ export class StudentUploadedWrongQuestionService {
     }
     stream?.signal.throwIfAborted()
     const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: state.learningMap?.content,
-      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : 'conversation' })
+      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : !activeQuestion || activeQuestion.closed ? 'start_practice' : 'conversation' })
     stream?.signal.throwIfAborted()
     if (body.action === 'dialogue_chat' && !adjusting && result.assessment) {
       result.assessment = null

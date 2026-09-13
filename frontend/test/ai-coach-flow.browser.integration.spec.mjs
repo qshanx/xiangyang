@@ -46,7 +46,7 @@ test('知识点深链在学科列表为空时仍只创建一次对应会话', { 
 test('无匹配教材范围时保留知识点 URL 并给出可重试提示', { skip: skipReason, timeout: 20_000 }, async () => {
   await withMockedCoach({ subjects: [], sessions: [], scope: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6' }, async page => {
     await page.waitForFunction(() => document.body.innerText.includes('没有找到这个知识点对应的教材范围。'))
-    assert.equal(await page.$eval('.subject-select', element => element.value), '数学')
+    assert.equal(new URL(page.url()).searchParams.get('subject'), '数学')
     assert.equal(new URL(page.url()).searchParams.get('lessonRef'), 'lesson:593')
     assert.equal(await page.$eval('.coach-scope-empty button', button => button.textContent?.trim()), '重试')
   })
@@ -82,9 +82,15 @@ async function mockApi(request, options) {
   else if (path === '/api/student/available-ai-models') data = [{ id: 1, label: 'DeepSeek 直连', usageTag: '通用' }]
   else if (path === '/api/student/subjects') data = options.subjects ?? [{ name: '数学', isActive: true }]
   else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
+  else if (path === '/api/student/learning-materials') data = {
+    materials: [{ contentRef: 'knowledge-base:11', title: knowledgeBase.name, subject: knowledgeBase.subjectName, grade: knowledgeBase.gradeName, textbook: knowledgeBase.textbookName }],
+  }
   else if (path === '/api/student/knowledge-bases/11/learning-scope') data = options.scope ?? [topic]
   else if (path === '/api/student/chat-sessions' && method === 'GET') data = options.sessions ?? [{ id: 31, title: '因式分解', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 1 }]
-  else if (path === '/api/student/chat-sessions' && method === 'POST') data = { id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
+  else if (path === '/api/student/chat-sessions' && method === 'POST') {
+    data = { id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
+    options.sessions = [data]
+  }
   else if (path === '/api/student/chat-sessions/31/messages') data = options.messages ?? []
   else if (path === '/api/student/chat-sessions/77/messages/stream') return request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"请问是否要进行昨日内容小测？"}\n\nevent: done\ndata: {}\n\n' })
   else if (path === '/api/health') data = {}

@@ -25,6 +25,29 @@ const coachSnapshot = {
   question: { title: '识别后的错题', type: 'short_answer', subject: '数学', options: [], knowledgePoints: ['全等三角形'], userAnswer: 'BD=CD', diagram: { type: 'geometry', points: [{ id: 'A', label: 'A', x: 70, y: 14, labelPosition: 'ne' }, { id: 'B', label: 'B', x: 22, y: 82, labelPosition: 'sw' }, { id: 'C', label: 'C', x: 88, y: 82, labelPosition: 'se' }, { id: 'D', label: 'D', x: 58, y: 82, labelPosition: 's' }, { id: 'E', label: 'E', x: 64, y: 48, labelPosition: 'e' }, { id: 'F', label: 'F', x: 18, y: 14, labelPosition: 'nw' }], segments: [{ from: 'A', to: 'B' }, { from: 'A', to: 'C' }, { from: 'B', to: 'C' }, { from: 'A', to: 'D' }, { from: 'C', to: 'E' }, { from: 'E', to: 'F', style: 'dashed' }, { from: 'A', to: 'F' }, { from: 'B', to: 'F' }], parallelGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'C' }]], equalGroups: [[{ from: 'A', to: 'F' }, { from: 'B', to: 'D' }]], midpoints: [{ point: 'E', on: { from: 'A', to: 'D' } }] } },
   training: null,
 }
+test('错题辅导隐藏全局导航且腾出宽度，返回错题本恢复导航', { skip: skipReason, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'navigation-layout-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => { void mockApi(request) })
+    for (const width of [1440, 390]) {
+      await page.setViewport({ width, height: 900 })
+      await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`)
+      await page.waitForSelector('.coach-page')
+      assert.equal(await page.$('.app-main-layout > .sidebar'), null)
+      assert.equal(await page.$('.sidebar-overlay'), null)
+      assert.equal(await page.$('.topbar'), null)
+      assert.equal(await page.$eval('.main-area', el => el.hasAttribute('inert')), false)
+      assert.ok(await page.$eval('.main-area', el => el.getBoundingClientRect().width >= window.innerWidth - 2))
+      await page.goto(`${baseUrl}/student/wrong-book`)
+      await page.waitForSelector('.app-main-layout > .sidebar')
+      assert.ok(await page.$('.topbar .collapse-btn'))
+    }
+  } finally { await browser.close() }
+})
 // 首项包含 CI 上首次导入 Puppeteer 和 Chrome 冷启动；页面元素等待仍限为 8 秒。
 test('学习地图将已保存的几何示意图渲染到讲解区', { skip: skipReason, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
@@ -84,7 +107,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
     assert.equal(await page.$eval('aside.source-panel > details', element => element.open), false, '展开原图后仍能收起原题')
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       await page.setViewport(viewport)
-      if (viewport.width < 768) await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 1)
+      if (viewport.width < 768) assert.equal(await page.$('.app-main-layout > .sidebar'), null)
       const layout = await page.evaluate(() => {
         const source = document.querySelector('.source-panel > details').getBoundingClientRect()
         const chat = document.querySelector('.conversation').getBoundingClientRect()
@@ -132,6 +155,42 @@ test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: sk
     await textarea.type('第二行')
     assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', element => element.value), '第一行\n第二行')
     assert.equal(requests.filter(request => request.path.endsWith('/coaching/action/stream')).length, 1, 'Shift+Enter 不应额外发送')
+  } finally {
+    await browser.close()
+  }
+})
+
+test('费曼切入变式生成失败时可留在当前阶段，不再显示泛化的暂停练习', { skip: skipReason, timeout: 10_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  let state = {
+    ...structuredClone(coachSnapshot), version: 3, viewPhase: 'explain',
+    dialoguePending: { action: 'navigate', requestId: 'pending-nav-001', message: '' },
+  }
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8_000)
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-pending-navigation-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/wrong-questions/12/coaching') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: state }) })
+      if (path === '/api/student/wrong-questions/12/coaching/history') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { wrongQuestionId: 12, practices: [] } }) })
+      if (path === '/api/student/wrong-questions/12/coaching/action' && request.method() === 'POST') {
+        const body = JSON.parse(request.postData())
+        assert.equal(body.action, 'dialogue_cancel')
+        assert.equal(body.version, 3)
+        state = { ...state, version: 4, dialoguePending: undefined }
+        return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: state }) })
+      }
+      void mockApi(request)
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForFunction(() => document.body.innerText.includes('进入变式练习时没有生成完整题目'))
+    await clickButton(page, '留在费曼模式')
+    await page.waitForFunction(() => !document.body.innerText.includes('进入变式练习时没有生成完整题目'))
+    assert.match(await page.$eval('.phase-steps .active', element => element.textContent), /费曼/)
+    assert.equal(await page.$eval('.stage-continue button', element => element.disabled), false)
   } finally {
     await browser.close()
   }

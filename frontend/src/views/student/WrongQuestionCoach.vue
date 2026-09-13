@@ -42,8 +42,8 @@
           <article v-if="viewPhase === 'review' && snapshot.reflection" class="message user"><span class="speaker">我的反思</span><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <p v-if="busy" class="thinking" role="status">{{ busyLabel }} · {{ elapsedSeconds }} 秒</p>
         </div>
-        <p v-if="error" class="error-bar" role="alert">{{ error }} <button v-if="conflict" @click="load">同步进度</button></p>
-        <div v-if="snapshot.dialoguePending && !busy" class="error-bar">上次请求尚未完成。<button @click="retryDialogue">重试</button><button @click="dialogueControl('dialogue_pause')">先暂停</button></div>
+        <p v-if="error && (!snapshot.dialoguePending || conflict)" class="error-bar" role="alert">{{ error }} <button v-if="conflict" @click="load">同步进度</button></p>
+        <div v-if="snapshot.dialoguePending && !busy" class="error-bar"><template v-if="pendingStageNavigation">进入变式练习时没有生成完整题目，仍停留在当前阶段。<button @click="retryDialogue">重试生成首题</button><button @click="cancelPendingDialogue">留在费曼模式</button></template><template v-else>上次练习请求尚未完成。<button @click="retryDialogue">重试</button><button @click="dialogueControl('dialogue_pause')">暂停练习</button></template></div>
         <form class="composer" :class="{ practice: viewPhase === 'practice' }" @submit.prevent="send">
           <div class="stage-continue"><span>{{ steps[phaseIndex].label }}</span><button v-if="phaseIndex < 3" type="button" class="secondary" :disabled="busy || !!snapshot.dialoguePending" @click="navigateStage(steps[phaseIndex + 1].phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy || !input.trim()" @click="saveInputReflection">保存为反思</button></div>
           <div class="quick-actions"><template v-if="snapshot.dialoguePractice?.status === 'active'"><button type="button" class="quiet" :disabled="busy" @click="quickMessage('给我一点提示')">给点提示</button><button v-for="label in ['简单一点', '难一点', '换一道']" :key="label" type="button" class="quiet" :disabled="busy" @click="adjustQuestion(label)">{{ label }}</button><button type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_pause')">暂停</button></template><button v-else-if="snapshot.dialoguePractice?.status === 'paused'" type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_resume')">继续练习</button><button v-else-if="viewPhase !== 'practice' || snapshot.dialoguePractice?.status === 'complete'" type="button" class="quiet" :disabled="busy" @click="dialogueControl('dialogue_start')">针对这里练一下</button><button v-if="snapshot.dialoguePractice?.canContinue" type="button" class="quiet" :disabled="busy" @click="continueDialogue">继续出题</button></div>
@@ -89,6 +89,7 @@ const viewPhase = ref<Phase>('guide')
 const steps: Array<{phase: Phase; label: string}> = [{ phase: 'guide', label: '学习地图' }, { phase: 'explain', label: '费曼（可选）' }, { phase: 'practice', label: '变式练习' }, { phase: 'review', label: '反思回顾' }]
 const phaseIndex = computed(() => steps.findIndex(step => step.phase === viewPhase.value))
 const currentPractice = computed(() => snapshot.value?.training?.questions[0])
+const pendingStageNavigation = computed(() => snapshot.value?.dialoguePending?.action === 'navigate')
 const canDrawLearningMapDiagram = computed(() => !!snapshot.value?.learningMap && !snapshot.value.learningMap.diagram && /如图|图中|三角形|四边形|五边形|平行四边形|梯形|菱形|矩形|正方形|圆|角|中点|垂直|平行|全等|相似|延长线/.test(snapshot.value.question.title))
 
 const viewportHeight = ref(window.visualViewport?.height || window.innerHeight)
@@ -183,23 +184,48 @@ async function post(path: string, body: any, label: string) {
   busy.value = true; error.value = ''; conflict.value = false; busyLabel.value = label
   const epoch = captureSessionEpoch()
   try { const response = await request.post(base + path, body, { timeout: 100000, ...(body instanceof FormData ? { headers: { 'Content-Type': undefined } } : {}) }); if (disposed || !isSessionEpochCurrent(epoch)) return false; apply(response); if (path === '/single-practice/answer') await loadPracticeHistory(); await scrollConversation(path !== '/map'); return true }
-  catch (e: any) { if (!disposed && isSessionEpochCurrent(epoch)) { conflict.value = e?.response?.status === 409; error.value = e?.response?.data?.message || '暂时没有收到结果，你的输入已保留，请重试。' }; return false }
+  catch (e: any) {
+    if (!disposed && isSessionEpochCurrent(epoch)) {
+      conflict.value = e?.response?.status === 409
+      error.value = e?.response?.data?.message || '暂时没有收到结果，你的输入已保留，请重试。'
+      // The server may have saved a pending command before AI generation failed.
+      // Read it while still busy so the next click reuses its request identity.
+      if (path === '/action') {
+        try {
+          const response = await request.get(base, { timeout: 30000 })
+          if (!disposed && isSessionEpochCurrent(epoch)) { apply(response); conflict.value = false }
+        } catch { if (!disposed && isSessionEpochCurrent(epoch)) conflict.value = true }
+      }
+    }
+    return false
+  }
   finally { if (!disposed) busy.value = false }
 }
 async function dialogueControl(action: string) {
   if (!snapshot.value || busy.value) return
   const pending = snapshot.value.dialoguePending
-  const body = pending && action !== 'dialogue_pause' ? { ...pending, ...(pending.action === 'navigate' ? { viewPhase: 'practice' } : {}), version: snapshot.value.version } : { action, message: action === 'dialogue_start' ? (input.value.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。') : '', requestId: crypto.randomUUID(), version: snapshot.value.version }
+  const body = pending && action !== 'dialogue_pause' ? { ...pending, ...(pending.action === 'navigate' ? { viewPhase: 'practice' } : {}), version: snapshot.value.version } : { action, message: action === 'dialogue_start' ? (input.value.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。') : action === 'dialogue_pause' ? input.value : '', requestId: crypto.randomUUID(), version: snapshot.value.version }
   if (await post('/action', body, '教练正在整理练习…')) { input.value = action === 'dialogue_resume' ? (snapshot.value.dialoguePractice?.draftAnswer || '') : ''; requestId = ''; requestText = '' }
   else await load()
 }
 async function continueDialogue() { input.value = '继续练习，请换一个角度检验这个知识点。'; await send() }
 async function retryDialogue() { await dialogueControl(snapshot.value?.dialoguePending?.action || 'dialogue_start') }
+async function cancelPendingDialogue() {
+  if (!snapshot.value?.dialoguePending) return
+  await post('/action', { action: 'dialogue_cancel', message: '', version: snapshot.value.version, requestId: crypto.randomUUID() }, '正在保留当前学习阶段…')
+}
 async function send() {
   if (pendingImage.value) { await sendImage(); return }
   if (!snapshot.value || !input.value.trim() || busy.value) return
   if (snapshot.value.dialoguePending) { await retryDialogue(); return }
   if (requestText !== input.value.trim() || !requestId) { requestText = input.value.trim(); requestId = crypto.randomUUID() }
+  // Practice commands use the structured action protocol, not the chat-only SSE endpoint.
+  if (snapshot.value.dialoguePractice?.status === 'active') {
+    if (await post('/action', { action: 'dialogue_chat', message: requestText, requestId, version: snapshot.value.version }, '教练正在整理练习…')) {
+      input.value = ''; requestId = ''; requestText = ''
+    }
+    return
+  }
   busy.value = true; error.value = ''; conflict.value = false; streamedReply.value = ''; busyLabel.value = '教练正在看你的思路…'
   const epoch = captureSessionEpoch(), cancellation = new AbortController()
   activeStream = cancellation
@@ -209,7 +235,7 @@ async function send() {
     const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}${base}/action/stream`, {
       method: 'POST', signal: cancellation.signal,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ action: snapshot.value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', message: requestText, requestId, version: snapshot.value.version }),
+      body: JSON.stringify({ action: 'chat', message: requestText, requestId, version: snapshot.value.version }),
     })
     if (!response.ok) throw Object.assign(new Error(await learningMapError(response)), { status: response.status })
     const completed = await readLearningMapStream(response, content => {
@@ -225,7 +251,6 @@ async function send() {
     if (activeStream === cancellation) activeStream = null
     if (!disposed) { streamedReply.value = ''; busy.value = false }
   }
-  if (!disposed && error.value && snapshot.value?.dialoguePractice?.status === 'active') await load()
 }
 function handleComposerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
@@ -318,6 +343,10 @@ onUnmounted(() => { disposed = true; activeStream?.abort(); clearImage(); window
 <style scoped>
 .stage-continue { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; color:#526740; font-size:13px; }
 .stage-continue button { min-height:40px; }
+.error-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.error-bar button { min-height:44px; padding:8px 14px; border:1px solid #cbd7bf; border-radius:8px; background:#fff; color:#34432e; cursor:pointer; white-space:nowrap; }
+.error-bar button:hover { background:#f1f5e8; }
+.error-bar button:focus-visible { outline:2px solid #526740; outline-offset:2px; }
 .composer:not(.practice) > .quick-actions { display:none; }
 .coach-page { max-height:100%; box-sizing:border-box; display:flex; flex-direction:column; width:100%; height:100dvh; max-width:1040px; margin:auto; padding:16px 24px; color:#34432e; }button,input,textarea { font:inherit; }button { cursor:pointer; }button:disabled { opacity:.55; cursor:default; }button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }.primary,.secondary,.quiet { border:1px solid transparent; border-radius:9px; padding:10px 15px; font-size:14px; font-weight:600; }.primary { background:#bf6000; color:white; }.primary:hover:not(:disabled) { background:#a64f00; }.secondary { background:white; border-color:#d4dfc8; color:#526740; }.quiet { background:transparent; color:#63715b; }
 .coach-header { display:flex; align-items:center; gap:18px; margin-bottom:12px; }.coach-header h1 { margin:0; font-size:22px; color:#36581f; }.coach-header p { margin:5px 0 0; font-size:12px; color:#63715b; }.saved-note { margin-left:auto; color:#6c7863; font-size:12px; }.phase-steps { display:flex; align-items:center; gap:24px; margin-bottom:10px; padding:8px 12px; border:1px solid #dfe7d5; border-radius:10px; background:#fff; }.phase-steps > span { display:flex; align-items:center; gap:8px; color:#738069; font-size:13px; }.phase-steps b { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:#f0f4e9; font-size:12px; }.phase-steps .active { color:#965000; font-weight:600; }.phase-steps .active b { background:#fff0d9; }.phase-steps .done { color:#56763d; }
