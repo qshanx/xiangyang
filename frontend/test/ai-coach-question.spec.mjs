@@ -51,3 +51,20 @@ test('AI 教练回复出现多道题或无效协议时，只保留第一道有�
   assert.equal(streaming.markdown, '题目前言')
   assert.equal(streaming.question, undefined)
 })
+
+
+test('流式题卡标记尚未收齐时不泄露协议前缀',()=>{
+ assert.equal(splitAiCoachMessage('先想一想。\n[AI_COACH_QUE').markdown,'先想一想。')
+ assert.equal(splitAiCoachMessage('正常文字 [a+b]').markdown,'正常文字 [a+b]')
+})
+
+test('真实题卡缺少公式结束符时仍完整渲染选项，不显示裸美元符号', async () => {
+  const { renderRichMarkdown } = await import('../src/utils/richMarkdown.ts')
+  const question = {id:'q2',type:'single_choice',stem:'选择',options:['A','B','C','D'].map((label,i)=>({label,text:`$(x-${i+7})^2`}))}
+  const parsed = splitAiCoachMessage(`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`).question
+  for (const option of parsed.options) {
+    const html = renderRichMarkdown(option.text)
+    assert.match(html, /class="katex"/)
+    assert.doesNotMatch(html.replace(/<annotation\b[\s\S]*?<\/annotation>/g,'').replace(/<[^>]+>/g,''), /\$/)
+  }
+})

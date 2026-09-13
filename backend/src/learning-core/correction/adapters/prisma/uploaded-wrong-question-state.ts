@@ -8,7 +8,7 @@ type CoachingChange = { expected: Prisma.JsonValue | null; next: Prisma.InputJso
 export function createUploadedWrongQuestion(store: Store, input: {
   userId: number; questionId: number; userAnswer: string; correctAnswer: string
   errorReason: string; remediation: string; analysis: string; difficulty: number
-  sourceVersion: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue
+  sourceVersion: string; sourceContextRef?: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue
 }) {
   const now = new Date()
   return store.wrongQuestion.create({ data: {
@@ -18,6 +18,7 @@ export function createUploadedWrongQuestion(store: Store, input: {
     errorReasonDetail: `${input.remediation}\n\n${input.analysis}`.slice(0, 20_000),
     difficulty: input.difficulty, wrongCount: 1, isMastered: 0, lastWrongAt: now,
     correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
+    ...(input.sourceContextRef ? { sourceContextRef: input.sourceContextRef } : {}),
     sourceVersion: input.sourceVersion, sourceContentVersion: input.sourceVersion,
     uploadCoachCard: input.card, coachingState: withProgressHistory(null, input.coaching, { created: true, now }),
   } })
