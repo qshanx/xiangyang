@@ -38,13 +38,16 @@
     "test/wrong-question-request-elapsed.spec.mjs",
     "test/wrong-question-upload-inputs.spec.mjs",
     "test/auth-active-role-session.spec.mjs",
-    "test/student-learning-projects.spec.mjs"
+    "test/student-learning-projects.spec.mjs",
+    "test/wrong-question-stream.spec.mjs",
+    "test/coach-joint-identity.spec.mjs"
   ],
   "browser": [
     "test/ai-coach-flow.browser.integration.spec.mjs",
     "test/ai-call-statistics.browser.integration.spec.mjs",
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
-    "test/learning-project-layout.browser.integration.spec.mjs"
+    "test/learning-project-layout.browser.integration.spec.mjs",
+    "test/wrong-question-stream.browser.integration.spec.mjs"
   ],
   "postgres": [
     "test/student-learning-projects.postgres.integration.spec.ts"
