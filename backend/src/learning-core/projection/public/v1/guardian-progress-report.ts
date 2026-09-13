@@ -2,8 +2,10 @@ export type GuardianReportDates = { from: string; to: string }
 export type GuardianProgressStage = 'not_started' | 'guide' | 'explain' | 'practice' | 'review' | 'complete' | 'unknown'
 export type GuardianProgressItem = {
   key: string; subject: string; knowledgePoint: string | null
+  knowledgePointSource: 'curriculum' | 'ai' | 'unavailable'
   stage: GuardianProgressStage; uploadedInPeriod: boolean; processedInPeriod: boolean
   practiceResult: 'passed' | 'needs_review' | 'unverified'
+  practiceBasis: 'variant_passed' | 'variant_failed' | 'dialogue_passed' | 'dialogue_needs_review' | null
   completedInPeriod: boolean; lastActivityAt: string | null
 }
 export type GuardianProgressReport = {

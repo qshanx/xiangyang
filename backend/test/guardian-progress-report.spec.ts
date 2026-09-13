@@ -78,8 +78,10 @@ test('practice evidence is independent of completion, chronological and never in
   const db = source([row(1, '2026-09-12T08:00:00', state)])
   const yesterday = await db.read(8, { from: '2026-09-12', to: '2026-09-12' })
   assert.equal(yesterday.items[0].practiceResult, 'needs_review')
+  assert.equal(yesterday.items[0].practiceBasis, 'variant_failed')
   const today = await db.read(8)
   assert.equal(today.items[0].practiceResult, 'passed')
+  assert.equal(today.items[0].practiceBasis, 'variant_passed')
   assert.equal(today.items[0].stage, 'review')
   assert.equal(today.summary.completed, 0)
   const nav = change(start('2026-09-13T08:00:00'), '2026-09-13T09:00:00', { phase: 'review', reflection: 'done' })
@@ -92,8 +94,10 @@ test('dialogue requires a terminal assessment; a later failed practice can coexi
   assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'unverified')
   state = change(state, '2026-09-13T10:00:00', { dialoguePractice: { endReason: 'needs_review', rounds: [{ responses: [{ verdict: 'incorrect' }] }] } })
   assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'needs_review')
+  assert.equal(progressHistory(state)!.events.at(-1)!.practiceBasis, 'dialogue_needs_review')
   state = change(state, '2026-09-13T11:00:00', { dialoguePractice: { endReason: 'passed', rounds: [{ responses: [{ verdict: 'incorrect' }, { verdict: 'correct' }] }] }, reflection: 'done' })
   assert.equal(progressHistory(state)!.events.at(-1)!.practiceResult, 'passed')
+  assert.equal(progressHistory(state)!.events.at(-1)!.practiceBasis, 'dialogue_passed')
   state = change(state, '2026-09-13T12:00:00', {}, false)
   const item = (await source([row(1, '2026-09-13T08:00:00', state)]).read(8)).items[0]
   assert.equal(item.stage, 'complete')
@@ -104,4 +108,20 @@ test('legacy snapshots accept explicit success, not false flags or completion al
   const oldState = (practicePassed: boolean) => ({ reportProgress: { version: 1, since: at('2026-09-13T08:00:00').toISOString(), events: [{ at: at('2026-09-13T09:00:00').toISOString(), stage: 'complete', activity: true, completed: true, practicePassed }] } })
   const report = await source([row(1, '2026-09-13T08:00:00', oldState(true)), row(2, '2026-09-13T08:00:00', oldState(false)), row(3, '2026-09-13T08:00:00', { phase: 'review', dialoguePractice: { endReason: 'passed' } })]).read(8)
   assert.deepEqual(report.items.map(i => i.practiceResult), ['passed', 'unverified', 'unverified'])
+  assert.ok(report.items.every(i => i.practiceBasis === null))
+})
+
+test('topic labels prefer curriculum, otherwise use only bounded saved AI labels', async () => {
+  const make = (id: number, question: any) => ({ ...row(id, '2026-09-13T08:00:00', start('2026-09-13T08:00:00')), question })
+  const aiContent = { schemaVersion: 'student-uploaded-question.v1', knowledgePoints: [' 分数比较 ', '分数比较', '小数运算', '\n', '<script>', '19900000602', 'x'.repeat(41)], answer: 'PRIVATE answer', messages: ['PRIVATE chat'] }
+  const report = await source([
+    make(1, { knowledgePointId: 1, content: aiContent }),
+    make(2, { knowledgePointId: null, content: aiContent }),
+    make(3, { knowledgePointId: null, content: { knowledgePoints: ['untrusted legacy label'] } }),
+    make(4, { knowledgePointId: null, knowledgePoints: [{ knowledgePoint: { name: '教材知识点' } }], content: aiContent }),
+  ]).read(8)
+  assert.deepEqual(report.items.map(i => [i.knowledgePoint, i.knowledgePointSource]), [
+    ['分数比较', 'curriculum'], ['分数比较、小数运算', 'ai'], [null, 'unavailable'], ['教材知识点', 'curriculum'],
+  ])
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|script|19900000602|untrusted/)
 })

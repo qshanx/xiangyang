@@ -22,7 +22,7 @@ test('isolated PostgreSQL: durable progress, cross-day report and learner isolat
     const bank = await db.questionBank.create({ data: { name: '本地报告验收题库', createdById: user.id, subjectId: subject.id } })
     const start = (date: Date) => withProgressHistory(null, { version: 0, phase: 'guide', messages: [] }, { created: true, now: date })
     const add = async (created: Date, state: any) => {
-      const q = await db.question.create({ data: { questionBankId: bank.id, createdById: user.id, subjectId: subject.id, type: 'open', title: 'PRIVATE 原题', correctAnswer: 'PRIVATE 答案', content: {} } })
+      const q = await db.question.create({ data: { questionBankId: bank.id, createdById: user.id, subjectId: subject.id, type: 'open', title: 'PRIVATE 原题', correctAnswer: 'PRIVATE 答案', content: state.dialoguePractice ? { schemaVersion: 'student-uploaded-question.v1', knowledgePoints: ['分数比较'] } : {} } })
       return db.wrongQuestion.create({ data: { userId: user.id, questionId: q.id, sourceType: 'student_upload', userAnswer: 'PRIVATE 作答', correctAnswer: 'PRIVATE 答案', createdAt: created, updatedAt: created, coachingState: state } })
     }
     let old = start(time(-86400000))

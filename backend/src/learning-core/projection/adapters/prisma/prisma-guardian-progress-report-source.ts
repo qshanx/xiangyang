@@ -13,7 +13,8 @@ export class PrismaGuardianProgressReportSource {
       where: { userId: learnerId, createdAt: { lte: new Date(period.cutoff) } },
       select: {
         id: true, sourceType: true, createdAt: true, updatedAt: true, coachingState: true,
-        question: { select: { subject: { select: { name: true } }, knowledgePointId: true } },
+        question: { select: { subject: { select: { name: true } }, knowledgePointId: true, content: true,
+          knowledgePoints: { select: { knowledgePoint: { select: { name: true } } } } } },
         reviews: { where: { createdAt: { gte: new Date(period.start), lte: new Date(period.cutoff) } }, select: { createdAt: true } },
       },
       orderBy: { id: 'asc' }, take: 5001,
@@ -44,8 +45,16 @@ export class PrismaGuardianProgressReportSource {
       const lastActivityAt = [...inPeriod.map(e => e.at), ...row.reviews.map(r => r.createdAt.toISOString())].sort().at(-1) || null
       const lastEvidence = events.at(-1)
       const practiceResult = lastEvidence?.practiceResult ?? (lastEvidence?.practicePassed === true ? 'passed' : 'unverified')
-      const item: GuardianProgressItem = { key: `item-${index + 1}`, subject: row.question.subject?.name || '学科待补充', knowledgePoint: names.get(row.question.knowledgePointId!) || null,
-        stage, practiceResult, uploadedInPeriod, processedInPeriod, completedInPeriod, lastActivityAt }
+      const curriculum = names.get(row.question.knowledgePointId!) || row.question.knowledgePoints?.map(p => p.knowledgePoint.name).slice(0, 3).join('、')
+      // Extract labels only; never expose raw question content, answers or coach chat.
+      const content = row.question.content as { schemaVersion?: string; knowledgePoints?: unknown } | null
+      const labels = content?.schemaVersion === 'student-uploaded-question.v1' && Array.isArray(content.knowledgePoints)
+        ? [...new Set(content.knowledgePoints.filter((v): v is string => typeof v === 'string').map(v => v.trim())
+          .filter(v => v.length > 0 && v.length <= 40 && !/[\r\n<>@]|https?:|\d{7,}/i.test(v)))].slice(0, 3) : []
+      const knowledgePoint = curriculum || labels.join('、') || null
+      const item: GuardianProgressItem = { key: `item-${index + 1}`, subject: row.question.subject?.name || '学科待补充', knowledgePoint,
+        knowledgePointSource: curriculum ? 'curriculum' : labels.length ? 'ai' : 'unavailable',
+        stage, practiceResult, practiceBasis: lastEvidence?.practiceBasis ?? null, uploadedInPeriod, processedInPeriod, completedInPeriod, lastActivityAt }
       if (processedInPeriod) processed++
       if (completedInPeriod) completed++
       if (within(row.createdAt) || processedInPeriod) {

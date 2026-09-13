@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dateRangeError, decodeProgressReport, previousDate, summarizePractice } from '../src/modules/parent-progress-report.ts'
+import { dateRangeError, decodeProgressReport, previousDate, summarizePractice, practiceExplanation, parentNextStep } from '../src/modules/parent-progress-report.ts'
 
 test('date controls validate inclusive length, leap days, future and reversed dates', () => {
   assert.equal(previousDate('2026-09-13', 6), '2026-09-07')
@@ -30,4 +30,15 @@ test('distribution weights preserve empty, single-category and small-category co
   const counts = summarizePractice([...Array.from({ length: 999 }, () => ({ practiceResult: 'passed' })), { practiceResult: 'needs_review' }])
   assert.deepEqual(counts, { passed: 999, needs_review: 1, unverified: 0 })
   assert.equal(Object.values(counts).reduce((a, b) => a + b, 0), 1000)
+})
+test('explanations distinguish saved evidence from missing detail and next steps follow actual state', () => {
+  assert.match(practiceExplanation({ practiceResult: 'passed', practiceBasis: 'dialogue_passed' }), /独立答对两道/)
+  assert.doesNotMatch(practiceExplanation({ practiceResult: 'passed', practiceBasis: 'variant_passed' }), /独立|两道/)
+  assert.match(practiceExplanation({ practiceResult: 'passed', practiceBasis: null }), /未保存详细/)
+  assert.match(practiceExplanation({ practiceResult: 'unverified', practiceBasis: null }), /尚无足够/)
+  assert.match(parentNextStep({ stage: 'review', practiceResult: 'passed' }), /反思未完成/)
+  assert.match(parentNextStep({ stage: 'complete', practiceResult: 'needs_review' }), /回看讲解/)
+  assert.equal(parentNextStep({ stage: 'complete', practiceResult: 'passed' }), null)
+  assert.match(parentNextStep({ stage: 'not_started', practiceResult: 'unverified' }), /开始/)
+  assert.match(parentNextStep({ stage: 'unknown', practiceResult: 'unverified' }), /记录不足/)
 })

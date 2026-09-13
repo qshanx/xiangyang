@@ -4,7 +4,8 @@
  */
 export type ProgressStage = 'not_started' | 'guide' | 'explain' | 'practice' | 'review' | 'complete' | 'unknown'
 export type PracticeResult = 'passed' | 'needs_review' | 'unverified'
-export type ProgressEvent = { at: string; stage: ProgressStage; activity: boolean; completed: boolean; practicePassed: boolean; practiceResult?: PracticeResult }
+export type PracticeBasis = 'variant_passed' | 'variant_failed' | 'dialogue_passed' | 'dialogue_needs_review'
+export type ProgressEvent = { at: string; stage: ProgressStage; activity: boolean; completed: boolean; practicePassed: boolean; practiceResult?: PracticeResult; practiceBasis?: PracticeBasis }
 export type ProgressHistory = { version: 1; since: string; events: ProgressEvent[] }
 
 const object = (value: any): any => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -20,6 +21,7 @@ export function progressHistory(value: any): ProgressHistory | null {
     const time = Date.parse(e.at)
     if (!Number.isFinite(time) || time < previous || !stages.includes(e.stage) || typeof e.activity !== 'boolean' || typeof e.completed !== 'boolean' || typeof e.practicePassed !== 'boolean') return null
     if (e.practiceResult !== undefined && !['passed', 'needs_review', 'unverified'].includes(e.practiceResult)) return null
+    if (e.practiceBasis !== undefined && !['variant_passed', 'variant_failed', 'dialogue_passed', 'dialogue_needs_review'].includes(e.practiceBasis)) return null
     previous = time
   }
   return history
@@ -54,6 +56,10 @@ export function withProgressHistory(previousValue: any, nextValue: any, options:
     : dialogueAssessed && next.dialoguePractice?.endReason === 'passed' ? 'passed'
     : dialogueAssessed && next.dialoguePractice?.endReason === 'needs_review' ? 'needs_review'
     : last?.practiceResult ?? (last?.practicePassed ? 'passed' : 'unverified')
+  const practiceBasis: PracticeBasis | undefined = options.passed !== undefined ? (options.passed ? 'variant_passed' : 'variant_failed')
+    : dialogueAssessed && next.dialoguePractice?.endReason === 'passed' ? 'dialogue_passed'
+    : dialogueAssessed && next.dialoguePractice?.endReason === 'needs_review' ? 'dialogue_needs_review'
+    : last?.practiceBasis
   const activity = !options.created && (options.passed !== undefined
     || userCount(next) > userCount(previous)
     || responseCount(next) > responseCount(previous)
@@ -65,6 +71,6 @@ export function withProgressHistory(previousValue: any, nextValue: any, options:
     ? { ...existing, events: [...existing.events] }
     : { version: 1, since: at, events: [{ at, ...observedProgress(previous), activity: false }] }
   if (options.created) history.events = [{ at, stage: 'not_started', completed: false, practicePassed: false, practiceResult: 'unverified', activity: false }]
-  else if (activity) history.events.push({ at, ...observed, practiceResult, activity: true })
+  else if (activity) history.events.push({ at, ...observed, practiceResult, ...(practiceBasis ? { practiceBasis } : {}), activity: true })
   return { ...next, reportProgress: history }
 }

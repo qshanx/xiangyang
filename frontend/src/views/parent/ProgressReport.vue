@@ -1,6 +1,7 @@
 <template>
   <main class="parent-report">
     <header class="report-heading"><PageHeader title="学习报告" description="了解孩子学了什么，以及错题处理到哪一步。" /><button class="refresh" :disabled="loading" @click="refresh">刷新报告</button></header>
+    <p class="report-scope">当前仅统计错题学习，暂不包含课程、背单词等其他学习活动。</p>
     <section class="date-panel" aria-label="报告时间范围">
       <div class="presets"><button v-for="n in [1, 7, 30]" :key="n" :class="{ selected: preset === n }" :aria-pressed="preset === n" @click="choose(n)">{{ n === 1 ? '今天' : `近 ${n} 天` }}</button></div>
       <form class="custom-dates" @submit.prevent="applyDates"><label>从<input v-model="draftFrom" type="date" aria-label="开始日期" :max="today" /></label><label>至<input v-model="draftTo" type="date" aria-label="结束日期" :max="today" /></label><button class="primary-button" type="submit">查看</button></form>
@@ -33,12 +34,13 @@
           </section>
         </section>
         <section class="content-card" aria-label="学了什么"><header><h2>学了什么</h2><span>按题目查看进展</span></header><p v-if="!report.items.length" class="empty">{{ report.coverage === 'partial' ? '这段时间没有可确认的学习条目。' : '有了学习记录后，这里会显示具体内容。' }}</p>
-          <ul class="progress-list"><li v-for="item in report.items" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '知识点暂未关联' }}</h3><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
+          <ul class="progress-list"><li v-for="item in report.items" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '学习内容待补充' }}</h3><p v-if="item.knowledgePointSource === 'ai'" class="topic-source">AI 归纳 · 尚未匹配教材知识点</p><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p><p class="practice-basis">依据：{{ practiceExplanation(item) }}</p></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
         </section>
         <section class="content-card" aria-label="需要关注"><header><h2>需要关注</h2></header>
-          <p v-if="pending.length">本期有 {{ pending.length }} 道错题仍在进行，可以了解一下孩子下一步准备做什么。</p><p v-else-if="report.coverage === 'complete' && report.items.length">本期涉及的错题流程均已完成。</p><p v-else-if="report.coverage === 'complete'">暂无本期需要关注的错题。</p><p v-else>部分进度缺少历史依据，暂不能判断是否全部完成。</p>
-          <details v-if="report.backlog.length" class="backlog"><summary>此前还有 {{ report.backlog.length }} 道待继续</summary><p class="muted">这些题在所选时段没有继续处理，不计入本期学习量。</p><ul class="progress-list"><li v-for="item in report.backlog" :key="item.key"><span>{{ item.subject }} · {{ item.knowledgePoint || '知识点暂未关联' }}</span><span class="stage">{{ progressLabels[item.stage] }}</span></li></ul></details>
-          <details v-if="report.unclassified.length" class="backlog"><summary>{{ report.unclassified.length }} 道旧题的时段归属无法确认</summary><p class="muted">记录不足，未计为“此前待继续”。</p><ul class="progress-list"><li v-for="item in report.unclassified" :key="item.key"><span>{{ item.subject }} · {{ item.knowledgePoint || '知识点暂未关联' }}</span><span class="stage">{{ progressLabels[item.stage] }}</span></li></ul></details>
+          <ul v-if="attentionItems.length" class="attention-list"><li v-for="item in attentionItems.slice(0, 3)" :key="item.key"><strong>{{ item.subject }} · {{ item.knowledgePoint || '学习内容待补充' }}<span v-if="item.knowledgePointSource === 'ai'">（AI 归纳）</span></strong><p>{{ parentNextStep(item) }}</p></li></ul><p v-else-if="report.coverage === 'complete' && report.items.length">本期涉及的错题流程均已完成，练习已有通过记录。</p><p v-else-if="report.coverage === 'complete'">暂无本期需要关注的错题。</p><p v-else>部分进度缺少历史依据，暂不能判断是否全部完成。</p>
+          <p v-if="attentionItems.length > 3" class="muted">优先展示 3 道，其余请查看上方逐题状态。</p>
+          <details v-if="report.backlog.length" class="backlog"><summary>此前还有 {{ report.backlog.length }} 道待继续</summary><p class="muted">这些题在所选时段没有继续处理，不计入本期学习量。</p><ul class="progress-list"><li v-for="item in report.backlog" :key="item.key"><span>{{ item.subject }} · {{ item.knowledgePoint || '学习内容待补充' }}<template v-if="item.knowledgePointSource === 'ai'">（AI 归纳）</template></span><span class="stage">{{ progressLabels[item.stage] }}</span></li></ul></details>
+          <details v-if="report.unclassified.length" class="backlog"><summary>{{ report.unclassified.length }} 道旧题的时段归属无法确认</summary><p class="muted">记录不足，未计为“此前待继续”。</p><ul class="progress-list"><li v-for="item in report.unclassified" :key="item.key"><span>{{ item.subject }} · {{ item.knowledgePoint || '学习内容待补充' }}<template v-if="item.knowledgePointSource === 'ai'">（AI 归纳）</template></span><span class="stage">{{ progressLabels[item.stage] }}</span></li></ul></details>
         </section>
         <footer><p>进度截至 {{ formatTime(report.period.asOf) }} · 流程完成表示本轮学习已完成，不等同于长期掌握。</p><p>每一点进步，都看得见</p></footer>
       </template>
@@ -53,14 +55,15 @@ import request from '@/api/request'
 import { getParentTaskSummaryChildren } from '@/api/parent'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
-import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, summarizePractice, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
+import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, practiceExplanation, parentNextStep, summarizePractice, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
 
 const today = ref(shanghaiToday()), from = ref(today.value), to = ref(today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
 const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null)
 const childResource = createParentTaskSummaryChildrenResource(getParentTaskSummaryChildren)
 const { children, selectedChildId: selectedId, state: childState } = childResource
 const isToday = computed(() => from.value === today.value && to.value === today.value)
-const pending = computed(() => report.value?.items.filter(i => !['complete', 'unknown'].includes(i.stage)) || [])
+const attentionItems = computed(() => (report.value?.items || []).filter(i => parentNextStep(i))
+  .sort((a, b) => Number(b.practiceResult === 'needs_review') - Number(a.practiceResult === 'needs_review')))
 const masteryCounts = computed(() => summarizePractice(report.value?.items || []))
 let run = 0, controller: AbortController | undefined
 function clear() { ++run; controller?.abort(); report.value = null; loading.value = false; failed.value = false }
@@ -106,6 +109,14 @@ onUnmounted(() => { clear(); childResource.dispose(); unsubscribe() })
 }
 .report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .report-heading :deep(.page-header) { min-width: 0; margin-bottom: 0; }
+.report-scope { color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.7; margin: -12px 0 20px; }
+.topic-source, .practice-basis { color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.7; margin: 6px 0 0; }
+.practice-basis { max-width: 65ch; }
+.attention-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.attention-list li { padding: 12px 0; border-bottom: 1px solid var(--color-border-light); overflow-wrap: anywhere; }
+.attention-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.attention-list strong { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+.attention-list p { margin: 4px 0 0; color: var(--color-text-regular); font-size: var(--font-size-sm); line-height: 1.7; }
 h2, h3 { text-wrap: balance; }
 button, input, select { font: inherit; }
 button {
