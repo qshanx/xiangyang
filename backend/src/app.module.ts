@@ -29,6 +29,7 @@ import { LearningRuntimeNestModule } from './learning-runtime/learning-runtime.n
 import { FamilyLearningModule } from './family-learning/family-learning.module'
 import { ParentLearningProjectionNestModule } from './parent/parent-learning-projection.nest-module'
 import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-projection.nest-module'
+import { VocabularyLearningModule } from './vocabulary/vocabulary-learning.module'
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-
     GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
     ParentLearningProjectionNestModule,
     TeacherLearningProjectionNestModule,
+    VocabularyLearningModule,
   ],
   controllers: [AppController],
 })

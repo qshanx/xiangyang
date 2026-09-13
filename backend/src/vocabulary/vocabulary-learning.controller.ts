@@ -1,0 +1,47 @@
+import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { Permission } from '../auth/decorators/permission.decorator'
+import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1'
+import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { VocabularyLearningService } from './vocabulary-learning.service'
+
+type ScopeQuery = { grade: string; edition: string; volume: string }
+function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume } }
+
+@ActiveRole('student')
+@Controller('student/vocabulary')
+export class StudentVocabularyController {
+  constructor(private readonly vocabulary: VocabularyLearningService) {}
+  @Get('scopes') scopes() { return this.vocabulary.listPublishedScopes() }
+  @Get('next') next(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query)) }
+  @Post('answers') answer(@Body() body: { entryId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.entryId, body.direction, body.answer, Boolean(body.isRetry)) }
+  @Post('pause') pause(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body)) }
+  @Post('resume') resume(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body)) }
+  @Post('audio-feedback') feedback(@Body() body: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }, @Req() req: any) { return this.vocabulary.saveAudioFeedback(req.user.id, body.entryId, body.rating, body.reason, body.detail) }
+}
+
+@ActiveRole('parent')
+@Controller('parent/children')
+export class ParentVocabularyController {
+  constructor(private readonly vocabulary: VocabularyLearningService, @Inject(LEARNING_ACCESS) private readonly access: LearningAccess) {}
+  @Get(':childId/vocabulary-summary')
+  async summary(@Param('childId') childIdText: string, @Req() req: any) {
+    try {
+      const childId = Number(childIdText)
+      if (!Number.isInteger(childId)) throw new Error('学生标识无效')
+      const learnerRef = `student:${childId}`
+      const decision = await this.access.authorize({ actor: { actorId: `parent:${req.user.id}`, role: 'parent' }, capability: 'learner_insight.read', learnerRef, context: learningCoreHttpContext(req) })
+      if (decision.decision !== 'allow') throw new Error('无权查看该学生的词汇学习摘要')
+      return this.vocabulary.parentSummary(childId)
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+}
+
+@Controller('vocabulary-admin')
+export class VocabularyAdminController {
+  constructor(private readonly vocabulary: VocabularyLearningService) {}
+  @Get('entries') @Permission('course:edit') entries(@Query('status') status?: string) { return this.vocabulary.listAdminEntries(status) }
+  @Post('entries/import') @Permission('course:edit') importDrafts(@Body() body: { entries: any[] }, @Req() req: any) { return this.vocabulary.importDrafts(req.user.id, body.entries) }
+  @Post('entries/:entryId/generate-british-audio') @Permission('course:edit') generateAudio(@Param('entryId') entryId: string) { return this.vocabulary.generateBritishAudio(entryId) }
+  @Post('entries/:entryId/publish') @Permission('course:edit') publish(@Param('entryId') entryId: string) { return this.vocabulary.publish(entryId) }
+}

@@ -75,6 +75,7 @@
           </div>
         </div>
       </div>
+      <router-link class="vocabulary-learning-entry" to="/student/ai-teacher/vocabulary"><span>Aa</span><span><strong>词汇学习</strong><small>听英音，中英双向复习</small></span><b>→</b></router-link>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
         {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
@@ -2633,6 +2634,8 @@ onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeU
 .vocabulary-preview-entry small { display:block; margin-top:6px; color:var(--coach-text,#63717b); font-size:12px; }
 .vocabulary-preview-entry>span:last-child { margin-left:auto; }
 .vocabulary-preview-symbol { font:26px Georgia,serif; }
+.vocabulary-learning-entry { display:flex; align-items:center; gap:12px; margin:12px 20px 0; padding:12px 14px; border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:inherit; text-decoration:none; }
+.vocabulary-learning-entry>span:first-child { font:24px Georgia,serif; }.vocabulary-learning-entry strong,.vocabulary-learning-entry small { display:block; }.vocabulary-learning-entry small { color:var(--coach-text,#63717b); font-size:12px; margin-top:3px; }.vocabulary-learning-entry b { margin-left:auto; }
 .project-list-heading button { border:0; background:transparent; font-size:22px; cursor:pointer; }
 .learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:var(--coach-text); cursor:pointer; }
 .learning-project-item button.active { background:var(--coach-border); }
