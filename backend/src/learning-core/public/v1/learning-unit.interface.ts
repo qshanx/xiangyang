@@ -1064,6 +1064,6 @@ export interface LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
-  stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
+  stream(command: AskLearningCommand, options?: { signal?: AbortSignal }): AsyncIterable<LearningStreamEvent>
   stream(command: CoachLearningCommand): AsyncIterable<LearningStreamEvent>
 }

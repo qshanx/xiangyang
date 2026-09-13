@@ -87,7 +87,9 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import request from '@/api/request'
@@ -98,6 +100,7 @@ import 'katex/dist/katex.min.css'
 
 type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
+const router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
@@ -228,11 +231,16 @@ function beginPractice() {
     revealQuestion()
   }
 }
-function onUploadConfirmed(result?: { wrongQuestionId?: number }) {
+async function onUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) {
   uploadOpen.value = false
-  void loadWrongQuestions().then(() => {
-    if (Number.isSafeInteger(result?.wrongQuestionId)) selectQuestion(result!.wrongQuestionId!, true)
-  })
+  const destination = wrongQuestionCoachRoute(result?.wrongQuestionId)
+  if (result?.startCoaching !== false && destination) {
+    await router.push(destination)
+    return
+  }
+  await loadWrongQuestions()
+  if (destination) selectQuestion(Number(destination.params.id), true)
+  else ElMessage.error('未收到有效的错题编号，请在错题本中查看。')
 }
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return

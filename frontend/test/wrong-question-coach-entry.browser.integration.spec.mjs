@@ -89,7 +89,7 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
 
     await page.goto(`${baseUrl}/student/wrong-book`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForFunction(() => document.body.innerText.includes('已收录的错题'))
-    await clickButton(page, '＋ 上传错题')
+    await clickButton(page, '上传错题')
     const input = await page.waitForSelector('input[aria-label="选择错题图片"]')
     await input.uploadFile(fixturePath)
     await clickButton(page, '开始识别')
@@ -210,7 +210,7 @@ test('上传错题后完成复述、单题纠错再练和反思回顾', { skip: 
     await page.setRequestInterception(true)
     page.on('request', createPracticeApi())
     await page.goto(`${baseUrl}/student/wrong-book`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
-    await clickButton(page, '＋ 上传错题')
+    await clickButton(page, '上传错题')
     await (await page.waitForSelector('input[aria-label="选择错题图片"]')).uploadFile(fixturePath)
     await clickButton(page, '开始识别')
     await page.waitForFunction(() => document.body.innerText.includes('核对题目'))
@@ -433,9 +433,9 @@ for (const cancel of [false, true]) test(`识图${cancel ? '关闭取消' : '超
   },cancel)
   await page.setRequestInterception(true);page.on('request',request=>void mockApi(request))
   await page.goto(`${baseUrl}/student/wrong-book`,{waitUntil:'domcontentloaded'})
-  await clickButton(page,'＋ 上传错题');await (await page.waitForSelector('input[aria-label="选择错题图片"]')).uploadFile(imagePath)
+  await clickButton(page,'上传错题');await (await page.waitForSelector('input[aria-label="选择错题图片"]')).uploadFile(imagePath)
   await clickButton(page,'开始识别')
-  if(cancel){await page.waitForFunction(()=>window.recognitionCalls===1);await page.click('button[aria-label="关闭上传错题"]');await clickButton(page,'＋ 上传错题')}
+  if(cancel){await page.waitForFunction(()=>window.recognitionCalls===1);await page.click('button[aria-label="关闭上传错题"]');await clickButton(page,'上传错题')}
   else await page.waitForFunction(()=>document.body.innerText.includes('原图已保留'))
   assert.equal(await page.evaluate(()=>window.recognitionAborts),1)
   assert.equal(await page.evaluate(()=>window.recognitionCalls),1)

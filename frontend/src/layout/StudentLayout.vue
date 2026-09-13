@@ -56,6 +56,10 @@ function goTo(event: MouseEvent, path: string) {
   // 保留链接的新标签页/复制地址行为；普通点击仍支持当前入口重置。
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
+  if (isAiTeacherRoute.value) {
+    if (route.path !== path) void router.push(path)
+    return
+  }
   navigateTo(path)
 }
 

@@ -339,7 +339,7 @@
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
             <div v-if="msg.role === 'user' && editingMessageId === i" class="editing-area">
-              <el-input v-model="editContent" type="textarea" :rows="3" @keyup.enter.prevent="confirmEdit(i)" />
+              <el-input v-model="editContent" type="textarea" :rows="3" aria-label="编辑问题" @keydown="handleEditKeydown($event, i)" />
               <div class="edit-actions">
                 <el-button size="small" @click="cancelEdit">取消</el-button>
                 <el-button size="small" type="primary" @click="confirmEdit(i)">保存并重新提问</el-button>
@@ -630,7 +630,8 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from
 const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { coachModelLabel } from '@/modules/coach-model-label'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
@@ -1631,16 +1632,13 @@ async function confirmEdit(idx: number) {
   if (!newText) { ElMessage.warning('内容不能为空'); return }
   if (isLoading.value) { ElMessage.warning('请等待当前回答完成'); return }
 
-  // 更新用户消息内容
-  messages.value[idx].content = newText
-  // 删除该用户消息之后的所有消息（旧的AI回复）
-  messages.value = messages.value.slice(0, idx + 1)
+  if (sessionHistoryState.value !== 'ready' || isCreatingSession.value || contextMutationPending()) return
+  const attachments = [...(messages.value[idx].attachments || [])]
   editingMessageId.value = null
   editContent.value = ''
 
-  // 设置 userInput 并调用发送逻辑（重新发给 AI，跳过推消息）
-  userInput.value = newText
-  await sendMessage(true)
+  // The server appends a new turn; keep the visible history and composer draft consistent.
+  await sendMessage({ content: newText, attachments })
 }
 
 // ─── Helper functions ───
@@ -1971,23 +1969,29 @@ async function selectModel(modelId: number) {
     return
   }
   if (!currentSessionId.value) {
+    ++modelSelectionVersion
     selectedModelId.value = modelId
     showModelPanel.value = false
-    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     modelSelectorRef.value?.focus()
     return
   }
   modelSwitchPending.value = true
+  ++modelSelectionVersion
+  const sessionId = currentSessionId.value
   try {
-    await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
-    selectedModelId.value = modelId
+    await request.put('/student/chat-sessions/' + sessionId + '/model', { modelId })
+    const session = sessions.value.find(item => item.id === sessionId)
+    if (session) session.selectedModel = { ...model, id: modelId }
+    if (currentSessionId.value === sessionId) selectedModelId.value = modelId
     showModelPanel.value = false
-    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
     await nextTick()
     modelSelectorRef.value?.focus()
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || '切换老师失败')
+    ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
   } finally {
+    ++modelSelectionVersion
     modelSwitchPending.value = false
   }
 }
@@ -2146,21 +2150,28 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
+  const run = ++sessionsLoadRun
+  const modelVersion = modelSelectionVersion
   try {
     const res = await getChatSessions()
+    // A refresh started before/during a model change must not restore its old snapshot.
+    if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
     sessions.value = res.data || []
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
-    if (!currentSessionId.value && requestedProject) { await openLearningProject(requestedProject); return }
+    if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
     if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
       invalidateGoalSuggestion()
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
-      const requested = Number(route.query.session)
-      const project = learningProjects.value.find(p => p.id === Number(route.query.project))
-      if (project) { await openLearningProject(project); return }
-      await switchSession(sessions.value.some(s=>s.id===requested) ? requested : sessions.value[0].id, true)
+      const requestedSession = Number(route.query.session)
+      const restored = requestedSession ? sessions.value.find(session => session.id === requestedSession) : undefined
+      if (requestedSession && !restored) {
+        ElMessage.warning('原对话暂不可用，请从历史记录重新选择。')
+        return
+      }
+      await switchSession(restored?.id || sessions.value[0].id, true)
       return
     }
     if (currentSessionId.value) {
@@ -2174,6 +2185,8 @@ async function loadSessions() {
 }
 
 async function switchSession(id: number, preserveRouteContext = false) {
+  if (isCreatingSession.value || contextMutationPending()) return
+  if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (isLoading.value || isCreatingSession.value || contextMutationPending()) return
   saveComposerDraft()
   const run = ++sessionSwitchRun
@@ -2325,7 +2338,7 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-async function sendMessage(skipUserPush?: boolean) {
+async function sendMessage(edited?: { content: string; attachments: any[] }) {
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
   if (isCreatingSession.value) return
@@ -2333,8 +2346,9 @@ async function sendMessage(skipUserPush?: boolean) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
   }
-  const sendContent = userInput.value.trim()
-  const hasAttachments = pendingAttachments.value.length > 0
+  const sendContent = edited?.content ?? userInput.value.trim()
+  const sendAttachments = edited?.attachments ?? pendingAttachments.value
+  const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
   if (!currentSessionId.value) {
     const created = await createNewSession()
@@ -2346,9 +2360,8 @@ async function sendMessage(skipUserPush?: boolean) {
 
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
-  const attachments = hasAttachments ? pendingAttachments.value.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
-  pendingAttachments.value = []
-  userInput.value = ''
+  const attachments = hasAttachments ? sendAttachments.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
+  if (!edited) { pendingAttachments.value = []; userInput.value = '' }
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
@@ -2361,10 +2374,8 @@ async function sendMessage(skipUserPush?: boolean) {
     : undefined
   const sendingMessages = messages.value
 
-  // Push user message (with attachments if any) — skip when editing existing message
-  if (!skipUserPush) {
-    sendingMessages.push({ role: 'user', content, attachments })
-  }
+  // Re-question appends a new turn, matching the persisted server history.
+  sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
   isLoading.value = true
 
@@ -2565,6 +2576,54 @@ onUnmounted(() => {
   goalSuggestionResource.dispose()
   learningRound.dispose()
 })
+function handleEditKeydown(event: KeyboardEvent, idx: number) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); return }
+  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void confirmEdit(idx) }
+}
+
+function hasUnsentDraft(): boolean {
+  if (userInput.value.trim() || pendingAttachments.value.length || isUploading.value) return true
+  if (editingMessageId.value !== null && editContent.value !== messages.value[editingMessageId.value]?.content) return true
+  for (const [key, draft] of composerDrafts) {
+    // The live composer is authoritative; its cached snapshot may predate a send or clear.
+    if (key !== draftKey() && (draft.text.trim() || draft.attachments.length)) return true
+  }
+  return false
+}
+
+function protectDraftBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsentDraft()) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+async function confirmDraftLeave(): Promise<boolean> {
+  if (!hasUnsentDraft()) return true
+  if (draftLeaveConfirmationPending) return false
+  draftLeaveConfirmationPending = true
+  try {
+    await ElMessageBox.confirm('当前页面还有未发送内容（包括其他对话中暂存的草稿）。离开后这些内容不会保留，已发送的对话不受影响。', '离开前要放弃草稿吗？', {
+      confirmButtonText: '放弃草稿并离开', cancelButtonText: '继续编辑',
+      type: 'warning', showClose: false, autofocus: false,
+    })
+    return true
+  } catch { return false }
+  finally { draftLeaveConfirmationPending = false }
+}
+
+let draftLeaveConfirmationPending = false
+
+let modelSelectionVersion = 0
+
+let sessionsLoadRun = 0
+
+onBeforeRouteLeave(confirmDraftLeave)
+
+onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
+
+onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
+
 </script>
 
 <style scoped>

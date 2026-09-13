@@ -68,6 +68,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - run: npm run build
       - name: 只验证错题识别、学习地图、费曼、变式与回顾
         run: >-
           node --test --require ts-node/register
