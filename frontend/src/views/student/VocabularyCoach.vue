@@ -81,15 +81,18 @@ async function load(resetLesson = false) {
   } catch (cause: any) { error.value = cause?.response?.data?.message || '词汇学习暂时不可用' }
   finally { loading.value = false }
 }
-async function next() {
+async function next(skipEntryId?: string) {
   if (!scope.value) return
   result.value = undefined; answer.value = ''; retrying.value = false
-  const response: any = await vocabularyApi.next(selectedScope()!)
+  const response: any = await vocabularyApi.next({ ...selectedScope()!, ...(skipEntryId ? { skipEntryId } : {}) })
   card.value = response?.data ?? response
 }
 async function selectScope() { lessonCode.value = currentLessonCode(); await next() }
 async function selectLesson() { await next() }
-async function advance() { await load(true) }
+async function advance() {
+  if (result.value?.lessonFirstStudyComplete) return load(true)
+  await next(result.value?.verdict === 'correct' ? undefined : card.value?.entryId)
+}
 async function submit() {
   if (!card.value) return
   submitting.value = true

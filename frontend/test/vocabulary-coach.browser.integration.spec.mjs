@@ -24,15 +24,23 @@ test('词汇学习解包成功响应后展示首张背词卡片', { skip, timeou
           ],
         }]
       : path === '/api/student/vocabulary/next'
-        ? {
+        ? url.searchParams.get('skipEntryId') === 'word:apple'
+          ? {
+              status: 'ready', mode: 'new', entryId: 'word:teacher',
+              lesson: { code: 'Unit 1', title: '第一课时', order: 1 },
+              prompt: 'teacher', direction: 'english_to_chinese',
+              word: 'teacher', meaning: '老师', ipa: '/ˈtiːtʃə/',
+              audioRef: '/uploads/vocabulary/catalog-v1/teacher.mp3', state: 'new',
+            }
+          : {
             status: 'ready', mode: 'new', entryId: 'word:apple',
             lesson: { code: 'Unit 1', title: '第一课时', order: 1 },
             prompt: 'right now', direction: 'english_to_chinese', reveal: true,
             word: 'right now', meaning: '现在；立刻', ipa: '/raɪt naʊ/',
             audioRef: '/uploads/vocabulary/catalog-v1/right-now.mp3', state: 'new',
           }
-        : path === '/api/student/vocabulary/answers'
-          ? { verdict: 'correct', correctAnswer: '苹果', ipa: '/ˈæpəl/', audioRef: '/uploads/vocabulary/catalog-v1/apple.mp3' }
+      : path === '/api/student/vocabulary/answers'
+          ? { verdict: 'partial', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/vocabulary/catalog-v1/right-now.mp3' }
         : path === '/api/auth/me'
           ? { activeRole: 'student', availableRoles: ['student'] }
           : {}
@@ -53,9 +61,10 @@ test('词汇学习解包成功响应后展示首张背词卡片', { skip, timeou
     assert.match(await page.$eval('.vocabulary-card', element => element.textContent), /听英音/)
     await page.type('.answer-form input', '苹果')
     await page.click('.answer-form button')
-    await page.waitForSelector('.result.correct')
-    assert.match(await page.$eval('.result', element => element.textContent), /答对了/)
-    assert.match(await page.$eval('.result', element => element.textContent), /正确答案：苹果/)
+    await page.waitForSelector('.result.partial')
+    assert.match(await page.$eval('.result', element => element.textContent), /接近答案/)
+    await page.click('.result button:last-child')
+    await page.waitForFunction(() => document.querySelector('.word-area strong')?.textContent === 'teacher')
     assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
     assert.match(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.textContent), /完成上一单元后解锁/)
   } finally {

@@ -14,7 +14,12 @@ test('词汇学习从第一课时顺序解锁，且到期复习跨课时优先',
     unitCode: 'UNIT-2', unitTitle: 'Unit 2', sortOrder: 11,
     word: 'apple', meaning: '苹果', phonetic: '/ˈæpəl/', wordAudioRef: '/uploads/apple.mp3', state: 'new',
   }
-  const catalog = [unitOne, unitTwo]
+  const unitTwoNext = {
+    id: 'word:unit-2-next', grade: '七年级', edition: '人教版', volume: '上册',
+    unitCode: 'UNIT-2', unitTitle: 'Unit 2', sortOrder: 12,
+    word: 'bread', meaning: '面包', phonetic: '/bred/', wordAudioRef: '/uploads/bread.mp3', state: 'new',
+  }
+  const catalog = [unitOne, unitTwo, unitTwoNext]
   const completeUnitOne = { id: 'state:unit-1', entryId: 'word:unit-1', firstDirectionDone: true, reverseDirectionDone: true, state: 'review' }
   const prisma = {
     vocabularyEntry: {
@@ -45,6 +50,10 @@ test('词汇学习从第一课时顺序解锁，且到期复习跨课时优先',
   assert.equal(card.direction, 'english_to_chinese')
   assert.equal('reveal' in card, false)
   assert.equal(entryQueries.at(-1).where.unitCode, undefined)
+
+  const skipped = await service.nextForLearner(7, { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-2' }, 'word:unit-2')
+  assert.equal(skipped.status, 'ready')
+  assert.equal(skipped.prompt, 'bread')
 
   const review = await service.nextForLearner(9, { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-2' })
   assert.equal(review.status, 'ready')
