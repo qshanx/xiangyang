@@ -86,3 +86,14 @@ test('a list that completes during a pending rename cannot replace its target', 
   writes[0].resolve(); await rename
   assert.deepEqual(state.sessions.value.map(s => s.title), ['one', 'confirmed'])
 })
+
+
+test('deletion reports the selection at confirmation, not at request start', async t => {
+  const { state, writes } = await fixture(t)
+  await state.open(1)
+  const pending = state.remove(2)
+  await state.open(2)
+  writes[0].resolve()
+  assert.deepEqual(await pending, { removedCurrent: true })
+  assert.equal(state.currentSessionId.value, null)
+})

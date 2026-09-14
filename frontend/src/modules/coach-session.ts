@@ -154,14 +154,17 @@ export function createCoachSession(transport: Transport) {
   }
 
   async function remove(id: number) {
-    return mutateList(async () => {
+    let removedCurrent = false
+    const accepted = await mutateList(async () => {
       if (!transport.remove) throw new Error('Conversation deletion transport is required')
       await transport.remove(id)
       return true
     }, () => {
       sessions.value = sessions.value.filter(item => item.id !== id)
-      if (currentSessionId.value === id) reset()
+      removedCurrent = currentSessionId.value === id
+      if (removedCurrent) reset()
     })
+    return accepted ? { removedCurrent } : false
   }
 
   async function clear() {

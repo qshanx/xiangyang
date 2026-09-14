@@ -2429,8 +2429,8 @@ async function deleteSession(id: number) {
   if (!confirm('确定要删除此对话吗？')) return
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
-    const wasCurrent = currentSessionId.value === id
-    if (await coachSession.remove(id) && wasCurrent && currentSessionId.value === null) selectedKBs.value = []
+    const result = await coachSession.remove(id)
+    if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
   }
