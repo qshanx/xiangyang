@@ -89,10 +89,9 @@ test('calendar resource rejects non-parent and 401/403, appends pages, then fail
 
 function tick() { return new Promise(resolve => setImmediate(resolve)) }
 
-test('shared report cancels stale learner reads and keeps raw answers out of the page', () => {
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
-  assert.match(source, /controller\?\.abort\(\)/)
-  assert.match(source, /current === run && isSessionEpochCurrent\(epoch\)/)
-  assert.match(source, /subscribeSessionEpoch\(clear\)/)
-  assert.doesNotMatch(source, /getChildLearningOverview|sendTaskReminder|latestScore|v-html/)
+test('家长学习报告只读取选定时段的错题进度，不混入日历或写操作', () => {
+  const source = readFileSync(new URL('../src/views/parent/ProgressReport.vue', import.meta.url), 'utf8')
+  assert.match(source, /params: \{ from: start, to: end \}/)
+  assert.match(source, /choose\(days: number\)/)
+  assert.doesNotMatch(source, /getParentLearningCalendarFuture|createParentTaskCalendarResource|sendTaskReminder|v-html/)
 })

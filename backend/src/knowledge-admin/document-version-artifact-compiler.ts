@@ -159,22 +159,19 @@ export class DocumentVersionArtifactCompiler {
 
     try {
       const parserVersion = parsed.candidate.parserVersion || 'unknown'
-      const blocks = await this.dependencies.blockify.blockify(parsed.candidate, {
+      const extractedBlocks = await this.dependencies.blockify.blockify(parsed.candidate, {
         docType: parsed.candidate.documentType || input.documentKind,
         fileName: input.source.fileName,
         parser: parserVersion,
         parseVersion: parserVersion,
         pageCount: parsed.candidate.pageCount,
       })
-      const acceptedBlocks = blocks.filter(block => block.qualityLevel !== 'FAILED')
-      // A locally reviewed textbook manifest may include cover, imprint, or
-      // diagram-only pages. Keep their page records for provenance, but do not
-      // make those known non-retrievable fragments block the usable RAG body.
-      if (acceptedBlocks.length !== blocks.length && parserVersion !== 'codex-verified-textbook/v2') {
-        return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
-      }
-      const chunks = this.dependencies.blockify.buildChunksFromBlocks(acceptedBlocks, { docType: parsed.candidate.documentType || input.documentKind })
-      if (parsed.candidate.contents.length === 0 || acceptedBlocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
+      // Cover pages and other deliberately non-retrievable blocks preserve
+      // source provenance but must not fail an otherwise usable textbook.
+      const blocks = extractedBlocks.filter(block => block.isRagEligible)
+      if (blocks.some(block => block.qualityLevel === 'FAILED')) return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
+      const chunks = this.dependencies.blockify.buildChunksFromBlocks(blocks, { docType: parsed.candidate.documentType || input.documentKind })
+      if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
 
       const outlines = input.documentKind === 'textbook'
         ? parsed.candidate.reviewedOutline || this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))

@@ -9,7 +9,8 @@ const projectRoot = resolve(__dirname, '../..')
 const hooksPath = resolve(projectRoot, '.githooks')
 
 function run(command: string, args: string[], cwd: string, input?: string) {
-  return spawnSync(command, args, { cwd, encoding: 'utf8', input })
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env })
 }
 
 function mustRun(command: string, args: string[], cwd: string) {
@@ -37,8 +38,8 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['config', 'user.email', 'test@example.com'], fixtureRoot)
     mustRun('git', ['config', 'user.name', 'Git Guard Test'], fixtureRoot)
     mkdirSync(resolve(fixtureRoot, '.githooks'))
-    for (const hook of ['pre-commit', 'pre-push']) {
-      copyFileSync(resolve(hooksPath, hook === 'pre-push' ? 'worktree-pre-push' : hook), resolve(fixtureRoot, '.githooks', hook))
+    for (const hook of ['pre-commit', 'pre-push', 'worktree-pre-push']) {
+      copyFileSync(resolve(hooksPath, hook), resolve(fixtureRoot, '.githooks', hook))
       mustRun('chmod', ['+x', resolve(fixtureRoot, '.githooks', hook)], fixtureRoot)
     }
     mustRun('bash', [resolve(projectRoot, 'scripts/install-git-worktree-guard.sh')], fixtureRoot)
@@ -71,7 +72,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['commit', '-m', 'allowed fresh feature commit'], freshWorktree)
 
     const directMainPush = run(
-      resolve(installedHooksPath, 'pre-push'),
+      resolve(fixtureRoot, '.githooks/worktree-pre-push'),
       ['origin', 'https://example.invalid/repo.git'],
       fixtureRoot,
       'refs/heads/main deadbeef refs/heads/main deadbeef\n',
@@ -83,7 +84,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['worktree', 'add', integrationWorktree, 'main'], fixtureRoot)
     mustRun('git', ['config', '--local', 'xiangyang.integrationWorktree', integrationWorktree], fixtureRoot)
     const integrationPush = run(
-      resolve(installedHooksPath, 'pre-push'),
+      resolve(fixtureRoot, '.githooks/worktree-pre-push'),
       ['origin', 'https://example.invalid/repo.git'],
       integrationWorktree,
       'refs/heads/main deadbeef refs/heads/main deadbeef\n',

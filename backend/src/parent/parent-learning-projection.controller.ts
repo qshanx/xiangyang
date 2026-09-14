@@ -5,8 +5,10 @@ import {
   type FiveStepSummary,
   LEARNING_PROJECTION,
   LearningCoreError,
+  FIVE_STEP_SUMMARY,
   type LearningAccess,
   type LearningProjection,
+  type FiveStepSummary,
 } from '../learning-core/public/v1'
 import {
   learningCoreHttpContext,

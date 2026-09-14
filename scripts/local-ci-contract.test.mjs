@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process'
 // Exercise the real gate with cheap stand-ins for expensive project checks.
 test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
   const root = mkdtempSync(join(tmpdir(), 'xiangyang-ci-contract-'))
-  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } })
+  const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...fixtureEnv, ...env } })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
@@ -18,12 +19,12 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
     put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\n')
     for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/local-ci-browser.sh']) put(path, 'exit 0\n')
-    put('bin/npm', '#!/bin/sh\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nexit 0\n')
+    put('bin/npm', '#!/bin/sh\nif [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then echo "Git hook environment leaked into CI" >&2; exit 1; fi\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('.gitignore', '.runtime/\n')
     git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')
     git('add', '.'); git('commit', '-qm', 'fixture')
     assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    let r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stdout + r.stderr)
+    let r = run('bash', ['scripts/local-ci.sh'], { GIT_DIR: join(root, '.git'), GIT_WORK_TREE: root }); assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
     const oldSha = git('rev-parse', 'HEAD')
     put('change.txt', 'changed\n')
@@ -33,7 +34,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     git('add', '.'); git('commit', '-qm', 'new commit')
     r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stderr)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8' })
+    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8', env: fixtureEnv })
     const sha = git('rev-parse', 'HEAD'); const zero = '0'.repeat(40)
     assert.equal(push(`refs/heads/test ${sha} refs/heads/test ${zero}\n`).status, 0)
     assert.notEqual(push(`refs/heads/test ${oldSha} refs/heads/test ${zero}\n`).status, 0)
