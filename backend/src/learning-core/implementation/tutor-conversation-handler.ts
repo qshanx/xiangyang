@@ -160,7 +160,7 @@ export class TutorConversationHandler {
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
-    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : project?.requirements
+    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : (project?.requirements ?? null)
     const data = {
       userId: learnerId,
       title: command.title || (subject ? `关于${subject}的对话` : '新对话'),

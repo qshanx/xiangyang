@@ -9,6 +9,7 @@ import { TEACHING_INSTRUCTIONS } from '../src/prompt-admin/public'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { LEARNING_ROUND_STREAM_PARTICIPANT } from '../src/learning-core/round/implementation/learning-round-stream-participant'
 import { TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
+import { TEACHING_INSTRUCTIONS } from '../src/prompt-admin/public'
 
 test('Student chat session provider resolves the Prisma token', async () => {
   const app = await NestFactory.createApplicationContext({
