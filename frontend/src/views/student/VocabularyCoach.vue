@@ -10,7 +10,7 @@
     </header>
 
     <section v-if="loading" class="vocabulary-card state">正在准备你的词汇学习…</section>
-    <section v-else-if="error" class="vocabulary-card state"><p>{{ error }}</p><button type="button" @click="load">重新加载</button></section>
+    <section v-else-if="error" class="vocabulary-card state"><p>{{ error }}</p><button type="button" @click="() => load()">重新加载</button></section>
     <section v-else-if="scopes.length === 0" class="vocabulary-card state">管理员还没有发布可学习的英音词库。</section>
     <section v-else class="vocabulary-card">
       <label class="scope-label">教材范围
@@ -20,7 +20,7 @@
       </label>
       <label class="lesson-label">选择课时
         <select v-model="lessonCode" @change="selectLesson">
-          <option v-for="lesson in scope?.lessons || []" :key="lesson.code" :value="lesson.code">{{ lesson.title }}</option>
+          <option v-for="lesson in scope?.lessons || []" :key="lesson.code" :value="lesson.code" :disabled="lesson.locked">{{ lesson.title }}{{ lesson.locked ? '（完成上一单元后解锁）' : '' }}</option>
         </select>
       </label>
 
@@ -40,7 +40,7 @@
         <section v-if="result" class="result" :class="result.verdict">
           <strong>{{ verdictLabel(result.verdict) }}</strong><span>正确答案：{{ result.correctAnswer }}</span>
           <button v-if="result.verdict !== 'correct'" type="button" @click="retry">马上再试一次</button>
-          <button type="button" @click="next">下一词</button>
+          <button type="button" @click="advance">下一词</button>
         </section>
         <div class="audio-feedback"><span>读音听起来对吗？</span><button type="button" @click="rate('satisfied')">满意</button><button type="button" @click="rate('unsatisfied')">不满意</button></div>
       </template>
@@ -69,13 +69,14 @@ const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKe
 const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`
 const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}) })
 
-async function load() {
+function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || scope.value?.lessons.find(lesson => !lesson.locked)?.code || '' }
+async function load(resetLesson = false) {
   loading.value = true; error.value = ''
   try {
     const scopeResponse: any = await vocabularyApi.scopes()
     scopes.value = scopeResponse?.data ?? scopeResponse
     if (!scopeKey.value && scopes.value[0]) scopeKey.value = scopeId(scopes.value[0])
-    if (!lessonCode.value) lessonCode.value = scope.value?.lessons[0]?.code || ''
+    if (resetLesson || !lessonCode.value) lessonCode.value = currentLessonCode()
     await next()
   } catch (cause: any) { error.value = cause?.response?.data?.message || '词汇学习暂时不可用' }
   finally { loading.value = false }
@@ -86,8 +87,9 @@ async function next() {
   const response: any = await vocabularyApi.next(selectedScope()!)
   card.value = response?.data ?? response
 }
-async function selectScope() { lessonCode.value = scope.value?.lessons[0]?.code || ''; await next() }
+async function selectScope() { lessonCode.value = currentLessonCode(); await next() }
 async function selectLesson() { await next() }
+async function advance() { await load(true) }
 async function submit() {
   if (!card.value) return
   submitting.value = true
