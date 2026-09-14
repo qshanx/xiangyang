@@ -20,3 +20,11 @@ test('迁移词库包只包含面向学生的已审校范围及其英音资源',
   const files = await Promise.all(catalog.entries.map(entry => stat(join(directory, entry.audioFile))))
   assert.ok(files.every(file => file.size > 1_000))
 })
+
+test('上线迁移会把误发布的本机验收词库降为草稿，不删除词条', async () => {
+  const migration = await readFile(join(__dirname, '../prisma/migrations/20260914190000_hide_vocabulary_local_demo/migration.sql'), 'utf8')
+  assert.match(migration, /UPDATE "vocabulary_entries"/)
+  assert.match(migration, /"unit_code" = 'LOCAL-DEMO'/)
+  assert.match(migration, /SET "status" = 'draft', "published_at" = NULL/)
+  assert.doesNotMatch(migration, /\bDELETE\b/)
+})
