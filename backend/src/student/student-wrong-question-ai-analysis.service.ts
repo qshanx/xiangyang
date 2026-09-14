@@ -1,16 +1,17 @@
 import { AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { DIALOGUE_PRACTICE_PROMPT, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { callIdentity, recordAiCall, measureAiCall } from '../ai-models/ai-call-metrics'
-import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
 import { WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
-import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
-import { LlmService, ModelCompletionError } from '../rag/llm.service'
+import { LlmService } from '../rag/llm.service'
+import { WrongQuestionAiRequest } from './wrong-question-ai-request'
+import { WrongQuestionAnalysisUnavailableError, canTryNextWrongQuestionModel } from './wrong-question-ai-errors'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import {
   ChatGatewayRouting,
@@ -27,22 +28,6 @@ type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
 const UPLOADED_COACH_RECOGNITION_MAX_TOKENS = 4096
-
-class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
-  constructor(
-    message: string,
-    readonly failure = 'invalid_response',
-    readonly upstreamStatus?: number,
-    readonly responseFormat?: ModelCompletionError['responseFormat'],
-    readonly modelDiagnostic?: { modelId: number; endpointKind: 'chat_completions' | 'other'; htmlCategory?: ModelCompletionError['htmlCategory'] },
-  ) {
-    super({
-      code: 'wrong_question_ai_unavailable',
-      message,
-      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}), ...(modelDiagnostic ? { modelDiagnostic } : {}) },
-    })
-  }
-}
 
 type WrongQuestionAnalysisInput = {
   questionType?: string
@@ -111,20 +96,21 @@ export type UploadedWrongQuestionLearningMapStreamEvent =
 /**
  * Owns the entire wrong-question AI analysis workflow behind one operation.
  * The controller and StudentService neither build provider requests nor handle
- * model credentials; a configured alias uses the Chat Gateway first.
+ * model credentials; a configured alias uses only the Chat Gateway.
  */
 @Injectable()
 export class StudentWrongQuestionAiAnalysisService {
+  private readonly requests: WrongQuestionAiRequest
   private readonly logger = new Logger(StudentWrongQuestionAiAnalysisService.name)
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
-    private readonly adapterRegistry: AdapterRegistry,
-    @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletion: ChatCompletionPort,
+    adapterRegistry: AdapterRegistry,
+    @Inject(CHAT_COMPLETION_PORT) chatCompletion: ChatCompletionPort,
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
-    @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
-    @Optional() @Inject(LlmService) private readonly llm?: Pick<LlmService, 'completeWithModelMessages'>,
-  ) {}
+    @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) fetcher: Fetcher = proxyFetch,
+    @Optional() @Inject(LlmService) llm?: Pick<LlmService, 'completeWithModelMessages'>,
+  ) { this.requests = new WrongQuestionAiRequest(adapterRegistry, chatCompletion, gatewayRouting, fetcher, llm) }
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {
     const wrongQuestion = await this.prisma.wrongQuestion.findFirst({
@@ -141,15 +127,7 @@ export class StudentWrongQuestionAiAnalysisService {
     try {
       const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
       const content = await measureAiCall(this.prisma, callIdentity('analysis', model, !!alias), async () => {
-      const answer = alias
-        ? (await this.chatCompletion.complete({
-          modelAlias: alias,
-          messages: [{ role: 'user', content: prompt }],
-          maxTokens: 2048,
-          temperature: 0.7,
-          topP: 1,
-        })).content
-        : await this.completeWithCompatibilityAdapter(model, prompt)
+      const answer = await this.requests.complete({ model, messages: [{ role: 'user', content: prompt }], maxTokens: 2048, temperature: 0.7, purpose: 'generation' })
       if (!answer.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析生成失败', 'empty_content')
       return answer
       })
@@ -241,34 +219,16 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false, signal?: AbortSignal): Promise<UploadedWrongQuestionCard> {
     signal?.throwIfAborted()
-    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     const messages = this.recognitionMessages(instruction, image, retry)
-    const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
-    const temperature = Number(instruction.temperature || 0.3)
-    const content = alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal })).content
-      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, 45_000, signal)
+    const content = await this.requests.complete({ model, messages, maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS,
+      temperature: Number(instruction.temperature || 0.3), purpose: 'recognition', signal })
     // Do not block the reviewable original on five unrelated generations.
     return { ...uploadCardBase(parseJson(content)), variants: [] }
   }
 
   private async *streamRecognitionContent(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, signal?: AbortSignal): AsyncIterable<string> {
-    const messages = this.recognitionMessages(instruction, image)
-    const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
-    const temperature = Number(instruction.temperature || 0.3)
-    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (alias) {
-      try {
-        for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal })) {
-          if (event.content) yield event.content
-        }
-        return
-      } catch {
-        signal?.throwIfAborted()
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', 'connection_or_response')
-      }
-    }
-    yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature, 15_000, 45_000, signal)
+    yield* this.requests.stream({ model, messages: this.recognitionMessages(instruction, image), maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS,
+      temperature: Number(instruction.temperature || 0.3), purpose: 'recognition', signal })
   }
 
   private recognitionMessages(instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false): ChatCompletionMessage[] {
@@ -298,7 +258,7 @@ export class StudentWrongQuestionAiAnalysisService {
     for (const [index, model] of models.entries()) {
       try { return await this.measureAttempt('variants', traceId, index + 1, model, () => this.generateVariantsWithModel(model, instruction, card, feedback)) }
       catch (error) {
-        if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
+        if (!canTryNextWrongQuestionModel(error)) throw error
         lastError = error
       }
     }
@@ -318,7 +278,7 @@ export class StudentWrongQuestionAiAnalysisService {
         })
       } catch (error) {
         if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
-        if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
+        if (!canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
@@ -378,7 +338,7 @@ export class StudentWrongQuestionAiAnalysisService {
         })
       } catch (error) {
         if (error instanceof WrongQuestionAnalysisUnavailableError) lastValidationError = error
-        if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
+        if (!canTryNextWrongQuestionModel(error)) throw error
       }
     }
     throw lastValidationError || new WrongQuestionAnalysisUnavailableError('暂时没能可靠完成这次学习请求，记录没有改变，请重试。')
@@ -494,7 +454,7 @@ export class StudentWrongQuestionAiAnalysisService {
             : undefined
         // Switching models after displaying a partial answer would mix two
         // explanations. Let the student retry instead.
-        if (content) throw error
+        if (!canTryNextWrongQuestionModel(error, content)) throw error
       } finally {
         await recordAiCall(this.prisma, { ...callIdentity('learning_map', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: firstContentAt })
         this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), firstContentMs: firstContentAt, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
@@ -504,15 +464,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async *streamLearningMapContent(model: any, messages: ChatCompletionMessage[], maxTokens: number, signal?: AbortSignal): AsyncIterable<string> {
-    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (alias) {
-      for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1, signal })) {
-        signal?.throwIfAborted()
-        if (event.content) yield event.content
-      }
-      return
-    }
-    yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, 0.3, 12_000, 90_000, signal, true)
+    yield* this.requests.stream({ model, messages, maxTokens, temperature: 0.3, purpose: 'guidance', signal })
   }
 
   private discussionContext(input: { mode?: unknown; messages?: unknown }) {
@@ -581,7 +533,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return
       } catch (error) {
         lastError = error
-        if (content || signal?.aborted) throw error
+        if (!canTryNextWrongQuestionModel(error, content, signal)) throw error
       } finally {
         await recordAiCall(this.prisma, { ...callIdentity(isGuide ? 'guidance' : 'teachback', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: success ? 'success' : signal?.aborted ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs })
       }
@@ -640,6 +592,7 @@ export class StudentWrongQuestionAiAnalysisService {
       ...(input.phase === 'explain' ? [{ role: 'user' as const, content: teachBackEvidencePrompt(input.teachBackResponses || []) }] : []),
     ]
     const traceId = input.requestId || randomUUID()
+    let lastError: unknown
     for (const [index, model] of (await this.uploadedCoachModels()).entries()) {
       try {
         const response = await this.measureAttempt('guidance', traceId, index + 1, model, async () => {
@@ -669,40 +622,15 @@ export class StudentWrongQuestionAiAnalysisService {
         })
         return { reply: response.reply, nextStep: response.nextStep, ...(response.teachBack ? { teachBack: response.teachBack } : {}) }
       } catch (error) {
-        if (!(error instanceof WrongQuestionAnalysisUnavailableError) && !(error instanceof ChatCompletionError)) throw error
-        // One protocol repair per request; a broken assessment is not a student gap.
-        if (error instanceof WrongQuestionAnalysisUnavailableError && error.failure.startsWith('teach_back_')) throw error
+        lastError = error
+        if (!canTryNextWrongQuestionModel(error)) throw error
       }
     }
-    throw new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')
+    throw lastError || new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')
   }
 
   private async completeGuidance(model: any, messages: ChatCompletionMessage[], maxTokens: number) {
-    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (!alias) {
-      return this.completeWithStandardChat(model, messages, maxTokens)
-    }
-    try {
-      return (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content
-    } catch {
-      return this.completeWithStandardChat(model, messages, maxTokens)
-    }
-  }
-
-  private async completeWithStandardChat(model: any, messages: ChatCompletionMessage[], maxTokens: number): Promise<string> {
-    if (this.llm && Number.isInteger(model.id)) {
-      try {
-        return await this.llm.completeWithModelMessages(model.id, messages, maxTokens, 0.3, model.modelCode)
-      } catch (error) {
-        const failure = error instanceof ModelCompletionError ? error.failure
-          : error instanceof SyntaxError ? 'invalid_provider_response'
-          : error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout'
-          : 'connection_or_response'
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用，请稍后重试。', failure, error instanceof ModelCompletionError ? error.upstreamStatus : undefined, error instanceof ModelCompletionError ? error.responseFormat : undefined,
-          { modelId: model.id, endpointKind: !model.apiEndpoint || /\/chat\/completions\/?$/.test(model.apiEndpoint) ? 'chat_completions' : 'other', ...(error instanceof ModelCompletionError && error.htmlCategory ? { htmlCategory: error.htmlCategory } : {}) })
-      }
-    }
-    return this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+    return this.requests.complete({ model, messages, maxTokens, temperature: 0.3, purpose: 'guidance' })
   }
 
   private guidanceResponse(content: string, phase: string, responses: string[] = []): GuidanceResponse {
@@ -732,12 +660,8 @@ export class StudentWrongQuestionAiAnalysisService {
       { role: 'system', content: instruction.systemPrompt },
       { role: 'user', content: JSON.stringify({ question: card, previousResults: feedback }) },
     ]
-    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    const maxTokens = uploadedCoachMaxTokens(model, instruction)
-    const temperature = Number(instruction.temperature || 0.3)
-    const content = alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
-      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature)
+    const content = await this.requests.complete({ model, messages, maxTokens: uploadedCoachMaxTokens(model, instruction),
+      temperature: Number(instruction.temperature || 0.3), purpose: 'generation' })
     const parsed = parseJson(content) as { variants?: unknown } | null
     if (!parsed || !Array.isArray(parsed.variants) || parsed.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请稍后重试')
     const variants = parsed.variants.map((item: unknown) => uploadVariant(item))
@@ -774,18 +698,18 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async uploadedCoachModels(): Promise<any[]> {
     const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }, { allowStaleConnection: true })
-    if (flash.length) return flash
+    if (flash.length) return this.requests.candidates(flash)
 
     // Reuse legacy credentials, never the retired model identifiers.
     for (const modelCode of ['deepseek-v4-flash', 'deepseek-v4-pro']) {
       const connections = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode }, { allowStaleConnection: true })
-      if (connections.length) return connections.map(model => ({ ...model, modelCode: 'deepseek-flash' }))
+      if (connections.length) return this.requests.candidates(connections.map(model => ({ ...model, modelCode: 'deepseek-flash' })))
     }
     return []
   }
 
   private async uploadedCoachVisionModels(): Promise<any[]> {
-    return this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' })
+    return this.requests.candidates(await this.findUploadedCoachModels({ isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash' }))
   }
 
   private async findUploadedCoachModels(where: Record<string, unknown>, options: { allowStaleConnection?: boolean } = {}): Promise<any[]> {
@@ -839,145 +763,6 @@ export class StudentWrongQuestionAiAnalysisService {
       '语气亲切、有针对性，就像一对一辅导一样。300-500字。',
     )
     return lines.join('\n')
-  }
-
-  private async completeWithCompatibilityAdapter(
-    model: any,
-    promptOrMessages: string | ChatCompletionMessage[],
-    maxTokens = 2048,
-    temperature = 0.7,
-    timeoutMs = 90_000,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    signal?.throwIfAborted()
-    const apiKey = decrypt(model.encryptedApiKey)
-    if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型未配置）', 'model_unconfigured')
-    }
-    const adapter = this.adapterRegistry.get(model.provider)
-    const request = adapter.buildChatRequest(apiKey, {
-      model: model.modelCode,
-      messages: (typeof promptOrMessages === 'string'
-        ? [{ role: 'user', content: promptOrMessages }]
-        : promptOrMessages) as any,
-      maxTokens,
-      temperature,
-      topP: 1,
-    })
-    try {
-      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-        timeout: timeoutMs,
-        signal,
-      })
-      if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status)
-      const content = adapter.parseChatResponse(await response.json())
-      if (!content || !content.trim() || content === '（模型返回为空）') {
-        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content', response.status)
-      }
-      return content
-    } catch (error) {
-      signal?.throwIfAborted()
-      if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
-      throw new WrongQuestionAnalysisUnavailableError(
-        'AI 分析暂时不可用（连接或响应异常）',
-        error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response',
-      )
-    }
-  }
-
-  private async *streamWithCompatibilityAdapter(
-    model: any,
-    messages: ChatCompletionMessage[],
-    maxTokens: number,
-    temperature: number,
-    firstContentTimeoutMs = 0,
-    totalTimeoutMs = 90_000,
-    signal?: AbortSignal,
-    requireCompletion = false,
-  ): AsyncIterable<string> {
-    const apiKey = decrypt(model.encryptedApiKey)
-    if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型未配置）', 'model_unconfigured')
-    }
-    const adapter = this.adapterRegistry.get(model.provider)
-    if (!adapter.supportsStreaming()) {
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型不支持流式识别）', 'invalid_response')
-    }
-    const request = adapter.buildStreamRequest(apiKey, { model: model.modelCode, messages: messages as any, maxTokens, temperature, topP: 1 })
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-    try {
-      const response = await this.fetchCompatibilityEndpoint(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-        timeout: totalTimeoutMs,
-        signal,
-        streamResponse: true,
-      })
-      if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status) }
-      if (!response.body) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content', response.status)
-      reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffered = ''
-      let done = false
-      let receivedContent = false
-      const firstContentDeadline = firstContentTimeoutMs > 0 ? Date.now() + firstContentTimeoutMs : 0
-      const readNext = async () => {
-        const remaining = receivedContent || !firstContentDeadline ? 0 : firstContentDeadline - Date.now()
-        if (!receivedContent && remaining <= 0 && firstContentDeadline) {
-          void reader!.cancel().catch(() => {})
-          throw new WrongQuestionAnalysisUnavailableError('AI 首段答案响应超时，请重试。', 'first_content_timeout')
-        }
-        if (!remaining) return reader!.read()
-        let timer: ReturnType<typeof setTimeout> | undefined
-        try {
-          const next = await Promise.race([
-            reader!.read(),
-            new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining) }),
-          ])
-          if (next) return next
-          void reader!.cancel().catch(() => {})
-          throw new WrongQuestionAnalysisUnavailableError('AI 首段答案响应超时，请重试。', 'first_content_timeout')
-        } finally { if (timer) clearTimeout(timer) }
-      }
-      const consume = (line: string): string | null => {
-        const chunk = adapter.parseStreamLine(line)
-        if (!chunk) return null
-        if (chunk.done) { done = true; return null }
-        return chunk.content || null
-      }
-      while (!done) {
-        const next = await readNext()
-        if (next.done) break
-        buffered += decoder.decode(next.value, { stream: true })
-        const lines = buffered.split(/\r?\n/)
-        buffered = lines.pop() || ''
-        for (const line of lines) {
-          const content = consume(line)
-          if (content) { receivedContent = true; yield content }
-          if (done) break
-        }
-      }
-      const tail = buffered + decoder.decode()
-      if (!done && tail) {
-        const content = consume(tail)
-        if (content) { receivedContent = true; yield content }
-      }
-      if (requireCompletion && !done) throw new WrongQuestionAnalysisUnavailableError('回复连接提前结束，请重试', 'incomplete_stream')
-    } catch (error) {
-      if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
-      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response')
-    } finally {
-      if (reader) await reader.cancel().catch(() => {})
-    }
-  }
-
-  /** Use the same proxy-aware route as ordinary student chat. */
-  private async fetchCompatibilityEndpoint(url: string, options: ProxyFetchOptions): Promise<Response> {
-    return this.fetcher(url, options)
   }
 
 }

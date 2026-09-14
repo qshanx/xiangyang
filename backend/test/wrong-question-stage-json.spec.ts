@@ -60,15 +60,15 @@ test('HTML 上游错误保持接口分类，不进行格式修复', async () => 
   assert.equal(calls, 1)
 })
 
-test('多个模型也只允许一次额外格式修复', async () => {
+test('格式修复失败后停止，不再换模型叠加请求', async () => {
   let calls = 0
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [1, 2].map(id => ({ id, provider: 'deepseek', modelCode: 'deepseek-flash' })) } } as any,
     {} as any, { complete: async () => { calls++; return { content: '{"reply":' } } } as any,
-    { resolve: () => 'fixture' } as any,
+    { resolve: (model: any) => `fixture-${model.id}` } as any,
   )
   await assert.rejects(service.discussLearning(input))
-  assert.equal(calls, 3)
+  assert.equal(calls, 2)
 })
 
 for (const repaired of [true, false]) test(`真实阶段入口经过 JSON 解析：修复${repaired ? '成功只保存一次' : '失败不改变状态'}`, async () => {

@@ -638,7 +638,7 @@ for (const stage of ['before-content', 'after-content', 'before-start']) test(`u
     {} as any,
     { stream: async function* (request: any) {
       streams++
-      assert.equal(request.signal, controller.signal)
+      assert.ok(request.signal instanceof AbortSignal)
       if (stage === 'before-content') { controller.abort(); request.signal.throwIfAborted() }
       yield { content: '{"title":"partial' }
       controller.abort()
