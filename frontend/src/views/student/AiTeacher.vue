@@ -1380,7 +1380,7 @@ function savedLearningProject(project: LearningProject) {
     draft.version = project.version
   }
   projectEditor.value = null
-  void startNewSessionDraft(project)
+  void startNewSessionDraft(project, true)
 }
 const currentGrade = ref('')
 const hasConversationInstruction = computed(() => {
@@ -2353,14 +2353,14 @@ async function switchSession(id: number, preserveRouteContext = false) {
     if (currentSessionId.value === id) connectionError.value = true
   }
 }
-async function startNewSessionDraft(project?: LearningProject) {
+async function startNewSessionDraft(project?: LearningProject, preserveConversationInstruction = false) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
-  pendingConversationInstruction.value = undefined
+  if (!preserveConversationInstruction) pendingConversationInstruction.value = undefined
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
