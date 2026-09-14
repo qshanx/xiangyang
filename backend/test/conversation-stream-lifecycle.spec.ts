@@ -23,8 +23,8 @@ async function fixture(handler: (res: ServerResponse) => void, requestTimeout?: 
 
 test('首段已输出后，回答可以超过首段等待时限继续输出；实际 HTTP 流', async () => {
   const previous = process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
-  process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = '150'
-  const f = await fixture(res => { res.write(textFrame('先通分')); const timer = setTimeout(() => res.end(textFrame('再相加') + 'data: [DONE]\n\n'), 250); res.on('close', () => clearTimeout(timer)) })
+  process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = '1000'
+  const f = await fixture(res => { res.write(textFrame('先通分')); const timer = setTimeout(() => res.end(textFrame('再相加') + 'data: [DONE]\n\n'), 1200); res.on('close', () => clearTimeout(timer)) })
   try {
     const { stream } = await f.service.answerWithModelStream('怎么算', [], 7, { rawConversation: true })
     const received: string[] = []
@@ -34,17 +34,20 @@ test('首段已输出后，回答可以超过首段等待时限继续输出；�
 })
 
 for (const gateway of [false, true]) {
-  test(`${gateway ? '网关' : '直连'}停止信号关闭实际 HTTP 上游连接`, async () => {
-    let closed = false
-    const f = await fixture(res => { res.write(textFrame('已开始')); res.on('close', () => { closed = true }) })
+  test(`${gateway ? '网关' : '直连'}停止信号关闭实际 HTTP 上游连接`, { timeout: 5000 }, async () => {
+    let closeConnection!: () => void
+    const closed = new Promise<void>(resolve => { closeConnection = resolve })
+    const f = await fixture(res => { res.write(textFrame('已开始')); res.on('close', closeConnection) })
     const abort = new AbortController()
     try {
       const stream = gateway
         ? new HttpChatCompletionAdapter({ baseUrl: f.url.replace('/v1/chat/completions', ''), accessSecret: 'synthetic-test' }).stream({ modelAlias: 'test', messages: [{ role: 'user', content: 'test' }], maxTokens: 100, temperature: 0, signal: abort.signal })
         : (await f.service.answerWithModelStream('test', [], 7, { rawConversation: true, signal: abort.signal })).stream
-      await assert.rejects(async () => { for await (const _ of stream) abort.abort() })
-      await new Promise(resolve => setTimeout(resolve, 30))
-      assert.equal(closed, true)
+      let received = false
+      await assert.rejects(async () => { for await (const _ of stream) { received = true; abort.abort() } })
+      assert.equal(received, true, 'a provider timeout without a first chunk is not cancellation')
+      assert.equal(abort.signal.aborted, true)
+      await closed // The test deadline also covers upstream socket closure.
     } finally { await f.close() }
   })
 }

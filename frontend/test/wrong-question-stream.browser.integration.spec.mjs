@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -63,7 +64,7 @@ async function fixture(options,verify){
   await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
   await page.waitForSelector(input)
   await verify({page,snapshot,sends,controls,connections})
- }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+ }catch(error){await captureCoreFailure(browser,'wrong-question-stream').catch(()=>{});throw error}finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 }
 
 test('学习地图 done 无需 EOF 即结束等待，刷新只读已保存结果',{skip,timeout:20000},async()=>{
