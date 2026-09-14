@@ -162,6 +162,7 @@ fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   npx prisma migrate deploy
+  VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
 )
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
