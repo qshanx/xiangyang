@@ -72,9 +72,6 @@ test('shared_self 家长可对同 ID 学习者读取候选并提议约定，不�
     async listGuardianRelationManagement() { throw new Error('not used') },
     async unbindGuardianRelation() { throw new Error('not used') },
     async changeRelation() { throw new Error('not used') },
-    async listAuthorizedClasses() { throw new Error('not used') },
-    async listGuardianRelationManagement() { throw new Error('not used') },
-    async unbindGuardianRelation() { throw new Error('not used') },
   }
   const plan = new InMemoryLearningPlan([
     candidate({ candidateKey: 'unmastered:knowledge-point:5' }),

@@ -1,6 +1,8 @@
 import { Controller, Get, Header, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
+  FIVE_STEP_SUMMARY,
+  type FiveStepSummary,
   LEARNING_PROJECTION,
   LearningCoreError,
   type LearningAccess,
@@ -11,22 +13,15 @@ import {
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
-import { LessonFiveStepProgressHandler } from '../learning-core/five-step/implementation/lesson-five-step-progress-handler'
-import { PrismaLessonFiveStepStore } from '../learning-core/five-step/adapters/prisma-lesson-five-step-store'
-import type { PrismaClient } from '@prisma/client'
 
 @ActiveRole('parent')
 @Controller('parent')
 export class ParentLearningProjectionController {
-  private readonly fiveStep?: LessonFiveStepProgressHandler
-
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
-    @Inject('PRISMA') prisma?: PrismaClient,
-  ) {
-    if (prisma) this.fiveStep = new LessonFiveStepProgressHandler(new PrismaLessonFiveStepStore(prisma))
-  }
+    @Inject(FIVE_STEP_SUMMARY) private readonly fiveStep?: FiveStepSummary,
+  ) {}
 
   /** Privacy-safe five-step progress summary (issue #530): no dialogs, raw answers, or AI internals. */
   @Get('children/:childId/learning-lessons/:lessonRef/five-step')
@@ -283,7 +278,6 @@ export class ParentLearningProjectionController {
   }
 
 }
-
 function numericLessonId(value: string): number {
   const match = /^lesson:([1-9]\d*)$/.exec(value ?? '')
   if (!match) throw new LearningCoreError('invalid_command', '课时引用不合法')
