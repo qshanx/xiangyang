@@ -103,7 +103,10 @@ const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=
 const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
 const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
-const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`)
+const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,globalThis.fetch,metric=>{
+ const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
+ void fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
+})
 let disposed=false,generation=0,followBottom=true,uploadRequestId='',savedImageId:number|undefined,poll:ReturnType<typeof setInterval>|undefined
 let draftSession=sessionStorage.getItem('wrong-question-draft-session')
 if(!draftSession){draftSession=crypto.randomUUID();sessionStorage.setItem('wrong-question-draft-session',draftSession)}

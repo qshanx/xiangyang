@@ -5,10 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+// A pre-push caller's GIT_DIR must not redirect fixture commands to the real repo.
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+
 // Exercise the real gate with cheap stand-ins for expensive project checks.
 test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
   const root = mkdtempSync(join(tmpdir(), 'xiangyang-ci-contract-'))
-  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } })
+  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...fixtureEnv, ...env } })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
@@ -38,7 +41,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     git('add', '.'); git('commit', '-qm', 'new commit')
     r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stderr)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8' })
+    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8', env: fixtureEnv })
     const sha = git('rev-parse', 'HEAD'); const zero = '0'.repeat(40)
     assert.equal(push(`refs/heads/test ${sha} refs/heads/test ${zero}\n`).status, 0)
     assert.notEqual(push(`refs/heads/test ${oldSha} refs/heads/test ${zero}\n`).status, 0)

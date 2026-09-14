@@ -4745,6 +4745,7 @@ model GuardianRelationEvent {
 
 // Operational observations only; no learner content or model credentials.
 model AiCallMetric {
+  details        Json?
   id             Int      @id @default(autoincrement())
   operation      String   @db.VarChar(40)
   modelCode      String   @map("model_code") @db.VarChar(200)
