@@ -125,3 +125,48 @@ test('topic labels prefer curriculum, otherwise use only bounded saved AI labels
   ])
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE|script|19900000602|untrusted/)
 })
+
+test('legacy terminal assessments remain visible without being backdated or hiding confirmed activity', async () => {
+  const legacy = { phase: 'review', reflection: 'PRIVATE reflection', dialoguePractice: { status: 'complete', endReason: 'passed', rounds: [{ responses: [{ verdict: 'correct' }] }] } }
+  let recent = start('2026-09-13T08:00:00')
+  recent = change(recent, '2026-09-13T09:00:00', {}, true)
+  const report = await source([row(1, '2026-09-10T09:00:00', legacy), row(2, '2026-09-13T08:00:00', recent)]).read(8)
+  assert.equal(report.coverage, 'partial')
+  assert.deepEqual(report.confirmedSummary, { processed: 1, completed: 0, unfinished: 1 })
+  assert.equal(report.legacyItems?.[0].stage, 'complete')
+  assert.equal(report.legacyItems?.[0].practiceResult, 'passed')
+  assert.equal(report.legacyItems?.[0].practiceBasis, 'dialogue_passed')
+  const historical = await source([row(1, '2026-09-10T09:00:00', legacy)]).read(8, { from: '2026-09-12', to: '2026-09-12' })
+  assert.equal(historical.unclassified[0].stage, 'unknown')
+  assert.equal(historical.confirmedSummary?.completed, 0)
+  assert.equal(historical.legacyItems?.[0].stage, 'complete') // Explicitly current, never the historical period.
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|reflection|responses|userId/)
+})
+
+test('submitted five-question sets supply dated practice evidence; navigation and empty assessments do not', async () => {
+  const uploadedTrainingSets = [{ status: 'mastered', updatedAt: at('2026-09-13T10:00:00'), submittedAnswers: Array.from({ length: 5 }, () => ({ correct: true, answer: 'PRIVATE answer' })) }]
+  const report = await source([
+    { ...row(1, '2026-09-10T09:00:00', { reflection: 'done' }), uploadedTrainingSets },
+    row(2, '2026-09-10T09:00:00', { phase: 'review', reflection: 'done' }),
+    row(3, '2026-09-10T09:00:00', { dialoguePractice: { status: 'complete', endReason: 'passed', rounds: [] } }),
+  ]).read(8)
+  assert.equal(report.confirmedSummary?.processed, 1)
+  assert.equal(report.confirmedSummary?.completed, 0)
+  assert.equal(report.items[0].practiceResult, 'passed')
+  assert.deepEqual(report.legacyItems?.map(i => i.practiceResult), ['passed', 'unverified', 'unverified'])
+  assert.equal(report.legacyItems?.[0].stage, 'complete')
+  assert.notEqual(report.legacyItems?.[1].stage, 'complete')
+  assert.notEqual(report.legacyItems?.[2].stage, 'complete')
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE/)
+})
+
+test('future submissions cannot leak into dated results, and conflicting undated outcomes stay unverified', async () => {
+  const set = { status: 'retry_required', updatedAt: now, submittedAnswers: [false, true, true, true, true].map(correct => ({ correct })) }
+  const state = { reflection: 'done', dialoguePractice: { status: 'complete', endReason: 'passed', rounds: [{ responses: [{ verdict: 'correct' }] }] } }
+  const report = await source([{ ...row(1, '2026-09-10T09:00:00', state), uploadedTrainingSets: [set] }]).read(8, { from: '2026-09-12', to: '2026-09-12' })
+  assert.equal(report.confirmedSummary?.processed, 0)
+  assert.equal(report.items.length, 0)
+  assert.equal(report.unclassified[0].practiceResult, 'unverified')
+  assert.equal(report.legacyItems?.[0].practiceResult, 'unverified')
+  assert.notEqual(report.legacyItems?.[0].stage, 'complete')
+})
