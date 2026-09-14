@@ -40,7 +40,8 @@
     "test/auth-active-role-session.spec.mjs",
     "test/student-learning-projects.spec.mjs",
     "test/wrong-question-stream.spec.mjs",
-    "test/coach-joint-identity.spec.mjs"
+    "test/coach-joint-identity.spec.mjs",
+    "test/coach-session-creation.spec.mjs"
   ],
   "browser": [
     "test/ai-coach-flow.browser.integration.spec.mjs",
