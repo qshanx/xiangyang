@@ -13,8 +13,12 @@ function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !qu
 export class StudentVocabularyController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
-  @Get('next') next(@Query() query: ScopeQuery & { skipEntryId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.skipEntryId) }
-  @Post('answers') answer(@Body() body: { entryId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.entryId, body.direction, body.answer, Boolean(body.isRetry)) }
+  @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query)) }
+  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body)) }
+  @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.roundId) }
+  @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
+  @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId) }
+  @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean; requestId?: string }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId) }
   @Post('pause') pause(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body)) }
   @Post('resume') resume(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body)) }
   @Post('audio-feedback') feedback(@Body() body: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }, @Req() req: any) { return this.vocabulary.saveAudioFeedback(req.user.id, body.entryId, body.rating, body.reason, body.detail) }

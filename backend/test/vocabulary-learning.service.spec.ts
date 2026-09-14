@@ -2,61 +2,106 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
 
-test('词汇学习从第一课时顺序解锁，且到期复习跨课时优先', async () => {
-  const entryQueries: any[] = []
-  const unitOne = {
-    id: 'word:unit-1', grade: '七年级', edition: '人教版', volume: '上册',
-    unitCode: 'UNIT-1', unitTitle: 'Unit 1', sortOrder: 1,
-    word: 'hello', meaning: '你好', phonetic: '/həˈləʊ/', wordAudioRef: '/uploads/hello.mp3', state: 'new',
-  }
-  const unitTwo = {
-    id: 'word:unit-2', grade: '七年级', edition: '人教版', volume: '上册',
-    unitCode: 'UNIT-2', unitTitle: 'Unit 2', sortOrder: 11,
-    word: 'apple', meaning: '苹果', phonetic: '/ˈæpəl/', wordAudioRef: '/uploads/apple.mp3', state: 'new',
-  }
-  const unitTwoNext = {
-    id: 'word:unit-2-next', grade: '七年级', edition: '人教版', volume: '上册',
-    unitCode: 'UNIT-2', unitTitle: 'Unit 2', sortOrder: 12,
-    word: 'bread', meaning: '面包', phonetic: '/bred/', wordAudioRef: '/uploads/bread.mp3', state: 'new',
-  }
-  const catalog = [unitOne, unitTwo, unitTwoNext]
-  const completeUnitOne = { id: 'state:unit-1', entryId: 'word:unit-1', firstDirectionDone: true, reverseDirectionDone: true, state: 'review' }
-  const prisma = {
-    vocabularyEntry: {
-      findMany: async (query: any) => {
-        entryQueries.push(query)
-        return query.select ? catalog.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : catalog
-      },
-    },
+const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
+const word = (id: string, text: string, sortOrder: number) => ({ id, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
+
+function roundPrisma() {
+  const entries = [word('word:now', 'right now', 1), word('word:calligraphy', 'calligraphy', 2)]
+  const states: any[] = []
+  const attempts: any[] = []
+  const directionStates: any[] = []
+  const round: any = { id: 'round:one', learnerId: 7, ...scope, status: 'active', createdAt: new Date(), tasks: [] }
+  let created = false
+  const activeRound = () => created && round.status === 'active' ? round : null
+  const taskById = (id: string) => round.tasks.find((task: any) => task.id === id)
+  const prisma: any = {
+    __entries: entries,
+    __states: states,
+    __attempts: attempts,
+    studentProfile: { findUnique: async () => ({ grade: { name: '七年级' } }) },
+    vocabularyEntry: { findMany: async (query: any) => query.select ? entries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : entries },
     vocabularyLearningState: {
-      findFirst: async (query: any) => query.where.learnerId === 9 ? { ...completeUnitOne, dueAt: new Date(0), entry: unitOne } : null,
-      findMany: async (query: any) => query.where.learnerId === 7 ? [completeUnitOne] : [],
-      create: async () => ({ id: 'state:unit-2', firstDirectionDone: false, reverseDirectionDone: false, state: 'new' }),
+      findMany: async () => states,
+      upsert: async ({ where, create }: any) => states.find(state => state.entryId === where.learnerId_entryId.entryId) || (() => { const state = { id: `state:${create.entryId}`, entryId: create.entryId, firstDirectionDone: false, reverseDirectionDone: false, state: 'new', correctStreak: 0, intervalDays: 0, dueAt: new Date() }; states.push(state); return state })(),
+      update: async ({ where, data }: any) => { const state = states.find(item => item.id === where.id); Object.assign(state, data); return state },
     },
+    vocabularyDirectionState: {
+      findMany: async () => directionStates,
+      findUnique: async ({ where }: any) => directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction) || null,
+      upsert: async ({ where, create, update }: any) => { const found = directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction); if (found) { Object.assign(found, update); return found } const createdState = { id: directionStates.length + 1, ...create }; directionStates.push(createdState); return createdState },
+    },
+    vocabularyAttempt: {
+      findUnique: async ({ where }: any) => { const found = attempts.find(item => item.requestId === where.learnerId_requestId.requestId); return found ? { ...found, entry: entries.find(entry => entry.id === found.entryId) } : null },
+      create: async ({ data }: any) => { const createdAttempt = { id: attempts.length + 1, ...data }; attempts.push(createdAttempt); return createdAttempt },
+    },
+    vocabularyLearningRound: {
+      findFirst: async () => activeRound(),
+      create: async ({ data }: any) => { created = true; round.tasks = data.tasks.create.map((task: any, index: number) => ({ id: `task:${index + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) })); return round },
+      update: async ({ data }: any) => { Object.assign(round, data); return round },
+    },
+    vocabularyLearningRoundTask: {
+      findFirst: async ({ where }: any) => { const task = taskById(where.id); return task && task.status !== 'advanced' ? { ...task, round } : null },
+      update: async ({ where, data }: any) => { const task = taskById(where.id); Object.assign(task, data); return task },
+    },
+    $transaction: async (run: any) => run(prisma),
   }
+  return prisma
+}
+
+test('词汇学习从第一课时顺序解锁，并在开始时固定双向任务队列', async () => {
+  const prisma = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
+  const plan: any = await service.planForLearner(7, scope)
+  assert.equal(plan.status, 'ready')
+  assert.equal(plan.newWordCount, 2)
+  assert.equal(plan.totalTaskCount, 4)
+
+  const first: any = await service.startRound(7, scope)
+  assert.equal(first.status, 'ready')
+  assert.equal(first.prompt, 'right now')
+  assert.equal(first.direction, 'english_to_chinese')
+  assert.equal(first.progress.totalTaskCount, 4)
+})
+
+test('查看答案或答错后推进固定队列，不会返回同一词卡住学生', async () => {
+  const prisma = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, scope)
+  await prisma.vocabularyLearningRoundTask.update({ where: { id: first.taskId }, data: { status: 'answered', verdict: 'revealed' } })
+  const second: any = await service.advanceRoundTask(7, first.taskId)
+  assert.equal(second.status, 'ready')
+  assert.equal(second.entryId, 'word:calligraphy')
+  assert.equal(second.direction, 'english_to_chinese')
+  assert.equal(second.progress.completedTaskCount, 1)
+})
+
+test('重复提交同一个请求只记录一次，且看答案后仍能进入下一题', async () => {
+  const prisma: any = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, scope)
+  const judged: any = await service.answer(7, first.taskId, first.direction, '现在', false, 'request:one')
+  assert.equal(judged.verdict, 'correct')
+  const replay: any = await service.answer(7, first.taskId, first.direction, '现在', false, 'request:one')
+  assert.equal(replay.verdict, 'correct')
+  assert.equal(prisma.__attempts.length, 1)
+
+  const next: any = await service.advanceRoundTask(7, first.taskId)
+  const revealed: any = await service.revealRoundTask(7, next.taskId)
+  assert.equal(revealed.verdict, 'revealed')
+  const afterReveal: any = await service.advanceRoundTask(7, next.taskId)
+  assert.equal(afterReveal.entryId, 'word:now')
+})
+
+test('到期复习在当前课时新词前进入同一轮任务', async () => {
+  const prisma: any = roundPrisma()
+  const dueEntry = word('word:old', 'old', 0); dueEntry.unitCode = 'UNIT-0'; dueEntry.unitTitle = 'Unit 0'
+  prisma.__entries.unshift(dueEntry)
+  prisma.__states.push({ id: 'state:old', entryId: dueEntry.id, firstDirectionDone: true, reverseDirectionDone: true, state: 'learning', correctStreak: 1, intervalDays: 1, dueAt: new Date(0) })
+  const originalEntries = await prisma.vocabularyEntry.findMany({})
+  prisma.vocabularyEntry.findMany = async (query: any) => query.select ? originalEntries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }: any) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : [dueEntry, ...originalEntries]
+  prisma.vocabularyDirectionState.findMany = async () => [{ learnerId: 7, entryId: dueEntry.id, direction: 'chinese_to_english', entry: dueEntry, dueAt: new Date(0) }]
   const service = new VocabularyLearningService(prisma, {} as any)
-
-  assert.deepEqual(await service.listPublishedScopes(8), [{
-    grade: '七年级', edition: '人教版', volume: '上册',
-    lessons: [
-      { code: 'UNIT-1', title: 'Unit 1', order: 1, completed: false, locked: false },
-      { code: 'UNIT-2', title: 'Unit 2', order: 11, completed: false, locked: true },
-    ],
-  }])
-
-  const card = await service.nextForLearner(7, { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-2' })
-  assert.equal(card.status, 'ready')
-  assert.equal(card.prompt, 'apple')
-  assert.equal(card.direction, 'english_to_chinese')
-  assert.equal('reveal' in card, false)
-  assert.equal(entryQueries.at(-1).where.unitCode, undefined)
-
-  const skipped = await service.nextForLearner(7, { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-2' }, 'word:unit-2')
-  assert.equal(skipped.status, 'ready')
-  assert.equal(skipped.prompt, 'bread')
-
-  const review = await service.nextForLearner(9, { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-2' })
-  assert.equal(review.status, 'ready')
-  assert.equal(review.mode, 'review')
-  assert.equal(review.lesson.code, 'UNIT-1')
+  const plan: any = await service.planForLearner(7, scope)
+  assert.equal(plan.status, 'ready')
+  assert.equal(plan.dueReviewCount, 1)
+  const first: any = await service.startRound(7, scope)
+  assert.equal(first.entryId, dueEntry.id)
+  assert.equal(first.direction, 'chinese_to_english')
 })

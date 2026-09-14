@@ -40,8 +40,10 @@ model VocabularyEntry {
   contentHash         String @unique @map("content_hash") @db.Char(64)
   createdAt           DateTime @default(now()) @map("created_at")
   learningStates      VocabularyLearningState[]
+  directionStates     VocabularyDirectionState[]
   attempts            VocabularyAttempt[]
   audioFeedbacks      VocabularyAudioFeedback[]
+  roundTasks          VocabularyLearningRoundTask[]
   @@index([word])
   @@index([status, grade, edition, volume, version, unitCode, sortOrder], map: "vocabulary_entries_scope_idx")
   @@map("vocabulary_entries")
@@ -70,6 +72,8 @@ model User {
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
   identityAccountMutationReceipts IdentityAccountMutationReceipt[]
+  vocabularyDirectionStates VocabularyDirectionState[]
+  vocabularyLearningRounds VocabularyLearningRound[]
 
   // 角色关联
   roles     UserRole[]
@@ -202,9 +206,70 @@ model VocabularyLearningState {
   learner              User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   entry                VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
   attempts             VocabularyAttempt[]
+  directionStates      VocabularyDirectionState[]
   @@unique([learnerId, entryId])
   @@index([learnerId, dueAt, pausedAt])
   @@map("vocabulary_learning_states")
+}
+
+/// One scheduling record per recall direction. The legacy per-word state stays
+/// as the lesson-unlock summary; this table is the source of due review order.
+model VocabularyDirectionState {
+  id              Int      @id @default(autoincrement())
+  learnerId       Int      @map("learner_id")
+  entryId         String   @map("entry_id") @db.Uuid
+  direction       String   @db.VarChar(32)
+  state           String   @default("new") @db.VarChar(20)
+  correctStreak   Int      @default(0) @map("correct_streak")
+  intervalDays    Int      @default(0) @map("interval_days")
+  dueAt           DateTime @default(now()) @map("due_at")
+  pausedAt        DateTime? @map("paused_at")
+  lastAnsweredAt  DateTime? @map("last_answered_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  learner         User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  entry           VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  learningState   VocabularyLearningState @relation(fields: [learnerId, entryId], references: [learnerId, entryId], onDelete: Cascade)
+  @@unique([learnerId, entryId, direction])
+  @@index([learnerId, dueAt, pausedAt])
+  @@map("vocabulary_direction_states")
+}
+
+/// A resumable, fixed vocabulary task queue. A task is advanced only by the
+/// student; scheduling a failed answer never inserts it back into this queue.
+model VocabularyLearningRound {
+  id         String   @id @default(uuid()) @db.Uuid
+  learnerId  Int      @map("learner_id")
+  grade      String   @db.VarChar(50)
+  edition    String   @db.VarChar(100)
+  volume     String   @db.VarChar(50)
+  unitCode   String   @map("unit_code") @db.VarChar(100)
+  status     String   @default("active") @db.VarChar(20)
+  createdAt  DateTime @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+  learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  tasks      VocabularyLearningRoundTask[]
+  @@index([learnerId, grade, edition, volume, unitCode, status])
+  @@map("vocabulary_learning_rounds")
+}
+
+model VocabularyLearningRoundTask {
+  id          String   @id @default(uuid()) @db.Uuid
+  roundId     String   @map("round_id") @db.Uuid
+  entryId     String   @map("entry_id") @db.Uuid
+  direction   String   @db.VarChar(32)
+  kind        String   @default("new") @db.VarChar(20)
+  position    Int
+  status      String   @default("pending") @db.VarChar(20)
+  verdict     String?  @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+  round       VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  entry       VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([roundId, entryId, direction])
+  @@unique([roundId, position])
+  @@index([roundId, status, position])
+  @@map("vocabulary_learning_round_tasks")
 }
 
 model VocabularyAttempt {
@@ -217,12 +282,14 @@ model VocabularyAttempt {
   verdict         String   @db.VarChar(20)
   judgeSource     String   @map("judge_source") @db.VarChar(30)
   isRetry         Boolean  @default(false) @map("is_retry")
+  requestId       String?  @map("request_id") @db.VarChar(100)
   createdAt       DateTime @default(now()) @map("created_at")
   learner         User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   entry           VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
   learningState   VocabularyLearningState @relation(fields: [learningStateId], references: [id], onDelete: Cascade)
   @@index([learnerId, createdAt])
   @@index([entryId, createdAt])
+  @@unique([learnerId, requestId])
   @@map("vocabulary_attempts")
 }
 
