@@ -4,7 +4,7 @@
 
 本地 Node 22 执行锁定依赖安装、仓库检查、Prisma、后端回归、RAG 配置验证、前后端构建、前端回归、Chrome 关键交互、OCR 和 AI 网关验证。严格模式不豁免历史失败。
 
-GitHub Actions 校验部署 SHA 的 `local-ci` commit status 后调用已有受限部署入口，保留生产参数预检、备份、回滚和健康检查。服务器仍按自己的操作系统构建产物，不使用 Mac 的原生依赖。独立的云端测试工作流仅供手动复核；生产数据与真实 AI 验收仍是独立手动流程。
+GitHub Actions 校验部署 SHA 的 `local-ci` commit status 后调用已有受限部署入口，保留生产参数预检、备份、回滚和健康检查。服务器仍按自己的操作系统构建产物，不使用 Mac 的原生依赖。已删除 ci.yml 与 core-learning-ci.yml，不再提供云端 CI 入口；生产数据与真实 AI 验收仍是独立手动流程。
 
 ## 首次安装（每个 worktree）
 

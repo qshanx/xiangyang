@@ -6,20 +6,16 @@ import { test } from 'node:test'
 const projectRoot = resolve(__dirname, '../..')
 const read = (path: string) => readFileSync(resolve(projectRoot, path), 'utf8')
 
-test('手动 CI 保留安全检查、后端与前端的复核能力', () => {
-  const workflowPath = resolve(projectRoot, '.github/workflows/ci.yml')
-  const workflow = read('.github/workflows/ci.yml')
-
-  assert.equal(existsSync(workflowPath), true, '缺少主分支 CI 工作流')
-  assert.match(workflow, /name: CI/)
-  assert.match(workflow, /workflow_dispatch/)
-  assert.doesNotMatch(workflow, /push:/)
-  assert.doesNotMatch(workflow, /pull_request/)
-  assert.match(workflow, /repository-safety-check\.sh/)
-  assert.match(workflow, /working-directory: backend/)
-  assert.match(workflow, /working-directory: frontend/)
-  assert.match(workflow, /npm run test:ci/)
-  assert.match(workflow, /npm run build/)
+test('CI 只在本地执行，不恢复已删除的云端测试工作流', () => {
+  for (const path of ['.github/workflows/ci.yml', '.github/workflows/core-learning-ci.yml']) {
+    assert.equal(existsSync(resolve(projectRoot, path)), false, `禁止恢复云端 CI: ${path}`)
+  }
+  const local = read('scripts/local-ci.sh')
+  assert.match(local, /repository-safety-check\.sh/)
+  assert.match(local, /test-with-isolated-postgres\.sh --ci/)
+  assert.match(local, /frontend run test:ci/)
+  assert.match(local, /frontend run build/)
+  assert.match(local, /run-core-learning-ci\.sh --prepared/)
 })
 
 test('生产发布必须要求目标 SHA 具有成功的 CI 记录', () => {
