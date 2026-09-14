@@ -18,7 +18,7 @@ export function createChatSession(data: { title?: string; subject: string; grade
   return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
-export function updateChatSession(id: number, data: { title?: string; kbIds?: number[] }) {
+export function updateChatSession(id: number, data: { title?: string; kbIds?: number[]; learningRequirements?: string | null }) {
   return request.patch(`/student/chat-sessions/${id}`, data)
 }
 

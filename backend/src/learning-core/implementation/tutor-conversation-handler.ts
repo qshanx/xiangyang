@@ -135,6 +135,7 @@ export class TutorConversationHandler {
     const createFingerprint = createHash('sha256').update(JSON.stringify({
       title: command.title, subject: command.subject, grade: command.grade, modelRef: command.modelRef,
       knowledgeBaseRefs: command.knowledgeBaseRefs, learningProjectId: command.learningProjectId, learningProjectVersion: command.learningProjectVersion,
+      learningRequirements: command.learningRequirements,
     })).digest('hex')
     if (this.store.chatSession.upsert) {
       const replay = await this.store.chatSession.findFirst({ where: { userId: learnerId, createRequestKey: command.context.idempotencyKey }, include }) as TutorConversationCreateRow | null
@@ -159,11 +160,13 @@ export class TutorConversationHandler {
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
+    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : project?.requirements
     const data = {
       userId: learnerId,
       title: command.title || (subject ? `关于${subject}的对话` : '新对话'),
       subject,
-      ...(project ? { learningProjectId: project.id, learningRequirements: project.requirements } : {}),
+      ...(project ? { learningProjectId: project.id } : {}),
+      ...(learningRequirements !== undefined ? { learningRequirements } : {}),
       grade: command.grade,
       selectedModelId: modelId,
       ...(this.contentCatalog || availableKnowledgeBases.length > 0 ? {
@@ -241,13 +244,16 @@ export class TutorConversationHandler {
     if (!session) throw new LearningCoreError('not_found', '对话不存在')
     this.toOutcome(session)
     if (command.knowledgeBaseRefs === undefined) {
-      if (command.title === undefined) return this.toOutcome(session)
+      if (command.title === undefined && command.learningRequirements === undefined) return this.toOutcome(session)
       if (!Number.isSafeInteger(session._count.messages) || session._count.messages < 0) {
         throw new LearningCoreError('invalid_state', '会话状态无效')
       }
       return this.toOutcome(await this.store.chatSession.update({
         where: { id: conversationId },
-        data: { title: command.title },
+        data: {
+          ...(command.title !== undefined ? { title: command.title } : {}),
+          ...(command.learningRequirements !== undefined ? { learningRequirements: command.learningRequirements } : {}),
+        },
       }))
     }
     if (!Number.isSafeInteger(session._count.messages) || session._count.messages < 0) {
@@ -271,6 +277,7 @@ export class TutorConversationHandler {
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const data = {
       ...(command.title !== undefined ? { title: command.title } : {}),
+      ...(command.learningRequirements !== undefined ? { learningRequirements: command.learningRequirements } : {}),
       ...(this.contentCatalog && scopeChanged ? { subject: subjects.length === 1 ? subjects[0] : subjects.length > 1 ? '跨学科' : '' } : {}),
       selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
     }
@@ -405,6 +412,8 @@ export class TutorConversationHandler {
     if (command.type !== 'create_tutor_conversation'
       || typeof command.subject !== 'string' || typeof command.grade !== 'string'
       || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length > 200))
+      || (command.learningRequirements !== undefined && (command.learningRequirements !== null
+        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000)))
       || (command.modelRef !== undefined && !isCanonicalNumericLearningRef(command.modelRef, 'model'))
       || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs) || command.knowledgeBaseRefs.length > 20 || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))) {
       throw new LearningCoreError('invalid_command', '会话创建命令无效')
@@ -423,7 +432,9 @@ export class TutorConversationHandler {
     if (command.type !== 'update_tutor_conversation_context'
       || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs)
         || command.knowledgeBaseRefs.length > 20 || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))
-      || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200))) {
+      || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200))
+      || (command.learningRequirements !== undefined && (command.learningRequirements !== null
+        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000)))) {
       throw new LearningCoreError('invalid_command', '会话知识库更新命令无效')
     }
     this.requireConversationCommand(command)
@@ -512,7 +523,8 @@ export class TutorConversationHandler {
     }
     return {
       conversationRef: `student-v1:${row.id}`,
-      ...(row.learningProjectId !== undefined ? { learningProjectId: row.learningProjectId, learningRequirements: row.learningRequirements ?? null } : {}),
+      ...(row.learningProjectId !== undefined ? { learningProjectId: row.learningProjectId } : {}),
+      ...(row.learningRequirements !== undefined ? { learningRequirements: row.learningRequirements ?? null } : {}),
       projectId: row.projectId,
       title: row.title,
       subjectId: row.subjectId,
