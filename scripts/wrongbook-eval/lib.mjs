@@ -92,6 +92,12 @@ export function answerFor(card, testCase) {
 }
 export function latencySummary(runs, rubric, realModel) {
   const rows=runs.flatMap(r=>r.turns).filter(t=>t.status==='complete'&&!t.replay)
+  const turnLabels=['map','ack','normal_question','feynman','variant','card_answer','reflection']
+  const turns={}
+  for(const label of turnLabels) {
+    const values=rows.filter(t=>t.label===label)
+    turns[label]={samples:values.length,firstP50Ms:percentile(values.map(t=>t.firstMs),.5),firstP95Ms:percentile(values.map(t=>t.firstMs),.95),totalP50Ms:percentile(values.map(t=>t.totalMs),.5),totalP95Ms:percentile(values.map(t=>t.totalMs),.95)}
+  }
   const groups={}
   for(const key of ['short','guide','other']) {
     const values=rows.filter(t=>t.category===key)
@@ -102,5 +108,5 @@ export function latencySummary(runs, rubric, realModel) {
     const grade=(v,max)=>!Number.isFinite(v)?0:v<=max?10:v<=2*max?5:0
     return sum+grade(t.firstMs,limits.firstMs)+grade(t.totalMs,limits.totalMs)
   },0)/rows.length):null
-  return {score,groups,failedTurns:runs.flatMap(r=>r.turns).filter(t=>t.status==='failed').length}
+  return {score,turns,groups,failedTurns:runs.flatMap(r=>r.turns).filter(t=>t.status==='failed').length}
 }

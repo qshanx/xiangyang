@@ -47,10 +47,12 @@ test('reuse actual UI card parser: reject missing D, accept fill and match refer
  assert.throws(()=>answerFor({...c,options:[...c.options,{label:'X',text:'(x+5)^2'}]},suite.cases[0]))
 })
 test('speed samples exclude retries; controlled latency never becomes production score',()=>{
- const runs=[{turns:[{status:'complete',category:'short',firstMs:2000,totalMs:5000},{status:'complete',replay:true,category:'short',firstMs:0,totalMs:0}]}]
+ const runs=[{turns:[{status:'complete',label:'ack',category:'short',firstMs:2000,totalMs:5000},{status:'complete',label:'normal_question',category:'short',firstMs:3000,totalMs:7000},{status:'complete',replay:true,label:'ack',category:'short',firstMs:0,totalMs:0}]}]
  assert.equal(latencySummary(runs,rubric,true).score,20)
  assert.equal(latencySummary(runs,rubric,false).score,null)
- assert.equal(latencySummary(runs,rubric,true).groups.short.samples,1)
+ assert.equal(latencySummary(runs,rubric,true).groups.short.samples,2)
+ assert.deepEqual(latencySummary(runs,rubric,true).turns.ack,{samples:1,firstP50Ms:2000,firstP95Ms:2000,totalP50Ms:5000,totalP95Ms:5000})
+ assert.deepEqual(latencySummary(runs,rubric,true).turns.normal_question,{samples:1,firstP50Ms:3000,firstP95Ms:3000,totalP50Ms:7000,totalP95Ms:7000})
 })
 function packet(){return {evidenceSha256:'hash',report:{runs:[{id:'r',transcript:conversation.messages}],environment:{modelKind:'real'},backendStatus:'pass',scores:{autoSubtotal:65,latency:20},coverage:{fullMatrix:true}}}}
 function review(){return {evidenceSha256:'hash',reviewer:'test',runs:[{runId:'r',criteria:rubric.teaching.map(x=>({id:x.id,score:x.max,reason:'依据a',evidenceMessageIds:['a']})),hardFailures:[]}]}}

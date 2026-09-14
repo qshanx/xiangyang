@@ -41,7 +41,7 @@ export async function runScenario(client,testCase,path,image,{collectionWaitMs=1
   }
   const send=async(message,label,requestId=randomUUID(),replay=false)=>{
     const body={action:'conversation_send',stage:state.stage,message,requestId}
-    const turn={id:randomUUID(),requestId,label,category:label==='ack'?'short':state.stage==='guide'?'guide':'other',stage:state.stage,replay,status:'running'}
+    const turn={id:randomUUID(),requestId,label,category:['ack','normal_question'].includes(label)?'short':state.stage==='guide'?'guide':'other',stage:state.stage,replay,status:'running'}
     const turnStarted=performance.now()
     run.turns.push(turn);onProgress(`${testCase.id}/${path}: ${label}`)
     try {
@@ -71,6 +71,8 @@ export async function runScenario(client,testCase,path,image,{collectionWaitMs=1
     await send('请根据我上传的原题生成学习地图，准确读题，说明正确答案、关键知识、解题步骤、易错点和自检方法。','map')
     run.checks.push('guide')
     await send('明白了','ack')
+    await send(testCase.followUp,'normal_question')
+    run.checks.push('normal_question')
     if(path==='recovery') {
       const request={action:'conversation_send',stage:state.stage,message:'请再给我一个检查原题的提示，不要完整重讲。',requestId:randomUUID()}
       const cancellation=new AbortController()
@@ -162,7 +164,8 @@ export function reportFor(runs,options) {
     limitations:['后端直连不验证浏览器绘制、点击和布局；浏览器5分待实际验收。','模型类型与名称由运行参数声明；受控模型不计速度分和教学分。','仅两道固定题和受约束的变式，不能代表所有学生和题型。','首字是非空delta接收，不能替代有效教学反馈或实际屏幕绘制时间。']}
 }
 function markdown(report) {
-  return `# 错题本评测报告\n\n运行：${report.runId}\n\n后端：${report.backendStatus}；发布验收：${report.releaseStatus}。\n\n已评分小计：${report.scores.autoSubtotal}；总分：待教学与浏览器评审（不能当作100分总分）。\n\n|题目|路径|结果|失败原因|\n|---|---|---|---|\n${report.runs.map(r=>`|${r.caseId}|${r.path}|${r.status}|${r.failures.join(', ')}|`).join('\n')}\n\n|类别|样本|首字P50(ms)|首字P95(ms)|完成P95(ms)|\n|---|---:|---:|---:|---:|\n${Object.entries(report.latency.groups).map(([k,v])=>`|${k}|${v.samples}|${v.firstP50Ms??'未测'}|${v.firstP95Ms??'未测'}|${v.totalP95Ms??'未测'}|`).join('\n')}\n\n${report.limitations.map(x=>'- '+x).join('\n')}\n\n原题原图未写入报告；对话证据仅包含本次专用测试记录。review-packet.json 可交给 Codex 评审。\n`
+  const turnNames={map:'学习地图',ack:'确认理解',normal_question:'普通提问',feynman:'费曼学习',variant:'变式训练',card_answer:'题卡作答',reflection:'反思回顾'}
+  return `# 错题本评测报告\n\n运行：${report.runId}\n\n后端：${report.backendStatus}；发布验收：${report.releaseStatus}。\n\n已评分小计：${report.scores.autoSubtotal}；总分：待教学与浏览器评审（不能当作100分总分）。\n\n|题目|路径|结果|失败原因|\n|---|---|---|---|\n${report.runs.map(r=>`|${r.caseId}|${r.path}|${r.status}|${r.failures.join(', ')}|`).join('\n')}\n\n## 逐轮对话耗时\n\n|对话动作|样本|首字P50(ms)|首字P95(ms)|完成P50(ms)|完成P95(ms)|\n|---|---:|---:|---:|---:|---:|\n${Object.entries(report.latency.turns).map(([k,v])=>`|${turnNames[k]}|${v.samples}|${v.firstP50Ms??'未测'}|${v.firstP95Ms??'未测'}|${v.totalP50Ms??'未测'}|${v.totalP95Ms??'未测'}|`).join('\n')}\n\n## 速度计分分组\n\n|类别|样本|首字P50(ms)|首字P95(ms)|完成P95(ms)|\n|---|---:|---:|---:|---:|\n${Object.entries(report.latency.groups).map(([k,v])=>`|${k}|${v.samples}|${v.firstP50Ms??'未测'}|${v.firstP95Ms??'未测'}|${v.totalP95Ms??'未测'}|`).join('\n')}\n\n${report.limitations.map(x=>'- '+x).join('\n')}\n\n原题原图未写入报告；对话证据仅包含本次专用测试记录。review-packet.json 可交给 Codex 评审。\n`
 }
 export async function main(argv=process.argv.slice(2)) {
   const args={}
