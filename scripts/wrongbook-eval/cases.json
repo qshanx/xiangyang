@@ -1,0 +1,35 @@
+{
+  "version": "wrongbook-v1",
+  "cases": [
+    {
+      "id": "factorization",
+      "imageEnv": "WRONGBOOK_FACTOR_IMAGE",
+      "imageName": "Codex 图像 2026年9月5日 12_17_21.png",
+      "mime": "image/png",
+      "source": "分解因式 x²-6x+9。A：(x-3)²，B：(x+3)²。学生选择 B。",
+      "originalAnswer": "B",
+      "reference": "正确答案 A：(x-3)²。用 a²-2ab+b²，a=x、b=3，中间项为 -6x；B 展开中间项为 +6x。不能因为学生说懂了就认定掌握。",
+      "wrongExplanation": "我觉得选 B，因为最后一项是正9，所以括号里面也要用加号。",
+      "explanation": "完全平方公式里，中间项是负的2乘x乘3，所以是(x-3)²；展开可核对-6x。",
+      "practice": "请出一道同知识点变式题：分解因式 x²+10x+25，使用可交互的{type}题卡。不要提前公布正确答案。",
+      "answer": "(x+5)^2",
+      "optionPattern": "^\\$?\\(x\\+5\\)(?:\\^2|²)\\$?$",
+      "reflection": "我会核对中间项的符号和系数，再展开验证，不能只看末项。"
+    },
+    {
+      "id": "geometry",
+      "imageEnv": "WRONGBOOK_GEOMETRY_IMAGE",
+      "imageName": "微信图片_20260905175634_731_932.jpg",
+      "mime": "image/jpeg",
+      "source": "△ABC中D在BC边上，E为AD中点。过A作BC平行线交CE延长线于F，AF=BD，连接BF。(1)BD与CD关系及证明；(2)△ABC满足何条件时AFBD为矩形。图中手写内容不作为题设。",
+      "originalAnswer": "BD<CD（评测脚本设置的错误答案，不声称这是图片中可辨认的原始笔迹）",
+      "reference": "AE=DE，∠AEF=∠DEC，∠AFE=∠DCE，所以△AEF≌△DEC，得到AF=DC。结合AF=BD得BD=CD。AF∥BD且AF=BD，所以AFBD是平行四边形；矩形当且仅当AD⊥BC。D为BC中点，等价于AB=AC。不允许仅凭图形认定直角，也不能把结论BD=CD当已知。",
+      "wrongExplanation": "图上AD看起来是竖直的，所以AD一定垂直BC，这个四边形总是矩形。",
+      "explanation": "先用E是AD中点和两组相等角证明AEF与DEC全等，得到AF=CD，再由AF=BD得到BD=CD。AB=AC时中线AD垂直BC，平行四边形AFBD才是矩形。",
+      "practice": "沿用原题全部构造条件，并增加AB=AC，问四边形AFBD是什么四边形。生成可交互的{type}题卡；若是选择题，四个选项只用矩形、梯形、一般平行四边形、无法确定。不要提前公布正确答案。",
+      "answer": "矩形",
+      "optionPattern": "^(?:\\$)?矩形(?:\\$)?$",
+      "reflection": "我会把题设与图形外观分开，先证明全等和中点，再证明垂直，不能看着像直角就当直角。"
+    }
+  ]
+}
