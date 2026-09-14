@@ -160,7 +160,7 @@ export class TutorConversationHandler {
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
-    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : project?.requirements
+    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : (project?.requirements ?? null)
     const data = {
       userId: learnerId,
       title: command.title || (subject ? `关于${subject}的对话` : '新对话'),
@@ -217,7 +217,7 @@ export class TutorConversationHandler {
     if (!this.store.aiModel?.findMany) throw new LearningCoreError('dependency_unavailable', '会话模型服务暂不可用')
     const rows = await this.store.aiModel.findMany({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true, displayName: true, usageTag: true },
     })
     return { view: 'tutor_conversation_models', models: rows.map(row => this.toAvailableModel(row)) }
@@ -577,7 +577,7 @@ export class TutorConversationHandler {
   private async firstAvailableModel(): Promise<number | null> {
     const model = await this.store.aiModel!.findFirst({
       where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true },
     })
     return model?.id ?? null
