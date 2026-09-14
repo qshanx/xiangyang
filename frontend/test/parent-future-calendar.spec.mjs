@@ -31,11 +31,10 @@ test('未来安排严格解码既有 calendar_future 白名单', () => {
   assert.equal(decodeParentFutureCalendarPage({ data: { items: [{ safeTitle: '练习任务', taskType: 'practice', status: 'completed' }], nextCursor: null } }), null)
 })
 
-test('Dashboard 在现有日历同页消费未来安排，不新增写操作或一级导航', () => {
-  const source = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
-  assert.match(source, /未来安排/)
-  assert.match(source, /getParentLearningCalendarFuture/)
-  assert.match(source, /createParentFutureCalendarResource/)
+test('报告入口不把未来任务计划混入已提交练习结果', () => {
+  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
+  assert.match(source, /decodePracticeReport/)
+  assert.doesNotMatch(source, /getParentLearningCalendarFuture|createParentFutureCalendarResource/)
 })
 
 test('未来日历把撤权、普通失败和过期 scope 分开，并隔离旧选孩响应', async () => {

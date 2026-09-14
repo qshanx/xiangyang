@@ -693,27 +693,23 @@ test('教师工作台只提供授权班级任务入口，不在首页拼装工�
   assert.doesNotMatch(source, /attentionCounts|stageTotals/)
 })
 
-test('家长学习报告只通过授权孩子清单和共享画像 Module 展示学习状态', () => {
-  const source = readFileSync(
-    new URL('../src/views/parent/Report.vue', import.meta.url),
-    'utf8',
-  )
-
-  assert.match(source, /createBoundLearningLearnerListResource/)
-  assert.match(source, /learningInsightHttpAdapter\.listBoundLearners/)
-  assert.match(source, /learningInsightHttpAdapter\.read\(\{ role: 'parent', learnerId:/)
-  assert.match(source, /<LearningInsightCard[^>]+:state="insightState"/)
-  assert.doesNotMatch(source, /knowledgePoints\.filter/)
+test('家长报告入口共用受授权的练习报告页面', () => {
+  for (const page of ['Dashboard', 'Report']) {
+    const source = readFileSync(new URL(`../src/views/parent/${page}.vue`, import.meta.url), 'utf8')
+    assert.match(source, /<PracticeReport\s*\/>/)
+    assert.match(source, /import PracticeReport from '\.\/PracticeReport.vue'/)
+  }
+  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
+  assert.match(source, /createParentTaskSummaryChildrenResource\(getParentTaskSummaryChildren\)/)
+  assert.match(source, /children.selectedChildId.value/)
+  assert.match(source, /decodePracticeReport/)
 })
 
-test('家长 Dashboard 和 Report 按 accessMode 隐藏共享账号的孩子选择语义', () => {
-  const report = readFileSync(new URL('../src/views/parent/Report.vue', import.meta.url), 'utf8')
-  const dashboard = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
-
-  assert.match(report, /describeBoundLearnerPresentation/)
-  assert.match(report, /presentation\?\.canSelectLearner/)
-  assert.match(dashboard, /describeBoundLearnerPresentation/)
-  assert.match(dashboard, /presentation\.canSelectLearner/)
+test('共享报告按 accessMode 隐藏共享账号的孩子选择语义', () => {
+  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
+  assert.match(source, /child.accessMode === 'guardian_binding'/)
+  assert.match(source, /v-if="canSelect"/)
+  assert.match(source, /children.select\(Number/)
 })
 
 test('学生成长档案只保留路由对外的单一页面 Module', () => {

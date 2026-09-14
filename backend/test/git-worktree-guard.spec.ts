@@ -38,7 +38,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['config', 'user.name', 'Git Guard Test'], fixtureRoot)
     mkdirSync(resolve(fixtureRoot, '.githooks'))
     for (const hook of ['pre-commit', 'pre-push']) {
-      copyFileSync(resolve(hooksPath, hook), resolve(fixtureRoot, '.githooks', hook))
+      copyFileSync(resolve(hooksPath, hook === 'pre-push' ? 'worktree-pre-push' : hook), resolve(fixtureRoot, '.githooks', hook))
       mustRun('chmod', ['+x', resolve(fixtureRoot, '.githooks', hook)], fixtureRoot)
     }
     mustRun('bash', [resolve(projectRoot, 'scripts/install-git-worktree-guard.sh')], fixtureRoot)
