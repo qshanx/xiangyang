@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { computed, ref, shallowReadonly, watch } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
 type Model = { id: number; [key: string]: any }
@@ -6,6 +6,9 @@ type Session = { id: number; selectedModel?: Model | null; [key: string]: any }
 type CreationInput = { subject: string; grade: string; [key: string]: any }
 type Transport = {
   create?(payload: CreationInput, requestId: string): Promise<Session>
+  rename?(id: number, title: string): Promise<unknown>
+  remove?(id: number): Promise<unknown>
+  clear?(): Promise<{ message?: string }>
   list(): Promise<Session[]>
   messages(id: number): Promise<any[]>
   selectModel(sessionId: number, modelId: number): Promise<unknown>
@@ -22,6 +25,8 @@ export function createCoachSession(transport: Transport) {
   const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
   const modelSwitchPending = ref(false)
   let selectionVersion = 0, listRun = 0, historyRun = 0, modelVersion = 0
+  const listMutationPending = ref(false)
+  let mutationRun = 0
   const creationPending = ref(false)
   const creationRetries = new Map<string, { encoded: string; requestId: string }>()
   let creationRun = 0
@@ -29,8 +34,8 @@ export function createCoachSession(transport: Transport) {
   let pendingCreation: Promise<Session | null> | null = null
   let disposed = false
   const current = (epoch: number) => !disposed && isSessionEpochCurrent(epoch)
-  // Existing creation/deletion paths also assign the current id. They must invalidate
-  // pending reads just like opening history or starting a draft does.
+  // Every selection change invalidates pending reads, including accepted creation
+  // and removal of the current conversation.
   const stopSelection = watch(currentSessionId, () => {
     ++selectionVersion; ++listRun; ++historyRun
   }, { flush: 'sync' })
@@ -46,6 +51,8 @@ export function createCoachSession(transport: Transport) {
     modelSwitchPending.value = false
   }
   const unsubscribe = subscribeSessionEpoch(() => {
+    ++mutationRun
+    listMutationPending.value = false
     reset()
     sessions.value = []
     creationRetries.clear()
@@ -53,7 +60,7 @@ export function createCoachSession(transport: Transport) {
   })
 
   function create(scope: string, payload: CreationInput): Promise<Session | null> {
-    if (disposed) return Promise.resolve(null)
+    if (disposed || listMutationPending.value) return Promise.resolve(null)
     const encoded = JSON.stringify(payload)
     if (pendingCreation) return scope === pendingCreationScope && encoded === pendingCreationInput ? pendingCreation : Promise.resolve(null)
     pendingCreationScope = scope
@@ -97,7 +104,7 @@ export function createCoachSession(transport: Transport) {
 
   async function refresh() {
     const epoch = captureSessionEpoch(), run = ++listRun, version = modelVersion
-    const valid = () => current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value
+    const valid = () => current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value && !listMutationPending.value
     try {
       const result = await transport.list()
       if (!valid()) return false
@@ -110,6 +117,61 @@ export function createCoachSession(transport: Transport) {
       if (valid()) throw error
       return false
     }
+  }
+
+  // Both ends fence reads: a list fetched while a write is in flight can be stale too.
+  async function mutateList<T>(write: () => Promise<T>, apply: (result: T) => void): Promise<T | false> {
+    if (disposed || listMutationPending.value || creationPending.value) return false
+    const epoch = captureSessionEpoch(), run = ++mutationRun
+    const valid = () => current(epoch) && run === mutationRun
+    listMutationPending.value = true
+    ++listRun
+    try {
+      const result = await write()
+      if (!valid()) return false
+      apply(result)
+      return result
+    } catch (error) {
+      if (valid()) throw error
+      return false
+    } finally {
+      if (valid()) {
+        ++listRun
+        listMutationPending.value = false
+      }
+    }
+  }
+
+  async function rename(id: number, title: string) {
+    return mutateList(async () => {
+      if (!transport.rename) throw new Error('Conversation rename transport is required')
+      await transport.rename(id, title)
+      return true
+    }, () => {
+      const session = sessions.value.find(item => item.id === id)
+      if (session) session.title = title
+    })
+  }
+
+  async function remove(id: number) {
+    return mutateList(async () => {
+      if (!transport.remove) throw new Error('Conversation deletion transport is required')
+      await transport.remove(id)
+      return true
+    }, () => {
+      sessions.value = sessions.value.filter(item => item.id !== id)
+      if (currentSessionId.value === id) reset()
+    })
+  }
+
+  async function clear() {
+    return mutateList(async () => {
+      if (!transport.clear) throw new Error('Conversation clear transport is required')
+      return transport.clear()
+    }, () => {
+      sessions.value = []
+      reset()
+    })
   }
 
   async function open(id: number) {
@@ -166,11 +228,13 @@ export function createCoachSession(transport: Transport) {
 
   function dispose() {
     disposed = true
+    ++mutationRun
+    listMutationPending.value = false
     reset()
     creationRetries.clear()
     unsubscribe()
     stopSelection()
   }
-  return { sessions, currentSessionId, selectedModelId, messages, sessionHistoryState, modelSwitchPending,
-    creationPending, create, refresh, open, selectModel, reset, dispose }
+  return { sessions: computed(() => shallowReadonly(sessions.value)), currentSessionId: shallowReadonly(currentSessionId), selectedModelId, messages, sessionHistoryState, modelSwitchPending,
+    creationPending, listMutationPending: shallowReadonly(listMutationPending), rename, remove, clear, create, refresh, open, selectModel, reset, dispose }
 }
