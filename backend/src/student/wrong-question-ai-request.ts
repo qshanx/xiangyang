@@ -48,7 +48,6 @@ export class WrongQuestionAiRequest {
           : request.purpose === 'guidance' && this.llm && Number.isInteger(model.id)
             ? await this.llm.completeWithModelMessages(model.id, messages, maxTokens, temperature, model.modelCode, lifetime.signal)
             : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, timeout, lifetime.signal)
-        if (!content.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content')
         return content
       })
     } catch (error) {

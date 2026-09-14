@@ -111,7 +111,9 @@ test('vision conversation routes images and forwards cancellation to the existin
  const signal=new AbortController().signal;const requests:any[]=[],queries:any[]=[]
  const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async(q:any)=>{queries.push(q.where);return [{id:1,provider:'zhipu',modelCode:'glm-5.3-flash'}]}},$executeRaw:async()=>0} as any,{} as any,{stream:async function*(r:any){requests.push(r);yield {content:'看到了题目。'}}} as any,{resolve:()=> 'vision'} as any)
  const chunks:string[]=[];for await(const chunk of ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}]},signal))chunks.push(chunk)
- assert.equal(requests[0].signal,signal);assert.equal(queries[0].modelCode,'glm-5.3-flash');assert.match(requests[0].messages[0].content,/自然对话练习/);assert.equal(chunks.join(''),'看到了题目。')
+ assert.ok(requests[0].signal instanceof AbortSignal);assert.equal(queries[0].modelCode,'glm-5.3-flash');assert.match(requests[0].messages[0].content,/自然对话练习/);assert.equal(chunks.join(''),'看到了题目。')
+ const cancel=new AbortController();const pending=ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}]},cancel.signal)[Symbol.asyncIterator]()
+ await pending.next();cancel.abort();await assert.rejects(pending.next(),{name:'AbortError'});assert.equal(requests[1].signal.aborted,true)
 })
 test('small model chunks coalesce durable writes while preserving all displayed text',async()=>{
  const f=fixture();let writes=0;const save=f.prisma.wrongQuestion.updateMany
