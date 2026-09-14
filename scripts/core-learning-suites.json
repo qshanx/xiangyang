@@ -20,7 +20,9 @@
     "test/conversation-context.spec.ts",
     "test/active-role.guard.spec.ts",
     "test/auth-active-role.spec.ts",
-    "test/student-chat-session-service.spec.ts"
+    "test/student-chat-session-service.spec.ts",
+    "test/wrong-question-ai-request.spec.ts",
+    "test/wrong-question-ai-request-policy.spec.ts"
   ],
   "frontend": [
     "test/wrong-coach-presentation.spec.mjs",
