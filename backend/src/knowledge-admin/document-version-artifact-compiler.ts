@@ -178,7 +178,7 @@ export class DocumentVersionArtifactCompiler {
         : []
       if (input.documentKind === 'textbook' && (outlines.length === 0 || outlines.some(outline => outline.sections.length === 0))) return { ok: false, failureCode: 'OUTLINE_INCOMPLETE' }
 
-      const candidate = this.toCandidate(input, parsed.candidate, acceptedBlocks, chunks, outlines, parserVersion)
+      const candidate = this.toCandidate(input, parsed.candidate, blocks, chunks, outlines, parserVersion)
       return { ok: true, candidate }
     } catch {
       return { ok: false, failureCode: 'PARSE_FAILED' }
