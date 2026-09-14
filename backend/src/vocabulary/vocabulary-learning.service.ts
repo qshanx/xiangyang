@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
-import { normalizeChineseAnswer, normalizeEnglishAnswer, scheduleVocabularyReview, type VocabularyVerdict } from './vocabulary-scheduler'
+import { chineseAnswerCandidates, normalizeChineseAnswer, normalizeEnglishAnswer, scheduleVocabularyReview, type VocabularyVerdict } from './vocabulary-scheduler'
 
 type Scope = { grade: string; edition: string; volume: string; unitCode?: string }
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
@@ -122,8 +122,8 @@ export class VocabularyLearningService {
   }
   private async judge(entry: any, direction: 'english_to_chinese' | 'chinese_to_english', answer: string): Promise<{ verdict: VocabularyVerdict; source: 'rules' | 'ai_coach' | 'unavailable' }> {
     if (direction === 'chinese_to_english') return { verdict: [entry.word, ...entry.acceptedEnglish].map(normalizeEnglishAnswer).includes(normalizeEnglishAnswer(answer)) ? 'correct' : 'incorrect', source: 'rules' }
-    const answers = [entry.meaning, ...entry.acceptedChinese].map(normalizeChineseAnswer); const normalized = normalizeChineseAnswer(answer)
-    if (answers.includes(normalized)) return { verdict: 'correct', source: 'rules' }; if (answers.some((value: string) => value.includes(normalized) || normalized.includes(value))) return { verdict: 'partial', source: 'rules' }
+    const answers = chineseAnswerCandidates(entry.meaning, entry.acceptedChinese); const normalized = normalizeChineseAnswer(answer)
+    if (answers.includes(normalized)) return { verdict: 'correct', source: 'rules' }
     try { const result = await this.chat.complete({ modelAlias: process.env.VOCABULARY_SEMANTIC_JUDGE_MODEL_ALIAS || 'vocabulary_semantic_judge', temperature: 0, maxTokens: 24, messages: [{ role: 'system', content: '你只判别学生中文释义是否等价于目标词义。只输出 JSON：{"verdict":"correct|partial|incorrect"}。不解释。' }, { role: 'user', content: JSON.stringify({ word: entry.word, canonicalMeaning: entry.meaning, acceptedMeanings: entry.acceptedChinese, studentAnswer: answer.trim() }) }] }); const verdict = JSON.parse(result.content)?.verdict; if (['correct', 'partial', 'incorrect'].includes(verdict)) return { verdict, source: 'ai_coach' } } catch { /* fail closed */ }
     return { verdict: 'uncertain', source: 'unavailable' }
   }

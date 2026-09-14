@@ -47,6 +47,20 @@ export function normalizeChineseAnswer(value: string) {
   return value.trim().replace(/[，。；、！!？?]/g, '').replace(/\s+/g, '')
 }
 
+/**
+ * A semicolon/comma-separated textbook gloss often lists interchangeable
+ * Chinese renderings (for example, “现在；立刻”).  Treat each complete gloss
+ * as an accepted answer, never an arbitrary substring of the student's text.
+ * Explicitly curated accepted expressions are included as well.
+ */
+export function chineseAnswerCandidates(meaning: string, accepted: string[] = []) {
+  return [...new Set([
+    meaning,
+    ...accepted,
+    ...meaning.split(/[；;、，,]/),
+  ].map(normalizeChineseAnswer).filter(Boolean))]
+}
+
 function addDays(now: Date, days: number) {
   return new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
 }
