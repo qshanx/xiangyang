@@ -80,8 +80,6 @@
         </button>
       </div>
 
-      <router-link class="vocabulary-learning-entry" to="/student/ai-teacher/vocabulary"><span>Aa</span><span><strong>词汇学习</strong><small>听英音，中英双向复习</small></span><b>→</b></router-link>
-
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
         {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
         <button v-if="sessionHistoryState === 'failed' && currentSessionId" @click="switchSession(currentSessionId)">重新加载对话</button>
@@ -464,9 +462,14 @@
           <p>写下题目、卡住的步骤，或上传题目图片。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
           <div class="welcome-actions" aria-label="选择学习任务">
-            <button v-for="task in welcomeTasks" :key="task.title" type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
-              <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
-            </button>
+            <template v-for="task in welcomeTasks" :key="task.title">
+              <router-link v-if="task.to" class="welcome-action-link" :to="task.to">
+                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+              </router-link>
+              <button v-else type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
+                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+              </button>
+            </template>
           </div>
           <span v-if="activeLearningProject" class="welcome-project"><Folder aria-hidden="true" />这次对话将保存在「{{ activeLearningProject.name }}」</span>
         </div>
@@ -1490,7 +1493,7 @@ function quoteReply(index: number) {
 }
 const welcomeTasks = [
   { title: '讲懂一道题', description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
-  { title: '复习知识点', description: '选一个知识点，梳理重点', prompt: '我想复习这个知识点：\n我已经理解的部分：' },
+  { title: '词汇学习', description: '背教材单词，听英音复习', prompt: '', to: '/student/ai-teacher/vocabulary' },
   { title: '修改作文', description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
   { title: '练习英语', description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
 ]
@@ -2782,8 +2785,6 @@ onUnmounted(() => {
 .vocabulary-preview-entry small { display:block; margin-top:6px; color:var(--coach-text,#63717b); font-size:12px; }
 .vocabulary-preview-entry>span:last-child { margin-left:auto; }
 .vocabulary-preview-symbol { font:26px Georgia,serif; }
-.vocabulary-learning-entry { display:flex; align-items:center; gap:12px; margin:12px 20px 0; padding:12px 14px; border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:inherit; text-decoration:none; }
-.vocabulary-learning-entry>span:first-child { font:24px Georgia,serif; }.vocabulary-learning-entry strong,.vocabulary-learning-entry small { display:block; }.vocabulary-learning-entry small { color:var(--coach-text,#63717b); font-size:12px; margin-top:3px; }.vocabulary-learning-entry b { margin-left:auto; }
 .project-list-heading { display:flex; align-items:center; justify-content:space-between; padding:16px 10px 6px; color:#68765f; font-size:12px; }
 .project-list-heading button { border:0; background:transparent; font-size:22px; cursor:pointer; }
 .learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:#34492d; cursor:pointer; }

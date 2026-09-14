@@ -232,15 +232,15 @@
 @media(max-width:768px) { .history-collapse { display:none; } .msg-text, .message-row.user .msg-text { font-size:16px; } .messages-area { padding:20px 14px 12px; } }
 
 .welcome-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:28px; text-align:left; }
-.welcome-actions button { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:88px; padding:16px; border:1px solid var(--workspace-line); border-radius:12px; background:var(--workspace-panel); color:var(--workspace-ink); text-align:left; font:inherit; cursor:pointer; }
+.welcome-actions button, .welcome-action-link { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:88px; padding:16px; border:1px solid var(--workspace-line); border-radius:12px; background:var(--workspace-panel); color:var(--workspace-ink); text-align:left; font:inherit; text-decoration:none; cursor:pointer; }
 .welcome-actions strong, .welcome-actions small { display:block; }
 .welcome-actions strong { font-size:16px; font-weight:650; }
 .welcome-actions small { margin-top:6px; font-size:13px; line-height:1.5; color:var(--workspace-muted); }
 .welcome-actions svg { width:16px; height:16px; flex:none; color:var(--workspace-green); }
-.welcome-actions button:hover:not(:disabled) { border-color:var(--workspace-green); background:var(--workspace-tint); }
-.welcome-actions button:focus-visible { outline:2px solid var(--workspace-green); outline-offset:3px; }
+.welcome-actions button:hover:not(:disabled), .welcome-action-link:hover { border-color:var(--workspace-green); background:var(--workspace-tint); }
+.welcome-actions button:focus-visible, .welcome-action-link:focus-visible { outline:2px solid var(--workspace-green); outline-offset:3px; }
 .welcome-actions button:disabled { opacity:.55; cursor:default; }
-@media(max-width:768px) { .welcome-message { padding:20px 0; } .welcome-actions { gap:8px; margin-top:20px; } .welcome-actions button { padding:12px; min-height:100px; gap:4px; } .welcome-actions strong { font-size:15px; } .welcome-actions small { font-size:12px; } }
+@media(max-width:768px) { .welcome-message { padding:20px 0; } .welcome-actions { gap:8px; margin-top:20px; } .welcome-actions button, .welcome-action-link { padding:12px; min-height:100px; gap:4px; } .welcome-actions strong { font-size:15px; } .welcome-actions small { font-size:12px; } }
 
 .conversation-sidebar .sidebar-header .sidebar-new-chat { display:flex; align-items:center; justify-content:center; gap:8px; flex:1; min-width:0; min-height:44px; padding:10px 8px; border:1px solid #237ba9; border-radius:10px; background:#237ba9; color:#fff; font-size:14px; font-weight:650; }
 .conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#195674; border-color:#195674; }
