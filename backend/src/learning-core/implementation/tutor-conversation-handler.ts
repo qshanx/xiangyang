@@ -160,12 +160,13 @@ export class TutorConversationHandler {
     if (this.contentCatalog && materials.length !== requestedKnowledgeBases.length) throw new LearningCoreError('invalid_command', '部分教材已不可用，请重新选择')
     const subjects = [...new Set(materials.map(m => m.subject).filter(Boolean))]
     const subject = this.contentCatalog ? (subjects.length === 1 ? subjects[0]! : subjects.length > 1 ? '跨学科' : '') : command.subject
+    const learningRequirements = command.learningRequirements !== undefined ? command.learningRequirements : project?.requirements
     const data = {
       userId: learnerId,
       title: command.title || (subject ? `关于${subject}的对话` : '新对话'),
       subject,
       ...(project ? { learningProjectId: project.id } : {}),
-      learningRequirements: command.learningRequirements ?? project?.requirements ?? null,
+      ...(learningRequirements !== undefined ? { learningRequirements } : {}),
       grade: command.grade,
       selectedModelId: modelId,
       ...(this.contentCatalog || availableKnowledgeBases.length > 0 ? {
@@ -411,8 +412,8 @@ export class TutorConversationHandler {
     if (command.type !== 'create_tutor_conversation'
       || typeof command.subject !== 'string' || typeof command.grade !== 'string'
       || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length > 200))
-      || (command.learningRequirements !== undefined && command.learningRequirements !== null
-        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000))
+      || (command.learningRequirements !== undefined && (command.learningRequirements !== null
+        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000)))
       || (command.modelRef !== undefined && !isCanonicalNumericLearningRef(command.modelRef, 'model'))
       || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs) || command.knowledgeBaseRefs.length > 20 || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))) {
       throw new LearningCoreError('invalid_command', '会话创建命令无效')
@@ -432,8 +433,8 @@ export class TutorConversationHandler {
       || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs)
         || command.knowledgeBaseRefs.length > 20 || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))
       || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200))
-      || (command.learningRequirements !== undefined && command.learningRequirements !== null
-        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000))) {
+      || (command.learningRequirements !== undefined && (command.learningRequirements !== null
+        && (typeof command.learningRequirements !== 'string' || command.learningRequirements.length > 2000)))) {
       throw new LearningCoreError('invalid_command', '会话知识库更新命令无效')
     }
     this.requireConversationCommand(command)
@@ -523,7 +524,7 @@ export class TutorConversationHandler {
     return {
       conversationRef: `student-v1:${row.id}`,
       ...(row.learningProjectId !== undefined ? { learningProjectId: row.learningProjectId } : {}),
-      ...(row.learningRequirements ? { learningRequirements: row.learningRequirements } : {}),
+      ...(row.learningRequirements !== undefined ? { learningRequirements: row.learningRequirements ?? null } : {}),
       projectId: row.projectId,
       title: row.title,
       subjectId: row.subjectId,
