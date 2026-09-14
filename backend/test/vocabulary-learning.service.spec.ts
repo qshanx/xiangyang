@@ -105,3 +105,11 @@ test('到期复习在当前课时新词前进入同一轮任务', async () => {
   assert.equal(first.entryId, dueEntry.id)
   assert.equal(first.direction, 'chinese_to_english')
 })
+
+test('学生可见范围不返回本机验收样例', async () => {
+  let query: any
+  const prisma: any = { vocabularyEntry: { findMany: async (input: any) => { query = input; return [] } } }
+  const service = new VocabularyLearningService(prisma, {} as any)
+  assert.deepEqual(await service.listPublishedScopes(), [])
+  assert.deepEqual(query.where.NOT, { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' })
+})

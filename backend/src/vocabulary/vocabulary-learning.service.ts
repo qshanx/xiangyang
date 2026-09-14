@@ -7,13 +7,14 @@ type Scope = { grade: string; edition: string; volume: string; unitCode?: string
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
 type Direction = 'english_to_chinese' | 'chinese_to_english'
 type RoundTask = { id: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any }
+const LOCAL_DEMO_SCOPE = { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' }
 
 @Injectable()
 export class VocabularyLearningService {
   constructor(private readonly prisma: any, @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort) {}
 
   async listPublishedScopes(learnerId?: number) {
-    const rows = await this.prisma.vocabularyEntry.findMany({ where: { status: 'published', wordAudioRef: { not: null } }, select: { id: true, grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }] })
+    const rows = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(), select: { id: true, grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }] })
     const states = learnerId === undefined ? [] : await this.prisma.vocabularyLearningState.findMany({ where: { learnerId, entryId: { in: rows.map((row: any) => row.id) } } })
     const profile = learnerId === undefined ? undefined : await this.prisma.studentProfile.findUnique({ where: { userId: learnerId }, include: { grade: true } })
     const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entryId, state]))
@@ -165,11 +166,11 @@ export class VocabularyLearningService {
   }
 
   async pause(learnerId: number, scope: Scope) {
-    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: { status: 'published', grade: scope.grade, edition: scope.edition, volume: scope.volume }, dueAt: { lte: new Date() } }, data: { pausedAt: new Date() } })
+    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), dueAt: { lte: new Date() } }, data: { pausedAt: new Date() } })
     return { pausedCount: result.count }
   }
   async resume(learnerId: number, scope: Scope) {
-    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: { status: 'published', grade: scope.grade, edition: scope.edition, volume: scope.volume }, pausedAt: { not: null } }, data: { pausedAt: null } })
+    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
     return { resumedCount: result.count }
   }
   async saveAudioFeedback(learnerId: number, entryId: string, rating: 'satisfied' | 'unsatisfied', reason?: string, detail?: string) { if (rating === 'unsatisfied' && !['pronunciation_incorrect', 'audio_unclear', 'other'].includes(reason || '')) throw new BadRequestException('不满意请说明读音问题'); return this.prisma.vocabularyAudioFeedback.upsert({ where: { learnerId_entryId: { learnerId, entryId } }, create: { learnerId, entryId, rating, reason, detail }, update: { rating, reason, detail, createdAt: new Date() } }) }
@@ -184,7 +185,7 @@ export class VocabularyLearningService {
   }
 
   private async buildRoundPlan(learnerId: number, requestedScope: Scope): Promise<any> {
-    const content = { status: 'published', wordAudioRef: { not: null }, grade: requestedScope.grade, edition: requestedScope.edition, volume: requestedScope.volume }
+    const content = this.studentFacingContent(requestedScope)
     const entries = await this.prisma.vocabularyEntry.findMany({ where: content, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
     if (!entries.length) return { status: 'empty' as const, message: '该教材范围还没有可学习的英音词汇。' }
     const entryIds = entries.map((entry: any) => entry.id)
@@ -249,7 +250,7 @@ export class VocabularyLearningService {
     return { round: { completedTaskCount: advanced.length, totalTaskCount: tasks.length, completedWordCount: new Set(advanced.map(task => task.entryId)).size, needsReviewWordCount: new Set(tasks.filter(task => task.verdict && task.verdict !== 'correct').map(task => task.entryId)).size }, lessonFirstStudyComplete: await this.lessonFirstStudyComplete(learnerId, round) }
   }
   private async lessonFirstStudyComplete(learnerId: number, round: any) {
-    const entries = await this.prisma.vocabularyEntry.findMany({ where: { status: 'published', grade: round.grade, edition: round.edition, volume: round.volume, unitCode: round.unitCode }, select: { id: true } })
+    const entries = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(this.roundScope(round)), select: { id: true } })
     const states = await this.prisma.vocabularyLearningState.findMany({ where: { learnerId, entryId: { in: entries.map((entry: any) => entry.id) } } })
     return entries.every((entry: any) => this.isComplete(states.find((state: any) => state.entryId === entry.id)))
   }
@@ -261,8 +262,9 @@ export class VocabularyLearningService {
     return lessons.map((lesson, index) => ({ ...lesson, locked: firstIncomplete >= 0 && index > firstIncomplete }))
   }
   private isComplete(state: any) { return Boolean(state?.firstDirectionDone && state?.reverseDirectionDone) }
+  private studentFacingContent(scope: Partial<Scope> = {}) { return { status: 'published', wordAudioRef: { not: null }, ...scope, NOT: LOCAL_DEMO_SCOPE } }
   private async ensureEntryUnlocked(learnerId: number, entry: any) {
-    const entries = await this.prisma.vocabularyEntry.findMany({ where: { status: 'published', wordAudioRef: { not: null }, grade: entry.grade, edition: entry.edition, volume: entry.volume }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
+    const entries = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent({ grade: entry.grade, edition: entry.edition, volume: entry.volume }), orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
     const states = await this.prisma.vocabularyLearningState.findMany({ where: { learnerId, entryId: { in: entries.map((item: any) => item.id) } } })
     const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entryId, state]))
     const lessons = this.lessons(entries, stateByEntry)

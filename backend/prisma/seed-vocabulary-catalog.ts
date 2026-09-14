@@ -26,6 +26,7 @@ const prisma: any = new PrismaClient()
 const sourceDirectory = join(__dirname, 'seed-assets', 'vocabulary', 'catalog-v1')
 const destinationDirectory = resolve(process.env.VOCABULARY_AUDIO_TARGET_ROOT || join(__dirname, '..', 'uploads', 'vocabulary', 'catalog-v1'))
 const publicAudioPrefix = '/uploads/vocabulary/catalog-v1'
+const localDemoScope = { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' }
 
 function contentHash(entry: CatalogEntry) {
   return createHash('sha256').update(JSON.stringify({
@@ -49,7 +50,7 @@ function isCatalogEntry(value: any): value is CatalogEntry {
 
 async function loadCatalog(): Promise<Catalog> {
   const catalog = JSON.parse(await readFile(join(__dirname, 'seed-data', 'vocabulary-catalog-v1.json'), 'utf8')) as Catalog
-  if (catalog.format !== 'xiangyang-vocabulary-catalog/v1' || !Array.isArray(catalog.entries) || catalog.entries.length !== 888 || !catalog.entries.every(isCatalogEntry)) {
+  if (catalog.format !== 'xiangyang-vocabulary-catalog/v1' || !Array.isArray(catalog.entries) || catalog.entries.length !== 879 || !catalog.entries.every(isCatalogEntry)) {
     throw new Error('词库迁移包格式或条目数量无效')
   }
   const audioFiles = new Set(catalog.entries.map(entry => entry.audioFile))
@@ -68,6 +69,10 @@ async function main() {
   }
 
   const publishedAt = new Date()
+  await prisma.vocabularyEntry.updateMany({
+    where: { ...localDemoScope, status: 'published' },
+    data: { status: 'draft', publishedAt: null },
+  })
   await prisma.$transaction(catalog.entries.map(entry => {
     const data = {
       grade: entry.grade,
