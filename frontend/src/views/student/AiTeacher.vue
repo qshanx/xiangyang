@@ -1339,6 +1339,7 @@ const conversationInstructionDraft = ref('')
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const draftProjectVersion = ref<number>()
 const coachSession = createCoachSession({
+  create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
   list: async () => (await getChatSessions()).data || [],
   messages: async id => {
     const response = await getChatMessages(id)
@@ -1444,9 +1445,8 @@ let restoringConversation = true
 // Explicit project/session navigation writes the URL once; legacy chatSession links remain readable.
 
 const isNewSessionDraft = ref(false)
-const isCreatingSession = ref(false)
+const isCreatingSession = coachSession.creationPending
 let createSessionRequest: Promise<boolean> | null = null
-const creationRetries = new Map<string, { payload: string; key: string }>()
 const desktopHistoryOpen = ref(true)
 const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
@@ -1896,18 +1896,15 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
   if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
-  const res = await createChatSession(payload)
-  const session = res.data
-  if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-  currentSessionId.value = session.id
+  const session = await coachSession.create(`materials:${currentSessionId.value}`, payload)
+  if (!session) return false
   currentSubject.value = session.subject || ''
-  await router.replace({ query: { ...route.query, session: String(session.id) } })
   isNewSessionDraft.value = false
-  messages.value = []
   const persistedIds = parseSessionKbIds(session.selectedKbIds)
   selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-  if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+  await router.replace({ query: { ...route.query, session: String(session.id) } })
   ElMessage.success('已为新知识库新建对话，旧记录已保留')
+  return true
 }
 
 async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
@@ -1939,8 +1936,7 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   )
   try {
     if (messageCount > 0) {
-      await createSessionForKnowledgeBases(nextKBs)
-      return true
+      return await createSessionForKnowledgeBases(nextKBs)
     }
     const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
     const persistedSession = res.data || res
@@ -2188,9 +2184,8 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
   // A routed knowledge-point entry may arrive while unrelated UI loading state
   // is settling; it still owns no conversation and must be allowed to create one.
   if (isCreatingSession.value || currentSessionId.value) return false
-  isCreatingSession.value = true
   try {
-    const res = await createChatSession({
+    const session = await coachSession.create(`scoped:${draftKey()}`, {
       title,
       subject: currentSubject.value,
       grade: currentGrade.value,
@@ -2198,21 +2193,15 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
       ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
       ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
     })
-    const session = res.data
-    if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-    currentSessionId.value = session.id
+    if (!session) return false
     isNewSessionDraft.value = false
     selectedKBs.value = [knowledgeBase]
-    messages.value = []
     showKbSelector.value = false
-    if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     return true
   } catch {
     connectionError.value = true
     ElMessage.error('进入 AI 教练对话失败，请重试')
     return false
-  } finally {
-    isCreatingSession.value = false
   }
 }
 
@@ -2382,7 +2371,6 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
   if (createSessionRequest) return createSessionRequest
-  isCreatingSession.value = true
   createSessionRequest = (async () => {
     mobileHistoryOpen.value = false
     invalidateGoalSuggestion()
@@ -2395,21 +2383,14 @@ async function createNewSession(): Promise<boolean> {
     payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
-      const encoded = JSON.stringify(payload)
-      let retry = creationRetries.get(draftKey())
-      if (!retry || retry.payload !== encoded) { retry = { payload: encoded, key: crypto.randomUUID() }; creationRetries.set(draftKey(), retry) }
-      const res = await createChatSession(payload, retry.key)
-      const session = res.data
-      creationRetries.delete(draftKey())
-      composerDrafts.delete(draftKey())
-      if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-      currentSessionId.value = session.id
+      const scope = draftKey()
+      const session = await coachSession.create(scope, payload)
+      if (!session) return false
+      composerDrafts.delete(scope)
       currentSubject.value = session.subject || ''
-      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       isNewSessionDraft.value = false
-      messages.value = []
       showKbSelector.value = false
-      if (session.selectedModel) selectedModelId.value = session.selectedModel.id
+      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       return true
     } catch (error: any) {
       connectionError.value = true
@@ -2422,7 +2403,6 @@ async function createNewSession(): Promise<boolean> {
     return await createSessionRequest
   } finally {
     createSessionRequest = null
-    isCreatingSession.value = false
   }
 }
 async function startRename(session: any) {

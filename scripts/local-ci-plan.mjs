@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const ciFiles = new Set([
-  'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
+  'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',

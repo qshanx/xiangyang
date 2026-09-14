@@ -178,6 +178,7 @@ export class StudentWrongQuestionAiAnalysisService {
    * intentionally buffered and validated server-side before it leaves this service.
    */
   async *recognizeUploadedQuestionImageStream(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionRecognitionStreamEvent> {
+    signal?.throwIfAborted()
     this.assertRecognizableImage(image)
     const instruction = FIXED_WRONG_QUESTION_RECOGNITION
     const model = await this.uploadedCoachRecognitionModel()
@@ -190,12 +191,14 @@ export class StudentWrongQuestionAiAnalysisService {
       let announced = false
       let previousPreview = '{}'
       for await (const chunk of this.streamRecognitionContent(model, instruction, image, signal)) {
+        signal?.throwIfAborted()
         if (!chunk) continue
         content += chunk
         if (!announced) {
           announced = true
           firstContentMs = Math.round(performance.now() - started)
           yield { type: 'first_content' }
+          signal?.throwIfAborted()
         }
         const preview = recognitionPreview(content)
         const serialized = JSON.stringify(preview)
@@ -204,19 +207,22 @@ export class StudentWrongQuestionAiAnalysisService {
           yield { type: 'preview', preview }
         }
       }
+      signal?.throwIfAborted()
       if (!content.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content')
       let recognized: UploadedWrongQuestionCard
       try {
         recognized = { ...uploadCardBase(parseJson(content)), variants: [] }
       } catch (error) {
         if (!isRecoverableRecognitionFormatError(error)) throw error
-        recognized = await this.recognizeWithModel(model, instruction, image, true)
+        recognized = await this.recognizeWithModel(model, instruction, image, true, signal)
       }
+      signal?.throwIfAborted()
       outcome = 'success'
       yield { type: 'completed', recognized }
     } catch (error) {
       outcome = signal?.aborted ? 'cancelled' : error instanceof WrongQuestionAnalysisUnavailableError ? error.failure : 'gateway_or_internal_failure'
       upstreamStatus = error instanceof WrongQuestionAnalysisUnavailableError ? error.upstreamStatus : undefined
+      signal?.throwIfAborted()
       throw error
     } finally {
       await recordAiCall(this.prisma, { ...callIdentity('recognition', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs })
@@ -233,14 +239,15 @@ export class StudentWrongQuestionAiAnalysisService {
     }
   }
 
-  private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false): Promise<UploadedWrongQuestionCard> {
+  private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }, retry = false, signal?: AbortSignal): Promise<UploadedWrongQuestionCard> {
+    signal?.throwIfAborted()
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     const messages = this.recognitionMessages(instruction, image, retry)
     const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
-      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, 45_000)
+      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal })).content
+      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, 45_000, signal)
     // Do not block the reviewable original on five unrelated generations.
     return { ...uploadCardBase(parseJson(content)), variants: [] }
   }
@@ -252,11 +259,12 @@ export class StudentWrongQuestionAiAnalysisService {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     if (alias) {
       try {
-        for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })) {
+        for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal })) {
           if (event.content) yield event.content
         }
         return
       } catch {
+        signal?.throwIfAborted()
         throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', 'connection_or_response')
       }
     }
@@ -839,7 +847,9 @@ export class StudentWrongQuestionAiAnalysisService {
     maxTokens = 2048,
     temperature = 0.7,
     timeoutMs = 90_000,
+    signal?: AbortSignal,
   ): Promise<string> {
+    signal?.throwIfAborted()
     const apiKey = decrypt(model.encryptedApiKey)
     if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
       throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型未配置）', 'model_unconfigured')
@@ -860,6 +870,7 @@ export class StudentWrongQuestionAiAnalysisService {
         headers: request.headers,
         body: request.body ? JSON.stringify(request.body) : undefined,
         timeout: timeoutMs,
+        signal,
       })
       if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status)
       const content = adapter.parseChatResponse(await response.json())
@@ -868,6 +879,7 @@ export class StudentWrongQuestionAiAnalysisService {
       }
       return content
     } catch (error) {
+      signal?.throwIfAborted()
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
       throw new WrongQuestionAnalysisUnavailableError(
         'AI 分析暂时不可用（连接或响应异常）',

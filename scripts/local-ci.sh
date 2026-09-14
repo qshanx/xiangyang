@@ -73,10 +73,7 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   config)
     install_package backend
-    step ci-contracts node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs || true
-    step deploy-contracts bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts' || true
-    step workflow-syntax node -e 'const fs=require("fs"),path=require("path"),yaml=require("./backend/node_modules/js-yaml");function walk(p){for(const d of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,d.name);if(d.isDirectory())walk(f);else if(/\.ya?ml$/.test(f))yaml.load(fs.readFileSync(f,"utf8"));}}walk(".github");' || true
-    step shell-syntax bash -c 'for f in scripts/local-ci.sh scripts/local-ci-env.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/require-successful-ci.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done' || true
+    step configuration bash scripts/local-ci-config.sh || true
     ;;
   frontend)
     if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi
@@ -86,6 +83,7 @@ case "$LOCAL_CI_SCOPE" in
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
   full)
     backend_checks
+    step configuration bash scripts/local-ci-config.sh || true
     if frontend_checks; then step core-learning bash scripts/run-core-learning-ci.sh --prepared || true; fi
     install_package ocr-service
     step ocr npm --prefix ocr-service test || true
