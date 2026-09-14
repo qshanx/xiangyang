@@ -18,18 +18,21 @@
           <option v-for="item in scopes" :key="scopeId(item)" :value="scopeId(item)">{{ item.grade }} · {{ item.edition }} · {{ item.volume }}</option>
         </select>
       </label>
+      <label class="lesson-label">选择课时
+        <select v-model="lessonCode" @change="selectLesson">
+          <option v-for="lesson in scope?.lessons || []" :key="lesson.code" :value="lesson.code">{{ lesson.title }}</option>
+        </select>
+      </label>
 
       <template v-if="card?.status === 'ready'">
         <div class="card-meta"><span>{{ card.mode === 'review' ? '优先复习' : '当前课时首学' }}</span><span>{{ card.lesson.title }}</span></div>
         <div class="word-area">
-          <strong>{{ card.reveal || revealed ? card.word : card.prompt }}</strong>
-          <span v-if="card.reveal || revealed" class="ipa">{{ card.ipa }}</span>
-          <button v-if="card.audioRef" class="sound" type="button" @click="playAudio">听英音</button>
+          <strong>{{ card.prompt }}</strong>
+          <span v-if="card.direction === 'english_to_chinese'" class="ipa">{{ card.ipa }}</span>
+          <button v-if="card.direction === 'english_to_chinese' && card.audioRef" class="sound" type="button" @click="playAudio">听英音</button>
           <audio ref="audio" :src="card.audioRef" preload="none" />
         </div>
-        <p v-if="card.reveal || revealed" class="meaning">{{ card.meaning }}</p>
-        <button v-if="card.reveal && !revealed" class="start-answer" type="button" @click="revealed = true">我记住了，开始作答</button>
-        <form v-else class="answer-form" @submit.prevent="submit">
+        <form class="answer-form" @submit.prevent="submit">
           <label>{{ card.direction === 'english_to_chinese' ? '写出中文释义' : '根据中文写出英文单词' }}</label>
           <input v-model="answer" :placeholder="card.direction === 'english_to_chinese' ? '输入中文释义' : '输入英文单词'" autocomplete="off" autofocus />
           <button type="submit" :disabled="!answer.trim() || submitting">{{ submitting ? '判定中…' : '提交答案' }}</button>
@@ -52,18 +55,19 @@ import { vocabularyApi, type VocabularyScope } from '@/api/student'
 
 const scopes = ref<VocabularyScope[]>([])
 const scopeKey = ref('')
+const lessonCode = ref('')
 const card = ref<any>()
 const answer = ref('')
 const result = ref<any>()
 const loading = ref(true)
 const error = ref('')
 const submitting = ref(false)
-const revealed = ref(false)
 const retrying = ref(false)
 const paused = ref(false)
 const audio = ref<HTMLAudioElement>()
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value))
 const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`
+const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}) })
 
 async function load() {
   loading.value = true; error.value = ''
@@ -71,17 +75,19 @@ async function load() {
     const scopeResponse: any = await vocabularyApi.scopes()
     scopes.value = scopeResponse?.data ?? scopeResponse
     if (!scopeKey.value && scopes.value[0]) scopeKey.value = scopeId(scopes.value[0])
+    if (!lessonCode.value) lessonCode.value = scope.value?.lessons[0]?.code || ''
     await next()
   } catch (cause: any) { error.value = cause?.response?.data?.message || '词汇学习暂时不可用' }
   finally { loading.value = false }
 }
 async function next() {
   if (!scope.value) return
-  result.value = undefined; answer.value = ''; revealed.value = false; retrying.value = false
-  const response: any = await vocabularyApi.next(scope.value)
+  result.value = undefined; answer.value = ''; retrying.value = false
+  const response: any = await vocabularyApi.next(selectedScope()!)
   card.value = response?.data ?? response
 }
-async function selectScope() { await next() }
+async function selectScope() { lessonCode.value = scope.value?.lessons[0]?.code || ''; await next() }
+async function selectLesson() { await next() }
 async function submit() {
   if (!card.value) return
   submitting.value = true
@@ -94,8 +100,8 @@ async function submit() {
 function retry() { result.value = undefined; answer.value = ''; retrying.value = true }
 async function togglePause() {
   if (!scope.value) return
-  if (paused.value) { await vocabularyApi.resume(scope.value); paused.value = false; await next() }
-  else { await vocabularyApi.pause(scope.value); paused.value = true }
+  if (paused.value) { await vocabularyApi.resume(selectedScope()!); paused.value = false; await next() }
+  else { await vocabularyApi.pause(selectedScope()!); paused.value = true }
 }
 async function rate(rating: 'satisfied' | 'unsatisfied') {
   if (!card.value) return
@@ -108,5 +114,5 @@ onMounted(load)
 </script>
 
 <style scoped>
-.vocabulary-coach{max-width:760px;margin:0 auto;padding:32px 20px 60px;color:#1e293b}.vocabulary-header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.back{color:#64748b;text-decoration:none}.vocabulary-header h1{font-size:28px;margin:12px 0 4px}.vocabulary-header p{margin:0;color:#64748b}.pause,.sound,.audio-feedback button{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:9px 12px}.vocabulary-card{margin-top:24px;padding:28px;border:1px solid #dbe5f0;border-radius:20px;background:#fff;box-shadow:0 8px 32px #dbeafe55}.scope-label{display:grid;gap:8px;color:#475569;font-size:14px}.scope-label select{padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}.card-meta{display:flex;justify-content:space-between;gap:10px;margin:28px 0 8px;color:#64748b;font-size:14px}.card-meta span:first-child{color:#0f766e;font-weight:700}.word-area{text-align:center;padding:18px}.word-area strong{display:block;font-size:40px;letter-spacing:.02em}.ipa{display:block;margin:8px;color:#64748b}.meaning{text-align:center;font-size:19px}.start-answer,.answer-form button,.result button{border:0;border-radius:10px;padding:12px 18px;background:#0f766e;color:#fff;font-weight:700}.start-answer{display:block;margin:20px auto}.answer-form{display:grid;gap:10px;margin-top:16px}.answer-form input{font-size:17px;padding:13px;border:1px solid #94a3b8;border-radius:10px}.result{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px;padding:14px;border-radius:12px}.result.correct{background:#ecfdf5;color:#047857}.result.partial,.result.incorrect{background:#fff7ed;color:#9a3412}.result button{margin-left:auto;background:#334155}.audio-feedback{display:flex;align-items:center;gap:8px;margin-top:24px;color:#64748b;font-size:14px}.state{text-align:center;color:#64748b;padding:30px}.state button{margin-top:12px}.sound{margin-top:10px}@media(max-width:600px){.vocabulary-header{display:block}.pause{margin-top:16px}.vocabulary-card{padding:20px}.word-area strong{font-size:34px}.card-meta{align-items:flex-start;flex-direction:column}.audio-feedback{flex-wrap:wrap}}
+.vocabulary-coach{max-width:760px;margin:0 auto;padding:32px 20px 60px;color:#1e293b}.vocabulary-header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.back{color:#64748b;text-decoration:none}.vocabulary-header h1{font-size:28px;margin:12px 0 4px}.vocabulary-header p{margin:0;color:#64748b}.pause,.sound,.audio-feedback button{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:9px 12px}.vocabulary-card{margin-top:24px;padding:28px;border:1px solid #dbe5f0;border-radius:20px;background:#fff;box-shadow:0 8px 32px #dbeafe55}.scope-label,.lesson-label{display:grid;gap:8px;color:#475569;font-size:14px}.lesson-label{margin-top:16px}.scope-label select,.lesson-label select{padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}.card-meta{display:flex;justify-content:space-between;gap:10px;margin:28px 0 8px;color:#64748b;font-size:14px}.card-meta span:first-child{color:#0f766e;font-weight:700}.word-area{text-align:center;padding:18px}.word-area strong{display:block;font-size:40px;letter-spacing:.02em}.ipa{display:block;margin:8px;color:#64748b}.answer-form button,.result button{border:0;border-radius:10px;padding:12px 18px;background:#0f766e;color:#fff;font-weight:700}.answer-form{display:grid;gap:10px;margin-top:16px}.answer-form input{font-size:17px;padding:13px;border:1px solid #94a3b8;border-radius:10px}.result{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px;padding:14px;border-radius:12px}.result.correct{background:#ecfdf5;color:#047857}.result.partial,.result.incorrect{background:#fff7ed;color:#9a3412}.result button{margin-left:auto;background:#334155}.audio-feedback{display:flex;align-items:center;gap:8px;margin-top:24px;color:#64748b;font-size:14px}.state{text-align:center;color:#64748b;padding:30px}.state button{margin-top:12px}.sound{margin-top:10px}@media(max-width:600px){.vocabulary-header{display:block}.pause{margin-top:16px}.vocabulary-card{padding:20px}.word-area strong{font-size:34px}.card-meta{align-items:flex-start;flex-direction:column}.audio-feedback{flex-wrap:wrap}}
 </style>

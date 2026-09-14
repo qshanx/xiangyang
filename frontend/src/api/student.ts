@@ -46,13 +46,15 @@ export function completeDailyTask(taskId: number) {
   return request.patch(`/student/daily-tasks/${taskId}/complete`)
 }
 
-export type VocabularyScope = { grade: string; edition: string; volume: string }
+export type VocabularyLesson = { code: string; title: string; order: number }
+export type VocabularyScope = { grade: string; edition: string; volume: string; lessons: VocabularyLesson[] }
+export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string }
 export const vocabularyApi = {
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
-  next: (scope: VocabularyScope) => request.get('/student/vocabulary/next', { params: scope }),
+  next: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/next', { params: scope }),
   answer: (input: { entryId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean }) => request.post('/student/vocabulary/answers', input),
-  pause: (scope: VocabularyScope) => request.post('/student/vocabulary/pause', scope),
-  resume: (scope: VocabularyScope) => request.post('/student/vocabulary/resume', scope),
+  pause: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/pause', scope),
+  resume: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/resume', scope),
   audioFeedback: (input: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }) => request.post('/student/vocabulary/audio-feedback', input),
 }
 

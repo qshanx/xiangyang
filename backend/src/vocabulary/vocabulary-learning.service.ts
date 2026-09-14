@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import { normalizeChineseAnswer, normalizeEnglishAnswer, scheduleVocabularyReview, type VocabularyVerdict } from './vocabulary-scheduler'
 
-type Scope = { grade: string; edition: string; volume: string }
+type Scope = { grade: string; edition: string; volume: string; unitCode?: string }
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
 
 @Injectable()
@@ -11,8 +11,15 @@ export class VocabularyLearningService {
   constructor(private readonly prisma: any, @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort) {}
 
   async listPublishedScopes() {
-    const rows = await this.prisma.vocabularyEntry.findMany({ where: { status: 'published', wordAudioRef: { not: null } }, select: { grade: true, edition: true, volume: true } })
-    return [...new Map(rows.map((entry: Scope) => [`${entry.grade}\u0000${entry.edition}\u0000${entry.volume}`, entry])).values()]
+    const rows = await this.prisma.vocabularyEntry.findMany({ where: { status: 'published', wordAudioRef: { not: null } }, select: { grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }] })
+    const scopes = new Map<string, { grade: string; edition: string; volume: string; lessons: Array<{ code: string; title: string; order: number }> }>()
+    for (const row of rows) {
+      const key = `${row.grade}\u0000${row.edition}\u0000${row.volume}`
+      const scope: { grade: string; edition: string; volume: string; lessons: Array<{ code: string; title: string; order: number }> } = scopes.get(key) ?? { grade: row.grade, edition: row.edition, volume: row.volume, lessons: [] }
+      if (!scope.lessons.some(lesson => lesson.code === row.unitCode)) scope.lessons.push({ code: row.unitCode, title: row.unitTitle, order: row.sortOrder })
+      scopes.set(key, scope)
+    }
+    return [...scopes.values()].map(scope => ({ ...scope, lessons: scope.lessons.sort((left, right) => left.order - right.order) }))
   }
 
   async importDrafts(_actorId: number, entries: ImportEntry[]) {
@@ -50,7 +57,7 @@ export class VocabularyLearningService {
 
   async nextForLearner(learnerId: number, scope: Scope) {
     const now = new Date()
-    const content = { status: 'published', wordAudioRef: { not: null }, ...scope }
+    const content = { status: 'published', wordAudioRef: { not: null }, grade: scope.grade, edition: scope.edition, volume: scope.volume, ...(scope.unitCode ? { unitCode: scope.unitCode } : {}) }
     const due = await this.prisma.vocabularyLearningState.findFirst({ where: { learnerId, pausedAt: null, dueAt: { lte: now }, entry: content }, include: { entry: true }, orderBy: { dueAt: 'asc' } })
     if (due) return this.card(due.entry, due, 'review')
     const entries = await this.prisma.vocabularyEntry.findMany({ where: content, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
@@ -83,7 +90,7 @@ export class VocabularyLearningService {
   async saveAudioFeedback(learnerId: number, entryId: string, rating: 'satisfied' | 'unsatisfied', reason?: string, detail?: string) { if (rating === 'unsatisfied' && !['pronunciation_incorrect', 'audio_unclear', 'other'].includes(reason || '')) throw new BadRequestException('不满意请说明读音问题'); return this.prisma.vocabularyAudioFeedback.upsert({ where: { learnerId_entryId: { learnerId, entryId } }, create: { learnerId, entryId, rating, reason, detail }, update: { rating, reason, detail, createdAt: new Date() } }) }
   async parentSummary(learnerId: number) { const now = new Date(); const [due, attempts, states] = await Promise.all([this.prisma.vocabularyLearningState.count({ where: { learnerId, pausedAt: null, dueAt: { lte: now } } }), this.prisma.vocabularyAttempt.groupBy({ by: ['verdict'], where: { learnerId, createdAt: { gte: startOfDay(now) } }, _count: { _all: true } }), this.prisma.vocabularyLearningState.findMany({ where: { learnerId, dueAt: { gt: now, lte: new Date(now.getTime() + 48 * 3600_000) }, pausedAt: null }, take: 5, include: { entry: { select: { word: true, meaning: true } } }, orderBy: { dueAt: 'asc' } })]); return { today: { dueReviewCount: due, answerDistribution: Object.fromEntries(attempts.map((item: any) => [item.verdict, item._count._all])) }, nextTwoDays: states.map((state: any) => ({ word: state.entry.word, meaning: state.entry.meaning, dueAt: state.dueAt })), privacyBoundary: '不展示学生原始作答、聊天内容、音频记录或完整 AI 判语。' } }
 
-  private card(entry: any, state: any, mode: 'new' | 'review') { const direction = !state.firstDirectionDone ? 'english_to_chinese' : !state.reverseDirectionDone ? 'chinese_to_english' : 'english_to_chinese'; return { status: 'ready' as const, mode, entryId: entry.id, lesson: { code: entry.unitCode, title: entry.unitTitle, order: entry.sortOrder }, prompt: direction === 'english_to_chinese' ? entry.word : entry.meaning, direction, reveal: mode === 'new', word: entry.word, meaning: entry.meaning, ipa: entry.phonetic, audioRef: entry.wordAudioRef, state: state.state } }
+  private card(entry: any, state: any, mode: 'new' | 'review') { const direction = !state.firstDirectionDone ? 'english_to_chinese' : !state.reverseDirectionDone ? 'chinese_to_english' : 'english_to_chinese'; return { status: 'ready' as const, mode, entryId: entry.id, lesson: { code: entry.unitCode, title: entry.unitTitle, order: entry.sortOrder }, prompt: direction === 'english_to_chinese' ? entry.word : entry.meaning, direction, word: entry.word, meaning: entry.meaning, ipa: entry.phonetic, audioRef: entry.wordAudioRef, state: state.state } }
   private async judge(entry: any, direction: 'english_to_chinese' | 'chinese_to_english', answer: string): Promise<{ verdict: VocabularyVerdict; source: 'rules' | 'ai_coach' | 'unavailable' }> {
     if (direction === 'chinese_to_english') return { verdict: [entry.word, ...entry.acceptedEnglish].map(normalizeEnglishAnswer).includes(normalizeEnglishAnswer(answer)) ? 'correct' : 'incorrect', source: 'rules' }
     const answers = [entry.meaning, ...entry.acceptedChinese].map(normalizeChineseAnswer); const normalized = normalizeChineseAnswer(answer)

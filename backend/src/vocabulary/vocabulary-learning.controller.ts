@@ -5,8 +5,8 @@ import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { VocabularyLearningService } from './vocabulary-learning.service'
 
-type ScopeQuery = { grade: string; edition: string; volume: string }
-function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume } }
+type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string }
+function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume, ...(query.unitCode?.trim() ? { unitCode: query.unitCode.trim() } : {}) } }
 
 @ActiveRole('student')
 @Controller('student/vocabulary')
