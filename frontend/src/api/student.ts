@@ -46,7 +46,7 @@ export function completeDailyTask(taskId: number) {
   return request.patch(`/student/daily-tasks/${taskId}/complete`)
 }
 
-export type VocabularyLesson = { code: string; title: string; order: number }
+export type VocabularyLesson = { code: string; title: string; order: number; completed: boolean; locked: boolean }
 export type VocabularyScope = { grade: string; edition: string; volume: string; lessons: VocabularyLesson[] }
 export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string }
 export const vocabularyApi = {
