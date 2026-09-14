@@ -78,13 +78,17 @@ async function load() {
 async function next() {
   if (!scope.value) return
   result.value = undefined; answer.value = ''; revealed.value = false; retrying.value = false
-  card.value = await vocabularyApi.next(scope.value)
+  const response: any = await vocabularyApi.next(scope.value)
+  card.value = response?.data ?? response
 }
 async function selectScope() { await next() }
 async function submit() {
   if (!card.value) return
   submitting.value = true
-  try { result.value = await vocabularyApi.answer({ entryId: card.value.entryId, direction: card.value.direction, answer: answer.value, isRetry: retrying.value }) }
+  try {
+    const response: any = await vocabularyApi.answer({ entryId: card.value.entryId, direction: card.value.direction, answer: answer.value, isRetry: retrying.value })
+    result.value = response?.data ?? response
+  }
   finally { submitting.value = false }
 }
 function retry() { result.value = undefined; answer.value = ''; retrying.value = true }
