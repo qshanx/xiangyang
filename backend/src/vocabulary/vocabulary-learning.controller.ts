@@ -13,7 +13,7 @@ function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !qu
 export class StudentVocabularyController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
-  @Get('next') next(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query)) }
+  @Get('next') next(@Query() query: ScopeQuery & { skipEntryId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.skipEntryId) }
   @Post('answers') answer(@Body() body: { entryId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.entryId, body.direction, body.answer, Boolean(body.isRetry)) }
   @Post('pause') pause(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body)) }
   @Post('resume') resume(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body)) }

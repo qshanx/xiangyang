@@ -57,7 +57,7 @@ export class VocabularyLearningService {
 
   async listAdminEntries(status?: string) { return (await this.prisma.vocabularyEntry.findMany({ where: status ? { status } : undefined, orderBy: [{ createdAt: 'desc' }], take: 200 })).map((entry: any) => this.adminEntry(entry)) }
 
-  async nextForLearner(learnerId: number, scope: Scope) {
+  async nextForLearner(learnerId: number, scope: Scope, skipEntryId?: string) {
     const now = new Date()
     const content = { status: 'published', wordAudioRef: { not: null }, grade: scope.grade, edition: scope.edition, volume: scope.volume }
     const due = await this.prisma.vocabularyLearningState.findFirst({ where: { learnerId, pausedAt: null, dueAt: { lte: now }, entry: content }, include: { entry: true }, orderBy: { dueAt: 'asc' } })
@@ -75,7 +75,8 @@ export class VocabularyLearningService {
       if (requested.locked) return { status: 'locked' as const, message: `请先完成 ${current.title}，再学习 ${requested.title}。` }
       return { status: 'complete' as const, message: `${requested.title} 的首学已经完成，等待到期复习。` }
     }
-    const entry = entries.find((item: any) => item.unitCode === current.code && !this.isComplete(stateByEntry.get(item.id)))
+    const entry = entries.find((item: any) => item.unitCode === current.code && item.id !== skipEntryId && !this.isComplete(stateByEntry.get(item.id)))
+    if (!entry) return { status: 'pending' as const, message: '本课时剩余词汇还需要再想一想，点击“马上再试一次”继续作答。' }
     const state = stateByEntry.get(entry.id) ?? await this.prisma.vocabularyLearningState.create({ data: { learnerId, entryId: entry.id } })
     return this.card(entry, state, 'new')
   }
