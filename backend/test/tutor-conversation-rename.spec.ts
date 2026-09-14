@@ -638,7 +638,7 @@ test('TutorConversation owns V1 creation defaults and initial authorized KB cont
   ])
   assert.deepEqual(accessInput, { actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] })
   assert.deepEqual(createArgs, {
-    data: { userId: 8, title: '关于数学的对话', subject: '数学', grade: '七年级', selectedModelId: 4, selectedKbIds: '[7]', learningRequirements: null },
+    data: { userId: 8, title: '关于数学的对话', subject: '数学', grade: '七年级', selectedModelId: 4, selectedKbIds: '[7]' },
     include: { selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } } },
   })
   assert.equal(outcome.conversationRef, 'student-v1:51')
