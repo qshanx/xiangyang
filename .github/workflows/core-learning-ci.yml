@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   backend:
-    name: 错题本后端协议与四步流程
+    name: AI 教练与错题本后端协议
     runs-on: ubuntu-latest
     timeout-minutes: 8
     defaults:
@@ -28,24 +28,14 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run build
-      - name: 只验证错题识别、学习地图、费曼、变式与回顾
-        run: >-
-          node --test --require ts-node/register
-          test/student-wrong-question-ai-analysis.spec.ts
-          test/student-uploaded-wrong-question.spec.ts
-          test/wrong-question-stage-json.spec.ts
-          test/wrong-question-learning-map.spec.ts
-          test/wrong-question-learning-map-ai.spec.ts
-          test/wrong-question-feynman.spec.ts
-          test/wrong-question-assessment-recovery.spec.ts
-          test/wrong-question-dialogue-practice.spec.ts
-          test/wrong-question-coaching.spec.ts
-          test/wrong-question-manual-next.spec.ts
-          test/wrong-question-model-failures.spec.ts
-          test/wrong-question-source-image.spec.ts
-          test/learning-coach-action.spec.ts
-          test/llm-learning-coach-prompt.spec.ts
-          test/student-plain-chat.spec.ts
+      - name: Core backend contracts and lifecycle
+        run: node ../scripts/run-core-learning-tests.mjs backend
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: core-backend-${{ github.sha }}
+          path: artifacts/core-learning/
+          retention-days: 7
 
   frontend:
     name: AI 教练与错题本关键交互
@@ -62,37 +52,69 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - name: 只验证高风险交互
-        run: >-
-          node --experimental-strip-types --test
-          test/wrong-coach-presentation.spec.mjs
-          test/ai-coach-question.spec.mjs
-          test/coach-conversation-presentation.spec.mjs
-          test/coach-edit-interaction.spec.mjs
-          test/coach-model-label.spec.mjs
-          test/coach-model-selection-race.spec.mjs
-          test/learning-coach-action.spec.mjs
-          test/student-ai-entry.spec.mjs
-          test/student-ai-stream-timeout.spec.mjs
-          test/wrong-question-coach-route.spec.mjs
-          test/wrong-question-correction-status.spec.mjs
-          test/wrong-question-load-failure.spec.mjs
-          test/wrong-question-request-elapsed.spec.mjs
-          test/wrong-question-upload-inputs.spec.mjs
+      - name: Gate self-tests (failure, missing tests, skips and local gate)
+        run: node --test ../scripts/test/core-learning-*.spec.mjs ../scripts/local-ci-contract.test.mjs
+      - name: Core frontend contracts and identity
+        run: node ../scripts/run-core-learning-tests.mjs frontend
       - run: npm run build
-      - name: 浏览器走通 AI 教练与错题本四步
+      - name: Browser behavior (mocked HTTP)
+        run: bash ../scripts/run-core-learning-browser.sh browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: core-frontend-${{ github.sha }}
+          path: artifacts/core-learning/
+          retention-days: 7
+
+  integration:
+    name: Real HTTP and PostgreSQL (synthetic model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: conversation_test
+          POSTGRES_DB: natural_conversation
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 55449:5432
+        options: >-
+          --health-cmd "pg_isready -U conversation_test -d natural_conversation"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://conversation_test@127.0.0.1:55449/natural_conversation
+      WRONG_QUESTION_ACCEPTANCE_DATABASE_URL: postgresql://conversation_test@127.0.0.1:55449/natural_conversation
+      LEARNING_PROJECT_TEST_DATABASE_URL: postgresql://conversation_test@127.0.0.1:55449/learning_projects_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - name: Prepare disposable database schemas
+        working-directory: backend
         run: |
-          CHROME_EXECUTABLE_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
-          test -n "$CHROME_EXECUTABLE_PATH"
-          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/xiangyang-core-learning-preview.log 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid"' EXIT
-          for attempt in $(seq 1 20); do
-            curl --fail --silent http://127.0.0.1:4173/student/ai-teacher >/dev/null && break
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:4173/student/ai-teacher >/dev/null
-          TEST_BASE_URL=http://127.0.0.1:4173 CHROME_EXECUTABLE_PATH="$CHROME_EXECUTABLE_PATH" node --experimental-strip-types --test \
-            test/ai-coach-flow.browser.integration.spec.mjs \
-            test/ai-call-statistics.browser.integration.spec.mjs \
-            test/wrong-question-coach-entry.browser.integration.spec.mjs
+          npx prisma generate
+          npx prisma db push --skip-generate
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE learning_projects_test'
+          DATABASE_URL="$LEARNING_PROJECT_TEST_DATABASE_URL" npx prisma db push --skip-generate
+      - name: Project isolation, snapshots, concurrent retries and version conflicts
+        run: node scripts/run-core-learning-tests.mjs postgres
+      - run: npm run build
+        working-directory: frontend
+      - name: Built frontend to real Nest controller to PostgreSQL
+        run: bash scripts/run-core-learning-browser.sh browser-postgres
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: core-integration-${{ github.sha }}
+          path: artifacts/core-learning/
+          retention-days: 7

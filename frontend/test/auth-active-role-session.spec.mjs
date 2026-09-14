@@ -5,6 +5,20 @@ import { createSessionEpochGate } from '../src/modules/auth-session.ts'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
+test('coach late responses are stale during and after an identity transition', () => {
+  const gate = createSessionEpochGate()
+  const before = gate.capture()
+  assert.equal(gate.isCurrent(before), true)
+  gate.invalidate()
+  assert.equal(gate.isCurrent(before), false)
+  const transition = gate.beginTransition()
+  const during = gate.capture()
+  assert.equal(gate.isCurrent(during), false, 'even a newly captured request cannot apply during a role switch')
+  assert.equal(gate.completeTransition(transition, () => {}), true)
+  assert.equal(gate.isCurrent(during), false, 'late responses from the previous identity cannot enter either coach')
+  assert.equal(gate.isCurrent(gate.capture()), true)
+})
+
 test('auth store treats server activeRole as authority across login, restore and switch', () => {
   const source = read('../src/stores/auth.ts')
 

@@ -45,6 +45,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
+import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { flowingCoachText } from '@/utils/wrongCoachPresentation'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
@@ -102,7 +103,8 @@ const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=
 const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
 const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
-let disposed=false,generation=0,active:AbortController|null=null,followBottom=true,uploadRequestId='',savedImageId:number|undefined,poll:ReturnType<typeof setInterval>|undefined
+const replyStream=createWrongQuestionStream(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`)
+let disposed=false,generation=0,followBottom=true,uploadRequestId='',savedImageId:number|undefined,poll:ReturnType<typeof setInterval>|undefined
 let draftSession=sessionStorage.getItem('wrong-question-draft-session')
 if(!draftSession){draftSession=crypto.randomUUID();sessionStorage.setItem('wrong-question-draft-session',draftSession)}
 const draftKey=`wrong-question-draft:${draftSession}:${id}`
@@ -121,9 +123,9 @@ function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.
 async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=conversationElement.value.scrollHeight}
 function remember(){if(!snapshot.value)return;localDrafts[chat.value.stage]=input.value;try{sessionStorage.setItem(draftKey,JSON.stringify(localDrafts))}catch{}}
 watch(input,()=>{remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
-async function load(silent=false,allowBusy=false){const epoch=captureSessionEpoch();if(!silent)loading.value=!snapshot.value;try{const value=await request.get(base);if(disposed||!isSessionEpochCurrent(epoch)||silent&&!allowBusy&&(busy.value||controlling.value))return;const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!silent||previousStage!==chat.value.stage){input.value=localDrafts[chat.value.stage]??chat.value.drafts[chat.value.stage]??'';if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=pendingSend.message;error.value='';followBottom=true}await scroll(!silent)}catch(e:any){if(!silent&&!disposed)error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'}finally{if(!disposed)loading.value=false}}
+async function load(silent=false,allowBusy=false){const epoch=captureSessionEpoch(),sequence=generation;if(!silent)loading.value=!snapshot.value;try{const value=await request.get(base);if(disposed||sequence!==generation||!isSessionEpochCurrent(epoch)||silent&&!allowBusy&&(busy.value||controlling.value))return;const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!silent||previousStage!==chat.value.stage){input.value=localDrafts[chat.value.stage]??chat.value.drafts[chat.value.stage]??'';if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=pendingSend.message;error.value='';followBottom=true}await scroll(!silent)}catch(e:any){if(!silent&&!disposed&&sequence===generation&&isSessionEpochCurrent(epoch))error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'}finally{if(!disposed)loading.value=false}}
 async function control(action:string,targetStage?:Phase){if(!snapshot.value||controlling.value)return false;controlling.value=true;const epoch=captureSessionEpoch();try{const response=await request.post(base+'/action',{action,stage:chat.value.stage,targetStage,message:input.value,requestId:crypto.randomUUID()});if(disposed||!isSessionEpochCurrent(epoch))return false;apply(response);return true}catch(e:any){if(!disposed)error.value=e?.response?.data?.message||'操作未保存，请重试。';return false}finally{controlling.value=false}}
-function abort(){generation++;active?.abort();active=null;busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}
+function abort(){generation++;replyStream.cancel();busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}
 async function navigateStage(stage:Phase){if(!snapshot.value||controlling.value||stage===chat.value.stage)return;remember();abort();if(await control('conversation_stage',stage)){input.value=localDrafts[stage]??chat.value.drafts[stage]??'';error.value='';if(stage==='practice'&&!chat.value.messages.some(m=>m.stage==='practice'))await send('请根据原题和刚才的讲解，出一道条件完整的变式题。')}}
 async function stop(){remember();abort();await control('conversation_stop')}
 async function finish(saveReflection=false){if(saveReflection&&(busy.value||controlling.value||waitingForSavedReply.value))return;if(saveReflection&&(input.value.trim()||pendingImage.value||hasPendingImage.value)){await send();if(error.value||busy.value)return}remember();abort();if(await control('conversation_end'))await router.push('/student/wrong-book')}
@@ -143,39 +145,34 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string){
  const text=quick??input.value.trim();if(!text&&!pendingImage.value&&!replay?.imageId&&!(pendingSend?.stage===chat.value.stage&&pendingSend.imageId))return
  const epoch=captureSessionEpoch(),sequence=++generation,stage=chat.value.stage,requestId=stableRequestId||replay?.requestId||(quick===mapPrompt?mapRequestId:undefined)||(pendingSend?.message===text&&pendingSend.stage===stage?pendingSend.requestId:crypto.randomUUID())
  const valid=()=>!disposed&&sequence===generation&&isSessionEpochCurrent(epoch)
- const cancellation=new AbortController();active=cancellation;busy.value=true;hasReply.value=false;error.value='';followBottom=true
- const timeout=setTimeout(()=>cancellation.abort(),105_000)
- let accepted=false,done=false,userId=replay?.id||'local-'+requestId,assistantId='reply-'+requestId
+ busy.value=true;hasReply.value=false;error.value='';followBottom=true
+ let accepted=false,userId=replay?.id||'local-'+requestId,assistantId='reply-'+requestId
  const retainedDraft=input.value,retainedImageId=replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)
  keepPending({requestId,message:text,stage,...(retainedImageId?{imageId:retainedImageId}:{})})
  if(!replay){chat.value.messages.push({id:userId,role:'user',content:text,stage,status:'complete',requestId});if(quick===undefined){input.value='';localDrafts[stage]=''}}
  chat.value.messages.push({id:assistantId,role:'assistant',content:'',stage,status:'streaming',replyTo:userId})
  await scroll()
  try{
-  let imageId=replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId
-  if(pendingImage.value&&!imageId){const form=new FormData();form.append('file',pendingImage.value);form.append('mode','conversation');form.append('requestId',uploadRequestId);const response:any=await request.post(base+'/image',form,{headers:{'Content-Type':'multipart/form-data'},signal:cancellation.signal});imageId=(response.data||response).imageId;savedImageId=imageId;if(!valid())return}
-  keepPending({requestId,message:text,stage,...(imageId?{imageId}:{})})
-  const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
-  const response=await fetch(`${(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'')}${base}/action/stream`,{method:'POST',signal:cancellation.signal,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify({action:'conversation_send',stage,message:text,requestId,...(imageId?{imageId}:{})})})
-  if(!response.ok)throw new Error('回复请求未成功，请重试。')
-  const reader=response.body?.getReader();if(!reader)throw new Error('未收到回复')
-  const decoder=new TextDecoder();let buffer=''
-  while(true){const part=await reader.read();if(!valid()){void reader.cancel();return}buffer+=decoder.decode(part.value,{stream:!part.done}).replace(/\r\n/g,'\n');let end:number
-   while((end=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);const event=frame.match(/^event: *(.+)$/m)?.[1];const data=frame.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');if(!data)continue;const value=JSON.parse(data)
-    if(event==='accepted'){accepted=true;snapshot.value!.conversation=value.conversation;const message=chat.value.messages.filter(m=>m.role==='user'&&m.requestId===requestId).at(-1);userId=message?.id||userId;assistantId=chat.value.messages.filter(m=>m.replyTo===userId).at(-1)?.id||assistantId;clearImage()}
-    if(event==='delta'){const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.content+=value.content;hasReply.value=true}}
-    if(event==='done'){apply(value);done=true;keepPending(null)}
-    if(event==='error')throw new Error(value.message||'回复暂未完成')
-   }
-   await scroll();if(part.done)break
-  }
-  if(!done)throw new Error('连接中断，已经收到的内容已保留。')
- }catch(e:any){if(valid()){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=cancellation.signal.aborted?'回复已中断，内容已保留。':e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=retainedDraft||text}await load(true,true)}}
- finally{clearTimeout(timeout);if(valid()){active=null;busy.value=false;await scroll()}}
+  if(!valid())return
+  const completed=await replyStream.run(async signal=>{
+   let imageId=replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId
+   if(pendingImage.value&&!imageId){const form=new FormData();form.append('file',pendingImage.value);form.append('mode','conversation');form.append('requestId',uploadRequestId);const response:any=await request.post(base+'/image',form,{headers:{'Content-Type':'multipart/form-data'},signal});signal.throwIfAborted();imageId=(response.data||response).imageId;savedImageId=imageId}
+   signal.throwIfAborted()
+   keepPending({requestId,message:text,stage,...(imageId?{imageId}:{})})
+   return {action:'conversation_send',stage,message:text,requestId,...(imageId?{imageId}:{})}
+  },({event,value})=>{
+   if(!valid())return
+   if(event==='accepted'){accepted=true;snapshot.value!.conversation=value.conversation;const message=chat.value.messages.filter(m=>m.role==='user'&&m.requestId===requestId).at(-1);userId=message?.id||userId;assistantId=chat.value.messages.filter(m=>m.replyTo===userId).at(-1)?.id||assistantId;clearImage()}
+   if(event==='delta'){const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.content+=value.content;hasReply.value=true}}
+   void scroll()
+  })
+  if(valid()){apply(completed);keepPending(null)}
+ }catch(e:any){if(valid()){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=retainedDraft||text}await load(true,true)}}
+ finally{if(valid()){busy.value=false;await scroll()}}
 }
-onMounted(()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);try{Object.assign(localDrafts,JSON.parse(sessionStorage.getItem(draftKey)||'{}'))}catch{}void load().then(()=>{if(snapshot.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()});poll=setInterval(()=>{if(!busy.value&&snapshot.value)void load(true)},5000)})
+onMounted(()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);try{Object.assign(localDrafts,JSON.parse(sessionStorage.getItem(draftKey)||'{}'))}catch{}void load().then(()=>{if(!disposed&&snapshot.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()});poll=setInterval(()=>{if(!busy.value&&snapshot.value)void load(true)},5000)})
 const unsubscribe=subscribeSessionEpoch(()=>{abort();snapshot.value=null;input.value='';clearImage();try{sessionStorage.removeItem(draftKey);sessionStorage.removeItem(draftKey+':pending');cardAnswers.value={};sessionStorage.removeItem(draftKey+':cards');sessionStorage.removeItem('wrong-question-draft-session')}catch{}})
-onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewport);window.removeEventListener('resize',resizeViewport);remember();disposed=true;abort();unsubscribe();clearInterval(poll);clearImage()})
+onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewport);window.removeEventListener('resize',resizeViewport);remember();disposed=true;abort();replyStream.dispose();unsubscribe();clearInterval(poll);clearImage()})
 </script>
 <style scoped>
 .stage-continue { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; color:#526740; font-size:13px; }
