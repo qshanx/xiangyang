@@ -55,6 +55,7 @@ test('词汇学习先展示任务面板，再按固定队列完成双向答题',
     assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)
     assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
     assert.ok(await page.$('.speaker'))
+    assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
     await page.type('.answer-form input', '马上')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
