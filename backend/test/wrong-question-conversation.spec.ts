@@ -38,6 +38,17 @@ test('source image is kept for the first learning map and omitted after its comp
  assert.equal(hasSourceImage(f.calls[1].messages),false)
  assert.ok(f.calls[1].messages.some(message=>message.role==='assistant'&&message.content.includes('先核对中间项。')))
 })
+test('after a learning map, drawing the original parallelogram reattaches the source image',async()=>{
+ const f=fixture()
+ f.row.coachingState.phase='guide'
+ f.row.question={title:'在△ABC中，D是BC中点，E是AD中点，过A作AF∥BC，CE的延长线交AF于F，连接BF。证明四边形AFBD是平行四边形。',type:'short_answer',options:[],knowledgePoints:[]}
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('parallelogram-source-image')})
+ const send=(message:string,requestId:string)=>f.service.learningAction(8,7,{action:'conversation_send',stage:'guide',message,requestId})
+ const hasSourceImage=(messages:any[])=>messages.some(message=>Array.isArray(message.content)&&message.content.some((part:any)=>part.type==='image_url'))
+ await send('请根据原题生成学习地图。','parallelogram-map-01')
+ await send('请按原题画出平行四边形 AFBD 的示意图。','parallelogram-diagram-01')
+ assert.equal(hasSourceImage(f.calls[1].messages),true)
+})
 test('an initial free guide reply does not remove the source image before a learning map exists',async()=>{
  const f=fixture()
  f.row.coachingState.phase='guide'

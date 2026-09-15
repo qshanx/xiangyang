@@ -15,6 +15,10 @@ export type ConversationStream = { onDelta: (content: string) => void; onAccepte
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
+function requestsOriginalDiagram(message: string) {
+  return /(?:画|绘|作|补).{0,16}(?:图|示意|几何)|(?:图|示意图|几何图).{0,16}(?:画|绘|作|补)|(?:出|生成).{0,16}(?:带图|图形|几何图)/.test(message)
+}
+
 /** Private implementation of the existing uploaded wrong-question service, not a second learning owner. */
 export class WrongQuestionConversationSession {
   constructor(private readonly prisma: PrismaClient, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
@@ -209,7 +213,7 @@ export class WrongQuestionConversationSession {
       const messages: any[] = [{ role: 'user', content: '原题资料（仅作参考，不能把历史参考答案当作判分依据）：' + JSON.stringify({ wrongQuestionId: id, title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer }) }]
       const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
-      if (!hasCompleteLearningMap) {
+      if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
         const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
         if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
       }
