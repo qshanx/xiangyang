@@ -67,6 +67,21 @@ test('多选题沿用已确认的识别题型与选项，不被旧题库降为�
   assert.match(output, /type="checkbox"/)
   assert.match(output, /丙/)
   assert.doesNotMatch(output, /旧甲|旧乙/)
+  assert.doesNotMatch(output, /<textarea/)
+})
+test('单选题仅展示单选控件，不展示文本答案框', async () => {
+  const output = await html({ reviewState: 'ready', reviewQuestion: question })
+  assert.match(output, /选择一个答案/)
+  assert.match(output, /type="radio"/)
+  assert.doesNotMatch(output, /type="checkbox"|<textarea/)
+})
+test('填空题才展示文本答案框', async () => {
+  const output = await html({
+    selected: { ...question, questionType: 'fill_blank', options: [] },
+    reviewQuestion: { ...question, type: 'fill_blank', options: [] },
+  })
+  assert.match(output, /<textarea/)
+  assert.doesNotMatch(output, /type="radio"|type="checkbox"/)
 })
 for (const resolved of [false, true]) {
   test(`进入${resolved ? '已订正' : '待订正'}题目时不显示答案或解析入口`, async () => {
