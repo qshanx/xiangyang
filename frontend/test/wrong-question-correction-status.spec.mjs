@@ -56,6 +56,15 @@ test('错题列表只接受明确的知识点关联状态，并兼容旧接口�
   }]), /wrong_question_invalid_response/)
 })
 
+test('错题详情把知识点作为常驻学习线索，而不是藏在来源折叠区', () => {
+  assert.match(wrongBookSource, /class="knowledge-context"/)
+  assert.match(wrongBookSource, /关联知识点/)
+  assert.match(wrongBookSource, /knowledgePointStatus === 'matched'/)
+  assert.match(wrongBookSource, /暂未关联知识点；不影响先完成这道题/)
+  assert.match(wrongBookSource, /<summary>题目来源<\/summary>/)
+  assert.doesNotMatch(wrongBookSource, /<summary>题目来源与知识点<\/summary>/)
+})
+
 test('订正读题不接收错题身份漂移，答对不覆盖后端未订正结果', () => {
   assert.throws(() => decodeReviewQuestion({ id: 10, title: '别的题', options: [] }, 9), /wrong_question_invalid_response/)
   const question = decodeReviewQuestion({ id: 9, type: 'single_choice', title: '题面', options: [{ label: 'A', content: '选项' }] }, 9)

@@ -32,6 +32,11 @@
         <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
           <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><div v-if="selected.createdAt || selected.hasSourceImage" class="question-heading-actions"><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span><button v-if="selected.hasSourceImage" type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原图' : '查看原题' }}</button></div></div>
+          <section class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
+            <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
+            <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
+            <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : selected.knowledgePointStatus === 'pending' ? '题目识别到了这些知识点，后台核对后会自动归档。' : '暂未关联知识点；不影响先完成这道题，需要时可查看原题核对。' }}</p>
+          </section>
           <WrongQuestionSourceImage v-if="showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" />
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
 
@@ -78,7 +83,7 @@
             <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">返回列表</button>
           </section>
 
-          <details v-if="!reviewResult" class="question-context" aria-label="题目来源"><summary>题目来源与知识点</summary><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}<small v-if="selected.knowledgePointStatus === 'pending'">识别候选，等待后台确认</small></dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></details>
+          <details v-if="!reviewResult && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
         </div>
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
@@ -404,6 +409,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .question-heading-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .question-heading-actions > span { font-size: 11px; color: #88937d; white-space: nowrap; }
 .source-image-button { padding: 6px 0; font-size: 12px; white-space: nowrap; }
+.knowledge-context { margin: 0 0 20px; padding: 14px 16px; border: 1px solid #dbe8cf; border-left: 4px solid #6d9a43; border-radius: 10px; background: #f7faf3; }
+.knowledge-context.status-pending { border-color: #efd9aa; border-left-color: #d5901e; background: #fffaf0; }
+.knowledge-context.status-missing { border-color: #e4e8df; border-left-color: #a6afa0; background: #fafbf9; }
+.knowledge-context-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #445a34; font-size: 13px; font-weight: 700; }
+.knowledge-context-heading strong { border-radius: 999px; padding: 3px 8px; background: #e7f1dd; color: #47702b; font-size: 11px; white-space: nowrap; }
+.status-pending .knowledge-context-heading strong { background: #fff0d6; color: #956117; }
+.status-missing .knowledge-context-heading strong { background: #edf0ea; color: #73806d; }
+.knowledge-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.knowledge-chips span { border-radius: 999px; padding: 4px 9px; background: #fff; border: 1px solid #cfe0bd; color: #47692f; font-size: 12px; line-height: 1.4; }
+.status-pending .knowledge-chips span { border-color: #ecd29d; color: #8a641f; }
+.knowledge-context p { margin: 9px 0 0; color: #718065; font-size: 12px; line-height: 1.7; }
 .question-stem { font-size: 17px; line-height: 1.85; margin-bottom: 20px; }
 .rich-copy { overflow-wrap: anywhere; min-width: 0; }
 .rich-copy :deep(p) { margin: 0 0 .65em; }
