@@ -57,12 +57,21 @@ const navigationGroups = [
   ] },
 ]
 
-function goTo(event: MouseEvent, path: string) {
+async function goTo(event: MouseEvent, path: string) {
   // 保留链接的新标签页/复制地址行为；普通点击仍支持当前入口重置。
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
   if (isAiTeacherRoute.value) {
-    if (path !== route.path) void router.push(path)
+    if (path !== route.path) {
+      await router.push(path)
+      return
+    }
+    // 历史会话 URL 带有 session。再次进入 AI 教练时先清掉它，
+    // 再重挂载页面，避免重新挂载仍按旧 session 恢复历史对话。
+    if (path === '/student/ai-teacher' && route.query.session !== undefined) {
+      await router.push(path)
+      navigateTo(path)
+    }
     return
   }
   navigateTo(path)
