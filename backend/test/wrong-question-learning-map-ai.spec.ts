@@ -104,6 +104,19 @@ test('追问逐段返回正文，完整回复不要求JSON包装', async () => {
  assert.equal(calls[0].maxTokens,1000)
 })
 
+test('错题聊天在学生明确要求画图时开放受控图示代码块', async () => {
+ const calls:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
+ {async *stream(input:any){calls.push(input);yield {content:'这是示意图。\n\n```geometry\nA=point(0,3)\nB=point(0,0)\nC=point(4,0)\nAB=line(A,B)\nBC=line(B,C)\nCA=line(C,A)\n```'}}} as any,{resolve:()=> 'fixture'} as any)
+ let reply=''
+ for await (const chunk of service.discussLearningStream({mode:'guide',messages:[{role:'user',content:'帮我画一个三角形'}]})) reply+=chunk
+ assert.match(reply,/```geometry/)
+ assert.match(calls[0].messages[0].content,/学生明确要求画图/)
+ assert.match(calls[0].messages[0].content,/```geometry/)
+ assert.match(calls[0].messages[0].content,/无法直接生成图片/)
+ assert.match(calls[0].messages[0].content,/除受控 geometry 或 math-diagram 图形代码块外，不加 JSON 包装或代码围栏/)
+})
+
 test('完整学习地图保留原预算，练习和自由追问使用较小输出预算', async () => {
  const calls:any[]=[]
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]},$executeRaw:async()=>0} as any,{} as any,
