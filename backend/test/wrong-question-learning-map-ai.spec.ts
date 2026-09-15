@@ -10,12 +10,13 @@ function fixture(value: any) {
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
 test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/过程和答案/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
-test('几何学习地图生成并校验受限讲解图，不让模型返回 SVG', async () => {
+test('学生选择补绘时，几何学习地图生成并校验受限讲解图，不让模型返回 SVG', async () => {
  const f = fixture({ diagram: triangle })
  const diagram = await f.service.learningMapDiagram({ title: '如图，在三角形 ABC 中求角 C', subject: '数学' })
   assert.deepEqual(diagram, triangle)
   assert.match(f.calls[0].messages[0].content, /讲解示意图/)
-  assert.match(f.calls[0].messages[0].content, /无需等待学生明确要求/)
+  assert.match(f.calls[0].messages[0].content, /本次补绘请求/)
+  assert.doesNotMatch(f.calls[0].messages[0].content, /无需等待学生明确要求/)
   assert.match(f.calls[0].messages[0].content, /不能输出 SVG、HTML/)
 })
 test('非几何学习地图不额外请求讲解图', async () => {
