@@ -24,7 +24,7 @@
         <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
           <div class="row-meta"><span>{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
           <div class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
-          <div class="row-foot"><span>{{ question.knowledgePoints.join(' · ') || question.sourceLessonTitle || '知识点待补充' }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
+          <div class="row-foot"><span>{{ knowledgePointLabel(question) }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
         </button>
       </aside>
 
@@ -78,7 +78,7 @@
             <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">返回列表</button>
           </section>
 
-          <details v-if="!reviewResult" class="question-context" aria-label="题目来源"><summary>题目来源与知识点</summary><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></details>
+          <details v-if="!reviewResult" class="question-context" aria-label="题目来源"><summary>题目来源与知识点</summary><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}<small v-if="selected.knowledgePointStatus === 'pending'">识别候选，等待后台确认</small></dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></details>
         </div>
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
@@ -166,6 +166,12 @@ function statusCount(status: Status) { return matchingQuestions.value.filter(q =
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+function knowledgePointLabel(question: WrongQuestionItem) {
+  if (question.knowledgePoints.length) return question.knowledgePointStatus === 'pending'
+    ? `${question.knowledgePoints.join(' · ')} · 待确认`
+    : question.knowledgePoints.join(' · ')
+  return question.sourceLessonTitle || '知识点待补充'
 }
 function resetReview() {
   ++aiRun
@@ -427,6 +433,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .question-context dl { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px 14px; line-height: 1.7; }
 .question-context dt { color: #8e9883; }
 .question-context dd { margin: 0; overflow-wrap: anywhere; }
+.question-context small { display: block; margin-top: 4px; color: #9a782a; }
 .page-message, .list-empty, .detail-placeholder { text-align: center; padding: 50px 20px; color: #7b8970; }
 .page-message h2, .list-empty h3 { font-size: 17px; }
 .page-message p, .list-empty p { font-size: 13px; line-height: 1.8; }

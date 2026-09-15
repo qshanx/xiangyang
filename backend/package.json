@@ -24,7 +24,8 @@
     "seed:vocabulary:starter": "ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-starter.ts",
     "seed:vocabulary:catalog": "ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-catalog.ts",
     "seed:demo-three-role": "ts-node --project prisma/tsconfig.json prisma/seed-demo-three-role.ts",
-    "knowledge:audit": "node scripts/knowledge-audit.js"
+    "knowledge:audit": "node scripts/knowledge-audit.js",
+    "wrongbook:scan-knowledge": "ts-node scripts/scan-uploaded-wrong-question-knowledge-points.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

@@ -58,6 +58,7 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
       && this.isOptionalString(value.sourceLessonTitle)
       && Array.isArray(value.knowledgePoints)
       && value.knowledgePoints.every(point => typeof point === 'string')
+      && (value.knowledgePointStatus === undefined || ['matched', 'pending', 'missing'].includes(String(value.knowledgePointStatus)))
       && Array.isArray(value.options)
       && value.options.every(option => this.isOption(option))
       && typeof value.learnerAnswer === 'string'

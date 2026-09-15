@@ -45,6 +45,7 @@ export class StudentWrongQuestionBookController {
       sourceCourseName: item.sourceCourseName ?? null,
       sourceLessonTitle: item.sourceLessonTitle ?? null,
       knowledgePoints: item.knowledgePoints,
+      knowledgePointStatus: item.knowledgePointStatus ?? 'missing',
       coachingStarted: item.coachingStarted === true,
       hasSourceImage: item.hasSourceImage === true,
       options: item.options,
