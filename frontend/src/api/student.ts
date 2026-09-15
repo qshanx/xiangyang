@@ -51,6 +51,7 @@ export type VocabularyScope = { grade: string; edition: string; volume: string; 
 export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number }
 export const vocabularyApi = {
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
+  timing: () => request.get('/student/vocabulary/timing'),
   plan: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/plan', { params: scope }),
   startRound: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/rounds', scope),
   next: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/next', { params: scope }),

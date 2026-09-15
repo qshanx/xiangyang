@@ -182,6 +182,7 @@ model User {
   vocabularyLearningStates VocabularyLearningState[]
   vocabularyAttempts VocabularyAttempt[]
   vocabularyAudioFeedbacks VocabularyAudioFeedback[]
+  vocabularyStudySessions VocabularyStudySession[]
 
   @@index([status])
   @@index([phone])
@@ -244,12 +245,13 @@ model VocabularyLearningRound {
   edition    String   @db.VarChar(100)
   volume     String   @db.VarChar(50)
   unitCode   String   @map("unit_code") @db.VarChar(100)
-  dailyNewWordQuota Int @default(10) @map("daily_new_word_quota")
+  dailyNewWordQuota Int @default(5) @map("daily_new_word_quota")
   status     String   @default("active") @db.VarChar(20)
   createdAt  DateTime @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
   learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   tasks      VocabularyLearningRoundTask[]
+  studySessions VocabularyStudySession[]
   @@index([learnerId, grade, edition, volume, unitCode, status])
   @@map("vocabulary_learning_rounds")
 }
@@ -271,6 +273,28 @@ model VocabularyLearningRoundTask {
   @@unique([roundId, position])
   @@index([roundId, status, position])
   @@map("vocabulary_learning_round_tasks")
+}
+
+/// 一次连续的背词活动；只保存时间和完成量，用于个性化时段建议与家长摘要。
+model VocabularyStudySession {
+  id              String   @id @default(uuid()) @db.Uuid
+  learnerId       Int      @map("learner_id")
+  roundId         String   @map("round_id") @db.Uuid
+  localDate       String   @map("local_date") @db.VarChar(10)
+  timeZone        String   @default("Asia/Shanghai") @map("time_zone") @db.VarChar(64)
+  status          String   @default("active") @db.VarChar(20)
+  endReason       String?  @map("end_reason") @db.VarChar(20)
+  newWordQuota    Int      @map("new_word_quota")
+  startedAt       DateTime @default(now()) @map("started_at")
+  lastActivityAt  DateTime @default(now()) @map("last_activity_at")
+  endedAt         DateTime? @map("ended_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  learner         User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  round           VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@index([learnerId, localDate], map: "vocabulary_study_sessions_learner_day_idx")
+  @@index([learnerId, status, lastActivityAt], map: "vocabulary_study_sessions_learner_active_idx")
+  @@map("vocabulary_study_sessions")
 }
 
 model VocabularyAttempt {

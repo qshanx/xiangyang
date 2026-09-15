@@ -12,7 +12,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-card-fixture'))
   await page.setRequestInterception(true)
   let planQuota = ''
-  let roundQuota = ''
+  const roundQuotas = []
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
@@ -32,9 +32,9 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     const data = path === '/api/student/vocabulary/scopes'
       ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
-        ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 10, activeRound: null })
+        ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 5, activeRound: null })
         : path === '/api/student/vocabulary/rounds'
-          ? (roundQuota = JSON.parse(request.postData() || '{}').newWordQuota?.toString() || '', firstCard)
+          ? (roundQuotas.push(JSON.parse(request.postData() || '{}').newWordQuota?.toString() || ''), firstCard)
           : path === '/api/student/vocabulary/answers'
             ? { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' }
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
@@ -51,15 +51,19 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.match(await page.$eval('.preparation', element => element.textContent), /待复习题/)
     assert.equal(await page.$('.word-area'), null)
     assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
-    assert.equal(await page.$$eval('.lesson-label select', selects => selects[1]?.value), '10')
-    assert.equal(planQuota, '10')
-    const selects = await page.$$('.lesson-label select')
-    await selects[1].select('5')
-    await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '5')
+    assert.equal(await page.$$eval('.lesson-label select', selects => selects[1]?.value), '5')
     assert.equal(planQuota, '5')
+    assert.deepEqual(await page.$$eval('.lesson-label select', selects => Array.from(selects[1].querySelectorAll('option')).map(option => option.textContent)), ['5 个', '8 个', '10 个'])
+    const selects = await page.$$('.lesson-label select')
+    await selects[1].select('8')
+    await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '8')
+    assert.equal(planQuota, '8')
     await page.click('.preparation .primary')
-    assert.equal(roundQuota, '5')
+    assert.deepEqual(roundQuotas, ['8'])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
+    await page.select('.study-quota select', '10')
+    await page.waitForFunction(() => document.querySelector('.study-quota select')?.value === '10')
+    assert.deepEqual(roundQuotas, ['8', '10'])
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
     assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)
     assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
