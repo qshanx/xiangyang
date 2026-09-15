@@ -9,7 +9,7 @@ const projectRoot = resolve(__dirname, '../..')
 const hooksPath = resolve(projectRoot, '.githooks')
 
 function run(command: string, args: string[], cwd: string, input?: string) {
-  return spawnSync(command, args, { cwd, encoding: 'utf8', input })
+  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
 }
 
 function mustRun(command: string, args: string[], cwd: string) {
