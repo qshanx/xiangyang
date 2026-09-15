@@ -96,7 +96,7 @@ test('错题聊天将受控 geometry 回复渲染为图示',{skip,timeout:20000}
   await page.type(input,'帮我画一个三角形');await button(page,'发送')
   await page.waitForSelector('.conversation .geometry-diagram img')
   assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
-  assert.match(await page.$eval('.conversation .geometry-diagram',element=>element.textContent),/标准示意图/)
+	  assert.match(await page.$eval('.conversation .geometry-diagram',element=>element.textContent),/几何示意图/)
   assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/A=point/)
  })
 })
