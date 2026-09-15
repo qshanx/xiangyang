@@ -5,12 +5,14 @@ const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 
-test('词汇学习先展示任务面板，再按固定队列完成双向答题', { skip, timeout: 60_000 }, async () => {
+test('词汇学习先选择当天新词数量，再按复习优先的固定队列答题', { skip, timeout: 60_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-card-fixture'))
   await page.setRequestInterception(true)
+  let planQuota = ''
+  let roundQuota = ''
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
@@ -30,9 +32,9 @@ test('词汇学习先展示任务面板，再按固定队列完成双向答题',
     const data = path === '/api/student/vocabulary/scopes'
       ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
-        ? { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, activeRound: null }
+        ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 10, activeRound: null })
         : path === '/api/student/vocabulary/rounds'
-          ? firstCard
+          ? (roundQuota = JSON.parse(request.postData() || '{}').newWordQuota?.toString() || '', firstCard)
           : path === '/api/student/vocabulary/answers'
             ? { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' }
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
@@ -49,7 +51,14 @@ test('词汇学习先展示任务面板，再按固定队列完成双向答题',
     assert.match(await page.$eval('.preparation', element => element.textContent), /待复习题/)
     assert.equal(await page.$('.word-area'), null)
     assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
+    assert.equal(await page.$$eval('.lesson-label select', selects => selects[1]?.value), '10')
+    assert.equal(planQuota, '10')
+    const selects = await page.$$('.lesson-label select')
+    await selects[1].select('5')
+    await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '5')
+    assert.equal(planQuota, '5')
     await page.click('.preparation .primary')
+    assert.equal(roundQuota, '5')
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
     assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)

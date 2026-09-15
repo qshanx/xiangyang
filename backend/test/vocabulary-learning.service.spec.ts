@@ -11,8 +11,8 @@ function assertDirectionStateShape(data: Record<string, unknown>) {
   if (invalid) throw new Error(`Unknown argument \`${invalid}\` for VocabularyDirectionState`)
 }
 
-function roundPrisma() {
-  const entries = [word('word:now', 'right now', 1), word('word:calligraphy', 'calligraphy', 2)]
+function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('word:calligraphy', 'calligraphy', 2)]) {
+  const entries = initialEntries
   const states: any[] = []
   const attempts: any[] = []
   const directionStates: any[] = []
@@ -28,7 +28,7 @@ function roundPrisma() {
     vocabularyEntry: { findMany: async (query: any) => query.select ? entries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : entries },
     vocabularyLearningState: {
       findMany: async () => states,
-      upsert: async ({ where, create }: any) => states.find(state => state.entryId === where.learnerId_entryId.entryId) || (() => { const state = { id: `state:${create.entryId}`, entryId: create.entryId, firstDirectionDone: false, reverseDirectionDone: false, state: 'new', correctStreak: 0, intervalDays: 0, dueAt: new Date() }; states.push(state); return state })(),
+      upsert: async ({ where, create }: any) => states.find(state => state.entryId === where.learnerId_entryId.entryId) || (() => { const state = { id: `state:${create.entryId}`, entryId: create.entryId, firstDirectionDone: false, reverseDirectionDone: false, state: 'new', correctStreak: 0, intervalDays: 0, dueAt: new Date(), createdAt: new Date() }; states.push(state); return state })(),
       update: async ({ where, data }: any) => { const state = states.find(item => item.id === where.id); Object.assign(state, data); return state },
     },
     vocabularyDirectionState: {
@@ -51,21 +51,70 @@ function roundPrisma() {
     },
     $transaction: async (run: any) => run(prisma),
   }
+  prisma.__round = round
   return prisma
 }
 
-test('词汇学习从第一课时顺序解锁，并在开始时固定双向任务队列', async () => {
+test('今天的新词按学生选择的额度领取，同一词不在当天立刻反向出题', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+
+  const plan: any = await service.planForLearner(7, scope, 5)
+  assert.equal(plan.status, 'ready')
+  assert.equal(plan.newWordCount, 5)
+  assert.equal(plan.totalTaskCount, 5)
+
+  await service.startRound(7, scope, 5)
+  assert.equal(prisma.__round.tasks.length, 5)
+  assert.ok(prisma.__round.tasks.every((task: any) => task.direction === 'english_to_chinese'))
+
+  prisma.__round.status = 'completed'
+  const afterToday: any = await service.planForLearner(7, scope, 5)
+  assert.equal(afterToday.status, 'daily_complete')
+})
+
+test('同一个词当天最多安排一个复习方向，复习后仍可领取新词', async () => {
+  const prisma: any = roundPrisma()
+  const oldState = { id: 'state:now', entryId: 'word:now', firstDirectionDone: true, reverseDirectionDone: false, lastAnsweredAt: new Date(Date.now() - 24 * 3600_000), createdAt: new Date(Date.now() - 24 * 3600_000) }
+  prisma.__states.push(oldState)
+  prisma.vocabularyDirectionState.findMany = async () => [{ entryId: 'word:now', direction: 'english_to_chinese', entry: prisma.__entries[0], dueAt: new Date(0) }]
+  const service = new VocabularyLearningService(prisma, {} as any)
+
+  const plan: any = await service.planForLearner(7, scope, 5)
+  assert.equal(plan.dueReviewCount, 1)
+  assert.equal(plan.newWordCount, 1)
+  const first: any = await service.startRound(7, scope, 5)
+  assert.equal(prisma.__round.tasks.filter((task: any) => task.entryId === 'word:now').length, 1)
+  assert.equal(first.direction, 'english_to_chinese')
+})
+
+test('历史超长轮次沿用开始时选择的每日额度', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope, 5)
+  prisma.__round.tasks.push({ ...prisma.__round.tasks[0], id: 'legacy:duplicate' })
+  await service.startRound(7, scope, 5)
+  for (const task of prisma.__round.tasks.slice(0, 5)) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+
+  const next: any = await service.nextForLearner(7, scope, prisma.__round.id)
+  assert.equal(next.status, 'daily_complete')
+  assert.equal(next.round.totalTaskCount, 5)
+})
+
+test('词汇学习从第一课时顺序解锁，并只固定当天的新词任务', async () => {
   const prisma = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
   const plan: any = await service.planForLearner(7, scope)
   assert.equal(plan.status, 'ready')
   assert.equal(plan.newWordCount, 2)
-  assert.equal(plan.totalTaskCount, 4)
+  assert.equal(plan.totalTaskCount, 2)
 
   const first: any = await service.startRound(7, scope)
   assert.equal(first.status, 'ready')
   assert.equal(first.prompt, 'right now')
   assert.equal(first.direction, 'english_to_chinese')
-  assert.equal(first.progress.totalTaskCount, 4)
+  assert.equal(first.progress.totalTaskCount, 2)
 })
 
 test('查看答案或答错后推进固定队列，不会返回同一词卡住学生', async () => {
@@ -79,7 +128,7 @@ test('查看答案或答错后推进固定队列，不会返回同一词卡住�
   assert.equal(second.progress.completedTaskCount, 1)
 })
 
-test('重复提交同一个请求只记录一次，且看答案后仍能进入下一题', async () => {
+test('重复提交同一个请求只记录一次，且看答案后仍能结束当天任务', async () => {
   const prisma: any = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
   const first: any = await service.startRound(7, scope)
   const judged: any = await service.answer(7, first.taskId, first.direction, '现在', false, 'request:one')
@@ -92,7 +141,7 @@ test('重复提交同一个请求只记录一次，且看答案后仍能进入�
   const revealed: any = await service.revealRoundTask(7, next.taskId)
   assert.equal(revealed.verdict, 'revealed')
   const afterReveal: any = await service.advanceRoundTask(7, next.taskId)
-  assert.equal(afterReveal.entryId, 'word:now')
+  assert.equal(afterReveal.status, 'round_complete')
 })
 
 test('AI 语义判别不可用时，首次中文作答返回暂时无法判定而不触发 500', async () => {

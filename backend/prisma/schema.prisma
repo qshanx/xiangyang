@@ -244,6 +244,7 @@ model VocabularyLearningRound {
   edition    String   @db.VarChar(100)
   volume     String   @db.VarChar(50)
   unitCode   String   @map("unit_code") @db.VarChar(100)
+  dailyNewWordQuota Int @default(10) @map("daily_new_word_quota")
   status     String   @default("active") @db.VarChar(20)
   createdAt  DateTime @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")

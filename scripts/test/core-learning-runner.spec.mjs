@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
+
+test('browser core gate includes the vocabulary learner journey', () => {
+  const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))
+  assert.ok(suites.browser.includes('test/vocabulary-coach.browser.integration.spec.mjs'))
+  assert.ok(suites.postgres.includes('test/vocabulary-learning.postgres.integration.spec.ts'))
+})
 
 test('a child that exits without TAP cannot report success', () => {
   for (const code of [0, 7]) {

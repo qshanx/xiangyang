@@ -1,0 +1,58 @@
+import * as assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { PrismaClient } from '@prisma/client'
+import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
+
+const databaseUrl = process.env.VOCABULARY_LEARNING_TEST_DATABASE_URL || process.env.WRONG_QUESTION_ACCEPTANCE_DATABASE_URL
+const databaseTest = databaseUrl ? test : test.skip
+const scope = { grade: '七年级', edition: '词汇真实库验收', volume: '上册', unitCode: 'UNIT-1' }
+
+databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍持久化为待确认，不返回 500', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID()
+  const unavailableChat = { complete: async () => { throw new Error('semantic judge unavailable') } }
+  try {
+    const learner = await prisma.user.create({ data: { username: `vocabulary-${suffix}`, password: 'test-only', name: '词汇验收学生' } })
+    const entries = await Promise.all(Array.from({ length: 12 }, (_, index) => prisma.vocabularyEntry.create({
+      data: {
+        ...scope,
+        unitTitle: '第一课时',
+        sortOrder: index + 1,
+        status: 'published',
+        publishedAt: new Date(),
+        word: index === 0 ? 'ride' : `word${index}`,
+        partOfSpeech: 'verb',
+        meaning: index === 0 ? '骑车' : `词义${index}`,
+        phonetic: '/raɪd/',
+        example: 'I ride my bike to school.',
+        acceptedEnglish: [],
+        acceptedChinese: [],
+        wordAudioRef: `/uploads/test/${index}.mp3`,
+        accent: 'en-GB',
+        sourceNote: 'test-only',
+        contentHash: createHash('sha256').update(`vocabulary-postgres-${suffix}-${index}`).digest('hex'),
+      },
+    })))
+    const entry = entries[0]
+    const service = new VocabularyLearningService(prisma as any, unavailableChat as any)
+
+    const card: any = await service.startRound(learner.id, scope, 5)
+    const result: any = await service.answer(learner.id, card.taskId, card.direction, '骑行', false, `request:${suffix}`)
+
+    assert.equal(card.direction, 'english_to_chinese')
+    assert.equal(card.progress.totalTaskCount, 5)
+    assert.equal(result.verdict, 'uncertain')
+    assert.equal((await prisma.vocabularyAttempt.findMany({ where: { learnerId: learner.id, entryId: entry.id } })).length, 1)
+    assert.equal((await prisma.vocabularyLearningState.count({ where: { learnerId: learner.id } })), 5)
+    const directionState = await prisma.vocabularyDirectionState.findUniqueOrThrow({
+      where: { learnerId_entryId_direction: { learnerId: learner.id, entryId: entry.id, direction: 'english_to_chinese' } },
+    })
+    assert.deepEqual(
+      { state: directionState.state, correctStreak: directionState.correctStreak, intervalDays: directionState.intervalDays },
+      { state: 'new', correctStreak: 0, intervalDays: 0 },
+    )
+  } finally {
+    await prisma.$disconnect()
+  }
+})
