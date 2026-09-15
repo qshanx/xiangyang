@@ -42,6 +42,8 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /\[AI_COACH_QUESTION\]/)
   assert.match(systemPrompt, /每次回复最多只出一道可作答题目/)
   assert.match(systemPrompt, /协议块必须位于回复末尾/)
+  assert.match(systemPrompt, /先在普通引导文字中输出一张完整的 `geometry` 或 `math-diagram` 代码块图示/)
+  assert.match(systemPrompt, /图示代码不能放进协议 JSON/)
   assert.match(systemPrompt, /每道课前或课后小测题都必须输出一个完整题目协议块，不得用普通聊天题代替题卡/)
   assert.match(systemPrompt, /确认恰好只有一个选项正确/)
   assert.match(systemPrompt, /存在零个或多个正确选项，必须改写题干或选项/)

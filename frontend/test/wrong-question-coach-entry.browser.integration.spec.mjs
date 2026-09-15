@@ -47,6 +47,18 @@ for (const type of ['single_choice', 'fill_blank']) {
   })
 }
 
+test('错题本的带图变式同时显示平行四边形图示和可作答题卡', {skip, timeout:25000}, async () => {
+  const question={id:'parallelogram-1',type:'single_choice',stem:'如图，四边形 $AFBD$ 的一组对边是？',options:[{label:'A',text:'$AF$ 与 $BD$'},{label:'B',text:'$AB$ 与 $BF$'},{label:'C',text:'$AD$ 与 $AF$'},{label:'D',text:'$AB$ 与 $BD$'}]}
+  const diagram='先观察题图中的已知关系。\n\n```geometry\nA=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(parallel,AF,BC)\n```\n\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withConversation(diagram, async page => {
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForSelector(card)
+    assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
+    assert.match(await page.$eval(card,element=>element.textContent),/四边形/)
+    assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/A=point|AI_COACH_QUESTION/)
+  })
+})
+
 test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:20000}, async()=>{
  await withConversation('第一步：先证平行四边形。\n已知 $AF=BD$。\n第二步：再证明一个角是直角。\n第三步：得出矩形的结论。',async page=>{
   await page.waitForSelector('.message.assistant > .rich-copy strong')

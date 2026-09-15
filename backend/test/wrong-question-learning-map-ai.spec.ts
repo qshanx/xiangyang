@@ -113,6 +113,8 @@ test('错题聊天在学生明确要求画图时开放受控图示代码块', as
  assert.match(reply,/```geometry/)
  assert.match(calls[0].messages[0].content,/学生明确要求画图/)
  assert.match(calls[0].messages[0].content,/```geometry/)
+ assert.match(calls[0].messages[0].content,/D=point\(3,0\)/)
+ assert.match(calls[0].messages[0].content,/待证明的 \$AF\\parallel BD\$/)
  assert.match(calls[0].messages[0].content,/无法直接生成图片/)
  assert.match(calls[0].messages[0].content,/除受控 geometry 或 math-diagram 图形代码块外，不加 JSON 包装或代码围栏/)
 })

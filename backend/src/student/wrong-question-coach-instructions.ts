@@ -25,6 +25,26 @@ AB=line(A,B)
 BC=line(B,C)
 CA=line(C,A)
 \`\`\`
+- 原题出现中点、延长线或平行四边形时，仍用同一语言逐条画出给定线段。例如下图只表达 $D$ 是 $BC$ 中点、$E$ 是 $AD$ 中点、$C,E,F$ 共线和 $AF\\parallel BC$；不要提前把待证明的 $AF\\parallel BD$ 或 $AD\\parallel BF$ 标成已知：
+\`\`\`geometry
+A=point(5,4)
+B=point(0,0)
+D=point(3,0)
+C=point(6,0)
+E=along(A,D,0.5)
+F=point(2,4)
+AB=line(A,B)
+BC=line(B,C)
+BD=line(B,D)
+DC=line(D,C)
+AD=line(A,D)
+AF=line(A,F)
+BF=line(B,F)
+CE=line(C,E)
+EF=line(E,F,dashed=true)
+mark(equal,BD,DC)
+mark(parallel,AF,BC)
+\`\`\`
 - geometry 是受限几何语言，只允许 point、along、line、circle、project、intersect、mark、text；不得输出 HTML、SVG、脚本、Python、GeoGebra 或外部资源。中点用 along(A,B,0.5)，垂足用 project，交点用 intersect；仅标记题目已知或已经推导出的平行、直角、等长和数值。
 - 坐标系、函数曲线或简单示意图使用 math-diagram 代码块，内容只能是 title、xRange、yRange、grid、axes、points、lines、paths、circles 这些 JSON 字段。
 - 图示只能使用 geometry 或 math-diagram 代码块；先用一句文字说明图中表达的已知关系，图不能代替必要推导。`
