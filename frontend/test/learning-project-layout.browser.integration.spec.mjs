@@ -266,6 +266,9 @@ test('projects remain visible above long history and composer stays compact', { 
     assert.ok(await page.$eval('.el-dialog', el => el.textContent.includes('选择教材')))
     await page.click('[aria-label="关闭项目设置"]')
     await page.waitForSelector('.el-dialog', { hidden: true })
+    // Model persistence checks below require an explicitly selected history session.
+    await page.click('.conv-select[aria-label="历史对话1"]')
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '1')
     await page.mouse.move(800, 100)
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewport({ width, height: 1000 })

@@ -1444,7 +1444,7 @@ async function saveConversationInstruction() {
 const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
   ? Number(route.query.chatSession) : null
 const restoreSubject = typeof route.query.chatSubject === 'string' ? route.query.chatSubject : ''
-let restoringConversation = true
+let restoringConversation = restoreSessionId !== null
 // Explicit project/session navigation writes the URL once; legacy chatSession links remain readable.
 
 const isNewSessionDraft = ref(false)
@@ -2290,11 +2290,12 @@ async function loadSessions() {
   try {
     if (!await coachSession.refresh()) return
     if (previousId && !currentSessionId.value) { invalidateGoalSuggestion(); selectedKBs.value = [] }
+    if (hasRoutedCoachTarget.value && !currentSessionId.value) return
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
     if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
     // 进入 AI 教练先展示功能首页；只有显式带 session 参数或恢复中的会话才打开历史对话。
     if (!currentSessionId.value && !isNewSessionDraft.value && !route.query.session && !restoringConversation) { await startNewSessionDraft(); return }
-    // 如果有历史对话且未选中任何对话，默认选中最近一次
+    // 只有显式会话链接才恢复历史对话。
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       const requestedSession = Number(route.query.session) || (restoringConversation ? restoreSessionId : null)
       const restored = requestedSession ? sessions.value.find(session => session.id === requestedSession) : undefined
