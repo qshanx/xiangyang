@@ -1,16 +1,17 @@
 <template>
-  <StudentPageHeader class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }" title="错题本">
-    <section class="review-summary" aria-label="订正概览">
-      <h2 v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }} <strong>{{ filteredList.length }}</strong> 题</h2><h2 v-else>错题 —</h2>
-      <button type="button" class="primary" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
-    </section>
-
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
     <section class="book-toolbar" aria-label="筛选错题">
-      <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
-      <div class="toolbar-bottom">
-        <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+      <div class="command-bar">
+        <div class="correction-summary"><span v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }}</span><span v-else>错题</span><strong>{{ loadState === 'ready' ? filteredList.length : '—' }}</strong><span>题</span></div>
+        <div class="header-actions">
         <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点或来源" :disabled="submitting" /></label>
         <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button><button type="button" class="primary upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
+          <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <div class="filter-row">
+        <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
+        <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
       </div>
     </section>
 
@@ -81,7 +82,7 @@
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
-  </StudentPageHeader>
+  </div>
   <WrongQuestionUploadDialog :open="uploadOpen" @close="uploadOpen = false" @confirmed="onUploadConfirmed" />
 </template>
 
@@ -90,7 +91,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
-import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -337,9 +337,7 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 </script>
 
 <style scoped>
-.wrongbook-page.student-page { max-width: none; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; container: wrongbook / inline-size; }
-.wrongbook-page :deep(.page-header) { margin-bottom: 0; }
-.wrongbook-page :deep(.ph-title) { font-size: 22px; }
+.wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
@@ -350,16 +348,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .primary:hover:not(:disabled) { background: #cf7100; }
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
-.review-summary { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-width: 0; }
-.review-summary h2 { margin: 0; font-size: 14px; font-weight: 400; color: #657458; white-space: nowrap; }
-.review-summary h2 strong { color: #a65d08; font-size: 20px; font-weight: 600; }
-.review-summary .primary { white-space: nowrap; padding: 9px 14px; }
-.review-summary .primary span { margin-left: 12px; }
-.subjects { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
+.command-bar, .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.correction-summary { display: flex; align-items: baseline; gap: 6px; color: #657458; font-size: 14px; white-space: nowrap; }
+.correction-summary strong { color: #a65d08; font-size: 22px; line-height: 1; }
+.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.header-actions .primary, .header-actions .quiet { white-space: nowrap; }
+.start-correction { padding: 9px 14px; }
+.start-correction span { margin-left: 10px; }
+.subjects { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 6px 12px; color: #657458; font-size: 14px; }
 .subjects button.active { background: #e9f0dc; color: #38541e; border-color: #cbdcb5; font-weight: 600; }
-.toolbar-bottom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.statuses { display: flex; gap: 20px; margin-right: auto; }
+.statuses { display: flex; gap: 20px; flex-shrink: 0; }
 .statuses button { padding: 10px 1px; color: #758267; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 14px; }
 .statuses button.active { border-color: #e98a0b; color: #805010; font-weight: 600; }
 .statuses span { margin-left: 5px; font-size: 12px; }
@@ -438,20 +438,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
-  .review-summary { gap: 10px; }
-  .review-summary h2 { font-size: 12px; }
-  .review-summary h2 strong { font-size: 18px; }
-  .review-summary .primary { padding: 8px 10px; font-size: 13px; }
-  .review-summary .primary span { margin-left: 6px; }
-  .detail-open :deep(.page-header) { display: none; }
+  .command-bar { align-items: flex-start; gap: 10px; }
+  .correction-summary { padding-top: 8px; }
+  .header-actions { flex: 1; flex-wrap: wrap; }
   .subjects { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .subjects button { white-space: nowrap; padding: 7px 10px; }
-  .toolbar-bottom { gap: 10px; }
-  .statuses { flex: 1; min-width: 0; gap: 22px; order: 0; }
-  .refresh { order: 1; }
-  .search { width: 100%; order: 2; }
+  .filter-row { display: block; }
+  .subjects { margin-bottom: 8px; }
+  .statuses { justify-content: flex-end; gap: 14px; }
+  .search { flex-basis: 100%; order: 3; }
   .search input { width: 100%; }
-  .detail-open .review-summary, .detail-open .book-toolbar { display: none; }
+  .detail-open .book-toolbar { display: none; }
   .book-workspace { display: block; }
   .question-detail { display: none; position: static; }
   .mobile-detail .question-list { display: none; }
