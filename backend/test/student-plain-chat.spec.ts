@@ -59,7 +59,7 @@ test('未选教材的普通消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -69,7 +69,7 @@ test('未选教材的问候也交给普通模型，而不是本地教练话术',
   assert.equal(response.content, '这是普通对话回答。')
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '你好', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -81,7 +81,7 @@ test('未选教材的流式消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'stream', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 

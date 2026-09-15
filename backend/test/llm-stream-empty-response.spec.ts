@@ -5,10 +5,10 @@ import { LlmService } from '../src/rag/llm.service'
 import { encrypt } from '../src/common/crypto.util'
 import { ConversationContext } from '../src/rag/conversation-context'
 
-test('chat without textbooks sends the diagram protocol and preserves streamed diagram source', async () => {
+test('ordinary chat without textbooks sends the diagram protocol and preserves streamed diagram source', async () => {
   const { options } = await new ConversationContext({
     chatMessage: { findMany: async () => [] },
-  } as any, {} as any).prepare({ sessionId: 2, knowledgeBaseIds: [], question: '请画直角三角形', ordinary: false })
+  } as any, {} as any).prepare({ sessionId: 2, knowledgeBaseIds: [], question: '请画直角三角形', ordinary: true })
   assert.equal(options.rawConversation, true)
   assert.equal(options.richContentOutput, true)
   const service = new LlmService({ aiModel: { findUnique: async () => ({
