@@ -13,9 +13,10 @@ test('地图字段结构必须完整，失败不降级为第一问',async()=>{as
 test('几何学习地图生成并校验受限讲解图，不让模型返回 SVG', async () => {
  const f = fixture({ diagram: triangle })
  const diagram = await f.service.learningMapDiagram({ title: '如图，在三角形 ABC 中求角 C', subject: '数学' })
- assert.deepEqual(diagram, triangle)
- assert.match(f.calls[0].messages[0].content, /讲解示意图/)
- assert.match(f.calls[0].messages[0].content, /不能输出 SVG、HTML/)
+  assert.deepEqual(diagram, triangle)
+  assert.match(f.calls[0].messages[0].content, /讲解示意图/)
+  assert.match(f.calls[0].messages[0].content, /无需等待学生明确要求/)
+  assert.match(f.calls[0].messages[0].content, /不能输出 SVG、HTML/)
 })
 test('非几何学习地图不额外请求讲解图', async () => {
  const f = fixture({ diagram: triangle })
