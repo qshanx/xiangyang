@@ -23,7 +23,7 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.ok(geometry.panelWidth-geometry.width<70,'desktop content uses available width without large side gutters')
       assert.ok(geometry.cardDifference<2,'card and assistant text share a left edge')
       assert.ok(await page.$(`${card} .katex`))
-      assert.equal(await page.$eval('.message.assistant > .rich-copy p',e=>!!e.querySelector('.katex')&&!e.querySelector('.katex-display')),true,'short formula stays within introductory paragraph')
+      assert.equal(await page.$eval('.message.assistant > .rich-copy',e=>!!e.querySelector('.katex')&&!e.querySelector('.katex-display')),true,'short formula renders inline without merging separate paragraphs')
       if(type==='single_choice') {
         assert.equal((await page.$$(`${card} input[type=radio]`)).length,4)
         await page.click(`${card} input[value=B]`)
@@ -46,6 +46,20 @@ for (const type of ['single_choice', 'fill_blank']) {
     })
   })
 }
+
+test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:20000}, async()=>{
+ await withConversation('第一步：先证平行四边形。\n已知 $AF=BD$。\n第二步：再证明一个角是直角。\n第三步：得出矩形的结论。',async page=>{
+  await page.waitForSelector('.message.assistant > .rich-copy strong')
+  for(const width of [1440,390]){
+   await page.setViewport({width,height:900})
+   const rows=await page.$$eval('.message.assistant > .rich-copy p',els=>els.map(e=>({text:e.textContent,bold:e.querySelector('strong')?.textContent,top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom})))
+   assert.equal(rows.length,3)
+   assert.deepEqual(rows.map(r=>r.bold),['第一步','第二步','第三步'])
+   assert.ok(rows[1].top>=rows[0].bottom&&rows[2].top>=rows[1].bottom)
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  }
+ })
+})
 
 test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:20000}, async()=>{
   await withConversation('先想想怎么算。\n[AI_COACH_QUESTION]not-json[/AI_COACH_QUESTION]',async page=>{
