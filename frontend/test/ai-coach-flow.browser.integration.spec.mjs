@@ -33,6 +33,21 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
   })
 })
 
+test('普通 AI 教练入口有历史记录时仍展示欢迎页，历史链接正常恢复', { skip: skipReason, timeout: 30_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ route: '', requests, messages: [{ id: 1, role: 'assistant', content: '历史会话验证内容' }] }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('今天，我们一起弄懂什么？'))
+    assert.equal(new URL(page.url()).searchParams.has('session'), false)
+    assert.equal(requests.some(r => /chat-sessions\/31\/messages/.test(r.path)), false)
+    assert.equal(requests.some(r => r.path === '/api/student/chat-sessions' && r.method === 'POST'), false)
+    await page.click('.conv-select[aria-label="因式分解"]')
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    await page.reload()
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
+  })
+})
+
 test('知识点深链在学科列表为空时仍只创建一次对应会话', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ subjects: [], sessions: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6', requests }, async page => {
@@ -80,7 +95,7 @@ async function withMockedCoach(options, verify) {
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
-    await page.goto(`${baseUrl}/student/ai-teacher${options.route || ''}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.goto(`${baseUrl}/student/ai-teacher${options.route ?? '?session=31'}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.input-area', { timeout: 15_000 })
     await verify(page)
   } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
