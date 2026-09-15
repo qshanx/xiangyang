@@ -12,6 +12,7 @@ export type WrongQuestionBookLegacyItem = {
   sourceLessonTitle?: string
   knowledgePoints: string[]
   coachingStarted?: boolean
+  hasSourceImage?: boolean
   options: Array<{ label: string; content: string }>
   learnerAnswer: string
   correctAnswer: string

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { compile, createSSRApp } from 'vue'
+import { compile, createSSRApp, h } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 
@@ -18,6 +18,7 @@ const detail = findDetail(descriptor.template.ast).loc.source
 const render = compile(detail)
 const question = {
   id: 7, questionId: 9, title: '独立作答题面', subject: '数学', questionType: 'single_choice',
+  hasSourceImage: false,
   options: [{ label: 'A', content: '甲选项' }, { label: 'B', content: '乙选项' }],
   userAnswer: '旧作答标记', correctAnswer: '正确答案标记', analysis: '解析标记',
   errorReason: '错因标记', knowledgePoints: [], createdAt: '',
@@ -26,16 +27,47 @@ const outcome = { isCorrect: false, resolved: false, correctAnswer: '正确答�
 async function html(overrides = {}) {
   const state = {
     selected: question, uploadedTraining: null, reviewState: 'idle', reviewQuestion: null, reviewResult: null,
-    submitting: false, showAnalysis: true, aiState: 'idle', aiAnalysis: 'AI分析标记',
+    submitting: false, showAnalysis: true, showSourceImage: false, aiState: 'idle', aiAnalysis: 'AI分析标记',
     chosenAnswers: [], singleAnswer: '', textAnswer: '', answer: '本次作答标记',
-    multiAnswer: { unsupported: false }, submitError: '', nextInFilter: null, mobileDetail: true,
+    multiAnswer: { unsupported: false },
+    submitError: '', nextInFilter: null, mobileDetail: true,
     renderRichMarkdown: value => value, formatWrongQuestionAnswer: value => value,
     formatDate: () => '', wrongQuestionTypeLabel: () => '单选题',
     startReview() {}, returnToList() {}, submitReview() {}, nextQuestion() {}, askAiAnalysis() {},
     ...overrides,
   }
-  return renderToString(createSSRApp({ data: () => state, render }))
+  state.displayedOptions ??= state.selected.options.length ? state.selected.options : state.reviewQuestion?.options || []
+  state.displayedQuestionType ??= state.selected.questionType || state.reviewQuestion?.type || ''
+  const app = createSSRApp({ data: () => state, render })
+  app.component('WrongQuestionSourceImage', { render: () => h('div', '原题图片预览') })
+  return renderToString(app)
 }
+test('识别题面默认作答，原图只在需要核对时展开', async () => {
+  const closed = await html({ selected: { ...question, hasSourceImage: true } })
+  assert.match(closed, /独立作答题面/)
+  assert.match(closed, /查看原题/)
+  assert.doesNotMatch(closed, /原题图片预览/)
+
+  const opened = await html({ selected: { ...question, hasSourceImage: true }, showSourceImage: true })
+  assert.match(opened, /收起原图/)
+  assert.match(opened, /原题图片预览/)
+})
+test('多选题沿用已确认的识别题型与选项，不被旧题库降为单选', async () => {
+  const recognized = {
+    ...question,
+    questionType: 'multiple_choice',
+    options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }, { label: 'C', content: '丙' }],
+  }
+  const output = await html({
+    selected: recognized,
+    reviewState: 'ready',
+    reviewQuestion: { ...question, type: 'choice', options: [{ label: 'A', content: '旧甲' }, { label: 'B', content: '旧乙' }] },
+  })
+  assert.match(output, /选择所有符合题意的选项/)
+  assert.match(output, /type="checkbox"/)
+  assert.match(output, /丙/)
+  assert.doesNotMatch(output, /旧甲|旧乙/)
+})
 for (const resolved of [false, true]) {
   test(`进入${resolved ? '已订正' : '待订正'}题目时不显示答案或解析入口`, async () => {
     const output = await html({ selected: { ...question, isResolved: resolved } })

@@ -17,6 +17,7 @@ export type WrongQuestionItem = {
   sourceCourseName: string
   sourceLessonTitle: string
   knowledgePoints: string[]
+  hasSourceImage: boolean
   options: WrongQuestionOption[]
   userAnswer: string
   correctAnswer: string
@@ -105,6 +106,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
       title: optionalText(view.title), questionType: optionalText(view.questionType),
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
       sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],
+      hasSourceImage: view.hasSourceImage === true,
       options: decodeOptions(view.options), userAnswer: optionalText(view.userAnswer),
       correctAnswer: optionalText(view.correctAnswer), analysis: optionalText(view.analysis),
       errorReason: optionalText(view.errorReason), createdAt: optionalText(view.createdAt),

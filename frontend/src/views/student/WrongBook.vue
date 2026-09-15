@@ -31,8 +31,9 @@
       <article v-if="selected" class="question-detail" aria-label="错题详情">
         <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span></div>
-          <div class="question-stem rich-copy" v-html="renderRichMarkdown(reviewQuestion?.title || selected.title || '题目内容暂缺')" />
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><div v-if="selected.createdAt || selected.hasSourceImage" class="question-heading-actions"><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span><button v-if="selected.hasSourceImage" type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原图' : '查看原题' }}</button></div></div>
+          <WrongQuestionSourceImage v-if="showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" />
+          <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
 
           <section v-if="uploadedTraining" class="uploaded-training" aria-label="上传错题变式训练">
             <p class="training-kicker">AI 变式训练 · 第 {{ uploadedTraining.attempt }} 轮</p><h3>完成 5 题，全部答对才算掌握</h3>
@@ -47,7 +48,7 @@
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
             <form v-else-if="!reviewResult && reviewQuestion" @submit.prevent="submitReview">
               <fieldset :disabled="submitting"><legend class="sr-only">填写本次答案</legend>
-                <div v-if="reviewQuestion.options.length" class="answer-options"><p class="answer-help">{{ reviewQuestion.type === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in reviewQuestion.options" :key="option.label" class="answer-option" :class="{ chosen: reviewQuestion.type === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="reviewQuestion.type === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
+                <div v-if="displayedOptions.length" class="answer-options"><p class="answer-help">{{ displayedQuestionType === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in displayedOptions" :key="option.label" class="answer-option" :class="{ chosen: displayedQuestionType === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="displayedQuestionType === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
                 <label v-else class="text-answer">本次答案<textarea v-model="textAnswer" rows="5" placeholder="填写最终答案" /></label>
               </fieldset>
               <p v-if="multiAnswer.unsupported" class="error-message" role="alert">这道题的多选答案格式暂不支持提交，请先返回列表选择其他题目。</p>
@@ -92,6 +93,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
+import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
@@ -110,6 +112,7 @@ const uploadOpen = ref(false)
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
+const showSourceImage = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
 const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || q.subject === filterSubject.value))
@@ -129,13 +132,15 @@ const reviewQuestion = ref<ReviewQuestion | null>(null)
 const singleAnswer = ref('')
 const chosenAnswers = ref<string[]>([])
 const textAnswer = ref('')
+const displayedOptions = computed(() => selected.value?.options.length ? selected.value.options : reviewQuestion.value?.options || [])
+const displayedQuestionType = computed(() => selected.value?.questionType || reviewQuestion.value?.type || '')
 const multiAnswer = computed(() => {
-  if (reviewQuestion.value?.type !== 'multiple_choice') return { answer: '', unsupported: false }
+  if (displayedQuestionType.value !== 'multiple_choice') return { answer: '', unsupported: false }
   try {
-    return { answer: encodeLegacyMultiChoiceAnswer(chosenAnswers.value, reviewQuestion.value.options, selected.value?.correctAnswer || ''), unsupported: false }
+    return { answer: encodeLegacyMultiChoiceAnswer(chosenAnswers.value, displayedOptions.value, selected.value?.correctAnswer || ''), unsupported: false }
   } catch { return { answer: '', unsupported: true } }
 })
-const answer = computed(() => reviewQuestion.value?.type === 'multiple_choice' ? multiAnswer.value.answer : !reviewQuestion.value?.options.length ? textAnswer.value : singleAnswer.value)
+const answer = computed(() => displayedQuestionType.value === 'multiple_choice' ? multiAnswer.value.answer : !displayedOptions.value.length ? textAnswer.value : singleAnswer.value)
 const reviewResult = ref<ReviewOutcome | null>(null)
 const submitting = ref(false)
 const submitError = ref('')
@@ -167,6 +172,7 @@ function resetReview() {
   aiState.value = 'idle'
   aiAnalysis.value = ''
   showAnalysis.value = false
+  showSourceImage.value = false
   ++reviewRun
   reviewState.value = 'idle'
   reviewQuestion.value = null
@@ -389,7 +395,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .detail-content { padding: 24px; }
 .question-heading { scroll-margin-top: 18px; outline: none; display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
 .question-heading h2 { font-size: 16px; font-weight: 600; margin: 0; }
-.question-heading > span { margin-left: auto; font-size: 11px; color: #88937d; white-space: nowrap; }
+.question-heading-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.question-heading-actions > span { font-size: 11px; color: #88937d; white-space: nowrap; }
+.source-image-button { padding: 6px 0; font-size: 12px; white-space: nowrap; }
 .question-stem { font-size: 17px; line-height: 1.85; margin-bottom: 20px; }
 .rich-copy { overflow-wrap: anywhere; min-width: 0; }
 .rich-copy :deep(p) { margin: 0 0 .65em; }
@@ -457,7 +465,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .detail-top { padding: 14px 16px; flex-wrap: wrap; }
   .detail-content { padding: 18px 16px; }
   .question-heading { align-items: flex-start; }
-  .question-heading > span { font-size: 10px; }
+  .question-heading-actions > span { font-size: 10px; }
   .question-stem { font-size: 16px; }
   .detail-placeholder { display: none; }
   .answer-comparison > div { gap: 10px; padding: 10px 12px; }
