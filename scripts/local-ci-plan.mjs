@@ -13,7 +13,7 @@ export function classify(files) {
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
     if (ciFiles.has(file) || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
-    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models)\/|frontend\/src\/(modules|router|stores|api)\/)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
+    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models|vocabulary)\/|backend\/test\/vocabulary.*\.spec\.ts|frontend\/src\/(modules|router|stores|api|views\/student\/VocabularyCoach\.vue)|frontend\/test\/vocabulary-coach\.browser\.integration\.spec\.mjs)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
     if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')

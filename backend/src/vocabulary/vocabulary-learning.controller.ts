@@ -1,20 +1,21 @@
-import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { VocabularyLearningService } from './vocabulary-learning.service'
+import { DAILY_NEW_WORD_QUOTAS, VocabularyLearningService } from './vocabulary-learning.service'
 
-type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string }
+type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string; newWordQuota?: number | string }
 function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume, ...(query.unitCode?.trim() ? { unitCode: query.unitCode.trim() } : {}) } }
+function newWordQuota(query: Partial<ScopeQuery>) { if (query.newWordQuota === undefined) return undefined; const value = Number(query.newWordQuota); if (!DAILY_NEW_WORD_QUOTAS.has(value)) throw new BadRequestException('今日新词数量请选择 5、10 或 15'); return value }
 
 @ActiveRole('student')
 @Controller('student/vocabulary')
 export class StudentVocabularyController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
-  @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query)) }
-  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body)) }
+  @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query), newWordQuota(query)) }
+  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body)) }
   @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.roundId) }
   @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
   @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId) }
