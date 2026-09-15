@@ -5,7 +5,7 @@ import { LlmService } from '../src/rag/llm.service'
 import { encrypt } from '../src/common/crypto.util'
 import { ConversationContext } from '../src/rag/conversation-context'
 
-test('ordinary chat without textbooks autonomously sends the diagram protocol and preserves streamed diagram source', async () => {
+test('ordinary chat without textbooks offers the diagram protocol on demand and preserves streamed diagram source', async () => {
   const question = '在直角三角形 ABC 中，已知两条直角边，求斜边。'
   const { options } = await new ConversationContext({
     chatMessage: { findMany: async () => [] },
@@ -22,7 +22,8 @@ test('ordinary chat without textbooks autonomously sends the diagram protocol an
     assert.match(prompt, /LengthAB = text/)
     assert.match(prompt, /mark\(equal, BM, MC\)/)
     assert.match(prompt, /辅助线用 dashed=true/)
-    assert.match(prompt, /无需等待学生明确要求/)
+    assert.match(prompt, /可自行判断是否需要图示/)
+    assert.doesNotMatch(prompt, /你必须自行判断是否需要图示/)
     assert.doesNotMatch(prompt, /状态7：学生焦虑|诊断式教学规则/)
     yield diagram.slice(0, 15)
     yield diagram.slice(15)

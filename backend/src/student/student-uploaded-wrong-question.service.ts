@@ -221,8 +221,7 @@ export class StudentUploadedWrongQuestionService {
     if (state.learningMap && !isLegacyHintMap(row, state)) return this.coaching(userId, id)
     const reference = this.learningReference(row)
     const content = await this.coach.learningMap(reference)
-    const diagram = await this.optionalLearningMapDiagram(row.id, reference)
-    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
+    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString() } })
     return this.coaching(userId, id)
   }
 
@@ -245,8 +244,7 @@ export class StudentUploadedWrongQuestionService {
         yield event
         continue
       }
-      const diagram = await this.optionalLearningMapDiagram(row.id, reference)
-      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
+      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString() } })
       yield { type: 'completed', result: await this.coaching(userId, id) }
     }
   }
@@ -260,15 +258,6 @@ export class StudentUploadedWrongQuestionService {
     if (!diagram) throw new BadRequestException('这道题没有需要绘制的几何示意图')
     await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { ...state.learningMap, diagram } })
     return this.coaching(userId, id)
-  }
-
-  private async optionalLearningMapDiagram(wrongQuestionId: number, reference: ReturnType<StudentUploadedWrongQuestionService['learningReference']>) {
-    if (typeof (this.coach as any).learningMapDiagram !== 'function') return undefined
-    try { return await this.coach.learningMapDiagram(reference) }
-    catch {
-      this.logger.warn(JSON.stringify({ event: 'wrong_question_learning_map_diagram_unavailable', wrongQuestionId }))
-      return undefined
-    }
   }
 
   async learningHistory(userId: number, id: number) {
