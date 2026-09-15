@@ -277,12 +277,12 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .message .rich-copy :deep(hr) { margin:1.1em 0; border-color:#e0e6e9; }
 .message.user { width:fit-content; max-width:min(77%,640px); padding:14px 20px; border:1px solid #dfe6ea; border-radius:16px 16px 4px 16px; background:#edf1f4; }
 .speaker { color:#70818b; }
-.composer { background:#f7f9fa; border-top:0; flex-shrink:0; padding:12px 20px max(18px,env(safe-area-inset-bottom)); }
+.composer { background:transparent; border-top:0; flex-shrink:0; padding:8px 0 max(8px,env(safe-area-inset-bottom)); }
 .composer > div { width:100%; max-width:none; margin-inline:auto; box-sizing:border-box; }
 .composer > .input-row { margin-inline:auto; background:#fff; border-radius:16px; }
 @media(max-width:899px) {
  .conversation { padding:18px 14px; }
- .composer { padding:8px 14px max(8px,env(safe-area-inset-bottom)); }
+ .composer { padding:6px 0 max(8px,env(safe-area-inset-bottom)); }
  .learning-map .rich-copy { font-size:15px; }
 }
 
@@ -294,19 +294,19 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .conversation > .thinking { padding:0 0 0 40px; margin-block:0; }
 .composer > .stage-continue { margin:0 auto 8px; }
 .composer > .quick-actions { margin:0 auto 6px; }
-.composer > .input-row { margin:0 auto; border-color:#cbd6dd; padding:12px 14px; gap:10px; box-shadow:0 8px 30px rgb(40 53 61 / 6%); }
-.input-row textarea { min-height:58px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.7; }
+.composer > .input-row { margin:0 auto; border-color:#cbd6dd; padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
+.input-row textarea { min-height:46px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.55; }
 .question-card { box-sizing:border-box; min-width:0; max-width:100%; }
 @media(max-width:899px) {
  .message.assistant { padding-left:36px; }
  .message.user { max-width:95%; padding:12px 14px; }
  .message .rich-copy { font-size:15px; line-height:1.8; }
  .conversation > .thinking { padding-left:36px; }
- .composer > .input-row { padding:8px 10px; }
+ .composer > .input-row { padding:7px 10px; }
  .input-row textarea { min-height:44px; }
 }
 
-.composer > .composer-preferences { justify-content:flex-end; color:#70818b; font-size:12px; }
+.composer > .composer-preferences { justify-content:flex-end; min-height:16px; margin-top:4px; padding:0 2px; color:#70818b; font-size:12px; }
 .preview-draft { border:0; background:transparent; padding:0; cursor:zoom-in; }
 .draft-viewer { max-width:90vw; max-height:90dvh; border:0; border-radius:12px; padding:16px; }
 .draft-viewer::backdrop { background:#0009; }

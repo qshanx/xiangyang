@@ -64,6 +64,9 @@ test('学习输入框自动增高，粘贴和拖图可预览移除，默认流�
   await page.waitForSelector(selector)
   await page.focus(selector)
   assert.equal(await page.$eval(selector,e=>{const s=getComputedStyle(e);return parseFloat(s.borderTopWidth)===0&&s.outlineStyle==='none'&&s.boxShadow==='none'}),true,'textarea has no nested focus frame')
+  const composerSurface=await page.$eval('.composer',e=>({background:getComputedStyle(e).backgroundColor,rowHeight:e.querySelector('.input-row').getBoundingClientRect().height}))
+  assert.equal(composerSurface.background,'rgba(0, 0, 0, 0)','composer itself is not a second card')
+  assert.ok(composerSurface.rowHeight<76,'the single input card stays compact before the student types')
   const before=await page.$eval(selector,e=>e.getBoundingClientRect().height)
   for(let i=0;i<5;i++){await page.type(selector,'这是第'+i+'行');await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift')}
   await page.waitForFunction((s,h)=>document.querySelector(s).getBoundingClientRect().height>h,{},selector,before)
