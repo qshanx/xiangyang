@@ -100,15 +100,37 @@ test('学习输入框自动增高，粘贴和拖图可预览移除，默认流�
  })
 })
 
-async function withConversation(content,verify) {
+const learningMapDiagram={
+  points:[{id:'A',label:'A',x:20,y:78,labelPosition:'nw'},{id:'B',label:'B',x:80,y:78,labelPosition:'ne'},{id:'C',label:'C',x:44,y:22,labelPosition:'n'}],
+  segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}],
+}
+
+test('错题学习地图显示保存的标准几何示意图',{skip,timeout:20000},async()=>{
+  await withConversation('这是已保存的学习地图。',async page=>{
+    await page.waitForSelector('.learning-map .geometry-diagram svg')
+    assert.match(await page.$eval('.learning-map .geometry-diagram',element=>element.textContent),/标准示意图/)
+  },{stage:'guide',learningMap:{content:'这是已保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z',diagram:learningMapDiagram}})
+})
+
+test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:20000},async()=>{
+  await withConversation('这是历史保存的学习地图。',async(page,_requests,{diagramRequests})=>{
+    await page.waitForSelector('.learning-map button.secondary')
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent?.trim()==='补绘示意图')?.click())
+    await page.waitForSelector('.learning-map .geometry-diagram svg')
+    assert.equal(diagramRequests(),1)
+  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1920,height:1080})
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{title:'测试原题',userAnswer:'',options:[]},messages:[],conversation:{sessionId:'test',revision:1,stage:'practice',drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage:'practice',status:'complete',content}]}}
+    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
     const requests=[]
+    let diagramRequestCount=0
     await page.setRequestInterception(true)
     page.on('request',async request=>{
       const path=new URL(request.url()).pathname
@@ -123,9 +145,16 @@ async function withConversation(content,verify) {
         snapshot.conversation.revision++
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
       }
+      else if(path.endsWith('/coaching/map/diagram')){
+        assert.equal(request.method(),'POST')
+        diagramRequestCount++
+        snapshot.learningMap={...snapshot.learningMap,diagram:backfillDiagram}
+        snapshot.conversation.revision++
+        data=snapshot
+      }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
-    await verify(page,requests)
+    await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
