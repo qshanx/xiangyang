@@ -17,7 +17,12 @@ export function scheduleVocabularyReview(
   verdict: VocabularyVerdict,
   now: Date,
 ): VocabularySchedule {
-  if (verdict === 'uncertain') return { ...current, dueAt: now }
+  if (verdict === 'uncertain') return {
+    state: current.state,
+    correctStreak: current.correctStreak,
+    intervalDays: current.intervalDays,
+    dueAt: now,
+  }
 
   if (verdict === 'correct') {
     const correctStreak = current.correctStreak + 1

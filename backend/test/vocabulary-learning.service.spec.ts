@@ -4,6 +4,12 @@ import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning
 
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
 const word = (id: string, text: string, sortOrder: number) => ({ id, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
+const directionStateFields = new Set(['learnerId', 'entryId', 'direction', 'state', 'correctStreak', 'intervalDays', 'dueAt', 'pausedAt', 'lastAnsweredAt', 'createdAt', 'updatedAt', 'id'])
+
+function assertDirectionStateShape(data: Record<string, unknown>) {
+  const invalid = Object.keys(data).find(key => !directionStateFields.has(key))
+  if (invalid) throw new Error(`Unknown argument \`${invalid}\` for VocabularyDirectionState`)
+}
 
 function roundPrisma() {
   const entries = [word('word:now', 'right now', 1), word('word:calligraphy', 'calligraphy', 2)]
@@ -28,7 +34,7 @@ function roundPrisma() {
     vocabularyDirectionState: {
       findMany: async () => directionStates,
       findUnique: async ({ where }: any) => directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction) || null,
-      upsert: async ({ where, create, update }: any) => { const found = directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction); if (found) { Object.assign(found, update); return found } const createdState = { id: directionStates.length + 1, ...create }; directionStates.push(createdState); return createdState },
+      upsert: async ({ where, create, update }: any) => { assertDirectionStateShape(create); assertDirectionStateShape(update); const found = directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction); if (found) { Object.assign(found, update); return found } const createdState = { id: directionStates.length + 1, ...create }; directionStates.push(createdState); return createdState },
     },
     vocabularyAttempt: {
       findUnique: async ({ where }: any) => { const found = attempts.find(item => item.requestId === where.learnerId_requestId.requestId); return found ? { ...found, entry: entries.find(entry => entry.id === found.entryId) } : null },
@@ -87,6 +93,17 @@ test('重复提交同一个请求只记录一次，且看答案后仍能进入�
   assert.equal(revealed.verdict, 'revealed')
   const afterReveal: any = await service.advanceRoundTask(7, next.taskId)
   assert.equal(afterReveal.entryId, 'word:now')
+})
+
+test('AI 语义判别不可用时，首次中文作答返回暂时无法判定而不触发 500', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, scope)
+
+  const result: any = await service.answer(7, first.taskId, first.direction, '此刻', false, 'request:unavailable')
+
+  assert.equal(result.verdict, 'uncertain')
+  assert.equal(prisma.__attempts.length, 1)
 })
 
 test('到期复习在当前课时新词前进入同一轮任务', async () => {
