@@ -78,6 +78,12 @@ case "$LOCAL_CI_SCOPE" in
   frontend)
     if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi
     ;;
+  coach-prompts)
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
+    step backend-build npm --prefix backend run build || true
+    ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
