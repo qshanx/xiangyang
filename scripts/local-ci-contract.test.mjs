@@ -24,6 +24,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/run-core-learning-ci.sh', 'if [ "${FAIL_CORE:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('bin/npm', '#!/bin/sh\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('.gitignore', '.runtime/\n')
+    assert.match(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'), /unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX/)
     git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')
     git('add', '.'); git('commit', '-qm', 'fixture')
     assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)

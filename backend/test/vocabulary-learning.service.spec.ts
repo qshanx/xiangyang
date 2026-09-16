@@ -25,6 +25,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     __entries: entries,
     __states: states,
     __attempts: attempts,
+    __directionStates: directionStates,
     __sessions: sessions,
     studentProfile: { findUnique: async () => ({ grade: { name: '七年级' } }) },
     vocabularyEntry: { findMany: async (query: any) => query.select ? entries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : entries },
@@ -295,4 +296,46 @@ test('学生可见范围不返回本机验收样例', async () => {
   const service = new VocabularyLearningService(prisma, {} as any)
   assert.deepEqual(await service.listPublishedScopes(), [])
   assert.deepEqual(query.where.NOT, { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' })
+})
+
+test('中译英复习卡提供可选中文语境提示，提示后答对按较弱掌握度复习', async () => {
+  const prisma: any = roundPrisma()
+  const entry = prisma.__entries[0]
+  entry.word = 'ride'
+  entry.meaning = '骑车'
+  entry.example = 'I ride my bike to school.'
+  entry.contextHintZh = '我每天骑自行车去上学。'
+  prisma.__states.push({ id: 'state:now', entryId: entry.id, firstDirectionDone: true, reverseDirectionDone: false, state: 'learning', correctStreak: 2, intervalDays: 4, dueAt: new Date(0) })
+  const priorDirection = { learnerId: 7, entryId: entry.id, direction: 'chinese_to_english', state: 'learning', correctStreak: 2, intervalDays: 4, dueAt: new Date(0) }
+  prisma.vocabularyDirectionState.findMany = async () => [{ ...priorDirection, entry }]
+  prisma.vocabularyDirectionState.findUnique = async () => priorDirection
+  const service = new VocabularyLearningService(prisma, {} as any)
+
+  const card: any = await service.startRound(7, scope, 5)
+  assert.equal(card.direction, 'chinese_to_english')
+  assert.equal(card.contextPrompt, 'I ____ my bike to school.')
+  assert.equal(card.contextHintZh, '我每天骑自行车去上学。')
+
+  const result: any = await service.answer(7, card.taskId, card.direction, 'ride', false, 'request:context-hint', true)
+  assert.equal(result.verdict, 'correct')
+  assert.equal(prisma.__attempts[0].hintUsed, true)
+  assert.equal(prisma.__directionStates[0].intervalDays, 1)
+  assert.equal(prisma.__directionStates[0].correctStreak, 0)
+})
+
+test('管理员导入的中文语境提示可单独维护，缺省时沿用例句翻译', async () => {
+  const created: any[] = []
+  const prisma: any = {
+    vocabularyEntry: {
+      findFirst: async () => null,
+      create: async ({ data }: any) => { const entry = { id: `entry:${created.length + 1}`, ...data }; created.push(entry); return entry },
+    },
+  }
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const base = { ...scope, unitTitle: 'Unit 1', sortOrder: 1, word: 'ride', meaning: '骑车', example: 'I ride my bike to school.', exampleTranslation: '我骑自行车去上学。' }
+
+  await service.importDrafts(1, [base, { ...base, sortOrder: 2, word: 'calligraphy', meaning: '书法', contextHintZh: '她放学后练习书法。' }])
+
+  assert.equal(created[0].contextHintZh, '我骑自行车去上学。')
+  assert.equal(created[1].contextHintZh, '她放学后练习书法。')
 })
