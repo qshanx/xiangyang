@@ -4,7 +4,7 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/
 import { chineseAnswerCandidates, normalizeChineseAnswer, normalizeEnglishAnswer, scheduleVocabularyReview, type VocabularyVerdict } from './vocabulary-scheduler'
 
 type Scope = { grade: string; edition: string; volume: string; unitCode?: string }
-type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
+type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; contextHintZh?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
 type Direction = 'english_to_chinese' | 'chinese_to_english'
 type RoundTask = { id: string; roundId: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any }
 const LOCAL_DEMO_SCOPE = { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' }
@@ -136,7 +136,7 @@ export class VocabularyLearningService {
     return this.nextForLearner(learnerId, this.roundScope(task.round), task.roundId)
   }
 
-  async answer(learnerId: number, taskId: string, direction: Direction, answer: string, isRetry = false, requestId?: string) {
+  async answer(learnerId: number, taskId: string, direction: Direction, answer: string, isRetry = false, requestId?: string, hintUsed = false) {
     if (!answer?.trim() || answer.length > 500) throw new BadRequestException('请填写答案')
     const stableRequestId = requestId?.trim()
     if (stableRequestId && stableRequestId.length > 100) throw new BadRequestException('请求标识无效，请重试')
@@ -153,13 +153,14 @@ export class VocabularyLearningService {
     const judgement = await this.judge(entry, direction, answer)
     const previousDirection = await this.prisma.vocabularyDirectionState.findUnique({ where: { learnerId_entryId_direction: { learnerId, entryId: entry.id, direction } } })
     const priorVerdict = task.verdict as VocabularyVerdict | 'revealed' | undefined
-    const schedulingVerdict = isRetry && judgement.verdict === 'correct' && priorVerdict && priorVerdict !== 'correct' ? 'incorrect' : judgement.verdict
+    const hintAdjustedVerdict = hintUsed && judgement.verdict === 'correct' ? 'partial' : judgement.verdict
+    const schedulingVerdict = isRetry && hintAdjustedVerdict === 'correct' && priorVerdict && priorVerdict !== 'correct' ? 'incorrect' : hintAdjustedVerdict
     const scheduled = scheduleVocabularyReview(previousDirection ?? state, schedulingVerdict, new Date())
     const done = direction === 'english_to_chinese' ? { firstDirectionDone: judgement.verdict === 'correct' || state.firstDirectionDone } : { reverseDirectionDone: judgement.verdict === 'correct' || state.reverseDirectionDone }
     let updated: any
     try {
       updated = await this.prisma.$transaction(async (tx: any) => {
-        await tx.vocabularyAttempt.create({ data: { learnerId, entryId: entry.id, learningStateId: state.id, direction, answer: answer.trim(), verdict: judgement.verdict, judgeSource: judgement.source, isRetry, ...(stableRequestId ? { requestId: stableRequestId } : {}) } })
+        await tx.vocabularyAttempt.create({ data: { learnerId, entryId: entry.id, learningStateId: state.id, direction, answer: answer.trim(), verdict: judgement.verdict, judgeSource: judgement.source, isRetry, hintUsed, ...(stableRequestId ? { requestId: stableRequestId } : {}) } })
         await tx.vocabularyDirectionState.upsert({ where: { learnerId_entryId_direction: { learnerId, entryId: entry.id, direction } }, create: { learnerId, entryId: entry.id, direction, ...scheduled, lastAnsweredAt: new Date() }, update: { ...scheduled, lastAnsweredAt: new Date() } })
         await tx.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { status: 'answered', verdict: judgement.verdict } })
         return tx.vocabularyLearningState.update({ where: { id: state.id }, data: { ...this.summarySchedule(state, scheduled), ...done, lastAnsweredAt: new Date() } })
@@ -175,7 +176,7 @@ export class VocabularyLearningService {
     return this.answerResult(entry, direction, judgement.verdict, updated.dueAt, updated.firstDirectionDone && updated.reverseDirectionDone)
   }
 
-  async revealRoundTask(learnerId: number, taskId: string) {
+  async revealRoundTask(learnerId: number, taskId: string, hintUsed = false) {
     const task = await this.currentRoundTask(learnerId, taskId)
     await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.status === 'answered') {
@@ -185,7 +186,7 @@ export class VocabularyLearningService {
     const state = await this.prisma.vocabularyLearningState.upsert({ where: { learnerId_entryId: { learnerId, entryId: task.entryId } }, create: { learnerId, entryId: task.entryId }, update: {} })
     const scheduled = scheduleVocabularyReview(state, 'incorrect', new Date())
     await this.prisma.$transaction(async (tx: any) => {
-      await tx.vocabularyAttempt.create({ data: { learnerId, entryId: task.entryId, learningStateId: state.id, direction: task.direction, answer: '[查看答案]', verdict: 'revealed', judgeSource: 'rules', isRetry: false } })
+      await tx.vocabularyAttempt.create({ data: { learnerId, entryId: task.entryId, learningStateId: state.id, direction: task.direction, answer: '[查看答案]', verdict: 'revealed', judgeSource: 'rules', isRetry: false, hintUsed } })
       await tx.vocabularyDirectionState.upsert({ where: { learnerId_entryId_direction: { learnerId, entryId: task.entryId, direction: task.direction } }, create: { learnerId, entryId: task.entryId, direction: task.direction, ...scheduled, lastAnsweredAt: new Date() }, update: { ...scheduled, lastAnsweredAt: new Date() } })
       await tx.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { status: 'answered', verdict: 'revealed' } })
       await tx.vocabularyLearningState.update({ where: { id: state.id }, data: { ...this.summarySchedule(state, scheduled), lastAnsweredAt: new Date() } })
@@ -406,11 +407,13 @@ export class VocabularyLearningService {
     const taskIndex = round.tasks.findIndex((item: RoundTask) => item.id === task.id)
     const completed = this.isLegacyRound(round) ? this.completedToday(round) : round.tasks.filter((item: RoundTask) => item.status === 'advanced').length
     const result = task.status === 'answered' && task.verdict ? this.answerResult(task.entry, task.direction, task.verdict, undefined, false) : undefined
+    const contextPrompt = task.direction === 'chinese_to_english' ? this.clozeExample(task.entry.example, task.entry.word) : undefined
     return {
       status: 'ready' as const, roundId: round.id, taskId: task.id, mode: task.kind, entryId: task.entryId,
       lesson: { code: task.entry.unitCode, title: task.entry.unitTitle, order: task.entry.sortOrder },
       prompt: task.direction === 'english_to_chinese' ? task.entry.word : task.entry.meaning, direction: task.direction,
       word: task.entry.word, meaning: task.entry.meaning, ipa: task.entry.phonetic, audioRef: task.entry.wordAudioRef,
+      ...(contextPrompt ? { contextPrompt, ...(task.entry.contextHintZh ? { contextHintZh: task.entry.contextHintZh } : {}) } : {}),
       progress: { completedTaskCount: completed, currentTaskNumber: this.isLegacyRound(round) ? completed + 1 : Math.min(taskIndex + 1, totalTaskCount), totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && item.status !== 'pending').map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
       ...(result ? { result } : {}),
     }
@@ -418,6 +421,13 @@ export class VocabularyLearningService {
 
   private answerResult(entry: any, direction: Direction, verdict: VocabularyVerdict | 'revealed', nextDueAt?: Date, lessonFirstStudyComplete = false) {
     return { verdict, correctAnswer: direction === 'chinese_to_english' ? entry.word : entry.meaning, ipa: entry.phonetic, audioRef: entry.wordAudioRef, ...(nextDueAt ? { nextDueAt } : {}), lessonFirstStudyComplete }
+  }
+
+  private clozeExample(example: string | null | undefined, word: string) {
+    if (!example?.trim() || !word?.trim()) return undefined
+    const escaped = word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const prompt = example.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '____')
+    return prompt === example ? undefined : prompt
   }
 
   private summarySchedule(_current: any, scheduled: any) { return { state: scheduled.state, correctStreak: scheduled.correctStreak, intervalDays: scheduled.intervalDays, dueAt: scheduled.dueAt } }
@@ -462,7 +472,7 @@ export class VocabularyLearningService {
     try { const result = await this.chat.complete({ modelAlias: process.env.VOCABULARY_SEMANTIC_JUDGE_MODEL_ALIAS || 'vocabulary_semantic_judge', temperature: 0, maxTokens: 24, messages: [{ role: 'system', content: '你只判别学生中文释义是否等价于目标词义。只输出 JSON：{"verdict":"correct|partial|incorrect"}。不解释。' }, { role: 'user', content: JSON.stringify({ word: entry.word, canonicalMeaning: entry.meaning, acceptedMeanings: entry.acceptedChinese, studentAnswer: answer.trim() }) }] }); const verdict = JSON.parse(result.content)?.verdict; if (['correct', 'partial', 'incorrect'].includes(verdict)) return { verdict, source: 'ai_coach' } } catch { /* fail closed */ }
     return { verdict: 'uncertain', source: 'unavailable' }
   }
-  private validateImport(entry: ImportEntry) { const required = ['grade', 'edition', 'volume', 'unitCode', 'unitTitle', 'word', 'meaning'] as const; for (const key of required) if (!entry?.[key]?.trim()) throw new BadRequestException(`导入行缺少 ${key}`); if (!Number.isInteger(entry.sortOrder) || entry.sortOrder < 0) throw new BadRequestException('sortOrder 必须是非负整数'); return { ...entry, grade: entry.grade.trim(), edition: entry.edition.trim(), volume: entry.volume.trim(), unitCode: entry.unitCode.trim(), unitTitle: entry.unitTitle.trim(), word: entry.word.trim(), meaning: entry.meaning.trim(), partOfSpeech: entry.partOfSpeech?.trim() || 'unknown', phonetic: entry.phonetic?.trim() || null, example: entry.example?.trim() || entry.word.trim(), exampleTranslation: entry.exampleTranslation?.trim() || null, acceptedEnglish: entry.acceptedEnglish?.map(v => v.trim()).filter(Boolean) ?? [], acceptedChinese: entry.acceptedChinese?.map(v => v.trim()).filter(Boolean) ?? [], sourceNote: entry.sourceNote?.trim() || '管理员导入' } }
+  private validateImport(entry: ImportEntry) { const required = ['grade', 'edition', 'volume', 'unitCode', 'unitTitle', 'word', 'meaning'] as const; for (const key of required) if (!entry?.[key]?.trim()) throw new BadRequestException(`导入行缺少 ${key}`); if (!Number.isInteger(entry.sortOrder) || entry.sortOrder < 0) throw new BadRequestException('sortOrder 必须是非负整数'); const exampleTranslation = entry.exampleTranslation?.trim() || null; return { ...entry, grade: entry.grade.trim(), edition: entry.edition.trim(), volume: entry.volume.trim(), unitCode: entry.unitCode.trim(), unitTitle: entry.unitTitle.trim(), word: entry.word.trim(), meaning: entry.meaning.trim(), partOfSpeech: entry.partOfSpeech?.trim() || 'unknown', phonetic: entry.phonetic?.trim() || null, example: entry.example?.trim() || entry.word.trim(), exampleTranslation, contextHintZh: entry.contextHintZh?.trim() || exampleTranslation, acceptedEnglish: entry.acceptedEnglish?.map(v => v.trim()).filter(Boolean) ?? [], acceptedChinese: entry.acceptedChinese?.map(v => v.trim()).filter(Boolean) ?? [], sourceNote: entry.sourceNote?.trim() || '管理员导入' } }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
   private adminEntry(entry: any) { return { id: entry.id, word: entry.word, meaning: entry.meaning, lesson: `${entry.unitTitle}（顺序 ${entry.sortOrder}）`, status: entry.status, version: entry.version, audioState: entry.wordAudioRef ? 'ready' : 'pending', ipa: entry.phonetic, audioRef: entry.wordAudioRef } }
 }

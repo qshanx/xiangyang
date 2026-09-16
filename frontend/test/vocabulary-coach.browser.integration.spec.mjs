@@ -13,6 +13,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
   await page.setRequestInterception(true)
   let planQuota = ''
   const roundQuotas = []
+  const answerBodies = []
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
@@ -27,6 +28,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
       status: 'ready', roundId: 'round:one', taskId: 'task:two', mode: 'new', entryId: 'word:calligraphy',
       lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: '书法', direction: 'chinese_to_english',
       word: 'calligraphy', meaning: '书法', ipa: '/kəˈlɪɡrəfi/', audioRef: '/uploads/calligraphy.mp3',
+      contextPrompt: 'She practises ____ after school.', contextHintZh: '她放学后练习书法。',
       progress: { completedTaskCount: 1, currentTaskNumber: 2, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
     const data = path === '/api/student/vocabulary/scopes'
@@ -36,7 +38,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
         : path === '/api/student/vocabulary/rounds'
           ? (roundQuotas.push(JSON.parse(request.postData() || '{}').newWordQuota?.toString() || ''), firstCard)
           : path === '/api/student/vocabulary/answers'
-            ? { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' }
+            ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
               ? secondCard
               : path === '/api/auth/me'
@@ -73,8 +75,15 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
     await page.click('.result .primary')
-    await page.waitForFunction(() => document.querySelector('.word-area strong')?.textContent === '书法')
-    assert.match(await page.$eval('.answer-form label', element => element.textContent), /根据中文写出英文单词/)
+    await page.waitForSelector('.context-prompt')
+    assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
+    assert.equal(await page.$('.context-hint-text'), null)
+    await page.click('.context-hint')
+    assert.match(await page.$eval('.context-hint-text', element => element.textContent), /她放学后练习书法/)
+    await page.type('.answer-form input', 'calligraphy')
+    await page.click('.answer-form .primary')
+    await page.waitForFunction(() => document.querySelectorAll('.result').length > 0)
+    assert.equal(answerBodies.at(-1).hintUsed, true)
   } finally {
     await browser.close()
   }

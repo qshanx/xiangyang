@@ -16,6 +16,7 @@ type CatalogEntry = {
   phonetic: string
   example: string
   exampleTranslation: string | null
+  contextHintZh?: string | null
   acceptedChinese: string[]
   audioFile: string
 }
@@ -90,6 +91,7 @@ async function main() {
       phonetic: entry.phonetic,
       example: entry.example,
       exampleTranslation: entry.exampleTranslation,
+      contextHintZh: entry.contextHintZh ?? entry.exampleTranslation,
       acceptedEnglish: [],
       acceptedChinese: entry.acceptedChinese,
       wordAudioRef: `${publicAudioPrefix}/${entry.audioFile}`,

@@ -31,6 +31,7 @@ model VocabularyEntry {
   phonetic            String? @db.VarChar(150)
   example             String @db.Text
   exampleTranslation  String? @map("example_translation") @db.Text
+  contextHintZh       String? @map("context_hint_zh") @db.Text
   acceptedEnglish     String[] @default([]) @map("accepted_english")
   acceptedChinese     String[] @default([]) @map("accepted_chinese")
   wordAudioRef        String? @map("word_audio_ref") @db.VarChar(500)
@@ -307,6 +308,7 @@ model VocabularyAttempt {
   verdict         String   @db.VarChar(20)
   judgeSource     String   @map("judge_source") @db.VarChar(30)
   isRetry         Boolean  @default(false) @map("is_retry")
+  hintUsed        Boolean  @default(false) @map("hint_used")
   requestId       String?  @map("request_id") @db.VarChar(100)
   createdAt       DateTime @default(now()) @map("created_at")
   learner         User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
