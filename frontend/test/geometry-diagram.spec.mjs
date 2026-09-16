@@ -5,7 +5,7 @@ import { renderRichMarkdown, renderStreamingMarkdown } from '../src/utils/richMa
 import { evaluate } from '../src/vendor/geometry-dsl/index.ts'
 
 const triangle = 'A = point(0,3)\nB = point(0,0)\nC = point(4,0)\nAB = line(A,B)\nBC = line(B,C)\nCA = line(C,A)\nM = along(B,C,0.5)\nAM = line(A,M,dashed=true)\nmark(right,A,B,C)'
-const originalParallelogram = 'A=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(parallel,AF,BC)'
+const originalParallelogram = 'A=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAE=line(A,E)\nED=line(E,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(equal,AE,ED)\nmark(parallel,AF,BC)'
 const fence = source => '```geometry\n' + source + '\n```'
 
 test('midpoints, projections and intersections are computed from geometry', () => {
