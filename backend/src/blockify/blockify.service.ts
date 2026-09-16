@@ -268,19 +268,28 @@ export class BlockifyService {
     }
     rawChunks = forcedSplitChunks
 
-    return rawChunks.map((chunk, idx) => ({
-      content: chunk.content,
-      metadata: {
-        index: idx,
-        total: rawChunks.length,
-        contentType: this.inferChunkTypeFromBlocks(chunk.blockIndices, blocks),
-        documentType: options.docType || 'other',
-        blockCount: chunk.blockIndices.length,
-      },
-      blockIdRange: {
-        blockIndices: chunk.blockIndices,
-      },
-    }))
+    return rawChunks.map((chunk, idx) => {
+      const pages = chunk.blockIndices
+        .map(blockIndex => blocks.find(block => block.blockIndex === blockIndex)?.source.pageNumber)
+        .filter((page): page is number => Number.isInteger(page))
+      const pageStart = pages.length > 0 ? Math.min(...pages) : undefined
+      const pageEnd = pages.length > 0 ? Math.max(...pages) : undefined
+
+      return {
+        content: chunk.content,
+        metadata: {
+          index: idx,
+          total: rawChunks.length,
+          contentType: this.inferChunkTypeFromBlocks(chunk.blockIndices, blocks),
+          documentType: options.docType || 'other',
+          blockCount: chunk.blockIndices.length,
+          ...(pageStart !== undefined ? { pageStart, pageEnd } : {}),
+        },
+        blockIdRange: {
+          blockIndices: chunk.blockIndices,
+        },
+      }
+    })
   }
 
   /**

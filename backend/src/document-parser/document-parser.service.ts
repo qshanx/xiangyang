@@ -75,6 +75,50 @@ export interface ParseResult {
   formatInfo?: Record<string, any>
 }
 
+type PdfTextItemWithPosition = {
+  str?: string
+  transform?: number[]
+  width?: number
+  height?: number
+}
+
+/**
+ * PDF 文本流的绘制顺序经常和页面阅读顺序不同，教材的图文混排尤其明显。
+ * 先按基线分行，再按行内横坐标排序，保证跨页续写文本位于下一页的开头。
+ */
+export function orderPdfTextItemsForReading(items: PdfTextItemWithPosition[]): PdfTextItemWithPosition[] {
+  const positioned = items
+    .filter(item => item.str?.trim())
+    .map((item, index) => ({
+      item,
+      index,
+      x: Number(item.transform?.[4] || 0),
+      y: Number(item.transform?.[5] || 0),
+      height: Math.max(1, Math.abs(Number(item.height || item.transform?.[0] || 0))),
+    }))
+    .sort((a, b) => b.y - a.y || a.x - b.x || a.index - b.index)
+
+  const lines: Array<{ y: number; height: number; entries: typeof positioned }> = []
+  for (const entry of positioned) {
+    const line = lines.find(candidate => Math.abs(candidate.y - entry.y) <= Math.max(2, Math.min(candidate.height, entry.height) * 0.45))
+    if (line) {
+      line.entries.push(entry)
+      continue
+    }
+    lines.push({ y: entry.y, height: entry.height, entries: [entry] })
+  }
+
+  return lines
+    .sort((a, b) => b.y - a.y)
+    .flatMap(line => line.entries.sort((a, b) => a.x - b.x || a.index - b.index).map(entry => entry.item))
+}
+
+/** 教材页码与页脚常被插到跨页续写正文中，解析时不作为正文块保留。 */
+export function isPdfTextItemInPageBody(item: PdfTextItemWithPosition, pageHeight: number): boolean {
+  const y = Number(item.transform?.[5] || 0)
+  return y > Math.min(72, pageHeight * 0.1)
+}
+
 @Injectable()
 export class DocumentParserService {
   private readonly logger = new Logger(DocumentParserService.name)
@@ -435,8 +479,11 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       for (let i = 1; i <= pageCount; i++) {
         const page = await doc.getPage(i)
         const tc = await page.getTextContent()
+        const pageHeight = page.getViewport({ scale: 1 }).height
         // ★ 只取正文区域：利用 pdfjs 文本项的 font-size / content 元数据过滤图表标签
-        const bodyItems = tc.items.filter((item: any) => this.isBodyTextItem(item, tc.styles))
+        const bodyItems = orderPdfTextItemsForReading(
+          tc.items.filter((item: any) => this.isBodyTextItem(item, tc.styles) && isPdfTextItemInPageBody(item, pageHeight)),
+        )
         const pageText = bodyItems
           .map((item: any) => item.str)
           .join(' ')
