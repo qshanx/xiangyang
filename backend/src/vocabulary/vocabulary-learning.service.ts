@@ -6,11 +6,11 @@ import { chineseAnswerCandidates, normalizeChineseAnswer, normalizeEnglishAnswer
 type Scope = { grade: string; edition: string; volume: string; unitCode?: string }
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string }
 type Direction = 'english_to_chinese' | 'chinese_to_english'
-type RoundTask = { id: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any }
+type RoundTask = { id: string; roundId: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any }
 const LOCAL_DEMO_SCOPE = { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' }
-const DEFAULT_DAILY_NEW_WORD_QUOTA = 10
-export const DAILY_NEW_WORD_QUOTAS = new Set([5, 10, 15])
-const MAX_DAILY_NEW_WORD_QUOTA = 15
+const DEFAULT_DAILY_NEW_WORD_QUOTA = 5
+export const DAILY_NEW_WORD_QUOTAS = new Set([5, 8, 10])
+const MAX_DAILY_NEW_WORD_QUOTA = 10
 const MAX_DAILY_REVIEW_TASKS = 10
 
 @Injectable()
@@ -83,14 +83,16 @@ export class VocabularyLearningService {
     const requestedQuota = this.newWordQuota(newWordQuota)
     const requestedActive = await this.activeRound(learnerId, scope)
     if (requestedActive) {
-      if (this.isLegacyRound(requestedActive) && requestedActive.dailyNewWordQuota !== requestedQuota) await this.prisma.vocabularyLearningRound.update({ where: { id: requestedActive.id }, data: { dailyNewWordQuota: requestedQuota } })
+      await this.adjustActiveRound(learnerId, requestedActive, requestedQuota)
+      await this.beginStudySession(learnerId, requestedActive, requestedQuota)
       return this.nextForLearner(learnerId, scope, undefined, requestedQuota)
     }
     const plan = await this.buildRoundPlan(learnerId, scope, newWordQuota)
     if ('status' in plan) return plan
     const existing = await this.activeRound(learnerId, plan.scope)
     if (existing) {
-      if (this.isLegacyRound(existing) && existing.dailyNewWordQuota !== plan.newWordQuota) await this.prisma.vocabularyLearningRound.update({ where: { id: existing.id }, data: { dailyNewWordQuota: plan.newWordQuota } })
+      await this.adjustActiveRound(learnerId, existing, plan.newWordQuota)
+      await this.beginStudySession(learnerId, existing, plan.newWordQuota)
       return this.nextForLearner(learnerId, plan.scope, undefined, plan.newWordQuota)
     }
     const round = await this.prisma.vocabularyLearningRound.create({
@@ -102,6 +104,7 @@ export class VocabularyLearningService {
     for (const entryId of new Set(plan.newTasks.map(task => task.entryId))) {
       await this.prisma.vocabularyLearningState.upsert({ where: { learnerId_entryId: { learnerId, entryId } }, create: { learnerId, entryId }, update: {} })
     }
+    await this.beginStudySession(learnerId, round, plan.newWordQuota)
     return this.nextForLearner(learnerId, { ...plan.scope, unitCode: plan.lesson.code }, round.id, plan.newWordQuota)
   }
 
@@ -110,11 +113,13 @@ export class VocabularyLearningService {
     if (!round) return { status: 'not_started' as const, message: '请先查看本轮任务，再开始学习。' }
     const dailyTaskLimit = this.dailyTaskLimit(round, newWordQuota)
     if (this.isLegacyRound(round) && this.completedToday(round) >= dailyTaskLimit) {
+      await this.finishStudySession(learnerId, round.id, 'completed')
       return { status: 'daily_complete' as const, round: this.legacyRoundSummary(round), message: '今天的任务已完成，明天继续其余单词。' }
     }
     const task = round.tasks.find((item: RoundTask) => item.status !== 'advanced')
     if (!task) {
       await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { status: 'completed', completedAt: new Date() } })
+      await this.finishStudySession(learnerId, round.id, 'completed')
       const state = await this.roundSummary(learnerId, round)
       return { status: 'round_complete' as const, ...state, message: '这一轮学习完成了；需要巩固的词已安排后续复习。' }
     }
@@ -124,8 +129,10 @@ export class VocabularyLearningService {
   async advanceRoundTask(learnerId: number, taskId: string) {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
+    await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.status === 'pending') throw new BadRequestException('请先作答或查看答案')
     if (task.status !== 'advanced') await this.prisma.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { status: 'advanced', completedAt: new Date() } })
+    await this.touchStudySession(learnerId, task.roundId)
     return this.nextForLearner(learnerId, this.roundScope(task.round), task.roundId)
   }
 
@@ -138,6 +145,7 @@ export class VocabularyLearningService {
       if (priorAttempt) return this.answerResult(priorAttempt.entry, priorAttempt.direction, priorAttempt.verdict, undefined, false)
     }
     const task = await this.currentRoundTask(learnerId, taskId)
+    await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.direction !== direction) throw new BadRequestException('题目方向不匹配，请重新加载')
     if (task.status === 'answered' && !isRetry) throw new BadRequestException('本题已经判定，请继续下一词或选择再试一次')
     const entry = task.entry
@@ -163,11 +171,13 @@ export class VocabularyLearningService {
       }
       throw error
     }
+    await this.touchStudySession(learnerId, task.roundId)
     return this.answerResult(entry, direction, judgement.verdict, updated.dueAt, updated.firstDirectionDone && updated.reverseDirectionDone)
   }
 
   async revealRoundTask(learnerId: number, taskId: string) {
     const task = await this.currentRoundTask(learnerId, taskId)
+    await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.status === 'answered') {
       if (task.verdict === 'revealed') return this.answerResult(task.entry, task.direction, 'revealed', undefined, false)
       throw new BadRequestException('本题已经判定，请继续下一词或选择再试一次')
@@ -180,26 +190,62 @@ export class VocabularyLearningService {
       await tx.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { status: 'answered', verdict: 'revealed' } })
       await tx.vocabularyLearningState.update({ where: { id: state.id }, data: { ...this.summarySchedule(state, scheduled), lastAnsweredAt: new Date() } })
     })
+    await this.touchStudySession(learnerId, task.roundId)
     return this.answerResult(task.entry, task.direction, 'revealed', scheduled.dueAt, false)
   }
 
   async pause(learnerId: number, scope: Scope) {
     const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), dueAt: { lte: new Date() } }, data: { pausedAt: new Date() } })
+    const round = await this.activeRound(learnerId, scope)
+    await this.expireInactiveStudySessions(learnerId)
+    if (round) {
+      const now = new Date()
+      await this.prisma.vocabularyStudySession.updateMany({ where: { learnerId, roundId: round.id, status: 'active' }, data: { status: 'paused', endReason: 'paused', endedAt: now, lastActivityAt: now } })
+    }
     return { pausedCount: result.count }
   }
   async resume(learnerId: number, scope: Scope) {
     const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
+    const round = await this.activeRound(learnerId, scope)
+    if (round) await this.beginStudySession(learnerId, round, round.dailyNewWordQuota)
     return { resumedCount: result.count }
   }
   async saveAudioFeedback(learnerId: number, entryId: string, rating: 'satisfied' | 'unsatisfied', reason?: string, detail?: string) { if (rating === 'unsatisfied' && !['pronunciation_incorrect', 'audio_unclear', 'other'].includes(reason || '')) throw new BadRequestException('不满意请说明读音问题'); return this.prisma.vocabularyAudioFeedback.upsert({ where: { learnerId_entryId: { learnerId, entryId } }, create: { learnerId, entryId, rating, reason, detail }, update: { rating, reason, detail, createdAt: new Date() } }) }
   async parentSummary(learnerId: number) {
     const now = new Date()
-    const [due, attempts, states] = await Promise.all([
+    const recentStart = shanghaiDate(new Date(now.getTime() - 6 * 24 * 3600_000))
+    const timingStart = shanghaiDate(new Date(now.getTime() - 27 * 24 * 3600_000))
+    const [due, attempts, states, completedTasks, sessions] = await Promise.all([
       this.prisma.vocabularyDirectionState.count({ where: { learnerId, pausedAt: null, dueAt: { lte: now } } }),
-      this.prisma.vocabularyAttempt.groupBy({ by: ['verdict'], where: { learnerId, createdAt: { gte: startOfDay(now) } }, _count: { _all: true } }),
+      this.prisma.vocabularyAttempt.groupBy({ by: ['verdict'], where: { learnerId, createdAt: { gte: shanghaiDayStart(now) } }, _count: { _all: true } }),
       this.prisma.vocabularyDirectionState.findMany({ where: { learnerId, dueAt: { gt: now, lte: new Date(now.getTime() + 48 * 3600_000) }, pausedAt: null }, take: 5, include: { entry: { select: { word: true, meaning: true } } }, orderBy: { dueAt: 'asc' } }),
+      this.prisma.vocabularyLearningRoundTask.findMany({ where: { round: { learnerId }, status: 'advanced', completedAt: { gte: shanghaiDayStart(new Date(now.getTime() - 6 * 24 * 3600_000)) } }, select: { entryId: true, kind: true, completedAt: true } }),
+      this.prisma.vocabularyStudySession.findMany({ where: { learnerId, localDate: { gte: timingStart } }, select: { localDate: true, status: true, startedAt: true } }),
     ])
-    return { today: { dueReviewCount: due, answerDistribution: Object.fromEntries(attempts.map((item: any) => [item.verdict, item._count._all])) }, nextTwoDays: states.map((state: any) => ({ word: state.entry.word, meaning: state.entry.meaning, dueAt: state.dueAt })), privacyBoundary: '不展示学生原始作答、聊天内容、音频记录或完整 AI 判语。' }
+    const daily = new Map<string, { newEntryIds: Set<string>; reviewEntryIds: Set<string> }>()
+    for (const task of completedTasks) {
+      const date = shanghaiDate(task.completedAt)
+      if (date < recentStart) continue
+      const item = daily.get(date) ?? { newEntryIds: new Set(), reviewEntryIds: new Set() }
+      if (task.kind === 'new') item.newEntryIds.add(task.entryId)
+      else item.reviewEntryIds.add(task.entryId)
+      daily.set(date, item)
+    }
+    const recentDays = Array.from({ length: 7 }, (_, index) => shanghaiDate(new Date(now.getTime() - (6 - index) * 24 * 3600_000))).map(localDate => {
+      const item = daily.get(localDate) ?? { newEntryIds: new Set(), reviewEntryIds: new Set() }
+      return { localDate, newWordCount: item.newEntryIds.size, reviewWordCount: item.reviewEntryIds.size, completedWordCount: new Set([...item.newEntryIds, ...item.reviewEntryIds]).size }
+    })
+    const todaySummary = recentDays.at(-1)!
+    return { today: { dueReviewCount: due, answerDistribution: Object.fromEntries(attempts.map((item: any) => [item.verdict, item._count._all])), ...todaySummary }, recentDays, timing: this.timingRecommendation(sessions), nextTwoDays: states.map((state: any) => ({ word: state.entry.word, meaning: state.entry.meaning, dueAt: state.dueAt })), privacyBoundary: '不展示学生原始作答、聊天内容、音频记录或完整 AI 判语。' }
+  }
+
+  async todayTiming(learnerId: number) {
+    const now = new Date()
+    const sessions = await this.prisma.vocabularyStudySession.findMany({ where: { learnerId, localDate: { gte: shanghaiDate(new Date(now.getTime() - 27 * 24 * 3600_000)) } }, select: { localDate: true, status: true, startedAt: true } })
+    const timing = this.timingRecommendation(sessions)
+    const currentHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' }).format(now))
+    const suggestedHour = timing.status === 'ready' ? Number(timing.recommendedWindow.slice(0, 2)) : undefined
+    return { timing, isRecommendedNow: suggestedHour !== undefined && currentHour >= suggestedHour && currentHour < suggestedHour + 2 }
   }
 
   private async buildRoundPlan(learnerId: number, requestedScope: Scope, requestedNewWordQuota?: number): Promise<any> {
@@ -229,7 +275,7 @@ export class VocabularyLearningService {
       dueEntryIds.add(state.entryId)
     }
     const currentEntries = entries.filter((entry: any) => entry.unitCode === current.code)
-    const today = startOfDay(new Date())
+    const today = shanghaiDayStart(new Date())
     const todayNewWordCount = currentEntries.filter((entry: any) => stateByEntry.get(entry.id)?.createdAt && stateByEntry.get(entry.id).createdAt >= today).length
     const remainingNewWordCount = Math.max(0, newWordQuota - todayNewWordCount)
     const deferredReverseTasks = currentEntries
@@ -260,6 +306,96 @@ export class VocabularyLearningService {
     })
   }
 
+  private async beginStudySession(learnerId: number, round: any, newWordQuota: number) {
+    const now = new Date()
+    await this.expireInactiveStudySessions(learnerId, now)
+    await this.prisma.vocabularyStudySession.updateMany({ where: { learnerId, roundId: { not: round.id }, status: 'active' }, data: { status: 'interrupted', endReason: 'switched', endedAt: now, lastActivityAt: now } })
+    const active = await this.prisma.vocabularyStudySession.findFirst({ where: { learnerId, roundId: round.id, status: 'active' }, orderBy: { createdAt: 'desc' } })
+    if (!active) await this.prisma.vocabularyStudySession.create({ data: { learnerId, roundId: round.id, localDate: shanghaiDate(now), timeZone: 'Asia/Shanghai', status: 'active', newWordQuota } })
+  }
+
+  private async expireInactiveStudySessions(learnerId: number, now = new Date()) {
+    await this.prisma.vocabularyStudySession.updateMany({ where: { learnerId, status: 'active', lastActivityAt: { lte: new Date(now.getTime() - 10 * 60_000) } }, data: { status: 'interrupted', endReason: 'inactive', endedAt: now } })
+  }
+
+  private async requireActiveStudySession(learnerId: number, roundId: string) {
+    await this.expireInactiveStudySessions(learnerId)
+    const active = await this.prisma.vocabularyStudySession.findFirst({ where: { learnerId, roundId, status: 'active' }, orderBy: { createdAt: 'desc' } })
+    if (!active) throw new BadRequestException('学习已中断，请点击继续学习后再作答')
+  }
+
+  private async touchStudySession(learnerId: number, roundId: string) {
+    await this.prisma.vocabularyStudySession.updateMany({ where: { learnerId, roundId, status: 'active' }, data: { lastActivityAt: new Date() } })
+  }
+
+  private async finishStudySession(learnerId: number, roundId: string, status: 'completed') {
+    const now = new Date()
+    await this.prisma.vocabularyStudySession.updateMany({ where: { learnerId, roundId, status: 'active' }, data: { status, endReason: status, endedAt: now, lastActivityAt: now } })
+  }
+
+  private timingRecommendation(sessions: Array<{ localDate: string; status: string; startedAt: Date }>) {
+    const effectiveSessions = sessions.filter(session => session.status === 'completed' || session.status === 'paused')
+    const activeDayCount = new Set(effectiveSessions.map(session => session.localDate)).size
+    const observedDates = effectiveSessions.map(session => session.localDate).sort()
+    const observedDayCount = observedDates.length ? calendarDayDistance(observedDates[0], observedDates.at(-1)!) + 1 : 0
+    if (activeDayCount < 14 || observedDayCount < 28) return { status: 'collecting' as const, activeDayCount, observedDayCount, requiredActiveDays: 14, requiredObservedDays: 28 }
+    const buckets = new Map<number, { total: number; completed: number }>()
+    for (const session of effectiveSessions) {
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' }).format(session.startedAt))
+      const bucket = Math.floor(hour / 2) * 2
+      const item = buckets.get(bucket) ?? { total: 0, completed: 0 }
+      item.total += 1
+      if (session.status === 'completed') item.completed += 1
+      buckets.set(bucket, item)
+    }
+    const eligible = [...buckets.entries()].filter(([, item]) => item.total >= 3)
+    if (!eligible.length) return { status: 'collecting' as const, activeDayCount, observedDayCount, requiredActiveDays: 14, requiredObservedDays: 28 }
+    eligible.sort(([, left], [, right]) => right.completed / right.total - left.completed / left.total || right.total - left.total)
+    const [hour, evidence] = eligible[0]
+    return { status: 'ready' as const, activeDayCount, observedDayCount, sampleCount: evidence.total, recommendedWindow: `${String(hour).padStart(2, '0')}:00–${String(hour + 2).padStart(2, '0')}:00` }
+  }
+
+  private async adjustActiveRound(learnerId: number, round: any, quota: number) {
+    if (this.isLegacyRound(round)) {
+      if (round.dailyNewWordQuota !== quota) await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { dailyNewWordQuota: quota } })
+      return
+    }
+    const newTasks = (round.tasks as RoundTask[]).filter(task => task.kind === 'new')
+    const completedNewCount = new Set(newTasks.filter(task => task.status !== 'pending').map(task => task.entryId)).size
+    if (quota < completedNewCount) throw new BadRequestException('今日新词数量不能低于已经完成的新词数')
+
+    if (quota < newTasks.length) {
+      const keepIds = new Set(newTasks.filter(task => task.status !== 'pending').map(task => task.id))
+      for (const task of newTasks) {
+        if (keepIds.size >= quota) break
+        keepIds.add(task.id)
+      }
+      const removable = newTasks.filter(task => task.status === 'pending' && !keepIds.has(task.id)).map(task => task.id)
+      if (removable.length) await this.prisma.vocabularyLearningRoundTask.deleteMany({ where: { id: { in: removable } } })
+    }
+    if (quota > newTasks.length) await this.appendNewTasks(learnerId, round, quota - newTasks.length)
+    if (round.dailyNewWordQuota !== quota) await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { dailyNewWordQuota: quota } })
+  }
+
+  private async appendNewTasks(learnerId: number, round: any, count: number) {
+    const entries = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(this.roundScope(round)), orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
+    const states = await this.prisma.vocabularyLearningState.findMany({ where: { learnerId, entryId: { in: entries.map((entry: any) => entry.id) } } })
+    const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entryId, state]))
+    const usedEntryIds = new Set((round.tasks as RoundTask[]).map(task => task.entryId))
+    const candidates = entries
+      .filter((entry: any) => entry.unitCode === round.unitCode)
+      .filter((entry: any) => !usedEntryIds.has(entry.id))
+      .filter((entry: any) => {
+        const state = stateByEntry.get(entry.id)
+        return !state || (!state.firstDirectionDone && !state.reverseDirectionDone && !state.lastAnsweredAt)
+      })
+      .slice(0, count)
+    if (!candidates.length) return
+    const firstPosition = Math.max(0, ...(round.tasks as RoundTask[]).map(task => task.position))
+    await this.prisma.vocabularyLearningRoundTask.createMany({ data: candidates.map((entry: any, index: number) => ({ roundId: round.id, entryId: entry.id, direction: 'english_to_chinese', kind: 'new', position: firstPosition + index + 1 })) })
+    for (const entry of candidates) await this.prisma.vocabularyLearningState.upsert({ where: { learnerId_entryId: { learnerId, entryId: entry.id } }, create: { learnerId, entryId: entry.id }, update: {} })
+  }
+
   private async currentRoundTask(learnerId: number, taskId: string): Promise<RoundTask> {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, status: { not: 'advanced' }, round: { learnerId, status: 'active' } }, include: { entry: true, round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
@@ -275,7 +411,7 @@ export class VocabularyLearningService {
       lesson: { code: task.entry.unitCode, title: task.entry.unitTitle, order: task.entry.sortOrder },
       prompt: task.direction === 'english_to_chinese' ? task.entry.word : task.entry.meaning, direction: task.direction,
       word: task.entry.word, meaning: task.entry.meaning, ipa: task.entry.phonetic, audioRef: task.entry.wordAudioRef,
-      progress: { completedTaskCount: completed, currentTaskNumber: this.isLegacyRound(round) ? completed + 1 : Math.min(taskIndex + 1, totalTaskCount), totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size },
+      progress: { completedTaskCount: completed, currentTaskNumber: this.isLegacyRound(round) ? completed + 1 : Math.min(taskIndex + 1, totalTaskCount), totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && item.status !== 'pending').map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
       ...(result ? { result } : {}),
     }
   }
@@ -304,9 +440,9 @@ export class VocabularyLearningService {
     return lessons.map((lesson, index) => ({ ...lesson, locked: firstIncomplete >= 0 && index > firstIncomplete }))
   }
   private isComplete(state: any) { return Boolean(state?.firstDirectionDone && state?.reverseDirectionDone) }
-  private newWordQuota(value?: number) { return value === undefined ? DEFAULT_DAILY_NEW_WORD_QUOTA : DAILY_NEW_WORD_QUOTAS.has(value) ? value : (() => { throw new BadRequestException('今日新词数量请选择 5、10 或 15') })() }
+  private newWordQuota(value?: number) { return value === undefined ? DEFAULT_DAILY_NEW_WORD_QUOTA : DAILY_NEW_WORD_QUOTAS.has(value) ? value : (() => { throw new BadRequestException('今日新词数量请选择 5、8 或 10') })() }
   private isLegacyRound(round: any) { return round.tasks.length > MAX_DAILY_REVIEW_TASKS + MAX_DAILY_NEW_WORD_QUOTA || new Set(round.tasks.map((task: RoundTask) => task.entryId)).size !== round.tasks.length }
-  private completedToday(round: any) { const today = startOfDay(new Date()); return round.tasks.filter((item: RoundTask & { completedAt?: Date }) => item.status === 'advanced' && item.completedAt && new Date(item.completedAt) >= today).length }
+  private completedToday(round: any) { const today = shanghaiDayStart(new Date()); return round.tasks.filter((item: RoundTask & { completedAt?: Date }) => item.status === 'advanced' && item.completedAt && new Date(item.completedAt) >= today).length }
   private legacyRoundSummary(round: any) { const completed = this.completedToday(round); return { completedTaskCount: completed, totalTaskCount: this.dailyTaskLimit(round), completedWordCount: completed, needsReviewWordCount: 0 } }
   private dailyTaskLimit(round: any, requestedNewWordQuota?: number) { return this.isLegacyRound(round) ? this.newWordQuota(requestedNewWordQuota ?? round.dailyNewWordQuota) : round.tasks.length }
   private studentFacingContent(scope: Partial<Scope> = {}) { return { status: 'published', wordAudioRef: { not: null }, ...scope, NOT: LOCAL_DEMO_SCOPE } }
@@ -331,4 +467,6 @@ export class VocabularyLearningService {
   private adminEntry(entry: any) { return { id: entry.id, word: entry.word, meaning: entry.meaning, lesson: `${entry.unitTitle}（顺序 ${entry.sortOrder}）`, status: entry.status, version: entry.version, audioState: entry.wordAudioRef ? 'ready' : 'pending', ipa: entry.phonetic, audioRef: entry.wordAudioRef } }
 }
 
-function startOfDay(now: Date) { const start = new Date(now); start.setHours(0, 0, 0, 0); return start }
+function shanghaiDate(now = new Date()) { return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now) }
+function shanghaiDayStart(now = new Date()) { return new Date(`${shanghaiDate(now)}T00:00:00+08:00`) }
+function calendarDayDistance(start: string, end: string) { return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) }

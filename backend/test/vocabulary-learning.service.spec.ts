@@ -16,6 +16,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
   const states: any[] = []
   const attempts: any[] = []
   const directionStates: any[] = []
+  const sessions: any[] = []
   const round: any = { id: 'round:one', learnerId: 7, ...scope, status: 'active', createdAt: new Date(), tasks: [] }
   let created = false
   const activeRound = () => created && round.status === 'active' ? round : null
@@ -24,6 +25,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     __entries: entries,
     __states: states,
     __attempts: attempts,
+    __sessions: sessions,
     studentProfile: { findUnique: async () => ({ grade: { name: '七年级' } }) },
     vocabularyEntry: { findMany: async (query: any) => query.select ? entries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : entries },
     vocabularyLearningState: {
@@ -33,21 +35,33 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     },
     vocabularyDirectionState: {
       findMany: async () => directionStates,
+      count: async () => directionStates.length,
       findUnique: async ({ where }: any) => directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction) || null,
       upsert: async ({ where, create, update }: any) => { assertDirectionStateShape(create); assertDirectionStateShape(update); const found = directionStates.find(item => item.entryId === where.learnerId_entryId_direction.entryId && item.direction === where.learnerId_entryId_direction.direction); if (found) { Object.assign(found, update); return found } const createdState = { id: directionStates.length + 1, ...create }; directionStates.push(createdState); return createdState },
+      updateMany: async () => ({ count: 0 }),
     },
     vocabularyAttempt: {
       findUnique: async ({ where }: any) => { const found = attempts.find(item => item.requestId === where.learnerId_requestId.requestId); return found ? { ...found, entry: entries.find(entry => entry.id === found.entryId) } : null },
       create: async ({ data }: any) => { const createdAttempt = { id: attempts.length + 1, ...data }; attempts.push(createdAttempt); return createdAttempt },
+      groupBy: async () => [],
     },
     vocabularyLearningRound: {
       findFirst: async () => activeRound(),
       create: async ({ data }: any) => { created = true; round.tasks = data.tasks.create.map((task: any, index: number) => ({ id: `task:${index + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) })); return round },
       update: async ({ data }: any) => { Object.assign(round, data); return round },
     },
+    vocabularyStudySession: {
+      findFirst: async () => sessions.find(session => session.status === 'active') || null,
+      findMany: async () => sessions,
+      create: async ({ data }: any) => { const session = { id: `session:${sessions.length + 1}`, ...data, startedAt: new Date(), lastActivityAt: new Date() }; sessions.push(session); return session },
+      updateMany: async ({ where, data }: any) => { const targets = sessions.filter(session => (!where.learnerId || session.learnerId === where.learnerId) && (!where.roundId || session.roundId === where.roundId) && (!where.status || session.status === where.status) && (!where.lastActivityAt?.lte || session.lastActivityAt <= where.lastActivityAt.lte)); for (const session of targets) Object.assign(session, data); return { count: targets.length } },
+    },
     vocabularyLearningRoundTask: {
       findFirst: async ({ where }: any) => { const task = taskById(where.id); return task && task.status !== 'advanced' ? { ...task, round } : null },
+      findMany: async () => round.tasks.filter((task: any) => task.status === 'advanced'),
       update: async ({ where, data }: any) => { const task = taskById(where.id); Object.assign(task, data); return task },
+      deleteMany: async ({ where }: any) => { const ids = new Set(where.id.in); const before = round.tasks.length; round.tasks = round.tasks.filter((task: any) => !ids.has(task.id)); return { count: before - round.tasks.length } },
+      createMany: async ({ data }: any) => { for (const task of data) round.tasks.push({ id: `task:${round.tasks.length + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) }); return { count: data.length } },
     },
     $transaction: async (run: any) => run(prisma),
   }
@@ -72,6 +86,109 @@ test('今天的新词按学生选择的额度领取，同一词不在当天立�
   prisma.__round.status = 'completed'
   const afterToday: any = await service.planForLearner(7, scope, 5)
   assert.equal(afterToday.status, 'daily_complete')
+})
+
+test('学生可在进行中的本轮任务中调整今日新词数量，未答词按课时顺序增减', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+
+  await service.startRound(7, scope, 10)
+  assert.equal(prisma.__round.tasks.length, 10)
+
+  await service.startRound(7, scope, 5)
+  assert.equal(prisma.__round.dailyNewWordQuota, 5)
+  assert.deepEqual(prisma.__round.tasks.map((task: any) => task.entryId), entries.slice(0, 5).map(entry => entry.id))
+
+  await service.startRound(7, scope, 8)
+  assert.equal(prisma.__round.dailyNewWordQuota, 8)
+  assert.deepEqual(prisma.__round.tasks.map((task: any) => task.entryId), entries.slice(0, 8).map(entry => entry.id))
+})
+
+test('下调今日额度会保留已经作答的新词，其余未答词按顺序留到之后', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope, 10)
+  prisma.__round.tasks[7].status = 'answered'
+
+  await service.startRound(7, scope, 5)
+  assert.deepEqual(prisma.__round.tasks.map((task: any) => task.entryId), [entries[0], entries[1], entries[2], entries[3], entries[7]].map(entry => entry.id))
+})
+
+test('点击开始今日任务才创建有效背词会话，并保存学生选择的新词数量', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+
+  await service.startRound(7, scope, 5)
+
+  assert.equal(prisma.__sessions.length, 1)
+  assert.equal(prisma.__sessions[0].learnerId, 7)
+  assert.equal(prisma.__sessions[0].roundId, 'round:one')
+  assert.equal(prisma.__sessions[0].status, 'active')
+  assert.equal(prisma.__sessions[0].newWordQuota, 5)
+  assert.equal(prisma.__sessions[0].timeZone, 'Asia/Shanghai')
+  assert.match(prisma.__sessions[0].localDate, /^\d{4}-\d{2}-\d{2}$/)
+})
+
+test('作答会更新会话活跃时间，暂停和完成会结束会话', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, scope, 5)
+  const startedAt = prisma.__sessions[0].lastActivityAt
+
+  await service.answer(7, first.taskId, first.direction, '现在', false, 'session:one')
+  assert.ok(prisma.__sessions[0].lastActivityAt >= startedAt)
+  await service.pause(7, scope)
+  assert.equal(prisma.__sessions[0].status, 'paused')
+  assert.equal(prisma.__sessions[0].endReason, 'paused')
+
+  await service.resume(7, scope)
+  assert.equal(prisma.__sessions.at(-1).status, 'active')
+  const resumed: any = await service.startRound(7, scope, 5)
+  await service.advanceRoundTask(7, resumed.taskId)
+  const last = prisma.__round.tasks.find((task: any) => task.status !== 'advanced')
+  await service.revealRoundTask(7, last.id)
+  await service.advanceRoundTask(7, last.id)
+  assert.equal(prisma.__sessions.at(-1).status, 'completed')
+  assert.equal(prisma.__sessions.at(-1).endReason, 'completed')
+})
+
+test('超过十分钟未作答的会话会中断，学生需点击继续学习后再作答', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, scope, 5)
+  prisma.__sessions[0].lastActivityAt = new Date(Date.now() - 11 * 60_000)
+
+  await assert.rejects(() => service.answer(7, first.taskId, first.direction, '现在', false, 'session:expired'), /学习已中断/)
+  assert.equal(prisma.__sessions[0].status, 'interrupted')
+  await service.startRound(7, scope, 5)
+  assert.equal(prisma.__sessions.at(-1).status, 'active')
+})
+
+test('家长端显示每日新学、复习和完成词数，并在证据足够时给出个人时段', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope, 5)
+  prisma.__round.tasks[0].status = 'advanced'
+  prisma.__round.tasks[0].completedAt = new Date()
+  prisma.__round.tasks[0].kind = 'new'
+  prisma.__round.tasks[1].status = 'advanced'
+  prisma.__round.tasks[1].completedAt = new Date()
+  prisma.__round.tasks[1].kind = 'review'
+  for (let index = 0; index < 14; index += 1) { const offset = index === 13 ? 27 : index * 2; prisma.__sessions.push({ learnerId: 7, localDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(Date.now() - offset * 24 * 3600_000)), status: 'completed', startedAt: new Date(Date.now() - offset * 24 * 3600_000) }) }
+
+  const summary: any = await service.parentSummary(7)
+  assert.equal(summary.today.newWordCount, 1)
+  assert.equal(summary.today.reviewWordCount, 1)
+  assert.equal(summary.today.completedWordCount, 2)
+  assert.equal(summary.recentDays.length, 7)
+  assert.equal(summary.timing.status, 'ready')
+  assert.match(summary.timing.recommendedWindow, /^\d{2}:00–\d{2}:00$/)
+
+  const todayTiming: any = await service.todayTiming(7)
+  assert.equal(todayTiming.timing.status, 'ready')
+  assert.equal(typeof todayTiming.isRecommendedNow, 'boolean')
 })
 
 test('同一个词当天最多安排一个复习方向，复习后仍可领取新词', async () => {

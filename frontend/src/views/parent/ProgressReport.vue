@@ -1,7 +1,7 @@
 <template>
   <main class="parent-report">
     <header class="report-heading"><PageHeader title="学习报告" description="了解孩子学了什么，以及错题处理到哪一步。" /><button class="refresh" :disabled="loading" @click="refresh">刷新报告</button></header>
-    <p class="report-scope">当前仅统计错题学习，暂不包含课程、背单词等其他学习活动。</p>
+    <p class="report-scope">错题学习按所选时段统计；词汇学习展示今天与近 7 天的完成情况。</p>
     <section class="date-panel" aria-label="报告时间范围">
       <div class="presets"><button v-for="n in [1, 7, 30]" :key="n" :class="{ selected: preset === n }" :aria-pressed="preset === n" @click="choose(n)">{{ n === 1 ? '今天' : `近 ${n} 天` }}</button></div>
       <form class="custom-dates" @submit.prevent="applyDates"><label>从<input v-model="draftFrom" type="date" aria-label="开始日期" :max="today" /></label><label>至<input v-model="draftTo" type="date" aria-label="结束日期" :max="today" /></label><button class="primary-button" type="submit">查看</button></form>
@@ -33,6 +33,11 @@
             <p class="metric-note">仅统计本期列出的 {{ report.items.length }} 道错题，依据截至所选日期的练习结果；练习通过不等于长期掌握，证据不足显示待验证。</p>
           </section>
         </section>
+        <section v-if="vocabularySummary" class="content-card vocabulary-summary" aria-label="词汇学习"><header><h2>词汇学习</h2><span>今天</span></header>
+          <dl class="metrics"><div><dt>新学单词</dt><dd>{{ vocabularySummary.today.newWordCount }}</dd></div><div><dt>复习单词</dt><dd>{{ vocabularySummary.today.reviewWordCount }}</dd></div><div class="metric-complete"><dt>完成词数</dt><dd>{{ vocabularySummary.today.completedWordCount }}</dd></div><div><dt>待复习</dt><dd>{{ vocabularySummary.today.dueReviewCount }}</dd></div></dl>
+          <p v-if="vocabularySummary.timing.status === 'ready'" class="metric-note">近 28 天的记录显示，孩子通常在 {{ vocabularySummary.timing.recommendedWindow }} 更容易完成词汇学习。该结论来自 {{ vocabularySummary.timing.sampleCount }} 次有效学习，不限制其他时间开始。</p><p v-else class="metric-note">正在了解更适合孩子的学习时段；满 28 天观察期且累计 14 个学习日后才会给出个人建议。</p>
+          <ul class="vocabulary-days"><li v-for="day in vocabularySummary.recentDays" :key="day.localDate"><span>{{ day.localDate.slice(5).replace('-', '/') }}</span><span>新学 {{ day.newWordCount }}</span><span>复习 {{ day.reviewWordCount }}</span><strong>完成 {{ day.completedWordCount }}</strong></li></ul>
+        </section>
         <section class="content-card" aria-label="学了什么"><header><h2>学了什么</h2><span>按题目查看进展</span></header><p v-if="!report.items.length" class="empty">{{ report.coverage === 'partial' ? '这段时间没有可确认的学习条目。' : '有了学习记录后，这里会显示具体内容。' }}</p>
           <ul class="progress-list"><li v-for="item in report.items" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '学习内容待补充' }}</h3><p v-if="item.knowledgePointSource === 'ai'" class="topic-source">AI 归纳 · 尚未匹配教材知识点</p><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p><p class="practice-basis">依据：{{ practiceExplanation(item) }}</p></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
         </section>
@@ -52,13 +57,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
-import { getParentTaskSummaryChildren } from '@/api/parent'
+import { getParentTaskSummaryChildren, getParentVocabularySummary } from '@/api/parent'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, practiceExplanation, parentNextStep, summarizePractice, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
 
 const today = ref(shanghaiToday()), from = ref(today.value), to = ref(today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
-const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null)
+const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null), vocabularySummary = ref<any>(null)
 const childResource = createParentTaskSummaryChildrenResource(getParentTaskSummaryChildren)
 const { children, selectedChildId: selectedId, state: childState } = childResource
 const isToday = computed(() => from.value === today.value && to.value === today.value)
@@ -66,7 +71,7 @@ const attentionItems = computed(() => (report.value?.items || []).filter(i => pa
   .sort((a, b) => Number(b.practiceResult === 'needs_review') - Number(a.practiceResult === 'needs_review')))
 const masteryCounts = computed(() => summarizePractice(report.value?.items || []))
 let run = 0, controller: AbortController | undefined
-function clear() { ++run; controller?.abort(); report.value = null; loading.value = false; failed.value = false }
+function clear() { ++run; controller?.abort(); report.value = null; vocabularySummary.value = null; loading.value = false; failed.value = false }
 const unsubscribe = subscribeSessionEpoch(clear)
 function selectChild(event: Event) { childResource.select(Number((event.target as HTMLSelectElement).value) || null) }
 function choose(days: number) {
@@ -86,9 +91,11 @@ async function loadReport() {
   const current = run, epoch = captureSessionEpoch(), start = from.value, end = to.value
   controller = new AbortController(); loading.value = true
   try {
-    const value = await request.get(`/parent/children/${id}/progress-report`, { params: { from: start, to: end }, signal: controller.signal })
+    const [progressResult, vocabularyResult] = await Promise.allSettled([request.get(`/parent/children/${id}/progress-report`, { params: { from: start, to: end }, signal: controller.signal }), getParentVocabularySummary(id)])
     if (current !== run || !isSessionEpochCurrent(epoch)) return
-    report.value = decodeProgressReport(value, start, end)
+    if (progressResult.status === 'rejected') throw progressResult.reason
+    report.value = decodeProgressReport(progressResult.value, start, end)
+    if (vocabularyResult.status === 'fulfilled') vocabularySummary.value = vocabularyResult.value?.data ?? vocabularyResult.value
   } catch { if (current === run && isSessionEpochCurrent(epoch)) failed.value = true }
   finally { if (current === run) loading.value = false }
 }
@@ -173,6 +180,9 @@ input:hover, select:hover { border-color: var(--color-brand-ink); }
 .needs_review { color: var(--color-focus-ring); }
 .content-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .content-card h2 { font-size: var(--font-size-xl); margin: 0; }
+.vocabulary-days { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 18px 0 0; padding: 0; }
+.vocabulary-days li { display: grid; gap: 3px; min-width: 110px; padding: 10px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.vocabulary-days strong { color: var(--color-text-primary); }
 .content-card header span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .progress-list { list-style: none; margin: 4px 0 0; padding: 0; }
 .progress-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--color-border-light); }
