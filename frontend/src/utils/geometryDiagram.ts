@@ -25,6 +25,10 @@ function addImplicitMarkedSegments(source: string): string {
   return repaired.join('\n')
 }
 
+function withoutMarks(source: string): string {
+  return source.split('\n').filter(line => !/^\s*mark\(/.test(line)).join('\n')
+}
+
 /** Accept a small, bounded geometry language, never model-authored SVG/HTML/JS. */
 export function renderGeometryDiagram(source: string): string {
   const cached = cache.get(source)
@@ -73,6 +77,14 @@ export function renderGeometryDiagram(source: string): string {
     cache.set(source, html)
     return html
   } catch {
+    const unmarked = withoutMarks(source)
+    if (unmarked !== source) {
+      const fallback = renderGeometryDiagram(unmarked)
+      if (!fallback.includes('geometry-diagram-status')) {
+        cache.set(source, fallback)
+        return fallback
+      }
+    }
     return unavailable
   }
 }
