@@ -36,6 +36,12 @@ const routes: RouteRecordRaw[] = [
           meta: { title: '知识学习入口原型', isPublic: true },
         },
         {
+          path: '/prototype/course-learning-workspace',
+          name: 'CourseLearningWorkspacePrototype',
+          component: () => import('@/views/prototype/CourseLearningWorkspaceDemo.vue'),
+          meta: { title: '课程学习工作台 Demo', isPublic: true },
+        },
+        {
           path: '/prototype/ai-question-bank-assessment',
           name: 'AiAssessmentPrototype',
           component: () => import('@/views/prototype/AiAssessmentDemo.vue'),

@@ -1,8 +1,12 @@
 <template>
 <div class="five-step-page" v-if="progress">
-  <header class="fs-header">
-    <button class="fs-back" @click="goBack">← 返回课程</button>
-    <div class="fs-title"><h2>{{ progress.lessonTitle }}</h2><span class="fs-attempt">第 {{ progress.attempt }} 轮</span></div>
+  <header class="fs-hero">
+    <div class="fs-hero-sun" aria-hidden="true"></div><div class="fs-hero-field" aria-hidden="true"></div>
+    <div class="fs-hero-copy">
+      <button class="fs-back" @click="goBack">← 返回课程目录</button>
+      <div class="fs-title"><h2>{{ progress.lessonTitle }}</h2><span class="fs-attempt">第 {{ progress.attempt }} 轮学习</span></div>
+    </div>
+    <div class="fs-lesson-meta"><span>本课 5 步</span><span>进行到 {{ progress.currentStep }} / 5</span></div>
   </header>
 
   <ol class="fs-progress" aria-label="五步学习进度">
@@ -12,11 +16,11 @@
   </ol>
 
   <section class="fs-panel" v-if="progress.state === 'completed'">
-    <h3>🎉 本课学习完成</h3><p>五个步骤全部完成，完成时间 {{ new Date(progress.completedAt || '').toLocaleString() }}。</p>
+    <h3>本课学习完成</h3><p>五个步骤全部完成，完成时间 {{ new Date(progress.completedAt || '').toLocaleString() }}。</p>
   </section>
 
   <section class="fs-panel" v-else-if="progress.currentStep === 1">
-    <h3>第 1 步 · 课前小测</h3>
+    <h3>课前小测</h3>
     <p class="fs-hint" v-if="progress.preClassReason === 'first_learning'">首次学习，暂无可复习内容。可以直接进入引导学习。</p>
     <template v-if="progress.preClassReason === 'first_learning'"><button class="fs-primary" @click="markNotApplicable" :disabled="busy">开始引导学习</button></template>
     <template v-else>
@@ -29,8 +33,8 @@
 
   <section class="fs-panel fs-guided-panel" v-else-if="progress.currentStep === 2">
     <div class="fs-guided-intro">
-      <div><p class="fs-eyebrow">AI 学习教练</p><h3>第 2 步 · 引导学习</h3></div>
-      <p class="fs-hint">先理解一个关系，再解决一个关键问题。</p>
+      <div><p class="fs-eyebrow">AI 学习教练</p><h3>引导学习</h3></div>
+      <p class="fs-hint">先理解一个关系，再解决一个问题。</p>
     </div>
     <div v-if="!guidedRelations.length" class="fs-coach-empty" role="status">
       <div class="fs-coach-avatar" aria-hidden="true">AI</div>
@@ -39,13 +43,9 @@
     <button v-if="!guidedRelations.length && !busy" class="fs-primary" @click="guard(loadGuidedRelations)">开始和 AI 教练学习</button>
     <template v-if="guidedRelations.length">
       <template v-if="currentGuidedRelation">
-      <div class="fs-coach-layout">
-        <aside class="fs-learning-rail" aria-label="本课学习路线">
-          <p class="fs-rail-label">本课学习路线</p>
-          <ol class="fs-learning-map"><li v-for="(point, index) in guidedProgress" :key="point.knowledgePointId" :class="{ passed: point.passed, current: point.knowledgePointId === currentGuidedRelation?.knowledgePointId }"><span class="fs-map-number">{{ String(index + 1).padStart(2, '0') }}</span><span><strong>{{ point.name }}</strong><small>{{ point.passed ? '已完成' : point.knowledgePointId === currentGuidedRelation?.knowledgePointId ? '正在学习' : '下一站' }}</small></span></li></ol>
-        </aside>
           <section class="fs-coach-thread" aria-label="与 AI 学习教练的对话">
-            <div class="fs-thread-head"><span>正在学习</span><strong>{{ currentGuidedRelation.name }}</strong></div>
+            <div class="fs-thread-head"><span>正在学习</span><strong>{{ currentGuidedRelation.name }}</strong><small>已完成 {{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></div>
+            <div class="fs-messages fs-conversation" role="log" aria-label="学习对话">
             <article class="fs-message fs-message-coach fs-opening-message">
               <div class="fs-coach-avatar" aria-hidden="true">AI</div>
               <div class="fs-bubble fs-teaching-card"><p class="fs-message-name">AI 学习教练</p>
@@ -57,15 +57,14 @@
               <article class="fs-message fs-message-student"><div class="fs-bubble"><p class="fs-message-name">我的回答</p><p>{{ turn.message }}</p></div></article>
               <article class="fs-message fs-message-coach"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(turn.feedback)" /></div></article>
             </template>
-            <article class="fs-current-task"><div><p class="fs-task-kicker">{{ guidedRelationIndex === 0 ? '轮到你思考' : '再往前一步' }}</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.questions[guidedRelationIndex])" /></div></article>
+            <article class="fs-message fs-message-coach fs-current-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.questions[guidedRelationIndex])" /></div></article>
             <article v-if="busy" class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble fs-typing">AI 教练正在阅读你的回答……</div></article>
+            </div>
             <div class="fs-coach-compose">
-              <div class="fs-compose-heading"><label class="fs-label" for="guided-answer">写下你的想法</label><span>卡住也可以直接说</span></div>
-              <textarea id="guided-answer" v-model="guidedAnswer" rows="3" maxlength="2000" placeholder="写下你的判断和理由；不懂的地方也可以直接告诉教练。" :disabled="busy" />
-              <div class="fs-actions"><button class="fs-secondary" @click="askForHelp" :disabled="busy">给我一个提示</button><button class="fs-primary" @click="submitGuidedTurn" :disabled="busy || !guidedAnswer.trim()">{{ busy ? 'AI 教练正在回应……' : '发送回答' }}</button></div>
+              <div class="fs-quick-actions"><button class="fs-text-button" @click="askForHelp" :disabled="busy">我还不明白</button></div>
+              <div class="fs-input-row"><textarea id="guided-answer" v-model="guidedAnswer" rows="1" maxlength="2000" placeholder="说说你的想法，也可以直接提问" :disabled="busy" aria-label="输入你的回答" /><button class="fs-primary" @click="submitGuidedTurn" :disabled="busy || !guidedAnswer.trim()">{{ busy ? 'AI 教练正在回应……' : '发送' }}</button></div>
             </div>
           </section>
-      </div>
       </template>
       <template v-else>
         <p class="fs-success">本课知识点的理解与应用任务已完成。</p>
@@ -77,7 +76,7 @@
   </section>
 
   <section class="fs-panel" v-else-if="progress.currentStep === 3">
-    <h3>第 3 步 · 题型归纳</h3>
+    <h3>题型归纳</h3>
     <button v-if="!typeSummary" class="fs-primary" @click="loadTypeSummary" :disabled="busy">查看本课题型归纳</button>
     <div v-else class="fs-summary">
       <article v-for="item in typeSummary.types" :key="item.type" class="fs-summary-item">
@@ -92,7 +91,7 @@
   </section>
 
   <section class="fs-panel" v-else-if="progress.currentStep === 4">
-    <h3>第 4 步 · 课后小测</h3>
+    <h3>课后小测</h3>
     <p class="fs-hint">从本课固定题库取 3–5 题，不重复本轮课前小测题目。错题订正通过后才能进入反思。</p>
     <button v-if="!assessment" class="fs-primary" @click="startPostClass" :disabled="busy">开始课后小测</button>
     <template v-else>
@@ -107,7 +106,7 @@
   </section>
 
   <section class="fs-panel" v-else>
-    <h3>第 5 步 · 反思复盘</h3><p class="fs-hint">写下卡点、易错点和下一次行动，形成完整闭环。</p>
+    <h3>反思复盘</h3><p class="fs-hint">写下卡点、易错点和下一次行动，形成完整闭环。</p>
     <label class="fs-label">这一课我卡在哪里？</label><textarea v-model="stuckPoints" rows="3" maxlength="2000" placeholder="还不确定的知识或步骤……" />
     <label class="fs-label">我容易在什么地方出错？</label><textarea v-model="errorPatterns" rows="3" maxlength="2000" placeholder="容易遗漏的条件、计算或书写问题……" />
     <label class="fs-label">下一次我要怎么做？</label><textarea v-model="nextAction" rows="3" maxlength="2000" placeholder="下一次具体采取的行动……" />
@@ -210,4 +209,52 @@ onMounted(refresh)
 .fs-coach-compose { margin: 22px -4px 0; padding: 16px; border: 1px solid #dfead9; border-radius: 14px; background: #fff; box-shadow: 0 8px 22px rgba(65, 99, 56, .05); }.fs-compose-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.fs-compose-heading .fs-label { margin: 0 0 8px; }.fs-compose-heading span { color: #81907c; font-size: 12px; }.fs-coach-compose textarea { min-height: 84px; background: #fcfefb; }
 @media (max-width: 760px) { .five-step-page { padding: 20px 14px 56px; }.fs-progress { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 4px; }.fs-step-chip { min-height: 60px; padding: 7px 5px; display: block; }.fs-step-name { display: block; margin-top: 3px; font-size: 12px; }.fs-step-state { display: none; }.fs-guided-intro { align-items: flex-start; flex-direction: column; gap: 8px; padding: 20px 18px 16px; }.fs-guided-intro .fs-hint { text-align: left; }.fs-coach-layout { grid-template-columns: 1fr; }.fs-learning-rail { padding: 13px 18px; border-right: 0; border-bottom: 1px solid #e5ede2; }.fs-learning-map { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }.fs-learning-map li { padding: 7px; }.fs-coach-thread { padding: 20px 18px; }.fs-current-task { margin-left: 0; }.fs-bubble { max-width: 88%; }.fs-actions { justify-content: stretch; }.fs-actions button { flex: 1 1 auto; min-height: 42px; } }
 @media (max-width: 460px) { .fs-header { align-items: flex-start; flex-direction: column; gap: 8px; }.fs-title { flex-wrap: wrap; }.fs-step-name { font-size: 11px; word-break: break-all; }.fs-step-no { font-size: 11px; }.fs-coach-empty { margin: 16px 18px; }.fs-coach-empty + .fs-primary { margin: 0 18px 18px; }.fs-compose-heading { align-items: flex-start; flex-direction: column; gap: 0; } }
+
+/* Meadow 学生端：保留五步业务流，统一到“今日学习”页的视觉语言。 */
+.five-step-page { max-width: 1200px; padding: 18px 24px 56px; color: var(--color-text-primary); }
+.fs-hero { position: relative; display: flex; min-height: 112px; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 12px; padding: 18px 22px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-xl); background: var(--gradient-hero); }
+.fs-hero-sun { position: absolute; top: -76px; right: 108px; width: 168px; height: 168px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFD76E, #FFB400 55%, #FF8A00); opacity: .28; pointer-events: none; }
+.fs-hero-field { position: absolute; right: 0; bottom: 0; left: 0; height: 42px; background: radial-gradient(55% 150% at 25% 140%, rgba(124,181,24,.26), transparent 72%), radial-gradient(55% 120% at 80% 150%, rgba(140,198,63,.32), transparent 70%); pointer-events: none; }
+.fs-hero-copy, .fs-lesson-meta { position: relative; z-index: 1; }.fs-hero-copy { min-width: 0; }.fs-back { display: inline-flex; align-items: center; min-height: 24px; padding: 0; color: var(--color-secondary-dark); font-size: 13px; font-weight: var(--font-weight-semibold); }.fs-back:hover { color: var(--color-brand-ink); }
+.fs-title { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }.fs-title h2 { color: var(--color-brand-ink); font-size: 27px; line-height: 1.2; }.fs-attempt { color: var(--color-text-secondary); font-size: 13px; }.fs-lesson-meta { display: flex; gap: 8px; }.fs-lesson-meta span { padding: 6px 9px; color: var(--color-text-secondary); border: 1px solid rgba(223,238,203,.95); border-radius: var(--radius-sm); background: rgba(255,255,255,.78); font-size: 12px; white-space: nowrap; }
+.fs-progress { gap: 0; margin: 0 0 14px; padding: 6px 10px; border-color: var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg-card); }.fs-step-chip { position: relative; min-height: 42px; padding: 8px 5px; grid-template-columns: 21px minmax(0, 1fr); grid-template-rows: 1fr; align-items: center; column-gap: 6px; border-radius: var(--radius-md); }.fs-step-chip + .fs-step-chip::before { position: absolute; top: 50%; left: -1px; width: 2px; height: 14px; background: #DFEECB; content: ''; }.fs-step-chip.current { border-color: transparent; background: transparent; box-shadow: none; }.fs-step-chip.completed { background: transparent; }.fs-step-no { display: grid; width: 20px; height: 20px; place-items: center; color: #91A18B; border: 1px solid #D8E7CD; border-radius: 50%; background: #fff; font-size: 10px; font-weight: 750; line-height: 1; }.fs-step-name { color: var(--color-text-secondary); font-size: 13px; font-weight: var(--font-weight-semibold); }.fs-step-state { display: none; }.fs-step-chip.completed .fs-step-no { color: #fff; border-color: var(--color-secondary); background: var(--color-secondary); }.fs-step-chip.completed .fs-step-no::after { content: '✓'; }.fs-step-chip.completed .fs-step-no { font-size: 0; }.fs-step-chip.completed .fs-step-no::after { font-size: 12px; }.fs-step-chip.completed .fs-step-name { color: var(--color-secondary-dark); }.fs-step-chip.current .fs-step-no { color: #fff; border-color: var(--color-primary); background: var(--color-primary); }.fs-step-chip.current .fs-step-name { color: var(--color-brand-ink); }
+.fs-panel { padding: 22px; border-color: var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 10px 26px rgba(124,181,24,.12); }.fs-panel h3 { color: var(--color-brand-ink); font-size: 19px; }.fs-hint { color: var(--color-text-secondary); }.fs-primary, .fs-secondary { min-height: 38px; border-radius: var(--radius-md); font-weight: var(--font-weight-semibold); }.fs-primary { border-color: var(--color-primary); background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); box-shadow: 0 6px 14px rgba(255,138,0,.22); }.fs-primary:hover:not(:disabled) { background: var(--color-primary-dark); box-shadow: 0 8px 18px rgba(255,138,0,.3); transform: translateY(-1px); }.fs-secondary { color: var(--color-secondary-dark); border-color: var(--color-border); background: #fff; }.fs-secondary:hover:not(:disabled) { color: var(--color-brand-ink); border-color: var(--color-secondary); background: var(--color-secondary-bg); }.fs-primary:active:not(:disabled), .fs-secondary:active:not(:disabled) { transform: translateY(1px); }
+.fs-guided-panel { border-color: var(--color-secondary); }.fs-guided-intro { padding: 18px 22px 14px; border-bottom-color: #EAF2E1; }.fs-guided-intro .fs-hint { font-size: 13px; }.fs-eyebrow { color: var(--color-secondary-dark); letter-spacing: 0; }.fs-coach-empty { margin: 18px 22px; padding: 15px; border-color: #DDECD1; border-radius: var(--radius-md); background: var(--color-secondary-bg); }.fs-coach-empty + .fs-primary { margin: 0 22px 20px; }
+.fs-coach-thread { padding: 20px 22px 22px; }.fs-thread-head { gap: 8px; margin-bottom: 15px; padding-bottom: 12px; border-bottom-color: #EAF2E1; }.fs-thread-head span { color: var(--color-secondary-dark); background: var(--color-secondary-bg); }.fs-thread-head strong { color: var(--color-text-primary); }.fs-thread-head small { color: var(--color-text-secondary); font-size: 12px; }
+.fs-coach-avatar { color: var(--color-brand-blue-dark); background: var(--color-brand-blue-bg); }.fs-message { margin: 12px 0; }.fs-bubble { border-color: #DDECD1; box-shadow: none; color: var(--color-text-primary); }.fs-message-student .fs-bubble { border-color: #CDE5C5; background: var(--color-secondary-bg); }.fs-message-name { color: var(--color-brand-blue-dark); }.fs-message-student .fs-message-name { color: var(--color-secondary-dark); }.fs-teaching-card { border-color: #DDECD1; background: #fff; }.fs-example { border-left-color: #96BD8D; background: #F3F8F0; }.fs-example-label, .fs-task-kicker { color: var(--color-secondary-dark); }.fs-current-task { margin-top: 16px; border-color: #FFE0A0; border-radius: var(--radius-md); background: #FFF9EB; }.fs-coach-compose { margin: 16px 0 0; border-color: #DDECD1; border-radius: var(--radius-md); box-shadow: none; }.fs-coach-compose textarea { border-color: #D8E7CD; background: #FCFEFB; }.fs-coach-compose textarea:focus { border-color: var(--color-brand-blue); box-shadow: 0 0 0 3px rgba(30,155,224,.12); }.fs-compose-heading span { color: var(--color-text-secondary); }
+.fs-summary-item { border-color: #DDECD1; border-radius: var(--radius-md); background: #FCFEFB; }.fs-summary-item h4 { color: var(--color-brand-ink); }.fs-link { color: var(--color-secondary-dark); }
+.fs-current-task { gap: 10px; margin: 12px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; }.fs-current-task .fs-bubble { max-width: min(85%, 620px); }.fs-coach-compose { padding: 10px; }.fs-coach-compose textarea { min-height: 54px; }.fs-text-button { min-height: 32px; padding: 0 8px; color: var(--color-secondary-dark); border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-size: 12px; cursor: pointer; }.fs-text-button:hover:not(:disabled) { color: var(--color-brand-ink); background: var(--color-secondary-bg); }.fs-text-button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 760px) { .five-step-page { padding: 16px 14px 48px; }.fs-hero { min-height: auto; align-items: flex-start; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--radius-lg); }.fs-hero-sun { top: -86px; right: -24px; }.fs-lesson-meta { flex-wrap: wrap; }.fs-progress { overflow-x: auto; grid-template-columns: repeat(5, minmax(88px, 1fr)); }.fs-step-chip { min-height: 38px; }.fs-guided-intro { padding: 18px; }.fs-coach-thread { padding: 18px; }.fs-current-task { margin-left: 0; } }
+@media (max-width: 460px) { .fs-title { align-items: flex-start; flex-direction: column; gap: 2px; }.fs-title h2 { font-size: 23px; }.fs-panel { padding: 18px; }.fs-lesson-meta span { font-size: 11px; }.fs-thread-head { align-items: flex-start; flex-wrap: wrap; }.fs-coach-empty { margin: 16px 18px; }.fs-coach-empty + .fs-primary { margin: 0 18px 18px; } }
+.five-step-page { max-width: none; width: 100%; box-sizing: border-box; padding: 0; }
+.fs-hero { min-height: 0; padding: 12px 18px; }
+.fs-title h2 { font-size: 23px; }
+.fs-guided-panel { padding: 0; }
+.fs-coach-thread { display: flex; flex-direction: column; height: max(360px, calc(100dvh - 340px)); padding: 0; }
+.fs-thread-head { flex-shrink: 0; padding: 10px 18px; margin: 0; }
+.fs-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px; overscroll-behavior: contain; }
+.fs-coach-compose { flex-shrink: 0; margin: 0; border: 0; border-top: 1px solid var(--color-border); border-radius: 0; padding: 10px 18px; }
+.fs-coach-compose textarea { resize: none; }
+.fs-primary { color: var(--color-text-primary); }
+</style>
+
+<style scoped>
+/* 与错题本保持一致的阅读和输入密度。 */
+.fs-hero { background: var(--color-bg-card); border-radius: 12px; padding: 10px 16px; }
+.fs-hero-sun, .fs-hero-field { display: none; }
+.fs-title h2 { font-size: 20px; }
+.fs-progress { padding: 3px 8px; border-radius: 10px; }
+.fs-guided-panel { border-color: var(--color-border); border-radius: 12px; box-shadow: none; }
+.fs-guided-intro { padding: 10px 18px; }
+.fs-guided-intro h3 { font-size: 15px; }
+.fs-eyebrow { display: none; }
+.fs-message-coach > .fs-coach-avatar, .fs-message-coach .fs-message-name { display: none; }
+.fs-message-coach .fs-bubble { max-width: 760px; padding: 0; border: 0; background: transparent; font-size: 15px; line-height: 1.85; }
+.fs-messages { padding: 22px clamp(14px, 3vw, 40px); }
+.fs-message { margin: 0 0 18px; }
+.fs-conversation { padding: 22px clamp(14px, 3vw, 40px); scrollbar-width: thin; }
+.fs-message { width: 100%; max-width: 760px; box-sizing: border-box; margin: 0 0 18px; font-size: 15px; line-height: 1.85; }.fs-message-student { align-self: flex-end; width: auto; max-width: min(88%, 760px); padding: 12px 16px; border-radius: 12px 12px 2px 12px; background: #f1f5e8; }.fs-message-student .fs-bubble { max-width: none; padding: 0; border: 0; background: transparent; }.fs-message-student .fs-message-name { display: block; color: #68775c; }
+.fs-coach-compose { display: block; padding: 8px 12px; background: #fcfdf9; }.fs-quick-actions { display: flex; justify-content: flex-start; gap: 4px; margin: 0 0 5px; }.fs-text-button { min-height: 30px; padding: 5px 8px; color: #63715b; border-radius: 7px; }.fs-text-button:hover:not(:disabled) { background: #edf2e4; }
+.fs-input-row { display: flex; align-items: flex-end; gap: 6px; padding: 4px; border: 1px solid #cbd7bf; border-radius: 10px; background: #fff; }.fs-input-row:focus-within { outline: 2px solid #548334; outline-offset: 0; }.fs-input-row textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 120px; padding: 10px 12px; border: 0; background: transparent; resize: none; }.fs-input-row textarea:focus { box-shadow: none; }.fs-input-row .fs-primary { min-height: 38px; padding: 8px 16px; border: 0; background: #bf6000; color: #fff; box-shadow: none; }
+@media(max-width:560px) { .fs-conversation { padding: 16px 14px; }.fs-message { font-size: 14px; } }
 </style>
