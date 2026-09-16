@@ -49,7 +49,7 @@ for (const type of ['single_choice', 'fill_blank']) {
 
 test('错题本的带图变式同时显示平行四边形图示和可作答题卡', {skip, timeout:25000}, async () => {
   const question={id:'parallelogram-1',type:'single_choice',stem:'如图，四边形 $AFBD$ 的一组对边是？',options:[{label:'A',text:'$AF$ 与 $BD$'},{label:'B',text:'$AB$ 与 $BF$'},{label:'C',text:'$AD$ 与 $AF$'},{label:'D',text:'$AB$ 与 $BD$'}]}
-  const diagram='先观察题图中的已知关系。\n\n```geometry\nA=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(parallel,AF,BC)\n```\n\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  const diagram='先观察题图中的已知关系。\n\n```geometry\nA=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAE=line(A,E)\nED=line(E,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(equal,AE,ED)\nmark(parallel,AF,BC)\n```\n\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
   await withConversation(diagram, async page => {
     await page.waitForSelector('.conversation .geometry-diagram img')
     await page.waitForSelector(card)
