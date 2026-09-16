@@ -4,6 +4,27 @@ const calls = new Set(['point', 'along', 'line', 'circle', 'project', 'intersect
 const cache = new Map<string, string>()
 const unavailable = '<p class="geometry-diagram-status" role="status">这幅图的几何关系未通过校验或格式不受支持，请让老师重新绘制。文字讲解仍可阅读。</p>'
 
+function addImplicitMarkedSegments(source: string): string {
+  const declared = new Set<string>()
+  const repaired: string[] = []
+  for (const line of source.split('\n')) {
+    const mark = line.match(/^\s*mark\(\s*(?:equal|parallel)\s*,\s*([A-Z]{2})\s*,\s*([A-Z]{2})\s*\)\s*$/)
+    if (mark) {
+      for (const segment of mark.slice(1)) {
+        if (declared.has(segment)) continue
+        const [from, to] = segment
+        if (!declared.has(from!) || !declared.has(to!)) continue
+        repaired.push(`${segment}=line(${from},${to})`)
+        declared.add(segment)
+      }
+    }
+    repaired.push(line)
+    const assignment = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/)
+    if (assignment) declared.add(assignment[1]!)
+  }
+  return repaired.join('\n')
+}
+
 /** Accept a small, bounded geometry language, never model-authored SVG/HTML/JS. */
 export function renderGeometryDiagram(source: string): string {
   const cached = cache.get(source)
@@ -17,7 +38,7 @@ export function renderGeometryDiagram(source: string): string {
       if (char === ')' || char === ']') depth--
       if (depth < 0 || depth > 12) return unavailable
     }
-    const program = parse(source)
+    const program = parse(addImplicitMarkedSegments(source))
     if (!program.statements.length || program.statements.length > 80) return unavailable
     let nodes = 0
     function check(expression: Expression): void {
