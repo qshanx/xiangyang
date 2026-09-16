@@ -15,6 +15,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done < "$input"
 if [[ "$needs_ci" == true ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo "请先提交或整理工作区改动，再推送已测提交。" >&2; exit 1; }
+  # Git exposes the current repository through these variables to hooks.  The
+  # local CI creates temporary Git repositories in its tests, so those nested
+  # commands must not inherit this worktree's Git directory.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   if ! bash scripts/local-ci.sh --verify; then bash scripts/local-ci.sh; fi
   bash scripts/local-ci.sh --verify
 fi
