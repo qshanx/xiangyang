@@ -39,6 +39,15 @@ test('the original midpoint and extension-line parallelogram scene renders as a 
   assert.match(svg, /stroke-dasharray/)
 })
 
+test('model-generated midpoint marks repair only their omitted segment declarations', () => {
+  const omittedSegments = originalParallelogram
+    .replace('AE=line(A,E)\n', '')
+    .replace('ED=line(E,D)\n', '')
+  const html = renderGeometryDiagram(omittedSegments)
+  const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  assert.match(svg, /data-kind="equal"/)
+})
+
 test('mixed answer renders SVG image, formula and following explanation; replay is stable', () => {
   const source = '中点满足 $BM=MC$。\n\n' + fence(triangle) + '\n\n接下来观察辅助线。'
   const html = renderRichMarkdown(source)
