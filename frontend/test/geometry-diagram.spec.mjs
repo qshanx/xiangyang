@@ -61,8 +61,13 @@ test('mixed answer renders SVG image, formula and following explanation; replay 
   assert.match(svg, /stroke-dasharray/)
 })
 
-test('invalid right angles, parallel marks and degenerate lines fail closed', () => {
-  for (const source of [triangle.replace('mark(right,A,B,C)', 'mark(right,B,A,C)'), triangle + '\nmark(parallel,AB,BC)', 'A=point(0,0)\nL=line(A,A)', triangle + '\nmark(equal,AB,BC)']) {
+test('invalid marks are omitted while invalid point and line constructions fail closed', () => {
+  for (const source of [triangle.replace('mark(right,A,B,C)', 'mark(right,B,A,C)'), triangle + '\nmark(parallel,AB,BC)', triangle + '\nmark(equal,AB,BC)']) {
+    const html = renderGeometryDiagram(source)
+    assert.match(html, /<img/)
+    assert.doesNotMatch(decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1]), /data-type="Mark"/)
+  }
+  for (const source of ['A=point(0,0)\nL=line(A,A)']) {
     assert.doesNotMatch(renderGeometryDiagram(source), /<img/)
     assert.match(renderGeometryDiagram(source), /未通过校验/)
   }
