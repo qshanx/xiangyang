@@ -1204,15 +1204,25 @@ export class RetrievalService {
             const sectionTitle = this.cleanOutlineTitle(s.sectionTitle || '')
             const originalCode = String(s.sectionNo || '').trim()
             const originalIsOrdinal = /^(?:\d+|第?[一二三四五六七八九十百零〇]+(?:节|课)?)$/.test(originalCode)
+            const originalIsParenthetical = /^[（(].*[）)]$/.test(originalCode)
+            const originalIsContentType = originalCode === '写作'
             // 统一的 6-1/6-2 是系统可定位的章节码；同时保留目录中的“任务一”
             // 或旧课文序号，避免活动单元的原始层级信息在展示时丢失。
             const displayLabel = originalCode
               && originalCode !== displayCode
               && !originalIsOrdinal
+              && !originalIsParenthetical
+              && !originalIsContentType
               && !this.normalizedIncludes(sectionTitle, originalCode)
               ? `${displayCode}（${originalCode}）`
               : displayCode
-            const full = displayLabel + ' ' + sectionTitle
+            // “（写作）”这类目录类型标记不能插在统一章节码和标题之间，
+            // 否则学生追问的 1-5 / 1-3 编号文本不连续。保留标签，但放在标题后。
+            const parentheticalSuffix = (originalIsParenthetical || originalIsContentType)
+              && !this.normalizedIncludes(sectionTitle, originalCode)
+              ? (originalIsParenthetical ? originalCode : `（${originalCode}）`)
+              : ''
+            const full = displayLabel + ' ' + sectionTitle + parentheticalSuffix
             if (!full.trim() || seenSec.has(full)) continue
             seenSec.add(full)
             const sectionPage = Number.isInteger(s.pageNumber) ? `（PDF第${s.pageNumber}页）` : ''
