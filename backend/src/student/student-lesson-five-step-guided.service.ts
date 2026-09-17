@@ -4,6 +4,7 @@ import { LearningCoreError } from '../learning-core/public/v1'
 import { LearningAssessmentHandler } from '../learning-core/assessment/implementation/learning-assessment-handler'
 import { decodeRelationAttempts, knowledgePointPassed } from '../learning-core/five-step/implementation/lesson-five-step-progress-handler'
 import { CourseGenerationAiService } from '../courses-admin/course-generation-ai.service'
+import { hasCompleteLessonReflectionAnswers } from '../learning-core/five-step/implementation/lesson-reflection-evidence'
 
 type GuidedRelation = { knowledgePointId: number; name: string; relations: [string, string]; teaching: string; example: string; questions: [string, string] }
 type GuidedProgress = { knowledgePointId: number; name: string; passed: boolean; nextRelationIndex: 0 | 1 }
@@ -165,25 +166,39 @@ export class StudentLessonFiveStepGuidedService {
       if (typeof value !== 'string' || !value.trim() || value.length > 2_000) throw new LearningCoreError('invalid_command', `反思卡字段不合法：${field}`)
     }
     const title = `课时五步反思·lesson:${input.lessonId}`
-    const existing = await this.prisma.reflectionCard.findFirst({ where: { userId: input.learnerId, title, status: 1 } })
-    if (existing) return { reflectionRef: `reflection-card:${existing.id}`, status: 'completed' as const }
-    const round = await this.prisma.learningRound.findFirst({ where: { learnerId: input.learnerId, lessonId: input.lessonId, state: 'completed' }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
-    const card = await this.prisma.reflectionCard.create({ data: {
-      userId: input.learnerId,
-      sourceRoundId: round?.id ?? null,
-      title,
-      questions: [
-        { key: 'stuckPoints', label: '这一课我卡在哪里？' },
-        { key: 'errorPatterns', label: '我容易在什么地方出错？' },
-        { key: 'nextAction', label: '下一次我要怎么做？' },
-      ] as never,
-      status: 1,
-    } })
-    await this.prisma.reflectionRecord.create({ data: {
-      reflectionCardId: card.id,
-      answers: { stuckPoints: input.stuckPoints.trim(), errorPatterns: input.errorPatterns.trim(), nextAction: input.nextAction.trim() } as never,
-    } })
-    return { reflectionRef: `reflection-card:${card.id}`, status: 'completed' as const }
+    const answers = { stuckPoints: input.stuckPoints.trim(), errorPatterns: input.errorPatterns.trim(), nextAction: input.nextAction.trim() }
+    return this.prisma.$transaction(async tx => {
+      // Serialize saves on this learning row without changing the revision that
+      // the browser will use to complete step 5 after this response.
+      const claimed = await tx.lessonFiveStepLearning.updateMany({
+        where: { id: context.learning.id, learnerId: input.learnerId, lessonId: input.lessonId, revision: context.learning.revision, currentStep: 5, state: 'active' },
+        data: { revision: { increment: 0 } },
+      })
+      if (claimed.count !== 1) throw new LearningCoreError('source_version_changed', '学习进度已更新，请刷新后重试')
+      let card = await tx.reflectionCard.findFirst({ where: { userId: input.learnerId, title, status: 1 } })
+      if (card) {
+        const record = await tx.reflectionRecord.findFirst({ where: { reflectionCardId: card.id }, orderBy: { id: 'desc' }, select: { answers: true } })
+        if (record && hasCompleteLessonReflectionAnswers(record.answers)) {
+          return { reflectionRef: `reflection-card:${card.id}`, status: 'completed' as const }
+        }
+      } else {
+        const round = await tx.learningRound.findFirst({ where: { learnerId: input.learnerId, lessonId: input.lessonId, state: 'completed' }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
+        card = await tx.reflectionCard.create({ data: {
+          userId: input.learnerId,
+          sourceRoundId: round?.id ?? null,
+          title,
+          questions: [
+            { key: 'stuckPoints', label: '这一课我卡在哪里？' },
+            { key: 'errorPatterns', label: '我容易在什么地方出错？' },
+            { key: 'nextAction', label: '下一次我要怎么做？' },
+          ] as never,
+          status: 1,
+        } })
+      }
+      // Repair a legacy empty card on retry. Never overwrite a valid response.
+      await tx.reflectionRecord.create({ data: { reflectionCardId: card.id, answers: answers as never } })
+      return { reflectionRef: `reflection-card:${card.id}`, status: 'completed' as const }
+    })
   }
 
   /** Issue #530 step 4: lesson-wide post-class quiz excluding this attempt's pre-class items. */

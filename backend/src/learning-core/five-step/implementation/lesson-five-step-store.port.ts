@@ -99,7 +99,7 @@ export interface LessonFiveStepTransaction {
   findPreviousLearningConversation(input: { learnerId: number; courseId: number }): Promise<PreviousLearningConversation | null>
   findCompletedAssessment(input: { learnerId: number; lessonId: number; kind: 'pre_class' | 'post_class' }): Promise<CompletedAssessmentEvidence | null>
   findLatestCompletedLessonRound(input: { learnerId: number; lessonId: number }): Promise<number | null>
-  findUnresolvedWrongQuestions(input: { learnerId: number; questionIds: number[] }): Promise<WrongQuestionResolution[]>
+  findUnresolvedWrongQuestions(input: { learnerId: number; assessmentRef: string; questionIds: number[] }): Promise<WrongQuestionResolution[]>
   hasLessonReflection(input: { learnerId: number; lessonId: number }): Promise<boolean>
   questionTypeDistribution(input: { lessonId: number }): Promise<Record<string, number>>
 }

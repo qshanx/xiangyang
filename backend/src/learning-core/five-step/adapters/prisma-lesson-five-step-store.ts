@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { LearningCoreError } from '../../public/v1'
+import { hasCompleteLessonReflectionAnswers } from '../implementation/lesson-reflection-evidence'
 import type {
   CompletedAssessmentEvidence,
   LessonFiveStepStore,
@@ -117,25 +118,36 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         return round?.id ?? null
       },
-      findUnresolvedWrongQuestions: async ({ learnerId, questionIds }): Promise<WrongQuestionResolution[]> => {
+      findUnresolvedWrongQuestions: async ({ learnerId, assessmentRef, questionIds }): Promise<WrongQuestionResolution[]> => {
+        if (!assessmentRef) throw new LearningCoreError('invalid_command', '订正证据必须绑定本次评测')
+        const assessment = await prisma.learningAssessment.findFirst({
+          where: { learnerId, assessmentRef, kind: 'post_class', state: 'completed' },
+          select: { id: true },
+        })
+        const ids = [...new Set(questionIds)]
+        if (!assessment) return ids.map(questionId => ({ questionId, resolved: false }))
         const rows = await prisma.wrongQuestion.findMany({
-          where: { userId: learnerId, questionId: { in: questionIds } },
+          where: { userId: learnerId, questionId: { in: ids }, sourceType: 'learning_assessment', sourceId: assessment.id },
           select: { questionId: true, resolvedAt: true, isMastered: true, correctionStatus: true },
           orderBy: { id: 'desc' },
         })
-        const latest = new Map<number, (typeof rows)[number]>()
-        for (const row of rows) if (!latest.has(row.questionId)) latest.set(row.questionId, row)
-        return [...latest.entries()].map(([questionId, row]) => ({
-          questionId,
-          resolved: row.resolvedAt !== null || row.isMastered === 1 || row.correctionStatus === 'resolved',
-        }))
+        return ids.map(questionId => {
+          const matches = rows.filter(row => row.questionId === questionId)
+          return {
+            questionId,
+            resolved: matches.length > 0 && matches.every(row => row.resolvedAt != null || row.isMastered === 1 || row.correctionStatus === 'resolved'),
+          }
+        })
       },
       hasLessonReflection: async ({ learnerId, lessonId }) => {
         const fiveStepCard = await prisma.reflectionCard.findFirst({
           where: { userId: learnerId, status: 1, title: `课时五步反思·lesson:${lessonId}` },
           select: { id: true },
         })
-        if (fiveStepCard) return true
+        if (fiveStepCard) {
+          const record = await prisma.reflectionRecord.findFirst({ where: { reflectionCardId: fiveStepCard.id }, orderBy: { id: 'desc' }, select: { answers: true } })
+          return record !== null && hasCompleteLessonReflectionAnswers(record.answers)
+        }
         const round = await prisma.learningRound.findFirst({
           where: { learnerId, lessonId, state: 'completed' },
           orderBy: { updatedAt: 'desc' },
@@ -143,7 +155,10 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         if (!round) return false
         const card = await prisma.reflectionCard.findFirst({ where: { userId: learnerId, sourceRoundId: round.id, status: 1 } })
-        return card !== null
+        if (!card) return false
+        // Legacy completed rounds keep their own reflection schema, but an empty
+        // template is not saved evidence there either.
+        return (await prisma.reflectionRecord.findFirst({ where: { reflectionCardId: card.id }, select: { id: true } })) !== null
       },
       questionTypeDistribution: async ({ lessonId }) => {
         const rows = await prisma.question.groupBy({ by: ['type'], where: { chapterId: lessonId, reviewStatus: 'approved', status: 1 }, _count: { _all: true } })

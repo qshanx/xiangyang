@@ -39,7 +39,8 @@ function assertPositiveInt(value: number, message: string) {
 
 function questionNumericId(questionRef: string): number | null {
   const match = /^question:([1-9]\d*)$/.exec(questionRef)
-  return match ? Number(match[1]) : null
+  const id = match ? Number(match[1]) : NaN
+  return Number.isSafeInteger(id) ? id : null
 }
 
 /** Decodes guided-learning relation attempts recorded as spine events. */
@@ -91,12 +92,13 @@ export class LessonFiveStepProgressHandler {
       const postClass = await tx.findCompletedAssessment({ learnerId: input.learnerId, lessonId: input.lessonId, kind: 'post_class' })
       let pendingRubricReview = false
       let unresolvedCorrectionCount = 0
-      if (postClass?.outcome) {
-        pendingRubricReview = postClass.outcome.writtenReviewRequired
-        const incorrect = postClass.outcome.items.filter(item => item.status === 'incorrect').map(item => questionNumericId(item.questionRef)).filter((id): id is number => id !== null)
+      if (postClass) {
+        const outcome = this.validPostClassOutcome(postClass)
+        pendingRubricReview = outcome.writtenReviewRequired
+        const incorrect = outcome.items.filter(item => item.status === 'incorrect').map(item => questionNumericId(item.questionRef)).filter((id): id is number => id !== null)
         if (incorrect.length) {
-          const resolutions = await tx.findUnresolvedWrongQuestions({ learnerId: input.learnerId, questionIds: incorrect })
-          unresolvedCorrectionCount = resolutions.filter(item => !item.resolved).length
+          const resolutions = await tx.findUnresolvedWrongQuestions({ learnerId: input.learnerId, assessmentRef: postClass.assessmentRef, questionIds: incorrect })
+          unresolvedCorrectionCount = this.unresolvedQuestionIds(incorrect, resolutions).length
         }
       }
       const finished = view.state === 'completed'
@@ -291,18 +293,41 @@ export class LessonFiveStepProgressHandler {
   private async requireStep4Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }, evidence: { assessment: CompletedAssessmentEvidence | null }) {
     const assessment = evidence.assessment
     if (!assessment) throw new LearningCoreError('invalid_state', '课后小测尚未完成，不能进入反思复盘')
-    if (assessment.outcome?.writtenReviewRequired) {
+    const outcome = this.validPostClassOutcome(assessment)
+    if (outcome.writtenReviewRequired) {
       throw new LearningCoreError('invalid_state', '课后小测的简答题仍在待判定状态，暂不能进入反思复盘')
     }
-    const incorrect = (assessment.outcome?.items ?? []).filter(item => item.status === 'incorrect')
-    if (!incorrect.length) return
-    const questionIds = incorrect.map(item => questionNumericId(item.questionRef)).filter((id): id is number => id !== null)
+    const questionIds = outcome.items.filter(item => item.status === 'incorrect').map(item => questionNumericId(item.questionRef)!)
     if (!questionIds.length) return
-    const resolutions = await tx.findUnresolvedWrongQuestions({ learnerId: input.learnerId, questionIds })
-    const unresolved = resolutions.filter(item => !item.resolved)
+    const resolutions = await tx.findUnresolvedWrongQuestions({ learnerId: input.learnerId, assessmentRef: assessment.assessmentRef, questionIds })
+    const unresolved = this.unresolvedQuestionIds(questionIds, resolutions)
     if (unresolved.length) {
-      throw new LearningCoreError('invalid_state', '课后错题尚未全部补讲订正通过', { unresolvedQuestionIds: unresolved.map(item => item.questionId) })
+      throw new LearningCoreError('invalid_state', '课后错题尚未全部补讲订正通过', { unresolvedQuestionIds: unresolved })
     }
+  }
+
+  /** Missing or corrupt outcomes cannot be interpreted as an all-correct quiz. */
+  private validPostClassOutcome(assessment: CompletedAssessmentEvidence): NonNullable<CompletedAssessmentEvidence['outcome']> {
+    const outcome = assessment.outcome
+    const refs = assessment.questionRefs
+    if (!Array.isArray(refs) || !refs.length || refs.some(ref => typeof ref !== 'string' || questionNumericId(ref) === null)
+      || new Set(refs).size !== refs.length || !outcome || typeof outcome.writtenReviewRequired !== 'boolean'
+      || !Array.isArray(outcome.items) || outcome.items.length !== refs.length
+      || outcome.items.some(item => !item || typeof item.questionRef !== 'string' || !refs.includes(item.questionRef)
+        || !['correct', 'incorrect', 'pending_rubric_review'].includes(item.status))
+      || new Set(outcome.items.map(item => item.questionRef)).size !== refs.length
+      || outcome.writtenReviewRequired !== outcome.items.some(item => item.status === 'pending_rubric_review')) {
+      throw new LearningCoreError('invalid_state', '课后小测结果证据不完整，请重试或联系管理员')
+    }
+    return outcome
+  }
+
+  private unresolvedQuestionIds(questionIds: number[], resolutions: Array<{ questionId: number; resolved: boolean }>): number[] {
+    // Start with every obligation, not just the subset returned by the store.
+    return questionIds.filter(id => {
+      const records = resolutions.filter(item => item.questionId === id)
+      return records.length === 0 || records.some(item => item.resolved !== true)
+    })
   }
 
   private async requireStep5Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }) {
