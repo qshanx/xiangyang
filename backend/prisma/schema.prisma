@@ -4855,6 +4855,58 @@ model AiCallMetric {
   @@map("ai_call_metrics")
 }
 
+/// ChatGPT 私有运营数据 MCP 的 OAuth 客户端注册记录。
+/// 仅保存客户端元数据，不保存客户端密钥；本服务只接受 PKCE 公共客户端。
+model McpOAuthClient {
+  clientId     String   @id @map("client_id") @db.VarChar(200)
+  redirectUris Json     @map("redirect_uris")
+  clientName   String?  @map("client_name") @db.VarChar(200)
+  scope        String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("mcp_oauth_clients")
+}
+
+/// 一个 OAuth 授权请求从待登录到已兑换只会经过一次状态转换。
+/// 授权码只存哈希值，避免数据库泄露后被直接兑换。
+model McpOAuthAuthorization {
+  id            String    @id @db.Uuid
+  clientId      String    @map("client_id") @db.VarChar(200)
+  userId        Int?      @map("user_id")
+  redirectUri   String    @map("redirect_uri") @db.VarChar(2000)
+  resource      String    @db.VarChar(1000)
+  scopes        Json
+  codeChallenge String    @map("code_challenge") @db.VarChar(200)
+  state         String?   @db.VarChar(2000)
+  codeHash      String?   @unique @map("code_hash") @db.Char(64)
+  status        String    @default("pending") @db.VarChar(20)
+  expiresAt     DateTime  @map("expires_at")
+  approvedAt    DateTime? @map("approved_at")
+  consumedAt    DateTime? @map("consumed_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([clientId, expiresAt])
+  @@index([status, expiresAt])
+  @@map("mcp_oauth_authorizations")
+}
+
+/// Refresh token 只保存哈希值，并在每次刷新后轮换、撤销旧值。
+model McpOAuthRefreshToken {
+  tokenHash  String    @id @map("token_hash") @db.Char(64)
+  clientId   String    @map("client_id") @db.VarChar(200)
+  userId     Int       @map("user_id")
+  resource   String    @db.VarChar(1000)
+  scopes     Json
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, expiresAt])
+  @@index([clientId, expiresAt])
+  @@map("mcp_oauth_refresh_tokens")
+}
+
 /// Private message attachment; deleting the owning wrong question deletes its images.
 model WrongQuestionCoachingImage {
   id Int @id @default(autoincrement())
