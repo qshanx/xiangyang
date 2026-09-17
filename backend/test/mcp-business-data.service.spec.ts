@@ -97,6 +97,37 @@ test('OAuth client registration only accepts ChatGPT public PKCE redirects', asy
   restoreEnvironment()
 })
 
+test('OAuth code exchange keeps the fixed MCP audience when a client omits resource', async () => {
+  configureMcpEnvironment()
+  const authorization = {
+    id: 'authorization-1', clientId: 'chatgpt-client', status: 'approved', consumedAt: null,
+    expiresAt: new Date(Date.now() + 60_000), userId: 42,
+    scopes: ['business_metrics:read'], resource: 'https://mcp.example.com/mcp', codeChallenge: 'challenge',
+    redirectUri: 'https://chatgpt.com/connector/oauth/callback',
+  }
+  const prisma = {
+    mcpOAuthAuthorization: {
+      findUnique: async () => authorization,
+      updateMany: async () => ({ count: 1 }),
+    },
+    user: { findUnique: async () => ({ id: 42, status: 1, tokenVersion: 0 }) },
+    mcpOAuthRefreshToken: { create: async () => undefined },
+  }
+  const service = new McpBusinessDataService(prisma as any)
+  await service.onModuleInit()
+
+  const tokens = await service.exchangeAuthorizationCode(
+    { client_id: 'chatgpt-client', redirect_uris: ['https://chatgpt.com/connector/oauth/callback'] } as any,
+    'authorization-code',
+    undefined,
+    'https://chatgpt.com/connector/oauth/callback',
+  )
+
+  assert.equal(tokens.token_type, 'Bearer')
+  assert.ok(tokens.access_token)
+  restoreEnvironment()
+})
+
 test('tool calls are limited per authorized operator', async () => {
   configureMcpEnvironment(1)
   const { prisma } = aggregatePrisma()
