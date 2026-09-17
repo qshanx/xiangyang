@@ -38,10 +38,34 @@ failed=0
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
-  if "$@" > "$report/$label.log" 2>&1; then
+  "$@" > "$report/$label.log" 2>&1 &
+  local step_pid=$!
+  (
+    timer_pid=''
+    trap '[[ -z "$timer_pid" ]] || kill "$timer_pid" 2>/dev/null || true; exit 0' TERM
+    while true; do
+      sleep 15 &
+      timer_pid=$!
+      wait "$timer_pid" || exit 0
+      kill -0 "$step_pid" 2>/dev/null || exit 0
+      local progress
+      progress=$(grep -E '^(ok|not ok) [0-9]+ - ' "$report/$label.log" | tail -n 1 || true)
+      if [[ -n "$progress" ]]; then
+        echo "… ${label} 仍在运行：${progress}"
+      else
+        echo "… ${label} 仍在运行"
+      fi
+    done
+  ) &
+  local heartbeat_pid=$!
+  if wait "$step_pid"; then
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "PASS $label" | tee -a "$report/summary.txt"
     return 0
   else
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "FAIL $label" | tee -a "$report/summary.txt"
     tail -15 "$report/$label.log"
     failed=1
