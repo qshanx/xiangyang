@@ -1,3 +1,4 @@
+import { hasCompleteFiveStepReflectionAnswers } from '../implementation/five-step-reflection-answers'
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { LearningCoreError } from '../../public/v1'
@@ -131,11 +132,15 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         }))
       },
       hasLessonReflection: async ({ learnerId, lessonId }) => {
+        const hasAnswers = async (cardId: number) => {
+          const records = await prisma.reflectionRecord.findMany({ where: { reflectionCardId: cardId }, select: { answers: true } })
+          return records.some(record => hasCompleteFiveStepReflectionAnswers(record.answers))
+        }
         const fiveStepCard = await prisma.reflectionCard.findFirst({
           where: { userId: learnerId, status: 1, title: `课时五步反思·lesson:${lessonId}` },
           select: { id: true },
         })
-        if (fiveStepCard) return true
+        if (fiveStepCard) return hasAnswers(fiveStepCard.id)
         const round = await prisma.learningRound.findFirst({
           where: { learnerId, lessonId, state: 'completed' },
           orderBy: { updatedAt: 'desc' },
@@ -143,7 +148,7 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         if (!round) return false
         const card = await prisma.reflectionCard.findFirst({ where: { userId: learnerId, sourceRoundId: round.id, status: 1 } })
-        return card !== null
+        return card !== null && hasAnswers(card.id)
       },
       questionTypeDistribution: async ({ lessonId }) => {
         const rows = await prisma.question.groupBy({ by: ['type'], where: { chapterId: lessonId, reviewStatus: 'approved', status: 1 }, _count: { _all: true } })
