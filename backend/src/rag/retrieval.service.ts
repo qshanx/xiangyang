@@ -64,6 +64,18 @@ function detectIntent(question: string): IntentType[] {
   const intents: IntentType[] = []
   const explicitSectionCode = q.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
   const requestsContentAnswer = /(?:讲了什么|表达了什么|说明了什么|如何说明|怎样说明|请概括|概括(?:原文|要点|内容|主旨)?|主要人物|主要经过|主题|主旨)/.test(latestQuestion)
+  // “第四章有哪些直属目录项，按 4-1、4-2 列出”里的编号是输出格式，
+  // 不是要求定位第 4-1 节。目录请求必须优先走确定性大纲。
+  const requestsChapterDirectory = !requestsContentAnswer
+    && (
+      /第[一二三四五六七八九十\d]+章.*(?:目录项|目录|小章节|小节|几个|多少|分别是什么|十节)/.test(intentQuestion)
+      || /(?:列出|罗列|输出|显示).{0,40}第[一二三四五六七八九十\d]+章.*(?:节|小节|目录|内容)/.test(intentQuestion)
+    )
+  // 英语教材的 Unit 同样有“直属目录项”这一结构性问法。它必须读取
+  // DocumentOutline，不能依赖正文分块召回；否则排在末页的 Self Check
+  // 容易因为 topK 截断而被漏掉。
+  const requestsEnglishUnitDirectory = !requestsContentAnswer
+    && /\bunit\s*\d+\b.*(?:直属目录项|目录项|目录|小章节|小节|几个|多少|分别是什么)/i.test(intentQuestion)
   const hasQuotedReference = /(?:「[^」\n]{2,160}」|[“"][^”"\n]{2,120}[”"])/.test(q)
   const quotedSectionLocation = hasQuotedReference
     && /属于\s*(?:\d+\s*[-—–]\s*几|第几(?:章|单元|节|小节)|哪个(?:章|单元|章节|小节))/.test(q)
@@ -71,28 +83,39 @@ function detectIntent(question: string): IntentType[] {
     && /定位[^\n]{0,240}(?:小节|章节|目录项)/.test(q)
     && /父节点/.test(q)
     && /sectionCode/i.test(q)
-    && /PDF\s*物理页(?:范围|码|起始页)?/i.test(q)
+    && /PDF\s*物理(?:页(?:范围|码|起始页)?|起始页)/i.test(q)
   const explicitMetadataLocation = /定位/.test(q)
     && /父节点/.test(q)
     && /sectionCode/i.test(q)
-    && /PDF\s*物理页(?:范围|码|起始页)?/i.test(q)
+    && /PDF\s*物理(?:页(?:范围|码|起始页)?|起始页)/i.test(q)
   if (explicitMetadataLocation || (!requestsContentAnswer && ((/(?:属于哪个|位于哪个).*(?:章节|章|单元)/.test(q)
       && /章节编号/.test(q)
       && /PDF\s*物理起始页|物理起始页/.test(q))
-      || (explicitSectionCode && /(?:是什么|哪一页|哪页|原文|来源|属于|少了)/.test(q))
+      || (explicitSectionCode
+        && !requestsChapterDirectory
+        && /(?:是什么|哪一页|哪页|原文|来源|属于|少了)/.test(q))
       || quotedSectionLocation
       || structuredSectionLocation))) {
     intents.push('section_location')
   }
+  // 附录名称、页码以及“末章之后是否还有附录”属于目录事实；不能交给正文语义检索猜测。
+  const appendixOutlineRequest = /附录/.test(intentQuestion)
+    && (/(?:名称|标题|起始页|开始页|第几页|从.*页|有没有|是否有|在哪.*页)/.test(intentQuestion)
+      || /第[一二三四五六七八九十\d]+章.{0,24}(?:之后|以后|后面)/.test(intentQuestion))
+  // 英语教材常直接用 “UNIT 1 to UNIT 9” 提问，不能因为没有中文“单元”
+  // 而误走正文语义检索；目录必须从已验收的结构表确定性返回。
+  const englishUnitOutlineRequest = /\bunit\s*\d+\s*(?:to|[-—–]|至|到)\s*unit\s*\d+\b/i.test(intentQuestion)
+    && /(?:列出|罗列|输出|显示|主题|标题|目录|list)/i.test(intentQuestion)
   // TOC intent — 同时支持 "章节" 和 "单元" 模式
-  if (/所有章节|全部章节|教材目录|文档目录|输出.*章节|列出.*章节|罗列.*章节|显示.*章节|有哪些章节|每章内容|目录结构/.test(intentQuestion) ||
+  if (appendixOutlineRequest || englishUnitOutlineRequest || /所有章节|全部章节|教材目录|文档目录|输出.*章节|列出.*章节|罗列.*章节|显示.*章节|有哪些章节|每章内容|目录结构/.test(intentQuestion) ||
       /(?:上册|下册|本册|全册|教材|课本).*章节(?:内容|列表|结构|目录)/.test(intentQuestion) ||
       /章节列表|章节结构|章节大纲/.test(intentQuestion) ||
       /具体的?章节(?:是|有|包括|分别)?什么|一共(?:有)?多少(?:章|章节|单元|节课|课)/.test(intentQuestion) ||
       /^输出完整的?[。.!！?？]*$/.test(intentQuestion.trim()) ||
       /各章.*(?:名称|标题)|从第[一二三四五六七八九十\d]+章.*到第[一二三四五六七八九十\d]+章/.test(intentQuestion) ||
       /有哪些单元|本册.*单元|有多少个单元|所有单元|全部单元|列出.*单元|罗列.*单元|输出.*单元|单元列表|单元结构|单元目录/.test(intentQuestion) ||
-      (!requestsContentAnswer && /第[一二三四五六七八九十\d]+章.*(?:几个|多少|小章节|小节|分别是什么)/.test(intentQuestion)) ||
+      requestsChapterDirectory ||
+      requestsEnglishUnitDirectory ||
       (!requestsContentAnswer && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
     intents.push('toc')
     intents.push('chapter')
@@ -211,7 +234,14 @@ export class RetrievalService {
   }
 
   isMissingChapterResult(results: ChunkResult[]): boolean {
-    return results.length === 1 && (results[0].chunkId === -99 || results[0].chunkId === -98 || results[0].chunkId === -97)
+    return results.length === 1 && (
+      results[0].chunkId === -99
+      || results[0].chunkId === -98
+      || results[0].chunkId === -97
+      // ContentSupply 会用稳定 document 引用传递特殊检索结果，因此负 chunkId 会归一为 0。
+      // 保留确定性拒答标记，避免后续伪造教材来源。
+      || /^当前已验收的教材目录中不存在[“"]/u.test(String(results[0].content || ''))
+    )
   }
 
   async retrieve(
@@ -225,14 +255,17 @@ export class RetrievalService {
 
     this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] enter kbIds=${JSON.stringify(knowledgeBaseIds)} docIds=${JSON.stringify(documentIds || [])} question=${question.substring(0, 80)}`)
 
-    const userIntents = detectIntent(question)
+    // `English search terms` 是词面召回的辅助词，不能参与教材、章节和目录
+    // 的结构判断；否则一个错误的改写词会把请求误判到另一个 UNIT。
+    const structureQuestion = question.split(/\nEnglish search terms:/i)[0]
+    const userIntents = detectIntent(structureQuestion)
     const hasIntent = userIntents.length > 0 && userIntents[0] !== 'none'
     if (hasIntent) {
       this.logger.log(`[RAG_INTENT_DETECT] question="${question.substring(0, 60)}" intents=${JSON.stringify(userIntents)}`)
     }
 
     const missingDocumentResult = !scope && await this.buildMissingExplicitDocumentResult(
-      question,
+      structureQuestion,
       knowledgeBaseIds,
       documentIds || [],
     )
@@ -241,13 +274,16 @@ export class RetrievalService {
       return [missingDocumentResult]
     }
 
-    const requestedChapter = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*章/u)?.[0]
+    const requestedChapter = structureQuestion.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/iu)?.[0]
       .replace(/\s+/g, '')
-    if (requestedChapter && !scope) {
+    // 具体 sectionCode 的正文提问（如“第五单元 5-2 爬天都峰”）必须先走正文定位；
+    // 不能因为它同时提到父单元而被误当作“查询不存在的单元”。
+    const hasExplicitSectionCode = /\b\d+(?:-\d+){1,3}\b/.test(structureQuestion)
+    if (requestedChapter && !scope && !hasExplicitSectionCode) {
       const chapterDocumentIds = await this.selectDocumentsForContentReference(
         documentIds || [],
         knowledgeBaseIds,
-        question,
+        structureQuestion,
       )
       const missingChapterResult = await this.buildMissingChapterResult(
         requestedChapter,
@@ -260,7 +296,7 @@ export class RetrievalService {
     // 明确 sectionCode 的追问要先于上一轮目录意图，否则“1-3 是什么”会又返回整本目录。
     if (userIntents.includes('section_location') && !scope) {
       const sectionResult = await this.buildSectionLocationResult(
-        question,
+        structureQuestion,
         knowledgeBaseIds,
         documentIds || [],
       )
@@ -298,7 +334,7 @@ export class RetrievalService {
         ? docIds.map(id => docsById.get(id)).filter((doc): doc is typeof docs[number] => Boolean(doc))
         : docs
       const formalTextbooks = orderedDocs.filter(doc => /(?:教材|教科书).*\.pdf$/i.test(doc.fileName))
-      const fileReferences = [...question.matchAll(/《([^\n》]{2,200})》/g)]
+      const fileReferences = [...structureQuestion.matchAll(/《([^\n》]{2,200})》/g)]
         .map(match => this.normalizeDocumentReference(match[1]))
         .filter(Boolean)
       const explicitlyMatchedDocs = fileReferences.length > 0
@@ -309,7 +345,7 @@ export class RetrievalService {
             || reference.includes(normalizedFileName))
         })
         : []
-      const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
+      const requestedVolume = structureQuestion.includes('下册') ? '下册' : structureQuestion.includes('上册') ? '上册' : null
       const volumeTextbooks = requestedVolume
         ? formalTextbooks.filter(doc => doc.fileName.includes(requestedVolume))
         : []
@@ -317,11 +353,11 @@ export class RetrievalService {
         ? explicitlyMatchedDocs
         : volumeTextbooks.length > 0
         ? volumeTextbooks
-        : /教材|课本|本书|本册/.test(question) && formalTextbooks.length > 0
+        : /教材|课本|本书|本册/.test(structureQuestion) && formalTextbooks.length > 0
           ? formalTextbooks
           : orderedDocs
       docIds = preferredDocs.map(doc => doc.id)
-      docIds = await this.selectDocumentsForStructureReference(docIds, question)
+      docIds = await this.selectDocumentsForStructureReference(docIds, structureQuestion)
       tocFileName = preferredDocs[0]?.fileName || ''
       if (docIds.length === 1) tocFileName = docsById.get(docIds[0])?.fileName || tocFileName
       if (docIds.length > 0) {
@@ -331,7 +367,7 @@ export class RetrievalService {
             [docId],
             documentFileName,
             knowledgeBaseIds[0],
-            question,
+            structureQuestion,
           )
           if (!result || docIds.length === 1) return result
           const documentLabel = documentFileName.replace(/\.pdf$/i, '').replace(/^【教材】/, '')
@@ -362,7 +398,10 @@ export class RetrievalService {
       question,
     )
 
-    const keywords = this.extractKeywords(question)
+    // 文件名、页码和“给出来源”是回答约束，不是正文语义。将它们留给文档范围
+    // 和回答层处理，避免英文教材的中文提问被这些模板词稀释而错召回其他 UNIT。
+    const semanticQuestion = this.stripRetrievalScaffolding(question)
+    const keywords = this.extractKeywords(semanticQuestion)
 
     const docFilter: any = { knowledgeBaseId: { in: knowledgeBaseIds } }
     if (effectiveDocumentIds.length > 0) {
@@ -409,7 +448,7 @@ export class RetrievalService {
     } else {
       let queryVec: number[] | null = null
       try {
-        queryVec = await this.embedder.embedText(question, 'query')
+        queryVec = await this.embedder.embedText(semanticQuestion, 'query')
       } catch (error: any) {
         this.logger.warn(`[RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval: ${error?.message || error}`)
         await scoreLexically()
@@ -478,7 +517,7 @@ export class RetrievalService {
 
     // 用户明确给出 5-2 / 8-3 等章节码时，只保留已绑定到该章节的正文。
     // 这能抵抗 OCR 把课文标题识别错、而通用词反而把其他页面抬到 TopK 的情况。
-    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    const requestedSectionCode = structureQuestion.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
     if (requestedSectionCode) {
       const exactSectionResults = ranked.filter(
         item => item.result.sectionCode === requestedSectionCode,
@@ -491,9 +530,25 @@ export class RetrievalService {
       }
     }
 
+    // 英语教材问题明确限定 UNIT N 时，不能让书末的通用 Grammar、词汇附录等
+    // 因关键词相近抢占正文结果；优先保留同一 UNIT 绑定的目录/正文小节。
+    const requestedUnit = structureQuestion.match(/\bunit\s*(\d{1,2})\b/i)?.[1]
+    if (requestedUnit) {
+      const unitResults = ranked.filter(item => {
+        const sectionCode = String(item.result.sectionCode || '').trim()
+        return sectionCode === requestedUnit || sectionCode.startsWith(`${requestedUnit}-`)
+      })
+      if (unitResults.length > 0) {
+        ranked = unitResults
+        this.logger.log(
+          `[RAG_UNIT_FOCUS] unit=${requestedUnit} scopedResults=${ranked.length}`,
+        )
+      }
+    }
+
     // 明确点名课文/章节时，先锁定到已绑定的唯一小节，避免目录页和其他课文
     // 因命中“表达了什么/出处”等通用词而混入 TopK。
-    const namedSection = this.extractNamedSection(question)
+    const namedSection = this.extractNamedSection(structureQuestion)
     if (namedSection) {
       const matchingSectionCodes = new Set(
         ranked
@@ -854,7 +909,7 @@ export class RetrievalService {
   }
 
   private async selectDocumentsForStructureReference(docIds: number[], question: string): Promise<number[]> {
-    const reference = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)/)?.[0]
+    const reference = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/i)?.[0]
     if (!reference || docIds.length <= 1) return docIds
     const normalizedReference = this.normalizeStructureLabel(reference)
     const matches: number[] = []
@@ -874,6 +929,7 @@ export class RetrievalService {
         const parsed = parseChineseNumeral(numeral)
         return parsed === null ? match : `第${parsed}${suffix}`
       })
+      .toLocaleLowerCase('zh-CN')
   }
 
   private structureLabelMatches(value: string, requested: string): boolean {
@@ -1065,7 +1121,14 @@ export class RetrievalService {
     const requestedLabels = [...question.matchAll(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)/g)]
       .map(match => this.normalizeStructureLabel(match[0]))
     const uniqueRequestedLabels = [...new Set(requestedLabels)]
-    const requestedLabel = uniqueRequestedLabels.length === 1 ? uniqueRequestedLabels[0] : null
+    // “第五章之后有没有附录”里的第五章是相对位置，不是只索取第五章目录。
+    // 必须保留附录根节点，供确定性回答给出名称和页码。
+    const appendixOutlineRequest = /附录/.test(question)
+      && (/(?:名称|标题|起始页|开始页|第几页|从.*页|有没有|是否有|在哪.*页)/.test(question)
+        || /第[一二三四五六七八九十\d]+章.{0,24}(?:之后|以后|后面)/.test(question))
+    const requestedLabel = !appendixOutlineRequest && uniqueRequestedLabels.length === 1
+      ? uniqueRequestedLabels[0]
+      : null
     const quotedOutlineReferences = [...question.matchAll(/[“"]([^”"\n]{1,160})[”"]/g)]
       .map(match => this.normalizeOutlineReference(match[1]))
       .filter(Boolean)
@@ -1108,20 +1171,27 @@ export class RetrievalService {
       const allSectionCount = outline.reduce((count, item) => count + (item.sections?.length || 0), 0)
       const formalSectionCount = outline.reduce((count, item) => count + (item.sections || [])
         .filter(section => this.isFormalSectionNo(section.sectionNo)).length, 0)
+      const thematicSectionCount = outline.reduce((count, item) => count + (item.sections || [])
+        .filter(section => /(?:学习与探究|跨学科主题|综合与实践)/.test(`${section.sectionNo || ''} ${section.sectionTitle || ''}`)).length, 0)
+      const appendixCount = outline.filter(item => /附录/.test(item.chapterLabel || '')).length
       docLines.push(
         `结构统计：正式章/单元 ${numberedRootCount} 个；全部根级目录项 ${outline.length} 个；` +
         `编号课/正式小节 ${formalSectionCount} 个；全部子目录项 ${allSectionCount} 个。`,
       )
-      docLines.push(`分层统计：正式章 ${chapterCount} 个；正式单元 ${unitLabels.size} 个。`)
+      docLines.push(
+        `分层统计：正式章 ${chapterCount} 个；正式单元 ${unitLabels.size} 个；` +
+        `学习/跨学科主题项 ${thematicSectionCount} 个；附录 ${appendixCount} 个。`,
+      )
 
       for (const o of outline) {
         const label = (o.chapterLabel || '').trim()
         const title = this.cleanOutlineTitle(o.chapterTitle || '')
+        const rootPage = Number.isInteger(o.pageStart) ? `（PDF第${o.pageStart}页）` : ''
         const dedupKey = `${docId}:${label}:${title}`
         if (seenLabels.has(dedupKey)) continue
         seenLabels.add(dedupKey)
-        if (/附录/.test(label)) { docLines.push(`\n${label} ${title}`); continue }
-        docLines.push(`\n${label} ${title}`)
+        if (/附录/.test(label)) { docLines.push(`\n${label} ${title}${rootPage}`); continue }
+        docLines.push(`\n${label} ${title}${rootPage}`)
         totalChapters++
         if (o.sections && o.sections.length > 0) {
           const formalCount = o.sections.filter(section => this.isFormalSectionNo(section.sectionNo)).length
@@ -1131,10 +1201,22 @@ export class RetrievalService {
           const seenSec = new Set<string>()
           for (const s of o.sections) {
             const displayCode = s.sectionCode || s.sectionNo || ''
-            const full = displayCode + ' ' + this.cleanOutlineTitle(s.sectionTitle || '')
+            const sectionTitle = this.cleanOutlineTitle(s.sectionTitle || '')
+            const originalCode = String(s.sectionNo || '').trim()
+            const originalIsOrdinal = /^(?:\d+|第?[一二三四五六七八九十百零〇]+(?:节|课)?)$/.test(originalCode)
+            // 统一的 6-1/6-2 是系统可定位的章节码；同时保留目录中的“任务一”
+            // 或旧课文序号，避免活动单元的原始层级信息在展示时丢失。
+            const displayLabel = originalCode
+              && originalCode !== displayCode
+              && !originalIsOrdinal
+              && !this.normalizedIncludes(sectionTitle, originalCode)
+              ? `${displayCode}（${originalCode}）`
+              : displayCode
+            const full = displayLabel + ' ' + sectionTitle
             if (!full.trim() || seenSec.has(full)) continue
             seenSec.add(full)
-            docLines.push(`  ${full.trim()}`)
+            const sectionPage = Number.isInteger(s.pageNumber) ? `（PDF第${s.pageNumber}页）` : ''
+            docLines.push(`  ${full.trim()}${sectionPage}`)
             totalSections++
           }
         }
@@ -1187,7 +1269,7 @@ export class RetrievalService {
       .normalize('NFKC')
       .toLocaleLowerCase('zh-CN')
       .replace(/【教材】|\.pdf$/gi, '')
-      .replace(/[\s·•・*\/《》〈〉，,。.（）()\[]“”"'【】—–_:]/g, '')
+      .replace(/[\s·•・*\/《》〈〉，,。.（）()\[\]“”"'【】—–_:]/g, '')
   }
 
   private isFormalRootLabel(value: unknown, sectionCount: number): boolean {
@@ -1241,6 +1323,15 @@ export class RetrievalService {
     if (cleaned.length >= 2) { for (let i = 0; i <= cleaned.length - 2; i++) keywords.push(cleaned.substring(i, i + 2)) }
     const genericBigrams = new Set(['本教', '教材', '课本', '本书', '本册', '是否', '介绍', '什么', '怎样', '如何', '怎么', '请问', '一下', '有关', '内容', '知识', '问题', '里面', '关于', '这个', '那个'])
     return [...new Set(keywords)].filter(keyword => keyword.length !== 2 || !genericBigrams.has(keyword))
+  }
+
+  private stripRetrievalScaffolding(question: string): string {
+    return String(question || '')
+      .replace(/《[^\n》]{2,200}》/g, ' ')
+      .replace(/^\s*(?:请)?(?:只)?根据\s*(?:教材|本书|资料)?\s*(?:回答|说明|定位)?\s*[：:]?\s*/u, '')
+      .replace(/\s*[，,]?\s*(?:标明|说明)[^。！？!?]{0,180}(?:给出可点击教材来源|教材来源)[。！？!?]?\s*$/iu, '')
+      .replace(/(?:并)?给出可点击教材来源[。！？!?]?\s*$/u, '')
+      .trim() || question
   }
 
   private keywordMatchScore(content: string, keywords: string[]): number {
