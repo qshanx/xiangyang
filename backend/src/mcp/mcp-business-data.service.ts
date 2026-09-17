@@ -132,7 +132,9 @@ export class McpBusinessDataService implements OnModuleInit, OAuthServerProvider
   }
 
   async exchangeAuthorizationCode(client: OAuthClientInformationFull, authorizationCode: string, _codeVerifier?: string, redirectUri?: string, resource?: URL): Promise<OAuthTokens> {
-    this.assertResource(resource)
+    // RFC 8707 permits clients to omit resource on the token exchange when it
+    // was already bound during authorization. Keep the same fixed audience.
+    this.assertResource(resource ?? this.resourceUrl)
     const row = await this.findApprovedAuthorization(client.client_id, authorizationCode)
     if (redirectUri !== row.redirectUri) throw new InvalidGrantError('redirect_uri does not match the authorization request')
     const consumed = await this.prisma.mcpOAuthAuthorization.updateMany({
@@ -144,7 +146,7 @@ export class McpBusinessDataService implements OnModuleInit, OAuthServerProvider
   }
 
   async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string, scopes?: string[], resource?: URL): Promise<OAuthTokens> {
-    this.assertResource(resource)
+    this.assertResource(resource ?? this.resourceUrl)
     const payload = await this.verifyJwt(refreshToken, 'mcp_refresh')
     if (payload.clientId !== client.client_id || payload.resource !== this.resourceUrl.href) throw new InvalidGrantError('refresh token was not issued for this client')
     const requestedScopes = scopes?.length ? this.validateScopes(scopes) : payload.scope
