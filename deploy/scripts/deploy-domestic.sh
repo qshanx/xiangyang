@@ -175,7 +175,10 @@ fi
 grade7_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-seven-grade-md
 grade7_ingress_marker=/data/xiangyang-grade7-textbook-ingest-20260918.done
 grade7_course_marker=/data/xiangyang-grade7-textbook-courses-20260918.done
-grade7_scope_marker=/data/xiangyang-grade7-textbook-source-isolation-20260918.done
+# v2 also moves same-title Markdown copies imported by the later full-corpus
+# batch. Without it, the current student KB can quietly regain a second source
+# after the initial PDF isolation has completed.
+grade7_scope_marker=/data/xiangyang-grade7-textbook-source-isolation-v2-20260918.done
 if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
   grade7_ingress_report="$backup_dir/grade7-textbook-ingest-report.json"
   (

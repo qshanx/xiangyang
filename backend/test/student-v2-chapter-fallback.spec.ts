@@ -15,3 +15,20 @@ test('falls back to ordinary retrieval when a legacy textbook has no detectable 
   )
   assert.equal(result, null)
 })
+
+test('does not deny a unit query from an unrelated chapter-only map', async () => {
+  const service = Object.create(StudentV2Service.prototype) as any
+  service.buildChapterRangeMap = async () => new Map([
+    ['第一章', { startChunk: 0, endChunk: 4, sections: [] }],
+    ['第二章', { startChunk: 5, endChunk: 9, sections: [] }],
+  ])
+  const result = await service.queryChapterContent(
+    1,
+    1,
+    { content: '第四单元有什么内容' },
+    { isChapter: true, chapterName: '第四单元', chapterNum: '四', isDirectory: false },
+    { name: '测试教材', totalChunks: 10 },
+    [410],
+  )
+  assert.equal(result, null)
+})

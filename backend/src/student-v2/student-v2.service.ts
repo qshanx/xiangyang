@@ -833,10 +833,17 @@ export class StudentV2Service {
       if (chapterMap.size === 0) return null
       // Check if the chapter number exceeds the max chapter in this book
       const allChapterNames = Array.from(chapterMap.keys())
+      const requestedKind = chapterInfo.chapterName.endsWith('单元') ? '单元' : '章'
+      const sameKindNames = allChapterNames.filter(name => name.endsWith(requestedKind))
+      // A book can contain chapter headings and unit headings at the same
+      // time. Do not use the largest chapter number to deny a requested unit
+      // that the legacy map did not recover; ordinary retrieval can still
+      // answer from its explicitly matched textbook chunks.
+      if (sameKindNames.length === 0) return null
       // Convert Chinese numerals to check if "exists"
       const cnMap: Record<string, string> = { '一':'1','二':'2','三':'3','四':'4','五':'5','六':'6','七':'7','八':'8','九':'9','十':'10' }
       const targetNum = parseInt(chapterInfo.chapterNum.split('').map(c => cnMap[c] || c).join('')) || 0
-      const maxNum = Math.max(...allChapterNames.map(ch => {
+      const maxNum = Math.max(...sameKindNames.map(ch => {
         const numStr = ch.replace(/[^一二三四五六七八九十百零]/g, '')
         return parseInt(numStr.split('').map(c => cnMap[c] || c).join('')) || 0
       }))
