@@ -168,6 +168,25 @@ fi
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
 # 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
 
+# Seven-grade textbook sources are explicitly staged by the release operator.
+# Keep volumes separate and only mark this batch done after parsing and vector
+# integrity checks complete for every source. This does not scan arbitrary
+# server folders or re-import duplicate “(1)” files.
+grade7_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-seven-grade-md
+grade7_ingress_marker=/data/xiangyang-grade7-textbook-ingest-20260918.done
+if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
+  grade7_ingress_report="$backup_dir/grade7-textbook-ingest-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/import-staged-grade7-textbooks.ts \
+      --source-root "$grade7_ingress_root" \
+      --storage-root "$backend_dir/uploads/textbook_ingress/20260918-grade7" \
+      --report "$grade7_ingress_report"
+  )
+  install -m 600 /dev/null "$grade7_ingress_marker"
+  echo "✅ 七年级教材入库完成，验收报告: $grade7_ingress_report"
+fi
+
 (
   cd "$release_dir/backend"
   npm prune --omit=dev
