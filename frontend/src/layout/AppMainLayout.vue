@@ -91,6 +91,7 @@
     <InstallShortcutPrompt
       v-if="showInstallShortcutPrompt && installShortcut?.installMethod.value"
       :method="installShortcut.installMethod.value"
+      flow="logout"
       @install="handleInstallShortcut"
       @dismiss="completeLogout"
     />

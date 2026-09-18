@@ -1,7 +1,7 @@
 {
   "name": "向阳学力",
   "short_name": "向阳",
-  "start_url": "/",
+  "start_url": "/student/dashboard",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",

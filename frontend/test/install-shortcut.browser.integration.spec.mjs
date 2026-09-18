@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const baseUrl = process.env.TEST_BASE_URL
+const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
+const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
+
+const browserEnvironments = {
+  chromium: {
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36',
+    platform: 'Linux x86_64',
+    maxTouchPoints: 0,
+  },
+  iphone: {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
+    platform: 'iPhone',
+    maxTouchPoints: 5,
+    suppressNativeInstallPrompt: true,
+  },
+  macSafari: {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+    platform: 'MacIntel',
+    maxTouchPoints: 0,
+    suppressNativeInstallPrompt: true,
+  },
+}
+
+test('安装启动入口恢复学生会话；无 token 或失效 token 进入带回跳的登录页', { skip, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const valid = await createStudentPage(context, { environment: browserEnvironments.chromium, token: 'valid-session' })
+    await valid.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await valid.waitForFunction(() => location.pathname === '/student/dashboard')
+    assert.equal(new URL(valid.url()).pathname, '/student/dashboard')
+
+    const missing = await createStudentPage(context, { environment: browserEnvironments.chromium })
+    await missing.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await missing.waitForFunction(() => location.pathname === '/login')
+    assert.equal(new URL(missing.url()).searchParams.get('redirect'), '/student/dashboard')
+
+    const expired = await createStudentPage(context, { environment: browserEnvironments.chromium, token: 'expired-session', expired: true })
+    await expired.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await expired.waitForFunction(() => location.pathname === '/login')
+    assert.equal(new URL(expired.url()).searchParams.get('redirect'), '/student/dashboard')
+  } finally {
+    await browser.close()
+  }
+})
+
+test('Chromium 原生安装提示后确认安装，再正常退出', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const chromium = await createStudentPage(context, { environment: browserEnvironments.chromium, token: 'native-session' })
+    await chromium.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await chromium.waitForSelector('.logout-btn')
+    await chromium.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.assign(event, {
+        prompt: async () => { window.__installPrompted = (window.__installPrompted || 0) + 1 },
+        userChoice: Promise.resolve({ outcome: 'accepted' }),
+      })
+      window.dispatchEvent(event)
+    })
+    await clickButton(chromium, '退出')
+    await chromium.waitForSelector('.install-shortcut-prompt')
+    await clickButton(chromium, '添加到桌面')
+    await chromium.waitForFunction(() => location.pathname === '/login')
+    assert.equal(await chromium.evaluate(() => window.__installPrompted), 1)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('iPhone 引导展示时保持会话，两个明确退出选择都能正常退出', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const iphone = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'iphone-session' })
+    await iphone.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await iphone.waitForSelector('.logout-btn')
+    await clickButton(iphone, '退出')
+    await iphone.waitForSelector('.install-shortcut-prompt')
+    assert.match(await iphone.$eval('.install-shortcut-prompt', element => element.textContent), /添加到主屏幕/)
+    assert.equal(new URL(iphone.url()).pathname, '/student/profile')
+    assert.equal(await iphone.evaluate(() => localStorage.getItem('xy-token')), 'iphone-session')
+    await clickButton(iphone, '暂不，直接退出')
+    await iphone.waitForFunction(() => location.pathname === '/login')
+
+    const iphoneConfirmed = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'iphone-confirmed-session' })
+    await iphoneConfirmed.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await iphoneConfirmed.waitForSelector('.logout-btn')
+    await clickButton(iphoneConfirmed, '退出')
+    await iphoneConfirmed.waitForSelector('.install-shortcut-prompt')
+    assert.equal(new URL(iphoneConfirmed.url()).pathname, '/student/profile')
+    await clickButton(iphoneConfirmed, '已添加，继续退出')
+    await iphoneConfirmed.waitForFunction(() => location.pathname === '/login')
+  } finally {
+    await browser.close()
+  }
+})
+
+test('macOS Safari 在我的页提供添加到程序坞指引', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const macSafari = await createStudentPage(context, { environment: browserEnvironments.macSafari, token: 'mac-safari-session' })
+    const pageErrors = []
+    macSafari.on('pageerror', error => pageErrors.push(error.message))
+    await macSafari.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded', timeout: 5_000 })
+    await macSafari.waitForSelector('.profile-card', { timeout: 5_000 })
+    await macSafari.waitForSelector('.install-entry-action', { timeout: 5_000 })
+    await clickButton(macSafari, '添加向阳到桌面')
+    await macSafari.waitForSelector('.install-shortcut-prompt')
+    assert.match(await macSafari.$eval('.install-shortcut-prompt', element => element.textContent), /添加到程序坞/)
+    assert.equal(new URL(macSafari.url()).pathname, '/student/profile')
+    assert.deepEqual(pageErrors, [])
+  } finally {
+    await browser.close()
+  }
+})
+
+test('不支持浏览器和 standalone 环境都不显示无效安装入口', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const unsupported = await createStudentPage(context, { environment: browserEnvironments.chromium, token: 'unsupported-session' })
+    await unsupported.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await unsupported.waitForSelector('.profile-card')
+    assert.equal(await unsupported.$('.install-entry-action'), null)
+
+    for (const environment of Object.values(browserEnvironments)) {
+      const standalone = await createStudentPage(context, { environment: { ...environment, standalone: true }, token: `standalone-${environment.platform}` })
+      await standalone.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+      await standalone.waitForSelector('.profile-card')
+      assert.equal(await standalone.$('.install-entry-action'), null)
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+async function createStudentPage(context, { environment, token, expired = false }) {
+  const page = await context.newPage()
+  await page.evaluateOnNewDocument(({ environment, token }) => {
+    for (const [key, value] of Object.entries({
+      userAgent: environment.userAgent,
+      platform: environment.platform,
+      maxTouchPoints: environment.maxTouchPoints,
+    })) {
+      Object.defineProperty(navigator, key, { configurable: true, get: () => value })
+    }
+    const matchMedia = window.matchMedia.bind(window)
+    window.matchMedia = (query) => query === '(display-mode: standalone)'
+      ? { matches: environment.standalone === true }
+      : matchMedia(query)
+    if (environment.suppressNativeInstallPrompt) {
+      window.addEventListener('beforeinstallprompt', event => event.stopImmediatePropagation(), true)
+    }
+    localStorage.clear()
+    if (token) localStorage.setItem('xy-token', token)
+  }, { environment, token })
+  await page.setRequestInterception(true)
+  page.on('request', request => void mockApi(request, expired))
+  return page
+}
+
+async function mockApi(request, expired) {
+  const url = new URL(request.url())
+  if (!url.pathname.startsWith('/api/')) return request.continue()
+  if (url.pathname === '/api/auth/me' && expired) {
+    return request.respond({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 401, message: '登录已失效' }) })
+  }
+  const data = url.pathname === '/api/auth/me'
+    ? { activeRole: 'student', availableRoles: ['student'] }
+    : url.pathname === '/api/student/account'
+      ? {
+          username: 'student1', name: '小满', maskedPhone: '138****8000', createdAt: '2026-08-01T00:00:00.000Z',
+          accountStateVersion: 'A'.repeat(43), avatarPreset: 'sun',
+          capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
+          enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: null, viewVersion: 'B'.repeat(43) },
+        }
+      : {}
+  return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+}
+
+async function clickButton(page, label) {
+  for (const button of await page.$$('button')) {
+    const matches = await button.evaluate((element, expected) => element.textContent?.trim() === expected && element.getClientRects().length > 0, label)
+    if (matches) return button.click()
+  }
+  throw new Error(`button not found: ${label}`)
+}

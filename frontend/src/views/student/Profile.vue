@@ -87,6 +87,7 @@
   <InstallShortcutPrompt
     v-if="showInstallShortcut && installShortcut?.installMethod.value"
     :method="installShortcut.installMethod.value"
+    flow="manual"
     @install="handleManualInstall"
     @dismiss="showInstallShortcut = false"
   />

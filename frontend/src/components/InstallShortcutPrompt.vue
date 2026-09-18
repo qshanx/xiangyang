@@ -4,16 +4,29 @@
       <p class="install-shortcut-eyebrow">向阳快捷入口</p>
       <h2 id="install-shortcut-title">下次可以从桌面直接打开向阳</h2>
       <p v-if="method === 'ios-guide'" class="install-shortcut-guide">请在 Safari 点“分享”，再选“添加到主屏幕”。</p>
+      <p v-else-if="method === 'mac-safari-guide'" class="install-shortcut-guide">请在 Safari 点“分享”或“文件”，再选“添加到程序坞”。</p>
     </div>
     <div class="install-shortcut-actions">
-      <button class="install-shortcut-primary" type="button" @click="$emit('install')">{{ method === 'ios-guide' ? '我已了解' : '添加到桌面' }}</button>
-      <button class="install-shortcut-dismiss" type="button" @click="$emit('dismiss')">暂不</button>
+      <button class="install-shortcut-primary" type="button" @click="$emit('install')">{{ primaryLabel }}</button>
+      <button class="install-shortcut-dismiss" type="button" @click="$emit('dismiss')">{{ dismissLabel }}</button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-defineProps<{ method: 'native' | 'ios-guide' }>()
+import { computed } from 'vue'
+
+const props = withDefaults(defineProps<{
+  method: 'native' | 'ios-guide' | 'mac-safari-guide'
+  flow?: 'logout' | 'manual'
+}>(), {
+  flow: 'manual',
+})
+
+const isGuide = computed(() => props.method !== 'native')
+const primaryLabel = computed(() => props.flow === 'logout' && isGuide.value ? '已添加，继续退出' : props.method === 'native' ? '添加到桌面' : '我已添加')
+const dismissLabel = computed(() => props.flow === 'logout' && isGuide.value ? '暂不，直接退出' : '暂不')
+
 defineEmits<{ install: []; dismiss: [] }>()
 </script>
 

@@ -21,6 +21,14 @@ function isIosBrowser(browser: BrowserEnvironment): boolean {
     || (/Mac/.test(platform) && browser.navigator.maxTouchPoints > 1)
 }
 
+function isMacSafariBrowser(browser: BrowserEnvironment): boolean {
+  const platform = browser.navigator.platform || ''
+  const userAgent = browser.navigator.userAgent || ''
+  return /Mac/.test(platform)
+    && /Safari\//.test(userAgent)
+    && !/(Chrome|Chromium|CriOS|Edg|OPR)\//.test(userAgent)
+}
+
 function isStandaloneBrowser(browser: BrowserEnvironment): boolean {
   return browser.matchMedia('(display-mode: standalone)').matches || browser.navigator.standalone === true
 }
@@ -28,11 +36,13 @@ function isStandaloneBrowser(browser: BrowserEnvironment): boolean {
 export function createInstallShortcutController(browser: BrowserEnvironment) {
   const isStandalone = ref(isStandaloneBrowser(browser))
   const isIos = ref(isIosBrowser(browser))
+  const isMacSafari = ref(isMacSafariBrowser(browser))
   const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
-  const installMethod = computed<'native' | 'ios-guide' | null>(() => {
+  const installMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => {
     if (isStandalone.value) return null
     if (nativePrompt.value) return 'native'
-    return isIos.value ? 'ios-guide' : null
+    if (isIos.value) return 'ios-guide'
+    return isMacSafari.value ? 'mac-safari-guide' : null
   })
   const canOfferManualEntry = computed(() => installMethod.value !== null)
 
