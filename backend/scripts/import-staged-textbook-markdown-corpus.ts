@@ -150,7 +150,9 @@ async function importEntry(input: {
     document = await input.prisma.knowledgeDocument.update({ where: { id: document.id }, data: { filePath: storedPath, fileSizeBytes: source.length } })
   }
   const parsed = await input.importer.run(document.id, 'automatic')
-  if (parsed.chunkStatus !== 2 || parsed.totalChunks < 1 || parsed.qualityStatus === 3) throw new Error(`PARSE_GATE_FAILED:status=${parsed.chunkStatus},chunks=${parsed.totalChunks},quality=${parsed.qualityStatus}`)
+  if (parsed.chunkStatus !== 2 || parsed.totalChunks < 1 || parsed.qualityStatus === 3) {
+    throw new Error(`PARSE_GATE_FAILED:status=${parsed.chunkStatus},chunks=${parsed.totalChunks},quality=${parsed.qualityStatus},reason=${parsed.failureReason ?? 'NONE'}`)
+  }
   const target = input.embedder.getTarget()
   let vectorCount = input.embedder.isLexicalMode() ? 0 : await input.prisma.knowledgeEmbedding.count({
     where: { embeddingModel: target.model, dimension: target.dimension, chunk: { documentId: document.id } },
