@@ -661,10 +661,21 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const contents: ParsedContent[] = []
     let sectionIdx = 0
     let currentSection = ''
+    let currentPageNumber: number | undefined
 
     // 教材类非heading标题检测规则
     const UNIT_LINE = /^(第[一二三四五六七八九十百零]+[单元篇章部集])(\s*.*)$/
     const LESSON_LINE = /^(第\s*\d+\s*课\s*\S+)/
+    const PAGE_HEADING = /^#{2,6}\s*第\s*(\d+)\s*页\s*$/
+    const flushCurrentSection = () => {
+      if (!currentSection.trim()) return
+      contents.push({
+        type: 'PARAGRAPH', sectionIndex: sectionIdx++,
+        content: currentSection.trim(),
+        ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
+      })
+      currentSection = ''
+    }
 
     for (const rawLine of lines) {
       const line = rawLine.trimRight()
@@ -682,6 +693,17 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       if (/^[\s\d\-_—=+*·.]+$/.test(line) && line.length > 3) continue
       // 只包含URL的行（行内容几乎全部是URL）
 
+      // PDF-to-Markdown sources use an H2 marker for each physical page.
+      // Preserve it as page metadata instead of treating it as a heading; the
+      // textbook outline extractor relies on the original table-of-contents
+      // pages being distinguishable from body pages.
+      const pageHeading = line.match(PAGE_HEADING)
+      if (pageHeading) {
+        flushCurrentSection()
+        currentPageNumber = Number(pageHeading[1])
+        continue
+      }
+
       // ── 检测标题 ──
       const headingMatch = line.match(/^(#{1,6})\s+(.+)/)
       const unitMatch = !headingMatch ? line.match(UNIT_LINE) : null
@@ -689,13 +711,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
 
       if (headingMatch || unitMatch || lessonMatch) {
         // Save previous section content
-        if (currentSection.trim()) {
-          contents.push({
-            type: 'PARAGRAPH', sectionIndex: sectionIdx++,
-            content: currentSection.trim(),
-          })
-          currentSection = ''
-        }
+        flushCurrentSection()
 
         let title: string
         let level: number
@@ -719,15 +735,14 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
           type: 'SECTION', sectionIndex: sectionIdx++,
           title,
           content: title,
+          ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
           metadata: { headingLevel: level, headingType: metaType },
         })
       } else {
         currentSection += line + '\n'
       }
     }
-    if (currentSection.trim()) {
-      contents.push({ type: 'PARAGRAPH', sectionIndex: sectionIdx++, content: currentSection.trim() })
-    }
+    flushCurrentSection()
 
     // 重建 fullText（排除过滤行 + 保留段落结构）
     const cleanFullText = contents.map(c => c.content).filter(Boolean).join('\n\n')
