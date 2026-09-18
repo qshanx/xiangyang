@@ -630,12 +630,7 @@ export class LlmService {
     const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesCount=${llmMessages.length}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesRoles=${JSON.stringify(llmMessages.map(m => m.role))}`)
-    this.logger.log(`[LLM_MESSAGES_DEBUG] lastUserMessage=${question.substring(0, 100)}`)
-    const firstHistoryIndex = systemPrompt ? 1 : 0
-    if (llmMessages.length - firstHistoryIndex > 1) {
-      this.logger.log(`[LLM_MESSAGES_DEBUG] firstHistoryMessage前300字: ${llmMessages[firstHistoryIndex].content.substring(0, 300)}`)
-      this.logger.log(`[LLM_MESSAGES_DEBUG] lastHistoryMessage前300字: ${llmMessages[llmMessages.length - 2].content.substring(0, 300)}`)
-    }
+    this.logger.log(`[LLM_MESSAGES_DEBUG] questionChars=${question.length}`)
 
     const llmStartTime = Date.now()
     this.logger.log(`[AI_CALL_START] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode}`)
@@ -662,7 +657,7 @@ export class LlmService {
       const llmLatencyMs = llmEndTime - llmStartTime
       const statusMatch = e.message.match(/API (\d+):/)
       statusCode = statusMatch ? parseInt(statusMatch[1]) : 0
-      this.logger.warn(`[AI_CALL_FAILED] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode} statusCode=${statusCode} latencyMs=${llmLatencyMs} error=${e.message.substring(0, 200)}`)
+      this.logger.warn(`[AI_CALL_FAILED] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode} statusCode=${statusCode} latencyMs=${llmLatencyMs}`)
       throw e
     }
 
@@ -820,8 +815,8 @@ export class LlmService {
         let result: string
         result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
         if (result?.trim() && result.trim() !== '（模型返回为空）') return result
-      } catch (e: any) {
-        this.logger.warn(`[LLM] ${cfg.provider} env key failed: ${e.message}`)
+      } catch {
+        this.logger.warn(`[LLM] ${cfg.provider} env key failed`)
       }
     }
     return null
@@ -842,12 +837,12 @@ export class LlmService {
           let result: string
           result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
           if (result?.trim() && result.trim() !== '（模型返回为空）') return result
-        } catch (e: any) {
-          this.logger.warn(`[LLM] DB model ${model.name} failed: ${e.message}`)
+        } catch {
+          this.logger.warn(`[LLM] DB model ${model.name} failed`)
         }
       }
-    } catch (e: any) {
-      this.logger.warn(`[LLM] DB model query failed: ${e.message}`)
+    } catch {
+      this.logger.warn('[LLM] DB model query failed')
     }
     return null
   }
