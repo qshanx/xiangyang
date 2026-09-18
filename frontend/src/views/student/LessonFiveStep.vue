@@ -1,6 +1,6 @@
 <template>
 <div class="five-step-page" v-if="progress">
-  <header class="fs-hero">
+  <header v-if="progress.currentStep !== 2" class="fs-hero">
     <div class="fs-hero-sun" aria-hidden="true"></div><div class="fs-hero-field" aria-hidden="true"></div>
     <div class="fs-hero-copy">
       <button class="fs-back" @click="goBack">← 返回课程目录</button>
@@ -9,7 +9,7 @@
     <div class="fs-lesson-meta"><span>本课 5 步</span><span>进行到 {{ progress.currentStep }} / 5</span></div>
   </header>
 
-  <ol class="fs-progress" aria-label="五步学习进度">
+  <ol v-if="progress.currentStep !== 2" class="fs-progress" aria-label="五步学习进度">
     <li v-for="item in progress.steps" :key="item.step" :class="['fs-step-chip', item.status, { current: item.step === progress.currentStep && progress.state === 'active' }]">
       <span class="fs-step-no">{{ item.step }}</span><span class="fs-step-name">{{ item.title }}</span><span class="fs-step-state">{{ stateLabel(item.status) }}</span>
     </li>
@@ -32,10 +32,7 @@
   </section>
 
   <section class="fs-panel fs-guided-panel" v-else-if="progress.currentStep === 2">
-    <div class="fs-guided-intro">
-      <div><p class="fs-eyebrow">AI 学习教练</p><h3>一步一步聊明白</h3></div>
-      <p class="fs-hint">先说说你的想法，卡住了也没关系。</p>
-    </div>
+    <header class="fs-guided-head"><button class="fs-thread-back" type="button" @click="goBack">← 返回课程</button><span>{{ progress.lessonTitle }}<template v-if="currentGuidedRelation"> · {{ currentGuidedRelation.name }}</template></span><small v-if="guidedProgress.length">{{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></header>
     <div v-if="!guidedRelations.length" class="fs-coach-empty" role="status">
       <div class="fs-coach-avatar" aria-hidden="true">AI</div>
       <div><strong>AI 学习教练</strong><p>{{ busy ? '正在准备第一个问题……' : '这节课的引导问题还没有准备好。' }}</p></div>
@@ -44,33 +41,31 @@
     <template v-if="guidedRelations.length">
       <template v-if="currentGuidedRelation">
           <section class="fs-coach-thread" aria-label="与 AI 学习教练的对话">
-            <div class="fs-thread-head"><div><strong>AI 学习教练</strong><span>正在学习：{{ currentGuidedRelation.name }}</span></div><small>已完成 {{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></div>
-            <div ref="conversationElement" class="fs-messages fs-conversation" role="log" aria-label="学习对话">
-            <article class="fs-message fs-message-coach fs-opening-message">
-              <div class="fs-coach-avatar" aria-hidden="true">AI</div>
-              <div class="fs-bubble fs-opening-card"><p class="fs-message-name">AI 学习教练</p>
-                <p>我们先从“{{ currentGuidedRelation.name }}”开始。</p>
-                <details class="fs-explanation"><summary>卡住了？先看讲解和例子</summary><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.teaching)" /><div class="fs-example"><p class="fs-example-label">例子</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedRelation.example)" /></div></details>
-              </div>
-            </article>
-            <template v-for="(turn, index) in currentGuidedHistory" :key="`${turn.knowledgePointId}-${index}`">
-              <article class="fs-message fs-message-student"><div class="fs-bubble"><p class="fs-message-name">我的回答</p><p>{{ turn.message }}</p></div></article>
-              <article class="fs-message fs-message-coach"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(turn.feedback)" /></div></article>
+            <div class="fs-messages fs-conversation" role="log" aria-label="学习对话">
+            <template v-for="item in currentGuidedTimeline" :key="item.id">
+              <template v-if="item.kind === 'turn'">
+                <article class="fs-message fs-message-student"><div class="fs-bubble"><p>{{ item.turn.message }}</p></div></article>
+                <article class="fs-message fs-message-coach"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(item.turn.feedback)" /></div></article>
+              </template>
+              <template v-else>
+                <article class="fs-message fs-message-coach fs-current-task fs-explained-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.prompt)" /></div></article>
+                <article class="fs-message fs-message-coach fs-guided-explanation"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><p class="fs-coach-lead">我们先把这一步想清楚。</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.teaching)" /><div class="fs-example"><p class="fs-example-label">例子</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.example)" /></div></div></article>
+              </template>
             </template>
-            <article class="fs-message fs-message-coach fs-current-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><p class="fs-task-kicker">想一想</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedPrompt)" /></div></article>
+            <article v-if="!currentGuidedExplanation" class="fs-message fs-message-coach fs-current-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedPrompt)" /><button class="fs-text-button" type="button" :disabled="busy" @click="showGuidedExplanation">看讲解</button></div></article>
             <article v-if="busy" class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble fs-typing">AI 教练正在阅读你的回答……</div></article>
+            <div ref="conversationEnd" aria-hidden="true"></div>
             </div>
             <form class="fs-coach-compose" @submit.prevent="submitGuidedTurn">
-              <div class="fs-quick-actions"><button class="fs-text-button" type="button" @click="askForHelp" :disabled="busy">我还不明白</button></div>
-              <label class="fs-compose-label" for="guided-answer">说说你的想法</label>
-              <div class="fs-input-row"><textarea id="guided-answer" v-model="guidedAnswer" rows="1" maxlength="2000" placeholder="不会也可以直接说“我不懂”" :disabled="busy" aria-label="输入你的回答" title="回车发送，Shift + 回车换行" @keydown.enter.exact.prevent="submitGuidedTurn" /><button class="fs-primary" type="submit" :disabled="busy || !guidedAnswer.trim()">{{ busy ? 'AI 教练正在回应……' : '发送' }}</button></div>
-              <p class="fs-compose-hint">回车发送 · Shift + 回车换行</p>
+              <label class="fs-sr-only" for="guided-answer">输入你的回答</label>
+              <div class="fs-quick-actions"><button class="fs-text-button" type="button" @click="askForHelp" :disabled="busy">给点提示</button></div>
+              <div class="fs-input-row"><textarea id="guided-answer" ref="guidedComposer" v-model="guidedAnswer" rows="1" maxlength="2000" placeholder="说说你的想法…" :disabled="busy" title="回车发送，Shift + 回车换行" @input="resizeGuidedComposer" @keydown.enter.exact.prevent="submitGuidedTurn" /><button class="fs-primary" type="submit" :disabled="busy || !guidedAnswer.trim()">{{ busy ? '回应中' : '发送' }}</button></div>
             </form>
           </section>
       </template>
       <template v-else>
         <p class="fs-success">本课知识点的理解与应用任务已完成。</p>
-        <details class="fs-history"><summary>回顾本课学习内容</summary><article v-for="point in guidedRelations" :key="point.knowledgePointId"><h4>{{ point.name }}</h4><div class="fs-rich" v-html="renderRichMarkdown(point.teaching)" /><div class="fs-rich" v-html="renderRichMarkdown(point.example)" /></article></details>
+        <details class="fs-history"><summary>回顾本课学习内容</summary><article v-for="point in guidedRelations" :key="point.knowledgePointId"><h4>{{ point.name }}</h4><p v-if="hasGuidedExplanation(point.knowledgePointId)" class="fs-history-note">本次会话已查看讲解。</p><div class="fs-rich" v-html="renderRichMarkdown(point.teaching)" /><div class="fs-rich" v-html="renderRichMarkdown(point.example)" /></article></details>
         <div v-if="guidedFeedback" class="fs-rich" v-html="renderRichMarkdown(guidedFeedback)" />
         <button class="fs-primary" @click="completeStep(2)" :disabled="busy || !guidedReadyToAdvance">进入题型归纳</button>
       </template>
@@ -138,12 +133,27 @@ const guidedRelations = ref<GuidedLessonPoint[]>([]); const guidedProgress = ref
 const guidedPointIndex = ref(0); const guidedRelationIndex = ref<0 | 1>(0); const guidedAnswer = ref(''); const guidedFeedback = ref(''); const guidedNextPrompt = ref('')
 const typeSummary = ref<LessonQuestionTypeSummary | null>(null); const stuckPoints = ref(''); const errorPatterns = ref(''); const nextAction = ref('')
 const busy = ref(false); const error = ref('')
-const conversationElement = ref<HTMLElement | null>(null)
+const conversationEnd = ref<HTMLElement | null>(null)
+const guidedComposer = ref<HTMLTextAreaElement | null>(null)
+type GuidedExplanation = { id: string; knowledgePointId: number; relationIndex: 0 | 1; prompt: string; teaching: string; example: string; afterTurnCount: number }
+type GuidedTimelineItem = { id: string; kind: 'turn'; turn: GuidedLessonHistory } | { id: string; kind: 'explanation'; explanation: GuidedExplanation }
+const guidedExplanations = ref<GuidedExplanation[]>([])
 const currentGuidedRelation = computed(() => guidedRelations.value[guidedPointIndex.value] ?? null)
 const currentGuidedHistory = computed(() => currentGuidedRelation.value
   ? guidedHistory.value.filter(turn => turn.knowledgePointId === currentGuidedRelation.value?.knowledgePointId)
   : [])
 const currentGuidedPrompt = computed(() => guidedNextPrompt.value || currentGuidedRelation.value?.questions[guidedRelationIndex.value] || '')
+const currentGuidedExplanation = computed(() => currentGuidedRelation.value && guidedExplanations.value.find(item => item.knowledgePointId === currentGuidedRelation.value?.knowledgePointId && item.relationIndex === guidedRelationIndex.value && item.prompt === currentGuidedPrompt.value && item.afterTurnCount === currentGuidedHistory.value.length))
+const currentGuidedTimeline = computed<GuidedTimelineItem[]>(() => {
+  const explanations = currentGuidedRelation.value ? guidedExplanations.value.filter(item => item.knowledgePointId === currentGuidedRelation.value?.knowledgePointId) : []
+  const timeline: GuidedTimelineItem[] = []
+  for (let index = 0; index <= currentGuidedHistory.value.length; index++) {
+    for (const explanation of explanations.filter(item => item.afterTurnCount === index)) timeline.push({ id: explanation.id, kind: 'explanation', explanation })
+    const turn = currentGuidedHistory.value[index]
+    if (turn) timeline.push({ id: `turn-${turn.knowledgePointId}-${index}-${turn.message}`, kind: 'turn', turn })
+  }
+  return timeline
+})
 const guidedReadyToAdvance = computed(() => guidedProgress.value.length === guidedRelations.value.length && guidedProgress.value.every(item => item.passed))
 
 function numericId(value: string, prefix: string) { const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value); if (!match) throw new Error('ref_invalid'); return Number(match[1]) }
@@ -177,19 +187,31 @@ async function loadGuidedRelations() {
   guidedFeedback.value = last?.feedback || ''; guidedNextPrompt.value = last && !last.correct ? last.nextPrompt : ''
   scrollGuidedConversation()
 }
-function scrollGuidedConversation() { void nextTick(() => conversationElement.value?.scrollTo({ top: conversationElement.value.scrollHeight, behavior: 'smooth' })) }
-function askForHelp() { sendGuidedMessage('我还不懂，请结合刚才的讲解帮助我。', false) }
+function scrollGuidedConversation() { void nextTick(() => conversationEnd.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }
+function resizeGuidedComposer() { const element = guidedComposer.value; if (element) { element.style.height = 'auto'; element.style.height = Math.min(element.scrollHeight, 120) + 'px' } }
+function showGuidedExplanation() {
+  if (!currentGuidedRelation.value || !currentGuidedPrompt.value || currentGuidedExplanation.value) return
+  const relation = currentGuidedRelation.value
+  const afterTurnCount = currentGuidedHistory.value.length
+  guidedExplanations.value.push({ id: `explanation-${relation.knowledgePointId}-${guidedRelationIndex.value}-${afterTurnCount}`, knowledgePointId: relation.knowledgePointId, relationIndex: guidedRelationIndex.value, prompt: currentGuidedPrompt.value, teaching: relation.teaching, example: relation.example, afterTurnCount })
+  scrollGuidedConversation()
+}
+function hasGuidedExplanation(knowledgePointId: number) { return guidedExplanations.value.some(item => item.knowledgePointId === knowledgePointId) }
+function askForHelp() { sendGuidedMessage('我还不懂，请给我一点提示。', false) }
 function submitGuidedTurn() { sendGuidedMessage(guidedAnswer.value.trim(), true) }
 function sendGuidedMessage(message: string, clearDraft: boolean) { if (busy.value || !message) return; guard(async () => {
   if (!progress.value || !currentGuidedRelation.value) return
-  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, expectedRevision: progress.value.revision })
-  guidedHistory.value.push({ knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, feedback: result.feedback, nextPrompt: result.nextPrompt, correct: result.correct })
-  progress.value = { ...progress.value, revision: result.revision }; guidedProgress.value = [...result.progress]; guidedFeedback.value = result.feedback; guidedNextPrompt.value = result.correct ? '' : result.nextPrompt; if (clearDraft && result.correct) guidedAnswer.value = ''
+  const activeKnowledgePointId = currentGuidedRelation.value.knowledgePointId
+  const activeRelationIndex = guidedRelationIndex.value
+  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: activeKnowledgePointId, relationIndex: activeRelationIndex, message, expectedRevision: progress.value.revision })
+  guidedHistory.value.push({ knowledgePointId: activeKnowledgePointId, relationIndex: activeRelationIndex, message, feedback: result.feedback, nextPrompt: result.nextPrompt, correct: result.correct })
+  progress.value = { ...progress.value, revision: result.revision }; guidedProgress.value = [...result.progress]; guidedFeedback.value = result.feedback; guidedNextPrompt.value = result.correct ? '' : result.nextPrompt; if (clearDraft) guidedAnswer.value = ''
   const nextPointIndex = result.progress.findIndex(item => !item.passed)
   guidedPointIndex.value = nextPointIndex < 0 ? guidedRelations.value.length : nextPointIndex
   guidedRelationIndex.value = nextPointIndex < 0 ? 0 : result.progress[nextPointIndex].nextRelationIndex
   if (nextPointIndex >= guidedRelations.value.length && nextPointIndex >= 0) await loadGuidedRelations()
   if (result.correct && guidedRelationIndex.value === 0) guidedNextPrompt.value = ''
+  void nextTick(resizeGuidedComposer)
   scrollGuidedConversation()
 }) }
 async function loadTypeSummary() { if (progress.value?.currentStep === 3) typeSummary.value = await lessonFiveStepApi.questionTypeSummary(lessonRef.value) }
@@ -246,53 +268,44 @@ onMounted(refresh)
 </style>
 
 <style scoped>
-/* 课程页沿用错题本的会话密度：先问、再答、反馈后继续下一问。 */
+/* 复用错题本的单列对话流：进入即对话，讲解也作为教练消息出现。 */
 .fs-hero { background: var(--color-bg-card); border-radius: 12px; padding: 10px 16px; }
 .fs-hero-sun, .fs-hero-field { display: none; }
 .fs-title h2 { font-size: 20px; }
 .fs-progress { padding: 3px 8px; border-radius: 10px; }
 .fs-guided-panel { overflow: hidden; padding: 0; border-color: var(--color-border); border-radius: 12px; background: #fff; box-shadow: none; }
-.fs-guided-intro { align-items: center; padding: 12px 18px; border-bottom-color: #e5ecdf; }
-.fs-guided-intro h3 { font-size: 16px; }
-.fs-guided-intro .fs-hint { font-size: 13px; }
-.fs-eyebrow { display: none; }
 .fs-coach-empty { margin: 16px 18px; padding: 13px 14px; border-color: #dbe8d1; border-radius: 10px; background: #f7faf3; }
 .fs-retry { margin: 0 18px 18px; color: #557448; border-color: #d3e2c6; background: #fff; }
 .fs-coach-thread { display: block; height: auto; min-height: 0; padding: 0; }
-.fs-thread-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 11px 18px; border-bottom: 1px solid #e5ecdf; }
-.fs-thread-head > div { display: grid; gap: 2px; min-width: 0; }
-.fs-thread-head strong { color: #365d2d; font-size: 14px; }
-.fs-thread-head span, .fs-thread-head small { color: #7b9072; font-size: 12px; }
-.fs-thread-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fs-thread-head small { flex: 0 0 auto; }
-.fs-messages, .fs-conversation { display: block; min-height: 0; overflow: visible; padding: 20px clamp(16px, 3vw, 40px); background: linear-gradient(180deg, #fff 0%, #fbfdf9 100%); scrollbar-width: thin; }
-.fs-message { display: flex; width: 100%; max-width: 780px; box-sizing: border-box; align-items: flex-start; gap: 10px; margin: 0 0 16px; font-size: 15px; line-height: 1.75; }
+.fs-guided-head { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; padding: 0 18px; border-bottom: 1px solid #e5ecdf; }
+.fs-thread-back { flex: 0 0 auto; min-height: 44px; padding: 0; color: #58784a; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.fs-thread-back:hover { color: #365d2d; }
+.fs-guided-head span, .fs-guided-head small { color: #7b9072; font-size: 12px; }
+.fs-guided-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-guided-head small { flex: 0 0 auto; }
+.fs-messages, .fs-conversation { display: block; min-height: 0; overflow: visible; padding: 18px clamp(16px, 3vw, 40px); background: #fff; scrollbar-width: thin; }
+.fs-message { display: flex; width: 100%; max-width: 720px; box-sizing: border-box; align-items: flex-start; gap: 10px; margin: 0 0 14px; color: #34432e; font-size: 15px; line-height: 1.7; }
 .fs-coach-avatar { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; color: #5c853b; border-radius: 10px; background: #edf6e4; font-size: 11px; font-weight: 800; }
-.fs-bubble { max-width: min(85%, 680px); padding: 12px 14px; color: #34432e; border: 1px solid #dfe9d8; border-radius: 4px 13px 13px; background: #fff; box-shadow: none; }
+.fs-bubble { max-width: min(85%, 640px); padding: 11px 13px; color: #34432e; border: 1px solid #dfe9d8; border-radius: 4px 13px 13px; background: #fff; box-shadow: none; }
 .fs-message-name { margin: 0 0 5px; color: #527d47; font-size: 12px; font-weight: 750; }
 .fs-bubble p:last-child { margin-bottom: 0; }
-.fs-opening-card { background: #fbfef8; }
-.fs-explanation { margin-top: 8px; border-top: 1px solid #e5ecdf; }
-.fs-explanation summary { padding-top: 8px; color: #557748; font-size: 13px; font-weight: 700; cursor: pointer; }
-.fs-explanation :deep(.fs-rich) { margin-top: 8px; }
 .fs-example { margin-top: 10px; padding: 10px 12px; border-left: 3px solid #95ba77; background: #f2f7ec; }
-.fs-example-label, .fs-task-kicker { margin: 0 0 4px; color: #557b45; font-size: 12px; font-weight: 750; }
-.fs-message-student { width: auto; max-width: min(88%, 680px); margin-left: auto; padding: 0; border-radius: 12px 12px 2px 12px; background: #f1f5e8; }
-.fs-message-student .fs-bubble { max-width: none; padding: 12px 15px; border: 0; border-radius: inherit; background: transparent; }
-.fs-message-student .fs-message-name { color: #68775c; }
+.fs-example-label { margin: 0 0 4px; color: #557b45; font-size: 12px; font-weight: 750; }
+.fs-coach-lead { margin: 0 0 8px; color: #5b6f51; }
+.fs-message-student { width: auto; max-width: min(88%, 640px); margin-left: auto; padding: 0; border-radius: 12px 12px 2px 12px; background: #f1f5e8; }
+.fs-message-student .fs-bubble { max-width: none; padding: 11px 14px; border: 0; border-radius: inherit; background: transparent; }
 .fs-current-task .fs-bubble { border-color: #d9e8cb; background: #fbfef8; }
-.fs-current-task .fs-task-kicker { color: #5c853b; }
 .fs-typing { color: #68775c; }
-.fs-coach-compose { display: block; margin: 0; padding: 10px 18px 9px; border: 0; border-top: 1px solid #e5ecdf; border-radius: 0; background: #fcfdf9; box-shadow: none; }
-.fs-quick-actions { display: flex; gap: 4px; margin: 0 0 4px; }
-.fs-text-button { min-height: 30px; padding: 5px 8px; color: #58784a; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
-.fs-text-button:hover:not(:disabled) { background: #edf2e4; }
-.fs-compose-label { display: block; margin: 0 0 4px; color: #5b6f51; font-size: 12px; font-weight: 700; }
-.fs-input-row { display: flex; align-items: flex-end; gap: 6px; padding: 4px; border: 1px solid #bcd3aa; border-radius: 10px; background: #fff; }
+.fs-coach-compose { display: block; margin: 0; padding: 10px 18px; border: 0; border-top: 1px solid #e5ecdf; border-radius: 0; background: #fcfdf9; box-shadow: none; }
+.fs-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.fs-quick-actions { display: flex; gap: 6px; margin: 0 0 6px; }
+.fs-text-button { min-height: 44px; padding: 0 12px; color: #58784a; border: 1px solid #d9e6ce; border-radius: 999px; background: #f8fbf5; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.fs-text-button:hover:not(:disabled) { color: #365d2d; background: #edf2e4; }
+.fs-text-button:disabled { opacity: .5; cursor: default; }
+.fs-input-row { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 4px; border: 1px solid #bcd3aa; border-radius: 10px; background: #fff; }
 .fs-input-row:focus-within { border-color: #6b9d47; box-shadow: 0 0 0 3px rgb(107 157 71 / 12%); }
-.fs-input-row textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 120px; padding: 10px 12px; border: 0; background: transparent; resize: none; }
+.fs-input-row textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 120px; padding: 9px 4px; border: 0; background: transparent; resize: none; }
 .fs-input-row textarea:focus { box-shadow: none; }
-.fs-input-row .fs-primary { min-height: 38px; padding: 8px 16px; border: 0; background: #bf6000; color: #fff; box-shadow: none; }
-.fs-compose-hint { margin: 5px 4px 0; color: #84927b; font-size: 11px; }
-@media(max-width:560px) { .fs-guided-intro { align-items: flex-start; flex-direction: column; gap: 3px; }.fs-conversation { padding: 16px 14px; }.fs-message { font-size: 14px; }.fs-bubble { max-width: calc(100% - 42px); }.fs-message-student { max-width: 88%; }.fs-coach-compose { padding: 10px 14px; }.fs-input-row .fs-primary { padding: 8px 12px; } }
+.fs-input-row .fs-primary { min-height: 40px; padding: 8px 16px; border: 0; background: #bf6000; color: #fff; box-shadow: none; }
+@media(max-width:560px) { .fs-conversation { padding: 16px 14px; }.fs-message { font-size: 14px; }.fs-bubble { max-width: calc(100% - 42px); }.fs-message-student { max-width: 88%; }.fs-coach-compose { padding: 10px 14px; }.fs-input-row .fs-primary { padding: 8px 12px; } }
 </style>

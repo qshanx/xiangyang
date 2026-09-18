@@ -50,6 +50,7 @@
     "test/ai-coach-flow.browser.integration.spec.mjs",
     "test/ai-call-statistics.browser.integration.spec.mjs",
     "test/vocabulary-coach.browser.integration.spec.mjs",
+    "test/lesson-five-step-guided.browser.integration.spec.mjs",
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",
     "test/wrong-question-stream.browser.integration.spec.mjs"
