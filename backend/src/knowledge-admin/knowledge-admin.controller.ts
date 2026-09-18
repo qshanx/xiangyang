@@ -226,6 +226,26 @@ export class KnowledgeAdminController {
     return this.curriculumSourceBundles.retain({ knowledgeBaseId: id, actorId: req.user.id, archive })
   }
 
+  @Post(':id/source-bundles/:bundleRef/verified-textbook-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('manifest', {
+    storage: fileStorage(),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024 },
+  }))
+  async importVerifiedTextbookFromSourceBundle(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('bundleRef') bundleRef: string,
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
+    if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
+    const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({ knowledgeBaseId: id, bundleRef, manifestPath: manifest.path })
+    const prepared = await this.verifiedTextbookImport.prepare({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest }, false)
+    void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`))
+    return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
+  }
+
   @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },

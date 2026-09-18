@@ -36,8 +36,9 @@ test('production Grade 3 import rejects an altered manifest, token, or expired r
   assert.throws(() => assertGrade3MathUpperProductionImport({ token: 'grade3-token', manifestSha256: config.manifestSha256, now: new Date('2026-09-08T03:30:00.001Z') }, config))
 })
 
-test('retired one-time production ingress stays unavailable and current imports require authentication', () => {
+test('expired Grade 3 production ingress remains unavailable and current imports require authentication', () => {
   assert.equal('importGrade3MathUpperProduction' in KnowledgeAdminController.prototype, false)
+  assert.equal(Reflect.getMetadata('isPublic', KnowledgeAdminController.prototype.importVerifiedTextbookFromSourceBundle), undefined)
   assert.equal('publishGrade3MathUpperProduction' in CoursesAdminController.prototype, false)
   assert.equal(Reflect.getMetadata('isPublic', KnowledgeAdminController.prototype.importVerifiedTextbook), undefined)
   assert.equal(Reflect.getMetadata('isPublic', CoursesAdminController.prototype.bootstrapGrade3MathCourse), undefined)

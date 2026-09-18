@@ -6,7 +6,9 @@ trap 'rm -f "$input"' EXIT
 cat > "$input"
 bash .githooks/worktree-pre-push "$@" < "$input"
 previous="$(git config --get xiangyang.previousHooksPath || true)"
-if [[ -n "$previous" && -x "$previous/pre-push" ]]; then "$previous/pre-push" "$@" < "$input"; fi
+# An older installation of this same wrapper may be recorded as the previous
+# hook path. Chaining it re-enters this script indefinitely.
+if [[ -n "$previous" && -x "$previous/pre-push" ]] && ! grep -Fq 'bash .githooks/worktree-pre-push' "$previous/pre-push"; then "$previous/pre-push" "$@" < "$input"; fi
 needs_ci=false
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$local_sha" =~ ^0+$ ]] && continue

@@ -5,6 +5,7 @@ import {
   CLASS_TEACHING_REVIEW,
   LEARNING_PROJECTION,
   LearningCoreError,
+  FIVE_STEP_SUMMARY,
   type ContentCatalog,
   type LearningAccess,
   type ClassTeachingReviewReader,
@@ -13,7 +14,6 @@ import {
   type Intervention,
   TEACHER_TASK_QUESTIONS,
   type TeacherTaskQuestions,
-  FIVE_STEP_SUMMARY,
   type FiveStepSummary,
 } from '../learning-core/public/v1'
 import {
@@ -396,6 +396,25 @@ export class TeacherLearningProjectionController {
   private requireTaskQuestions(): TeacherTaskQuestions {
     if (!this.taskQuestions) throw new LearningCoreError('dependency_unavailable', '教师任务题组暂时不可用')
     return this.taskQuestions
+  }
+
+  private async authorizedTaskLearnerIds(
+    actor: { actorId: `teacher:${number}`; role: 'teacher' },
+    classRef: string,
+    context: { requestId: string; correlationId: string; occurredAt: string },
+    requested: number[] | undefined,
+  ): Promise<number[]> {
+    const authorized = await this.access.listAuthorizedLearners({ actor, capability: 'teacher_task.assign', context })
+    const roster = authorized.learners
+      .filter(learner => learner.assignments.some(assignment => assignment.classRef === classRef))
+      .map(learner => Number(learner.learnerRef.slice('student:'.length)))
+      .filter(id => Number.isSafeInteger(id) && id > 0)
+      .sort((left, right) => left - right)
+    const selected = requested === undefined ? roster : [...new Set(requested)].sort((left, right) => left - right)
+    if (selected.length === 0 || selected.some(id => !roster.includes(id))) {
+      throw new LearningCoreError('forbidden', '教师无权向所选学生预览任务题组')
+    }
+    return selected
   }
 
   private publishTeacherTaskContract(dto: PublishTeacherTaskDto): 'v1' | 'v2' {

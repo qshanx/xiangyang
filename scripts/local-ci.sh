@@ -2,6 +2,10 @@
 # --verify checks an existing successful, clean HEAD; never runs tests or publishes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Hooks export repository-local Git variables. Tests create other repositories;
+# let Git discover each command's repository from cwd instead of the caller hook.
+for key in $(git rev-parse --local-env-vars); do unset "$key"; done
+source scripts/local-ci-env.sh
 state=.runtime/local-ci
 mkdir -p "$state"
 clean() { [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; }

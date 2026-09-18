@@ -5,10 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+// A pre-push caller's GIT_DIR must not redirect fixture commands to the real repo.
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+
 // Exercise the real gate with cheap stand-ins for expensive project checks.
 test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
   const root = mkdtempSync(join(tmpdir(), 'xiangyang-ci-contract-'))
-  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', ...env } })
+  const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...fixtureEnv, GIT_CONFIG_GLOBAL: '/dev/null', ...env } })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
@@ -19,17 +22,17 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\n')
     put('scripts/local-ci-plan.mjs', 'console.log(JSON.stringify({scope: "full"}))\n')
     put('scripts/local-ci-install.mjs', 'import {execFileSync} from "node:child_process";execFileSync("npm",["ci"],{stdio:"inherit"})\n')
-    for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/run-core-learning-ci.sh']) put(path, 'exit 0\n')
+    for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/run-core-learning-ci.sh', 'scripts/local-ci-browser.sh']) put(path, 'exit 0\n')
     put('scripts/local-ci-config.sh', 'if [ "${FAIL_CONFIG:-}" = 1 ]; then exit 1; fi\nexit 0\n')
     put('scripts/run-core-learning-ci.sh', 'if [ "${FAIL_CORE:-}" = 1 ]; then exit 1; fi\nexit 0\n')
-    put('bin/npm', '#!/bin/sh\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nif [ "${SLOW_CI_ONCE:-}" = 1 ] && [ ! -f "$SLOW_CI_MARKER" ]; then touch "$SLOW_CI_MARKER"; sleep 16; fi\nexit 0\n')
+    put('bin/npm', '#!/bin/sh\nif [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then echo "Git hook environment leaked into CI" >&2; exit 1; fi\nif [ "${FAIL_CI:-}" = 1 ]; then exit 1; fi\nif [ "${SLOW_CI_ONCE:-}" = 1 ] && [ ! -f "$SLOW_CI_MARKER" ]; then touch "$SLOW_CI_MARKER"; sleep 16; fi\nexit 0\n')
     put('.gitignore', '.runtime/\n')
     assert.match(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'), /unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX/)
     git('init', '-q'); git('config', 'user.email', 'ci-test@example.invalid'); git('config', 'user.name', 'CI test')
     git('add', '.'); git('commit', '-qm', 'fixture')
     assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    let r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stdout + r.stderr)
-    assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0, r.stdout + r.stderr)
+    let r = run('bash', ['scripts/local-ci.sh'], { GIT_DIR: join(root, '.git'), GIT_WORK_TREE: root }); assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
     const heartbeatMarker = `${root}-heartbeat`
     const heartbeat = run('bash', ['scripts/local-ci.sh', '--full'], { SLOW_CI_ONCE: '1', SLOW_CI_MARKER: heartbeatMarker })
     assert.equal(heartbeat.status, 0, heartbeat.stdout + heartbeat.stderr)
@@ -51,9 +54,12 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     git('add', '.'); git('commit', '-qm', 'new commit')
     r = run('bash', ['scripts/local-ci.sh']); assert.equal(r.status, 0, r.stderr)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8' })
+    const push = input => spawnSync('bash', ['.githooks/pre-push', 'origin'], { cwd: root, input, encoding: 'utf8', env: fixtureEnv })
     const sha = git('rev-parse', 'HEAD'); const zero = '0'.repeat(40)
     assert.equal(push(`refs/heads/test ${sha} refs/heads/test ${zero}\n`).status, 0)
+    git('config', 'xiangyang.previousHooksPath', join(root, '.githooks'))
+    assert.equal(push(`refs/heads/test ${sha} refs/heads/test ${zero}\n`).status, 0, 'the local CI wrapper must not chain itself through previousHooksPath')
+    git('config', '--unset-all', 'xiangyang.previousHooksPath')
     assert.notEqual(push(`refs/heads/test ${oldSha} refs/heads/test ${zero}\n`).status, 0)
     r = run('bash', ['scripts/local-ci.sh', '--full'], { FAIL_CI: '1' })
     assert.notEqual(r.status, 0, 'failed installation must block')

@@ -1,3 +1,4 @@
+import type { WrongQuestionLatency } from './wrong-question-latency'
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
@@ -11,7 +12,7 @@ export type WrongQuestionConversation = {
   controls: Array<{ requestId: string; fingerprint: string }>; revision: number
   collection: { status: 'pending' | 'running' | 'complete' | 'failed'; dueAt: number; through: number; attempts: number; summary?: string; items?: any[]; transcripts?: Record<string, string>; sourceText?: string; token?: string }
 }
-export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: WrongQuestionConversation) => void; signal: AbortSignal }
+export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: WrongQuestionConversation) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
@@ -201,6 +202,9 @@ export class WrongQuestionConversationSession {
       s.drafts[s.stage] = ''
       if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: Date.now() + idleMs }
     })
+    const observation = stream?.observation
+    observation?.mark('acceptedMs')
+    if (replay) { observation?.mark('replayedMs'); if (observation) observation.context.replayed = true }
     stream?.onAccepted?.(this.publicState(accepted))
     if (replay) return
     const cancellation = new AbortController()
@@ -237,23 +241,29 @@ export class WrongQuestionConversationSession {
         }
         messages.push({ role: m.role, content: parts })
       }
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages }, cancellation.signal)[Symbol.asyncIterator]()
+      if (observation) { observation.context.messageCount = messages.length; observation.context.imageCount = messages.reduce((sum, m) => sum + (Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'image_url').length : 0), 0) }
+      observation?.mark('contextReadyMs')
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
         if (content.length === published) return
+        const saving = performance.now()
         await this.change(userId, id, s => {
           const m = s.messages.find(m => m.id === assistantId)!
           if (m.status !== 'streaming') { stopped = true; return }
           m.content = content; m.updatedAt = Date.now()
         })
+        observation?.add('streamSaveMs', performance.now() - saving)
         if (stopped) { abort(); return }
+        observation?.mark('firstDeltaMs')
         stream?.onDelta(content.slice(published))
         published = content.length; lastFlush = Date.now()
       }
       try {
         while (true) {
           const next = await nextOrAbort(iterator, cancellation.signal)
-          if (next.done) { await flush(); finished = !stopped; break }
+          if (next.done) { observation?.mark('modelFinishedMs'); await flush(); finished = !stopped; break }
+          if (next.value) observation?.mark('modelFirstContentMs')
           content += next.value
           // First text is immediate; subsequent tiny tokens share a bounded persistence batch.
           if (!published || Date.now() - lastFlush >= 150 || content.length - published >= 512) await flush()
@@ -262,11 +272,14 @@ export class WrongQuestionConversationSession {
       } finally { void iterator.return?.().catch(() => undefined) }
     } finally {
       clearTimeout(deadline); stream?.signal.removeEventListener('abort', abort)
+      const saving = performance.now()
       await this.change(userId, id, s => {
         const m = s.messages.find(m => m.id === assistantId)!
         if (m.status === 'streaming') { m.content = content; m.status = finished && content.trim() ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now() }
+        if (observation) observation.context.replyStatus = m.status
         if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: s.stage === 'review' ? Date.now() : Date.now() + idleMs }
       })
+      observation?.add('finalSaveMs', performance.now() - saving)
     }
   }
 }

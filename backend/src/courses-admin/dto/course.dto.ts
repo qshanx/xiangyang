@@ -60,6 +60,14 @@ export class BootstrapGrade3MathCourseDto {
   courseName!: string
 }
 
+export class BootstrapVerifiedTextbookCourseDto {
+  @IsInt()
+  knowledgeBaseId!: number
+
+  @IsString() @MinLength(1) @MaxLength(200)
+  courseName!: string
+}
+
 export class ImportCurriculumQuestionBankDto {
   sourceBundleRef!: string
   schemaVersion!: number
