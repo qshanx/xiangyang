@@ -14,6 +14,7 @@ type LegacyOutline = {
 
 type LegacyDocument = {
   id: number
+  filePath: string
   totalChunks: number
   currentReadyVersionId: number | null
   outlines: LegacyOutline[]
@@ -40,9 +41,10 @@ type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
 export class StagedTextbookCourseBootstrap {
   constructor(private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> }) {}
 
-  async run(knowledgeBaseId: number, courseName: string, sortOrder: number) {
+  async run(knowledgeBaseId: number, courseName: string, sortOrder: number, sourcePathPrefix: string) {
     if (!Number.isSafeInteger(knowledgeBaseId) || knowledgeBaseId < 1 || !Number.isSafeInteger(sortOrder)
-      || typeof courseName !== 'string' || !courseName.trim() || courseName.trim().length > 200) {
+      || typeof courseName !== 'string' || !courseName.trim() || courseName.trim().length > 200
+      || typeof sourcePathPrefix !== 'string' || !sourcePathPrefix.startsWith('/')) {
       throw new Error('STAGED_TEXTBOOK_COURSE_INPUT_INVALID')
     }
 
@@ -55,7 +57,7 @@ export class StagedTextbookCourseBootstrap {
           grade: { select: { name: true } }, subject: { select: { name: true } },
           documents: {
             select: {
-              id: true, totalChunks: true, currentReadyVersionId: true,
+              id: true, filePath: true, totalChunks: true, currentReadyVersionId: true,
               outlines: {
                 orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }],
                 select: {
@@ -70,7 +72,7 @@ export class StagedTextbookCourseBootstrap {
           },
         },
       }) as LegacyKnowledgeBase | null
-      const source = stagedTextbookLegacySource(knowledgeBase)
+      const source = stagedTextbookLegacySource(knowledgeBase, sourcePathPrefix)
       const plans = stagedTextbookCoursePlans(source.outlines)
 
       let course = await tx.course.findFirst({
@@ -85,7 +87,7 @@ export class StagedTextbookCourseBootstrap {
           },
         })
       } else if (course.name !== courseName.trim()) {
-        throw new Error('STAGED_TEXTBOOK_COURSE_EXISTING_COURSE_DRIFT')
+        course = await tx.course.update({ where: { id: course.id }, data: { name: courseName.trim(), sortOrder } })
       }
 
       const existing = await tx.chapter.findMany({ where: { courseId: course.id }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })
@@ -113,11 +115,13 @@ export class StagedTextbookCourseBootstrap {
   }
 }
 
-export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | null): LegacyDocument {
+export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | null, sourcePathPrefix: string): LegacyDocument {
   if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || knowledgeBase.grade?.name !== '七年级') {
     throw new Error('STAGED_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
-  const sources = knowledgeBase.documents.filter(document => document.currentReadyVersionId === null && document.totalChunks > 0 && document.outlines.length > 0)
+  const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
+  const sources = knowledgeBase.documents.filter(document => document.filePath.startsWith(prefix)
+    && document.currentReadyVersionId === null && document.totalChunks > 0 && document.outlines.length > 0)
   if (sources.length !== 1) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return sources[0]
 }

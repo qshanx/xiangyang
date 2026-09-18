@@ -5,6 +5,8 @@ import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { StagedTextbookCourseBootstrap } from '../src/courses-admin/staged-textbook-course-bootstrap'
 
+const STAGED_SOURCE_ROOT = '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7'
+
 const TARGETS = [
   { name: '【教材】七年级上册语文人教统编版（五·四学制）', subject: '语文' },
   { name: '【教材】七年级下册语文人教统编版（五·四学制）', subject: '语文' },
@@ -36,7 +38,7 @@ async function main() {
           orderBy: { id: 'asc' },
         })
         if (!source) throw new Error('STAGED_TEXTBOOK_KNOWLEDGE_BASE_NOT_READY')
-        const result = await bootstrap.run(source.id, target.name.replace(/^【教材】\s*/, ''), -100 + index)
+        const result = await bootstrap.run(source.id, target.name.replace(/^【教材】\s*/, ''), -100 + index, STAGED_SOURCE_ROOT)
         if (result.units < 1 || result.lessons < 1) throw new Error('STAGED_TEXTBOOK_COURSE_PUBLICATION_INVALID')
         report.published.push({ knowledgeBaseId: source.id, knowledgeBaseName: target.name, ...result })
       } catch (error) {
