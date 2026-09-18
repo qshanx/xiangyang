@@ -204,6 +204,26 @@ if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_course_marker" ]]; then
   echo "✅ 七年级教材课程卡发布完成，验收报告: $grade7_course_report"
 fi
 
+# Markdown sources are copied by the release operator into a separately
+# checksum-verified ingress folder.  This importer is deliberately marker
+# gated: it is resumable by file hash, preserves source copies under uploads,
+# and refuses to call the batch complete when parsing/vector checks fail.
+markdown_corpus_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-all-md-v3-clean
+markdown_corpus_marker=/data/xiangyang-all-md-rag-ingest-20260918.done
+if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker" ]]; then
+  markdown_corpus_report="$backup_dir/all-md-rag-ingest-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/import-staged-textbook-markdown-corpus.ts \
+      --source-root "$markdown_corpus_ingress_root/source" \
+      --storage-root "$backend_dir/uploads/textbook_ingress/20260918-all-md-v3" \
+      --manifest "$markdown_corpus_ingress_root/source-sha256-relative.txt" \
+      --report "$markdown_corpus_report"
+  )
+  install -m 600 /dev/null "$markdown_corpus_marker"
+  echo "✅ Markdown 教材 RAG 入库完成，验收报告: $markdown_corpus_report"
+fi
+
 (
   cd "$release_dir/backend"
   npm prune --omit=dev
