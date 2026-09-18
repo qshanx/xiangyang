@@ -52,3 +52,15 @@ test('publishes only the existing textbook outline as a student course', async (
 test('rejects an empty directory instead of inventing a course', () => {
   assert.throws(() => stagedTextbookCoursePlans([]), /STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID/)
 })
+
+test('creates a clearly labelled knowledge-base entry when urgent publication allows an unstructured textbook', () => {
+  assert.deepEqual(stagedTextbookCoursePlans([], { allowUnstructuredFallback: true }), [{
+    title: '教材知识库',
+    sortOrder: 0,
+    lessons: [{
+      title: '教材导学',
+      sortOrder: 0,
+      content: '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。',
+    }],
+  }])
+})

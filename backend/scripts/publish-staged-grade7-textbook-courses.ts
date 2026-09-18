@@ -38,7 +38,13 @@ async function main() {
           orderBy: { id: 'asc' },
         })
         if (!source) throw new Error('STAGED_TEXTBOOK_KNOWLEDGE_BASE_NOT_READY')
-        const result = await bootstrap.run(source.id, target.name.replace(/^【教材】\s*/, ''), -100 + index, STAGED_SOURCE_ROOT)
+        const result = await bootstrap.run(
+          source.id,
+          target.name.replace(/^【教材】\s*/, ''),
+          -100 + index,
+          STAGED_SOURCE_ROOT,
+          { allowUnstructuredFallback: true },
+        )
         if (result.units < 1 || result.lessons < 1) throw new Error('STAGED_TEXTBOOK_COURSE_PUBLICATION_INVALID')
         report.published.push({ knowledgeBaseId: source.id, knowledgeBaseName: target.name, ...result })
       } catch (error) {

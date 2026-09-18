@@ -189,9 +189,10 @@ if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
 fi
 
 # Knowledge bases do not automatically become student-facing course cards.
-# Publish only the ten explicitly staged books, and only from their accepted
-# DocumentOutline tree. A missing/invalid directory blocks the batch instead
-# of presenting empty or guessed chapters to students.
+# Publish only the ten explicitly staged books. When the source lacks a
+# verified DocumentOutline, the publisher creates a clearly labelled textbook
+# knowledge-base entry rather than inventing a chapter hierarchy. This keeps
+# the student course usable while directory recovery continues separately.
 if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_course_marker" ]]; then
   grade7_course_report="$backup_dir/grade7-textbook-course-report.json"
   (

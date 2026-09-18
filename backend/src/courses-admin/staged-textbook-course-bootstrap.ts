@@ -32,6 +32,7 @@ type LegacyKnowledgeBase = {
 
 type LessonPlan = { title: string; sortOrder: number; content: string }
 type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
+type BootstrapOptions = { allowUnstructuredFallback?: boolean }
 
 /**
  * Builds a student course from an already accepted legacy RAG outline.
@@ -41,7 +42,7 @@ type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
 export class StagedTextbookCourseBootstrap {
   constructor(private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> }) {}
 
-  async run(knowledgeBaseId: number, courseName: string, sortOrder: number, sourcePathPrefix: string) {
+  async run(knowledgeBaseId: number, courseName: string, sortOrder: number, sourcePathPrefix: string, options: BootstrapOptions = {}) {
     if (!Number.isSafeInteger(knowledgeBaseId) || knowledgeBaseId < 1 || !Number.isSafeInteger(sortOrder)
       || typeof courseName !== 'string' || !courseName.trim() || courseName.trim().length > 200
       || typeof sourcePathPrefix !== 'string' || !sourcePathPrefix.startsWith('/')) {
@@ -72,8 +73,8 @@ export class StagedTextbookCourseBootstrap {
           },
         },
       }) as LegacyKnowledgeBase | null
-      const source = stagedTextbookLegacySource(knowledgeBase, sourcePathPrefix)
-      const plans = stagedTextbookCoursePlans(source.outlines)
+      const source = stagedTextbookLegacySource(knowledgeBase, sourcePathPrefix, options)
+      const plans = stagedTextbookCoursePlans(source.outlines, options)
 
       let course = await tx.course.findFirst({
         where: { defaultKnowledgeBaseId: knowledgeBaseId, status: { not: 2 } },
@@ -91,7 +92,7 @@ export class StagedTextbookCourseBootstrap {
       }
 
       const existing = await tx.chapter.findMany({ where: { courseId: course.id }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })
-      assertExistingTree(existing, plans)
+      if (!options.allowUnstructuredFallback || source.outlines.length > 0) assertExistingTree(existing, plans)
       for (const plan of plans) {
         let unit = existing.find((row: any) => row.parentId === null && row.type === 'unit' && row.sortOrder === plan.sortOrder)
         if (!unit) unit = await tx.chapter.create({ data: { courseId: course.id, title: plan.title, type: 'unit', sortOrder: plan.sortOrder } })
@@ -115,18 +116,30 @@ export class StagedTextbookCourseBootstrap {
   }
 }
 
-export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | null, sourcePathPrefix: string): LegacyDocument {
+export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | null, sourcePathPrefix: string, options: BootstrapOptions = {}): LegacyDocument {
   if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || knowledgeBase.grade?.name !== '七年级') {
     throw new Error('STAGED_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
   const sources = knowledgeBase.documents.filter(document => document.filePath.startsWith(prefix)
-    && document.currentReadyVersionId === null && document.totalChunks > 0 && document.outlines.length > 0)
+    && document.currentReadyVersionId === null && document.totalChunks > 0
+    && (document.outlines.length > 0 || options.allowUnstructuredFallback))
   if (sources.length !== 1) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return sources[0]
 }
 
-export function stagedTextbookCoursePlans(outlines: LegacyOutline[]): UnitPlan[] {
+export function stagedTextbookCoursePlans(outlines: LegacyOutline[], options: BootstrapOptions = {}): UnitPlan[] {
+  if (!outlines.length && options.allowUnstructuredFallback) {
+    return [{
+      title: '教材知识库',
+      sortOrder: 0,
+      lessons: [{
+        title: '教材导学',
+        sortOrder: 0,
+        content: '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。',
+      }],
+    }]
+  }
   const plans = outlines.map((outline, unitIndex) => {
     const title = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ').trim()
     if (!title) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
