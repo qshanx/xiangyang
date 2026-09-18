@@ -174,7 +174,6 @@ fi
 # server folders or re-import duplicate “(1)” files.
 grade7_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-seven-grade-md
 grade7_ingress_marker=/data/xiangyang-grade7-textbook-ingest-20260918.done
-grade7_course_marker=/data/xiangyang-grade7-textbook-courses-20260918.done
 if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
   grade7_ingress_report="$backup_dir/grade7-textbook-ingest-report.json"
   (
@@ -189,20 +188,9 @@ if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
 fi
 
 # Knowledge bases do not automatically become student-facing course cards.
-# Publish only the ten explicitly staged books. When the source lacks a
-# verified DocumentOutline, the publisher creates a clearly labelled textbook
-# knowledge-base entry rather than inventing a chapter hierarchy. This keeps
-# the student course usable while directory recovery continues separately.
-if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_course_marker" ]]; then
-  grade7_course_report="$backup_dir/grade7-textbook-course-report.json"
-  (
-    cd "$release_dir/backend"
-    npx ts-node scripts/publish-staged-grade7-textbook-courses.ts \
-      --report "$grade7_course_report"
-  )
-  install -m 600 /dev/null "$grade7_course_marker"
-  echo "✅ 七年级教材课程卡发布完成，验收报告: $grade7_course_report"
-fi
+# Course publication must be triggered explicitly after the outline benchmark
+# passes; a rejected or incomplete directory must never block an unrelated
+# application release or result in a guessed learning path.
 
 (
   cd "$release_dir/backend"
