@@ -4,13 +4,17 @@ import test from 'node:test'
 
 const source = readFileSync(new URL('../src/views/student/LessonFiveStep.vue', import.meta.url), 'utf8')
 
-test('五步学习引导首屏只保留当前问题、按需讲解和一个回答入口', () => {
-  assert.match(source, /<div class="fs-thread-head"><span>\{\{ currentGuidedRelation\.name \}\}<\/span><small>/)
-  assert.match(source, /<summary>看讲解<\/summary>/)
-  assert.match(source, /<button class="fs-help-button"[^>]*>不会<\/button>/)
-  assert.match(source, /placeholder="输入你的想法…"/)
+test('五步学习第 2 步复用错题本式的直接对话流', () => {
+  assert.match(source, /<header v-if="progress\.currentStep !== 2" class="fs-hero">/)
+  assert.match(source, /<ol v-if="progress\.currentStep !== 2" class="fs-progress"/)
+  assert.match(source, /<header class="fs-thread-head"><button class="fs-thread-back"[^>]*>← 返回课程<\/button>/)
+  assert.match(source, /@click="showGuidedExplanation">看讲解<\/button>/)
+  assert.match(source, /v-if="guidedExplanationVisible" class="fs-message fs-message-coach fs-guided-explanation"/)
+  assert.match(source, /<button class="fs-text-button"[^>]*>给点提示<\/button>/)
+  assert.match(source, /placeholder="说说你的想法…"/)
+  assert.match(source, /if \(clearDraft\) guidedAnswer\.value = ''/)
   assert.doesNotMatch(source, /一步一步聊明白/)
   assert.doesNotMatch(source, /卡住了？先看讲解和例子/)
-  assert.doesNotMatch(source, /说说你的想法/)
+  assert.doesNotMatch(source, /输入你的想法…/)
   assert.doesNotMatch(source, /回车发送 · Shift \+ 回车换行<\/p>/)
 })
