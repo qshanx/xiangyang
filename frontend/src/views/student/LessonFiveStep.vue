@@ -156,7 +156,7 @@ async function guard(action: () => Promise<void>) {
 function markNotApplicable() { guard(async () => { if (progress.value) progress.value = await lessonFiveStepApi.markPreClassNotApplicable(lessonRef.value, progress.value.revision) }) }
 function completeStep(step: number) { guard(async () => { if (!progress.value) return; progress.value = await lessonFiveStepApi.complete(lessonRef.value, step, progress.value.revision); assessment.value = null; quizFinished.value = false; if (progress.value.currentStep === 3) await loadTypeSummary() }) }
 function startPreClass() { guard(async () => { if (!progress.value?.preClassKnowledgePointRef) throw new Error('课前复习知识点缺失'); assessment.value = await learningAssessmentApi.createPreClass({ lessonId: numericId(lessonRef.value, 'lesson'), knowledgePointId: numericId(progress.value.preClassKnowledgePointRef, 'knowledge-point') }) }) }
-async function loadGuidedRelations() {
+async function loadGuidedRelations(resetExplanation = true) {
   if (!progress.value || progress.value.currentStep !== 2) return
   const result = await lessonFiveStepApi.guidedRelations(lessonRef.value)
   guidedHistory.value = result.history || []; guidedRelations.value = result.knowledgePoints; guidedProgress.value = result.progress; progress.value = { ...progress.value, revision: result.revision }
@@ -166,7 +166,7 @@ async function loadGuidedRelations() {
   const last = guidedHistory.value[guidedHistory.value.length - 1]
   if (!guidedAnswer.value && last && !last.correct && !last.message.startsWith('我还不懂')) guidedAnswer.value = last.message
   guidedFeedback.value = last?.feedback || ''; guidedNextPrompt.value = last && !last.correct ? last.nextPrompt : ''
-  guidedExplanationVisible.value = false
+  if (resetExplanation) guidedExplanationVisible.value = false
   scrollGuidedConversation()
 }
 function scrollGuidedConversation() { void nextTick(() => conversationElement.value?.scrollTo({ top: conversationElement.value.scrollHeight, behavior: 'smooth' })) }
@@ -176,15 +176,18 @@ function askForHelp() { sendGuidedMessage('我还不懂，请给我一点提示�
 function submitGuidedTurn() { sendGuidedMessage(guidedAnswer.value.trim(), true) }
 function sendGuidedMessage(message: string, clearDraft: boolean) { if (busy.value || !message) return; guard(async () => {
   if (!progress.value || !currentGuidedRelation.value) return
-  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, expectedRevision: progress.value.revision })
-  guidedHistory.value.push({ knowledgePointId: currentGuidedRelation.value.knowledgePointId, relationIndex: guidedRelationIndex.value, message, feedback: result.feedback, nextPrompt: result.nextPrompt, correct: result.correct })
+  const activeKnowledgePointId = currentGuidedRelation.value.knowledgePointId
+  const activeRelationIndex = guidedRelationIndex.value
+  const result = await lessonFiveStepApi.guidedTurn(lessonRef.value, { knowledgePointId: activeKnowledgePointId, relationIndex: activeRelationIndex, message, expectedRevision: progress.value.revision })
+  guidedHistory.value.push({ knowledgePointId: activeKnowledgePointId, relationIndex: activeRelationIndex, message, feedback: result.feedback, nextPrompt: result.nextPrompt, correct: result.correct })
   progress.value = { ...progress.value, revision: result.revision }; guidedProgress.value = [...result.progress]; guidedFeedback.value = result.feedback; guidedNextPrompt.value = result.correct ? '' : result.nextPrompt; if (clearDraft) guidedAnswer.value = ''
   const nextPointIndex = result.progress.findIndex(item => !item.passed)
   guidedPointIndex.value = nextPointIndex < 0 ? guidedRelations.value.length : nextPointIndex
   guidedRelationIndex.value = nextPointIndex < 0 ? 0 : result.progress[nextPointIndex].nextRelationIndex
-  if (nextPointIndex >= guidedRelations.value.length && nextPointIndex >= 0) await loadGuidedRelations()
+  if (nextPointIndex >= guidedRelations.value.length && nextPointIndex >= 0) await loadGuidedRelations(false)
   if (result.correct && guidedRelationIndex.value === 0) guidedNextPrompt.value = ''
-  guidedExplanationVisible.value = false
+  const advancedToNextRelation = currentGuidedRelation.value?.knowledgePointId !== activeKnowledgePointId || guidedRelationIndex.value !== activeRelationIndex
+  guidedExplanationVisible.value = guidedExplanationVisible.value && !advancedToNextRelation
   void nextTick(resizeGuidedComposer)
   scrollGuidedConversation()
 }) }
