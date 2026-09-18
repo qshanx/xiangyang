@@ -35,7 +35,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import * as crypto from 'crypto'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -73,6 +73,35 @@ export interface ParseResult {
   rowCount?: number
   documentType?: DocumentType
   formatInfo?: Record<string, any>
+}
+
+// PostgreSQL accepts large TEXT values, but bulk INSERTs containing an entire
+// Markdown textbook in one row are fragile in the production driver path. Keep
+// the parsed-content mirror bounded; the canonical Block/Chunk pipeline below
+// still receives the complete ParseResult and is not truncated.
+const DOCUMENT_CONTENT_MAX_CHARS = 48_000
+
+function storageSafeText(value: string): string {
+  // A few PDF-to-Markdown exporters leave a literal, incomplete `\\x` escape
+  // in their output. PostgreSQL's legacy text/bytea handling rejects it while
+  // importing a large VALUES list. Escape just that malformed sequence without
+  // changing valid hexadecimal literals or ordinary textbook content.
+  return value.replace(/\\x(?![0-9a-fA-F]{2})/g, '\\\\x')
+}
+
+function splitDocumentContent(value: string): string[] {
+  if (value.length <= DOCUMENT_CONTENT_MAX_CHARS) return [value]
+  const pieces: string[] = []
+  let rest = value
+  while (rest.length > DOCUMENT_CONTENT_MAX_CHARS) {
+    let boundary = rest.lastIndexOf('\n', DOCUMENT_CONTENT_MAX_CHARS)
+    if (boundary < DOCUMENT_CONTENT_MAX_CHARS / 2) boundary = rest.lastIndexOf('。', DOCUMENT_CONTENT_MAX_CHARS)
+    if (boundary < DOCUMENT_CONTENT_MAX_CHARS / 2) boundary = DOCUMENT_CONTENT_MAX_CHARS
+    pieces.push(rest.slice(0, boundary).trimEnd())
+    rest = rest.slice(boundary).trimStart()
+  }
+  if (rest) pieces.push(rest)
+  return pieces
 }
 
 type PdfTextItemWithPosition = {
@@ -194,21 +223,13 @@ export class DocumentParserService {
 
       // ─── Step 3: Write DocumentContent with pageType in metadata (not in column) ───
       if (result.contents.length > 0) {
-        const createData = result.contents.map((c, i) => ({
-          documentId: docId,
-          knowledgeBaseId: doc.knowledgeBaseId,
-          contentType: c.type,
-          pageNumber: c.pageNumber ?? null,
-          sheetName: c.sheetName ?? null,
-          rowIndex: c.rowIndex ?? null,
-          sectionIndex: c.sectionIndex ?? i,
-          title: c.title ?? null,
-          content: c.content,
-          charCount: c.content.length,
-          sortOrder: i,
-          metadata: { ...(c.metadata || {}), pageType: c.pageType },
-        }))
-        await this.prisma.documentContent.createMany({ data: createData })
+        const createData = this.buildDocumentContentRows(docId, doc.knowledgeBaseId, result.contents)
+        // Bound the statement as well as individual rows. This makes a bad
+        // source page fail safely at the parse gate instead of taking down the
+        // whole marker-gated textbook import during a release.
+        for (let index = 0; index < createData.length; index += 50) {
+          await this.prisma.documentContent.createMany({ data: createData.slice(index, index + 50) })
+        }
       }
 
             // ─── Step 3.5: Generate DocumentBlocks (NEW) ───
@@ -840,6 +861,33 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     result.fullText = cleanedFullTextParts.join('\n')
     result.fullText = this.normalizeStructure(result.fullText)
     result.documentType = docType
+  }
+
+  private buildDocumentContentRows(documentId: number, knowledgeBaseId: number, contents: ParsedContent[]): Prisma.DocumentContentCreateManyInput[] {
+    const rows: Prisma.DocumentContentCreateManyInput[] = []
+    for (const [contentIndex, source] of contents.entries()) {
+      const content = storageSafeText(source.content)
+      const title = source.title ? storageSafeText(source.title).slice(0, 500) : null
+      const sheetName = source.sheetName ? storageSafeText(source.sheetName).slice(0, 200) : null
+      for (const [partIndex, part] of splitDocumentContent(content).entries()) {
+        if (!part) continue
+        rows.push({
+          documentId,
+          knowledgeBaseId,
+          contentType: source.type,
+          pageNumber: source.pageNumber ?? null,
+          sheetName,
+          rowIndex: source.rowIndex ?? null,
+          sectionIndex: source.sectionIndex ?? contentIndex,
+          title: partIndex === 0 ? title : null,
+          content: part,
+          charCount: part.length,
+          sortOrder: rows.length,
+          metadata: { ...(source.metadata || {}), pageType: source.pageType, sourceContentIndex: contentIndex, contentPartIndex: partIndex },
+        })
+      }
+    }
+    return rows
   }
 
   private classifyPage(text: string, pageNum: number, totalPages: number, docType: DocumentType): PageType {
