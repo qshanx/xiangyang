@@ -52,3 +52,24 @@ test('keeps MinerU HTML-comment page markers as physical page metadata', async (
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('cleans invalid UTF-16 and bounds headings for document-content storage', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'xiangyang-md-storage-safe-'))
+  const source = join(directory, 'book.md')
+  const longTitle = `# ${'标题'.repeat(300)}`
+  await writeFile(source, [
+    longTitle,
+    '正文内容。',
+  ].join('\n'), 'utf8')
+  try {
+    const parser = new DocumentParserService({} as any, {} as any, {} as any, {} as any)
+    const result = await (parser as any).parseMd(source)
+    ;(parser as any).cleanParseResult(result, 'textbook')
+    const section = result.contents[0]
+    assert.equal(section.title.length, 500)
+    const cleaned = (parser as any).cleanLine(`正文${String.fromCharCode(0xD800)}内容。`)
+    assert.equal(cleaned.includes(String.fromCharCode(0xD800)), false)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
