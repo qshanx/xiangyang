@@ -1,0 +1,52 @@
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { StagedTextbookCourseBootstrap, stagedTextbookCoursePlans } from '../src/courses-admin/staged-textbook-course-bootstrap'
+
+function harness() {
+  let nextId = 1
+  const courses: any[] = []
+  const chapters: any[] = []
+  const knowledgePoints: any[] = []
+  const knowledgeBase = {
+    id: 701, name: '【教材】七年级上册地理鲁教版（五·四学制）', gradeId: 7, subjectId: 5,
+    grade: { name: '七年级' }, subject: { name: '地理' }, documents: [{ id: 702, totalChunks: 80, currentReadyVersionId: null, outlines: [
+      { chapterNo: 1, chapterLabel: '第一章', chapterTitle: '地球和地图', sortOrder: 0, sections: [{ sectionNo: '1.1', sectionTitle: '地球的形状和大小', sortOrder: 0 }] },
+      { chapterNo: 2, chapterLabel: '第二章', chapterTitle: '陆地和海洋', sortOrder: 1, sections: [] },
+    ] }],
+  }
+  const tx: any = {
+    $executeRawUnsafe: async () => undefined,
+    knowledgeBase: { findUnique: async () => knowledgeBase },
+    course: {
+      findFirst: async ({ where }: any) => courses.find(row => row.defaultKnowledgeBaseId === where.defaultKnowledgeBaseId) ?? null,
+      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; courses.push(row); return row },
+      update: async ({ where, data }: any) => Object.assign(courses.find(row => row.id === where.id), data),
+    },
+    chapter: {
+      findMany: async ({ where }: any) => chapters.filter(row => row.courseId === where.courseId),
+      create: async ({ data }: any) => { const row = { id: nextId++, parentId: null, ...data }; chapters.push(row); return row },
+      update: async ({ where, data }: any) => Object.assign(chapters.find(row => row.id === where.id), data),
+    },
+    knowledgePoint: {
+      findMany: async ({ where }: any) => knowledgePoints.filter(row => row.chapterId === where.chapterId),
+      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; knowledgePoints.push(row); return row },
+    },
+  }
+  return { service: new StagedTextbookCourseBootstrap({ $transaction: async (callback: any) => callback(tx) }), courses, chapters, knowledgePoints }
+}
+
+test('publishes only the existing textbook outline as a student course', async () => {
+  const f = harness()
+  const result = await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94)
+  assert.deepEqual(result, { courseId: 1, sourceDocumentId: 702, units: 2, lessons: 2, status: 'published' })
+  assert.equal(f.courses[0].defaultKnowledgeBaseId, 701)
+  assert.equal(f.courses[0].status, 1)
+  assert.deepEqual(f.chapters.filter(row => row.type === 'unit').map(row => row.title), ['第一章 地球和地图', '第二章 陆地和海洋'])
+  assert.deepEqual(f.chapters.filter(row => row.type === 'lesson').map(row => row.title), ['地球的形状和大小', '第二章 陆地和海洋'])
+  await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94)
+  assert.equal(f.courses.length, 1)
+})
+
+test('rejects an empty directory instead of inventing a course', () => {
+  assert.throws(() => stagedTextbookCoursePlans([]), /STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID/)
+})
