@@ -304,7 +304,10 @@ export class DocumentParserService {
 
     } catch (e: any) {
       this.logger.error(`[Parser] Failed doc ${docId}: ${e.message}`, e.stack)
-      await this.markFail(docId, 'UNKNOWN_ERROR')
+      const detail = typeof e?.message === 'string'
+        ? e.message.replace(/[\r\n\t]+/g, ' ').slice(0, 420)
+        : 'UNKNOWN_ERROR'
+      await this.markFail(docId, `PARSER_RUNTIME_ERROR:${detail}`)
     }
   }
 
@@ -667,6 +670,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const UNIT_LINE = /^(第[一二三四五六七八九十百零]+[单元篇章部集])(\s*.*)$/
     const LESSON_LINE = /^(第\s*\d+\s*课\s*\S+)/
     const PAGE_HEADING = /^#{2,6}\s*第\s*(\d+)\s*页\s*$/
+    const PAGE_COMMENT = /^<!--\s*page\s+(\d+)\s*-->$/i
+    let maxPageNumber = 0
     const flushCurrentSection = () => {
       if (!currentSection.trim()) return
       contents.push({
@@ -697,10 +702,11 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       // Preserve it as page metadata instead of treating it as a heading; the
       // textbook outline extractor relies on the original table-of-contents
       // pages being distinguishable from body pages.
-      const pageHeading = line.match(PAGE_HEADING)
-      if (pageHeading) {
+      const pageMarker = line.match(PAGE_HEADING) || line.match(PAGE_COMMENT)
+      if (pageMarker) {
         flushCurrentSection()
-        currentPageNumber = Number(pageHeading[1])
+        currentPageNumber = Number(pageMarker[1])
+        maxPageNumber = Math.max(maxPageNumber, currentPageNumber)
         continue
       }
 
@@ -747,7 +753,11 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // 重建 fullText（排除过滤行 + 保留段落结构）
     const cleanFullText = contents.map(c => c.content).filter(Boolean).join('\n\n')
 
-    return { fullText: cleanFullText || raw.trim(), contents }
+    return {
+      fullText: cleanFullText || raw.trim(),
+      contents,
+      ...(maxPageNumber > 0 ? { pageCount: maxPageNumber } : {}),
+    }
   }
 
   private async parseXlsx(filePath: string): Promise<ParseResult> {

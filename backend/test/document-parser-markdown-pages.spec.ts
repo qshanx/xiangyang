@@ -18,10 +18,35 @@ test('keeps physical Markdown page markers on headings and body chunks', async (
   try {
     const parser = new DocumentParserService({} as any, {} as any, {} as any, {} as any)
     const result = await (parser as any).parseMd(source)
+    assert.equal(result.pageCount, 6)
     assert.deepEqual(result.contents.map((item: any) => ({ type: item.type, title: item.title, pageNumber: item.pageNumber, content: item.content })), [
       { type: 'SECTION', title: '第一单元 山水', pageNumber: 5, content: '第一单元 山水' },
       { type: 'PARAGRAPH', title: undefined, pageNumber: 5, content: '正文第一段。' },
       { type: 'PARAGRAPH', title: undefined, pageNumber: 6, content: '第二页正文。' },
+    ])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('keeps MinerU HTML-comment page markers as physical page metadata', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'xiangyang-md-comment-pages-'))
+  const source = join(directory, 'book.md')
+  await writeFile(source, [
+    '<!-- page 1 -->',
+    '# 第一单元 山水',
+    '正文第一段。',
+    '<!-- page 2 -->',
+    '第二页正文。',
+  ].join('\n'), 'utf8')
+  try {
+    const parser = new DocumentParserService({} as any, {} as any, {} as any, {} as any)
+    const result = await (parser as any).parseMd(source)
+    assert.equal(result.pageCount, 2)
+    assert.deepEqual(result.contents.map((item: any) => ({ type: item.type, pageNumber: item.pageNumber, content: item.content })), [
+      { type: 'SECTION', pageNumber: 1, content: '第一单元 山水' },
+      { type: 'PARAGRAPH', pageNumber: 1, content: '正文第一段。' },
+      { type: 'PARAGRAPH', pageNumber: 2, content: '第二页正文。' },
     ])
   } finally {
     await rm(directory, { recursive: true, force: true })
