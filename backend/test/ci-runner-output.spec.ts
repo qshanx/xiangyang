@@ -1,5 +1,5 @@
-import test from 'node:test'
-import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -60,16 +60,23 @@ async function run(scenario: Scenario, baseline = '', strict = false) {
 const stdout = (text: string): Action => ({ pipe: 'stdout', text })
 const failure = (name: string): Action => stdout(`not ok 1 - ${name}\n`)
 
-const cases: Array<{ name: string; scenario: Scenario; baseline?: string; strict?: boolean; expected: number }> = [
+const cases: Array<{
+  name: string
+  scenario: Scenario
+  baseline?: string
+  strict?: boolean
+  expected: number
+  expectedUnexpectedFailure?: string
+}> = [
   { name: 'green child remains green', scenario: { actions: [stdout('ok 1 - fixture\n')] }, expected: 0 },
   { name: 'new failure blocks', scenario: { actions: [failure('new_failure')], code: 1 }, expected: 1 },
   { name: 'known failure may use non-strict baseline', scenario: { actions: [failure('known_failure')], code: 1 }, baseline: 'known_failure', expected: 0 },
   { name: 'strict mode never exempts a known failure', scenario: { actions: [failure('known_failure')], code: 1 }, baseline: 'known_failure', strict: true, expected: 1 },
   { name: 'unexplained exit 1 fails closed', scenario: { code: 1 }, expected: 1 },
   { name: 'infrastructure exit is not a baseline failure', scenario: { actions: [failure('known_failure')], code: 2 }, baseline: 'known_failure', expected: 1 },
-  { name: 'stderr fragment cannot hide a stdout failure', scenario: { actions: [{ pipe: 'stderr', text: 'diagnostic:' }, failure('new_failure')], code: 1 }, expected: 1 },
-  { name: 'stdout fragment cannot hide a stderr failure', scenario: { actions: [stdout('diagnostic:'), { pipe: 'stderr', text: 'not ok 1 - new_failure\n' }], code: 1 }, expected: 1 },
-  { name: 'unterminated final line is parsed', scenario: { actions: [stdout('not ok 1 - new_failure')], code: 1 }, expected: 1 },
+  { name: 'stderr fragment cannot hide a stdout failure', scenario: { actions: [{ pipe: 'stderr', text: 'diagnostic:' }, failure('new_failure')], code: 1 }, expected: 1, expectedUnexpectedFailure: 'new_failure' },
+  { name: 'stdout fragment cannot hide a stderr failure', scenario: { actions: [stdout('diagnostic:'), { pipe: 'stderr', text: 'not ok 1 - new_failure\n' }], code: 1 }, expected: 1, expectedUnexpectedFailure: 'new_failure' },
+  { name: 'unterminated final line is parsed', scenario: { actions: [stdout('not ok 1 - new_failure')], code: 1 }, expected: 1, expectedUnexpectedFailure: 'new_failure' },
   { name: 'new failures cannot hide alongside known failures', scenario: { actions: [failure('known_failure'), stdout('not ok 2 - new_failure\n')], code: 1 }, baseline: 'known_failure', expected: 1 },
   { name: 'spawn error blocks', scenario: { spawnError: true }, expected: 1 },
   { name: 'signal termination blocks', scenario: { signal: 'SIGTERM' }, expected: 1 },
@@ -78,6 +85,9 @@ for (const fixture of cases) {
   test(`CI runner: ${fixture.name}`, { timeout: 10_000 }, async () => {
     const result = await run(fixture.scenario, fixture.baseline, fixture.strict)
     assert.equal(result.exitCode, fixture.expected, result.stdout + result.stderr)
+    if (fixture.expectedUnexpectedFailure) {
+      assert.ok(result.stderr.includes(`- ${fixture.expectedUnexpectedFailure}`), result.stdout + result.stderr)
+    }
   })
 }
 
