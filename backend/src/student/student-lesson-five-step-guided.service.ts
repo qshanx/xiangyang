@@ -165,7 +165,8 @@ export class StudentLessonFiveStepGuidedService {
     for (const [field, value] of Object.entries({ stuckPoints: input.stuckPoints, errorPatterns: input.errorPatterns, nextAction: input.nextAction })) {
       if (typeof value !== 'string' || !value.trim() || value.length > 2_000) throw new LearningCoreError('invalid_command', `反思卡字段不合法：${field}`)
     }
-    const title = `课时五步反思·lesson:${input.lessonId}`
+    const title = `课时五步反思·lesson:${input.lessonId}:attempt:${context.learning.attempt}`
+    const legacyTitle = `课时五步反思·lesson:${input.lessonId}`
     const answers = { stuckPoints: input.stuckPoints.trim(), errorPatterns: input.errorPatterns.trim(), nextAction: input.nextAction.trim() }
     return this.prisma.$transaction(async tx => {
       // Serialize saves on the existing learning row without advancing its
@@ -176,6 +177,14 @@ export class StudentLessonFiveStepGuidedService {
       })
       if (claimed.count !== 1) throw new LearningCoreError('source_version_changed', '学习进度已更新，请刷新后重试')
       let card = await tx.reflectionCard.findFirst({ where: { userId: input.learnerId, title, status: 1 } })
+      // Before attempts were encoded in the title, a card created during this
+      // attempt can still be safely resumed. A card from an earlier attempt
+      // is never used as this attempt's completion evidence.
+      if (!card) {
+        card = await tx.reflectionCard.findFirst({
+          where: { userId: input.learnerId, title: legacyTitle, status: 1, createdAt: { gte: context.learning.createdAt } },
+        })
+      }
       if (card) {
         const records = await tx.reflectionRecord.findMany({ where: { reflectionCardId: card.id }, select: { answers: true } })
         const saved = records.find(record => hasCompleteFiveStepReflectionAnswers(record.answers))

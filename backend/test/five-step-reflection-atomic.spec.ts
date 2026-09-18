@@ -1,16 +1,17 @@
-import test from 'node:test'
-import assert from 'node:assert/strict'
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import { StudentLessonFiveStepGuidedService } from '../src/student/student-lesson-five-step-guided.service'
 import { PrismaLessonFiveStepStore } from '../src/learning-core/five-step/adapters/prisma-lesson-five-step-store'
 
 const input = { learnerId: 11, lessonId: 21, stuckPoints: ' 比例关系 ', errorPatterns: ' 单位遗漏 ', nextAction: ' 先核对单位 ' }
-const title = '课时五步反思·lesson:21'
+const title = '课时五步反思·lesson:21:attempt:1'
+const legacyTitle = '课时五步反思·lesson:21'
 const answers = { stuckPoints: '比例关系', errorPatterns: '单位遗漏', nextAction: '先核对单位' }
 
 // The transaction fixture isolates writes and rolls them back on failure.
 // It validates use of the transactional client, NOT PostgreSQL locking itself.
 function fixture() {
-  let state: any = { cards: [], records: [], learning: { id: 7, learnerId: 11, lessonId: 21, revision: 5, currentStep: 5, state: 'active', attempt: 1 }, round: null }
+  let state: any = { cards: [], records: [], learning: { id: 7, learnerId: 11, lessonId: 21, revision: 5, currentStep: 5, state: 'active', attempt: 1, createdAt: new Date('2026-09-17T00:00:00.000Z') }, round: null }
   let failRecord = false
   let beforeTransaction: (() => void) | undefined
   const claims: any[] = []
@@ -29,7 +30,9 @@ function fixture() {
     },
     learningRound: { findFirst: async () => get().round },
     reflectionCard: {
-      findFirst: async ({ where }: any) => get().cards.find((card: any) => Object.entries(where).every(([key, value]) => card[key] === value)) ?? null,
+      findFirst: async ({ where }: any) => get().cards.find((card: any) => Object.entries(where).every(([key, value]: any) =>
+        key === 'createdAt' ? card.createdAt >= value.gte : card[key] === value,
+      )) ?? null,
       create: async ({ data }: any) => { const card = { id: get().cards.length + 1, ...data }; get().cards.push(card); return card },
     },
     reflectionRecord: {
@@ -120,10 +123,23 @@ test('reflection: stale learning state is rejected inside the write transaction'
   assert.equal(f.state().cards.length, 0)
 })
 
-test('reflection: legacy round-linked card also needs persisted complete answers', async () => {
+test('reflection: a different round cannot satisfy this five-step attempt', async () => {
   const f = fixture(); f.state().round = { id: 31 }
   f.state().cards.push({ id: 1, userId: 11, title: '轮次反思', sourceRoundId: 31, status: 1 })
-  assert.equal(await f.completeEvidence(), false)
+  f.state().records.push({ reflectionCardId: 1, answers: { learned: '比例关系', uncertain: '单位' } })
+  assert.equal(await f.completeEvidence(), false, 'a different learning round has no proof it belongs to this five-step attempt')
+})
+
+test('reflection: a legacy five-step card from this attempt remains valid after upgrade', async () => {
+  const f = fixture()
+  f.state().cards.push({ id: 1, userId: 11, title: legacyTitle, status: 1, createdAt: new Date('2026-09-17T00:01:00.000Z') })
   f.state().records.push({ reflectionCardId: 1, answers })
   assert.equal(await f.completeEvidence(), true)
+})
+
+test('reflection: a legacy five-step card from an earlier attempt cannot complete this attempt', async () => {
+  const f = fixture(); f.state().learning.attempt = 2; f.state().learning.createdAt = new Date('2026-09-18T00:00:00.000Z')
+  f.state().cards.push({ id: 1, userId: 11, title: legacyTitle, status: 1, createdAt: new Date('2026-09-17T00:01:00.000Z') })
+  f.state().records.push({ reflectionCardId: 1, answers })
+  assert.equal(await f.completeEvidence(), false)
 })
