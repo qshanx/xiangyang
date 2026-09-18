@@ -5,10 +5,11 @@ import { LlmService } from '../src/rag/llm.service'
 import { encrypt } from '../src/common/crypto.util'
 import { ConversationContext } from '../src/rag/conversation-context'
 
-test('chat without textbooks sends the diagram protocol and preserves streamed diagram source', async () => {
+test('ordinary chat without textbooks offers the diagram protocol on demand and preserves streamed diagram source', async () => {
+  const question = '在直角三角形 ABC 中，已知两条直角边，求斜边。'
   const { options } = await new ConversationContext({
     chatMessage: { findMany: async () => [] },
-  } as any, {} as any).prepare({ sessionId: 2, knowledgeBaseIds: [], question: '请画直角三角形', ordinary: false })
+  } as any, {} as any).prepare({ sessionId: 2, knowledgeBaseIds: [], question, ordinary: true })
   assert.equal(options.rawConversation, true)
   assert.equal(options.richContentOutput, true)
   const service = new LlmService({ aiModel: { findUnique: async () => ({
@@ -21,11 +22,13 @@ test('chat without textbooks sends the diagram protocol and preserves streamed d
     assert.match(prompt, /LengthAB = text/)
     assert.match(prompt, /mark\(equal, BM, MC\)/)
     assert.match(prompt, /辅助线用 dashed=true/)
+    assert.match(prompt, /可自行判断是否需要图示/)
+    assert.doesNotMatch(prompt, /你必须自行判断是否需要图示/)
     assert.doesNotMatch(prompt, /状态7：学生焦虑|诊断式教学规则/)
     yield diagram.slice(0, 15)
     yield diagram.slice(15)
   }
-  const result = await service.answerWithModelStream('请画直角三角形', [], 7, options)
+  const result = await service.answerWithModelStream(question, [], 7, options)
   let content = ''
   for await (const part of result.stream) content += part
   assert.equal(content, diagram)

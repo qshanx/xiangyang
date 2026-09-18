@@ -1,16 +1,17 @@
 <template>
-  <StudentPageHeader class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }" title="错题本">
-    <section class="review-summary" aria-label="订正概览">
-      <h2 v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }} <strong>{{ filteredList.length }}</strong> 题</h2><h2 v-else>错题 —</h2>
-      <button type="button" class="primary" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
-    </section>
-
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
     <section class="book-toolbar" aria-label="筛选错题">
-      <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
-      <div class="toolbar-bottom">
-        <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+      <div class="command-bar">
+        <div class="correction-summary"><span v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }}</span><span v-else>错题</span><strong>{{ loadState === 'ready' ? filteredList.length : '—' }}</strong><span>题</span></div>
+        <div class="header-actions">
         <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点或来源" :disabled="submitting" /></label>
         <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button><button type="button" class="primary upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
+          <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <div class="filter-row">
+        <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
+        <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
       </div>
     </section>
 
@@ -23,15 +24,21 @@
         <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
           <div class="row-meta"><span>{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
           <div class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
-          <div class="row-foot"><span>{{ question.knowledgePoints.join(' · ') || question.sourceLessonTitle || '知识点待补充' }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
+          <div class="row-foot"><span>{{ knowledgePointLabel(question) }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
         </button>
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
         <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span></div>
-          <div class="question-stem rich-copy" v-html="renderRichMarkdown(reviewQuestion?.title || selected.title || '题目内容暂缺')" />
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><div v-if="selected.createdAt || selected.hasSourceImage" class="question-heading-actions"><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span><button v-if="selected.hasSourceImage" type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原图' : '查看原题' }}</button></div></div>
+          <section class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
+            <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
+            <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
+            <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : selected.knowledgePointStatus === 'pending' ? '题目识别到了这些知识点，后台核对后会自动归档。' : '暂未关联知识点；不影响先完成这道题，需要时可查看原题核对。' }}</p>
+          </section>
+          <WrongQuestionSourceImage v-if="showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" />
+          <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
 
           <section v-if="uploadedTraining" class="uploaded-training" aria-label="上传错题变式训练">
             <p class="training-kicker">AI 变式训练 · 第 {{ uploadedTraining.attempt }} 轮</p><h3>完成 5 题，全部答对才算掌握</h3>
@@ -46,7 +53,7 @@
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
             <form v-else-if="!reviewResult && reviewQuestion" @submit.prevent="submitReview">
               <fieldset :disabled="submitting"><legend class="sr-only">填写本次答案</legend>
-                <div v-if="reviewQuestion.options.length" class="answer-options"><p class="answer-help">{{ reviewQuestion.type === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in reviewQuestion.options" :key="option.label" class="answer-option" :class="{ chosen: reviewQuestion.type === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="reviewQuestion.type === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
+                <div v-if="displayedOptions.length" class="answer-options"><p class="answer-help">{{ displayedQuestionType === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in displayedOptions" :key="option.label" class="answer-option" :class="{ chosen: displayedQuestionType === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="displayedQuestionType === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
                 <label v-else class="text-answer">本次答案<textarea v-model="textAnswer" rows="5" placeholder="填写最终答案" /></label>
               </fieldset>
               <p v-if="multiAnswer.unsupported" class="error-message" role="alert">这道题的多选答案格式暂不支持提交，请先返回列表选择其他题目。</p>
@@ -76,12 +83,12 @@
             <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">返回列表</button>
           </section>
 
-          <details v-if="!reviewResult" class="question-context" aria-label="题目来源"><summary>题目来源与知识点</summary><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></details>
+          <details v-if="!reviewResult && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
         </div>
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
-  </StudentPageHeader>
+  </div>
   <WrongQuestionUploadDialog :open="uploadOpen" @close="uploadOpen = false" @confirmed="onUploadConfirmed" />
 </template>
 
@@ -90,8 +97,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
-import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
+import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
@@ -110,6 +117,7 @@ const uploadOpen = ref(false)
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
+const showSourceImage = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
 const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || q.subject === filterSubject.value))
@@ -129,13 +137,15 @@ const reviewQuestion = ref<ReviewQuestion | null>(null)
 const singleAnswer = ref('')
 const chosenAnswers = ref<string[]>([])
 const textAnswer = ref('')
+const displayedOptions = computed(() => selected.value?.options.length ? selected.value.options : reviewQuestion.value?.options || [])
+const displayedQuestionType = computed(() => selected.value?.questionType || reviewQuestion.value?.type || '')
 const multiAnswer = computed(() => {
-  if (reviewQuestion.value?.type !== 'multiple_choice') return { answer: '', unsupported: false }
+  if (displayedQuestionType.value !== 'multiple_choice') return { answer: '', unsupported: false }
   try {
-    return { answer: encodeLegacyMultiChoiceAnswer(chosenAnswers.value, reviewQuestion.value.options, selected.value?.correctAnswer || ''), unsupported: false }
+    return { answer: encodeLegacyMultiChoiceAnswer(chosenAnswers.value, displayedOptions.value, selected.value?.correctAnswer || ''), unsupported: false }
   } catch { return { answer: '', unsupported: true } }
 })
-const answer = computed(() => reviewQuestion.value?.type === 'multiple_choice' ? multiAnswer.value.answer : !reviewQuestion.value?.options.length ? textAnswer.value : singleAnswer.value)
+const answer = computed(() => displayedQuestionType.value === 'multiple_choice' ? multiAnswer.value.answer : !displayedOptions.value.length ? textAnswer.value : singleAnswer.value)
 const reviewResult = ref<ReviewOutcome | null>(null)
 const submitting = ref(false)
 const submitError = ref('')
@@ -162,11 +172,18 @@ function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
+function knowledgePointLabel(question: WrongQuestionItem) {
+  if (question.knowledgePoints.length) return question.knowledgePointStatus === 'pending'
+    ? `${question.knowledgePoints.join(' · ')} · 待确认`
+    : question.knowledgePoints.join(' · ')
+  return question.sourceLessonTitle || '知识点待补充'
+}
 function resetReview() {
   ++aiRun
   aiState.value = 'idle'
   aiAnalysis.value = ''
   showAnalysis.value = false
+  showSourceImage.value = false
   ++reviewRun
   reviewState.value = 'idle'
   reviewQuestion.value = null
@@ -337,9 +354,7 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 </script>
 
 <style scoped>
-.wrongbook-page.student-page { max-width: none; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; container: wrongbook / inline-size; }
-.wrongbook-page :deep(.page-header) { margin-bottom: 0; }
-.wrongbook-page :deep(.ph-title) { font-size: 22px; }
+.wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
@@ -350,16 +365,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .primary:hover:not(:disabled) { background: #cf7100; }
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
-.review-summary { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-width: 0; }
-.review-summary h2 { margin: 0; font-size: 14px; font-weight: 400; color: #657458; white-space: nowrap; }
-.review-summary h2 strong { color: #a65d08; font-size: 20px; font-weight: 600; }
-.review-summary .primary { white-space: nowrap; padding: 9px 14px; }
-.review-summary .primary span { margin-left: 12px; }
-.subjects { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
+.command-bar, .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.correction-summary { display: flex; align-items: baseline; gap: 6px; color: #657458; font-size: 14px; white-space: nowrap; }
+.correction-summary strong { color: #a65d08; font-size: 22px; line-height: 1; }
+.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.header-actions .primary, .header-actions .quiet { white-space: nowrap; }
+.start-correction { padding: 9px 14px; }
+.start-correction span { margin-left: 10px; }
+.subjects { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 6px 12px; color: #657458; font-size: 14px; }
 .subjects button.active { background: #e9f0dc; color: #38541e; border-color: #cbdcb5; font-weight: 600; }
-.toolbar-bottom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.statuses { display: flex; gap: 20px; margin-right: auto; }
+.statuses { display: flex; gap: 20px; flex-shrink: 0; }
 .statuses button { padding: 10px 1px; color: #758267; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 14px; }
 .statuses button.active { border-color: #e98a0b; color: #805010; font-weight: 600; }
 .statuses span { margin-left: 5px; font-size: 12px; }
@@ -389,7 +406,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .detail-content { padding: 24px; }
 .question-heading { scroll-margin-top: 18px; outline: none; display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
 .question-heading h2 { font-size: 16px; font-weight: 600; margin: 0; }
-.question-heading > span { margin-left: auto; font-size: 11px; color: #88937d; white-space: nowrap; }
+.question-heading-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.question-heading-actions > span { font-size: 11px; color: #88937d; white-space: nowrap; }
+.source-image-button { padding: 6px 0; font-size: 12px; white-space: nowrap; }
+.knowledge-context { margin: 0 0 20px; padding: 14px 16px; border: 1px solid #dbe8cf; border-left: 4px solid #6d9a43; border-radius: 10px; background: #f7faf3; }
+.knowledge-context.status-pending { border-color: #efd9aa; border-left-color: #d5901e; background: #fffaf0; }
+.knowledge-context.status-missing { border-color: #e4e8df; border-left-color: #a6afa0; background: #fafbf9; }
+.knowledge-context-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #445a34; font-size: 13px; font-weight: 700; }
+.knowledge-context-heading strong { border-radius: 999px; padding: 3px 8px; background: #e7f1dd; color: #47702b; font-size: 11px; white-space: nowrap; }
+.status-pending .knowledge-context-heading strong { background: #fff0d6; color: #956117; }
+.status-missing .knowledge-context-heading strong { background: #edf0ea; color: #73806d; }
+.knowledge-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.knowledge-chips span { border-radius: 999px; padding: 4px 9px; background: #fff; border: 1px solid #cfe0bd; color: #47692f; font-size: 12px; line-height: 1.4; }
+.status-pending .knowledge-chips span { border-color: #ecd29d; color: #8a641f; }
+.knowledge-context p { margin: 9px 0 0; color: #718065; font-size: 12px; line-height: 1.7; }
 .question-stem { font-size: 17px; line-height: 1.85; margin-bottom: 20px; }
 .rich-copy { overflow-wrap: anywhere; min-width: 0; }
 .rich-copy :deep(p) { margin: 0 0 .65em; }
@@ -419,6 +449,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .question-context dl { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px 14px; line-height: 1.7; }
 .question-context dt { color: #8e9883; }
 .question-context dd { margin: 0; overflow-wrap: anywhere; }
+.question-context small { display: block; margin-top: 4px; color: #9a782a; }
 .page-message, .list-empty, .detail-placeholder { text-align: center; padding: 50px 20px; color: #7b8970; }
 .page-message h2, .list-empty h3 { font-size: 17px; }
 .page-message p, .list-empty p { font-size: 13px; line-height: 1.8; }
@@ -438,20 +469,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
-  .review-summary { gap: 10px; }
-  .review-summary h2 { font-size: 12px; }
-  .review-summary h2 strong { font-size: 18px; }
-  .review-summary .primary { padding: 8px 10px; font-size: 13px; }
-  .review-summary .primary span { margin-left: 6px; }
-  .detail-open :deep(.page-header) { display: none; }
+  .command-bar { align-items: flex-start; gap: 10px; }
+  .correction-summary { padding-top: 8px; }
+  .header-actions { flex: 1; flex-wrap: wrap; }
   .subjects { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .subjects button { white-space: nowrap; padding: 7px 10px; }
-  .toolbar-bottom { gap: 10px; }
-  .statuses { flex: 1; min-width: 0; gap: 22px; order: 0; }
-  .refresh { order: 1; }
-  .search { width: 100%; order: 2; }
+  .filter-row { display: block; }
+  .subjects { margin-bottom: 8px; }
+  .statuses { justify-content: flex-end; gap: 14px; }
+  .search { flex-basis: 100%; order: 3; }
   .search input { width: 100%; }
-  .detail-open .review-summary, .detail-open .book-toolbar { display: none; }
+  .detail-open .book-toolbar { display: none; }
   .book-workspace { display: block; }
   .question-detail { display: none; position: static; }
   .mobile-detail .question-list { display: none; }
@@ -460,7 +488,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .detail-top { padding: 14px 16px; flex-wrap: wrap; }
   .detail-content { padding: 18px 16px; }
   .question-heading { align-items: flex-start; }
-  .question-heading > span { font-size: 10px; }
+  .question-heading-actions > span { font-size: 10px; }
   .question-stem { font-size: 16px; }
   .detail-placeholder { display: none; }
   .answer-comparison > div { gap: 10px; padding: 10px 12px; }

@@ -30,6 +30,7 @@ async function main() {
       phonetic: entry.phonetic,
       example: entry.example,
       exampleTranslation: entry.exampleTranslation,
+      contextHintZh: entry.exampleTranslation,
       acceptedEnglish: [],
       acceptedChinese: entry.acceptedChinese,
       wordAudioRef: `/uploads/vocabulary/grade-7/${entry.audioFile}`,

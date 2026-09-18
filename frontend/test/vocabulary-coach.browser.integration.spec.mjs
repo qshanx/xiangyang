@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const baseUrl = process.env.TEST_BASE_URL
+const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
+const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
+
+test('词汇学习先选择当天新词数量，再按复习优先的固定队列答题', { skip, timeout: 60_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage()
+  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-card-fixture'))
+  await page.setRequestInterception(true)
+  let planQuota = ''
+  const roundQuotas = []
+  const answerBodies = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    const path = url.pathname
+    if (!path.startsWith('/api/')) return void request.continue()
+    const firstCard = {
+      status: 'ready', roundId: 'round:one', taskId: 'task:one', mode: 'review', entryId: 'word:right-now',
+      lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: 'right now', direction: 'english_to_chinese',
+      word: 'right now', meaning: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3',
+      progress: { completedTaskCount: 0, currentTaskNumber: 1, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
+    }
+    const secondCard = {
+      status: 'ready', roundId: 'round:one', taskId: 'task:two', mode: 'new', entryId: 'word:calligraphy',
+      lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: '书法', direction: 'chinese_to_english',
+      word: 'calligraphy', meaning: '书法', ipa: '/kəˈlɪɡrəfi/', audioRef: '/uploads/calligraphy.mp3',
+      contextPrompt: 'She practises ____ after school.', contextHintZh: '她放学后练习书法。',
+      progress: { completedTaskCount: 1, currentTaskNumber: 2, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
+    }
+    const data = path === '/api/student/vocabulary/scopes'
+      ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
+      : path === '/api/student/vocabulary/plan'
+        ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 5, activeRound: null })
+        : path === '/api/student/vocabulary/rounds'
+          ? (roundQuotas.push(JSON.parse(request.postData() || '{}').newWordQuota?.toString() || ''), firstCard)
+          : path === '/api/student/vocabulary/answers'
+            ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
+            : path === '/api/student/vocabulary/round-tasks/task:one/advance'
+              ? secondCard
+              : path === '/api/auth/me'
+                ? { activeRole: 'student', availableRoles: ['student'] }
+                : {}
+    void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+  })
+
+  try {
+    await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.preparation', { timeout: 5_000 })
+    assert.match(await page.$eval('.preparation', element => element.textContent), /待复习题/)
+    assert.equal(await page.$('.word-area'), null)
+    assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
+    assert.equal(await page.$$eval('.lesson-label select', selects => selects[1]?.value), '5')
+    assert.equal(planQuota, '5')
+    assert.deepEqual(await page.$$eval('.lesson-label select', selects => Array.from(selects[1].querySelectorAll('option')).map(option => option.textContent)), ['5 个', '8 个', '10 个'])
+    const selects = await page.$$('.lesson-label select')
+    await selects[1].select('8')
+    await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '8')
+    assert.equal(planQuota, '8')
+    await page.click('.preparation .primary')
+    assert.deepEqual(roundQuotas, ['8'])
+    await page.waitForSelector('.word-area strong', { timeout: 5_000 })
+    await page.select('.study-quota select', '10')
+    await page.waitForFunction(() => document.querySelector('.study-quota select')?.value === '10')
+    assert.deepEqual(roundQuotas, ['8', '10'])
+    assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
+    assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)
+    assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
+    assert.ok(await page.$('.speaker'))
+    assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
+    await page.type('.answer-form input', '马上')
+    await page.click('.answer-form .primary')
+    await page.waitForSelector('.result.incorrect')
+    await page.click('.result .primary')
+    await page.waitForSelector('.context-prompt')
+    assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
+    assert.equal(await page.$('.context-hint-text'), null)
+    await page.click('.context-hint')
+    assert.match(await page.$eval('.context-hint-text', element => element.textContent), /她放学后练习书法/)
+    await page.type('.answer-form input', 'calligraphy')
+    await page.click('.answer-form .primary')
+    await page.waitForFunction(() => document.querySelectorAll('.result').length > 0)
+    assert.equal(answerBodies.at(-1).hintUsed, true)
+  } finally {
+    await browser.close()
+  }
+})

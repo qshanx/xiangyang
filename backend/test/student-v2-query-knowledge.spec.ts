@@ -184,3 +184,30 @@ test('客户原话“罗列八年级上册章节内容”在原始查询接口�
   assert.match(content, /第一章 因式分解[\s\S]*1-1\. 因式分解[\s\S]*1-2\. 提公因式法/)
   assert.match(content, /第二章 分式与分式方程[\s\S]*2-1\. 分式[\s\S]*2-2\. 分式的乘除法/)
 })
+
+test('完整目录并列首尾章时仍返回整本教材目录，而不是只命中首章', async () => {
+  const document = { id: 458, fileName: '【教材】七年级下册地理鲁教版（五·四学制）.pdf' }
+  const outlines = [
+    { chapterNo: 6, chapterLabel: '第六章', chapterTitle: '中国的地理差异', sections: [{ sectionNo: '6-X1', sectionTitle: '了解二十四节气' }] },
+    { chapterNo: 7, chapterLabel: '第七章', chapterTitle: '北方地区', sections: [{ sectionNo: '7-1', sectionTitle: '自然特征与农业' }] },
+    { chapterNo: 11, chapterLabel: '第十一章', chapterTitle: '奋进中的中国', sections: [{ sectionNo: '11-X1', sectionTitle: '从广交会到进博会' }] },
+  ]
+  const prisma: any = {
+    ...accessModels(),
+    chatSessionV2: { findUnique: async () => ({ id: 13, userId: 8, knowledgeBaseId: 74 }) },
+    knowledgeDocument: { findMany: async () => [document] },
+    documentOutline: { findMany: async () => outlines },
+    knowledgeChunk: { findMany: async () => assert.fail('完整目录请求不应退回普通分块检索') },
+  }
+  const service = new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+
+  const result = await service.queryKnowledgeBase(13, 8, {
+    content: '【教材】七年级下册地理鲁教版（五·四学制） 完整目录 第六章 第十一章',
+  })
+
+  assert.equal(result.results[0].chunks[0].matchType, 'chapter_directory')
+  const content = result.results[0].chunks[0].content
+  assert.match(content, /第六章 中国的地理差异/)
+  assert.match(content, /第七章 北方地区/)
+  assert.match(content, /第十一章 奋进中的中国/)
+})

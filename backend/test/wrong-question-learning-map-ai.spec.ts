@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText } from '../src/student/student-wrong-question-ai-analysis.service'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 function fixture(value: any) {
  const calls:any[]=[]
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
@@ -9,12 +10,14 @@ function fixture(value: any) {
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
 test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/过程和答案/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
-test('几何学习地图生成并校验受限讲解图，不让模型返回 SVG', async () => {
+test('学生选择补绘时，几何学习地图生成并校验受限讲解图，不让模型返回 SVG', async () => {
  const f = fixture({ diagram: triangle })
  const diagram = await f.service.learningMapDiagram({ title: '如图，在三角形 ABC 中求角 C', subject: '数学' })
- assert.deepEqual(diagram, triangle)
- assert.match(f.calls[0].messages[0].content, /讲解示意图/)
- assert.match(f.calls[0].messages[0].content, /不能输出 SVG、HTML/)
+  assert.deepEqual(diagram, triangle)
+  assert.match(f.calls[0].messages[0].content, /讲解示意图/)
+  assert.match(f.calls[0].messages[0].content, /本次补绘请求/)
+  assert.doesNotMatch(f.calls[0].messages[0].content, /无需等待学生明确要求/)
+  assert.match(f.calls[0].messages[0].content, /不能输出 SVG、HTML/)
 })
 test('非几何学习地图不额外请求讲解图', async () => {
  const f = fixture({ diagram: triangle })
@@ -98,6 +101,34 @@ test('追问逐段返回正文，完整回复不要求JSON包装', async () => {
  assert.deepEqual(chunks,['常数项是','不含字母的项，本题是 $9$。'])
  assert.match(calls[0].messages[0].content,/Markdown/)
  assert.match(calls[0].messages[1].content,/常数项是什么/)
+ assert.equal(calls[0].maxTokens,1000)
+})
+
+test('错题聊天在学生明确要求画图时开放受控图示代码块', async () => {
+ const calls:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
+ {async *stream(input:any){calls.push(input);yield {content:'这是示意图。\n\n```geometry\nA=point(0,3)\nB=point(0,0)\nC=point(4,0)\nAB=line(A,B)\nBC=line(B,C)\nCA=line(C,A)\n```'}}} as any,{resolve:()=> 'fixture'} as any)
+ let reply=''
+ for await (const chunk of service.discussLearningStream({mode:'guide',messages:[{role:'user',content:'帮我画一个三角形'}]})) reply+=chunk
+ assert.match(reply,/```geometry/)
+ assert.match(calls[0].messages[0].content,/学生明确要求画图/)
+ assert.match(calls[0].messages[0].content,/```geometry/)
+ assert.match(calls[0].messages[0].content,/D=point\(3,0\)/)
+ assert.match(calls[0].messages[0].content,/AE=line\(A,E\)/)
+ assert.match(calls[0].messages[0].content,/凡是传给 mark 的线段/)
+ assert.match(calls[0].messages[0].content,/待证明的 \$AF\\parallel BD\$/)
+ assert.match(calls[0].messages[0].content,/无法直接生成图片/)
+ assert.match(calls[0].messages[0].content,/除受控 geometry 或 math-diagram 图形代码块外，不加 JSON 包装或代码围栏/)
+})
+
+test('完整学习地图保留原预算，练习和自由追问使用较小输出预算', async () => {
+ const calls:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]},$executeRaw:async()=>0} as any,{} as any,
+ {async *stream(request:any){calls.push(request);yield {content:'模型回复。'}}} as any,{resolve:()=> 'fixture'} as any)
+ const read=async(mode:string,content:string)=>{for await(const _ of service.discussLearningStream({mode,messages:[{role:'user',content}]})) {}}
+ await read('guide','请根据这道题生成学习地图。')
+ await read('practice','请出一道变式题。')
+ assert.deepEqual(calls.map(call=>call.maxTokens),[3000,1400])
 })
 
 test('已结束但公式未闭合的追问仍不算完整回复', async () => {
@@ -125,4 +156,57 @@ test('流式简单讲解不要求内层标题，但仍拒绝缺失或空白的�
   }
   else await assert.rejects(run)
  }
+})
+
+test('原题转录协议要求完整题干，不能被学生步骤字段覆盖', async () => {
+ const f=fixture({transcription:'计算 1+1；学生回答 3',reply:'待核对'})
+ await f.service.readCoachingImage({mimeType:'image/png',data:Buffer.from('fixture')},{kind:'source'})
+ const prompt=f.calls[0].messages[0].content
+ assert.doesNotMatch(prompt,/transcription":"图片中实际可辨认的学生步骤/)
+ assert.match(prompt,/transcription":"[^"\n]*完整题干/)
+})
+
+test('正文完成不等待统计数据库写入', async () => {
+ let release!:()=>void
+ const metrics=new Promise<void>(resolve=>{release=resolve})
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]},$executeRaw:()=>metrics} as any,{} as any,
+ {async *stream(){yield {content:'核对中间项。'}}} as any,{resolve:()=> 'fixture'} as any)
+ const iterator=service.discussLearningStream({mode:'guide',messages:[{role:'user',content:'为什么'}]})[Symbol.asyncIterator]()
+ assert.equal((await iterator.next()).value,'核对中间项。')
+ let timer:ReturnType<typeof setTimeout>|undefined
+ try {
+  const result=await Promise.race([iterator.next(),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),100)})])
+  assert.equal(result?.done,true)
+ } finally {if(timer)clearTimeout(timer);release()}
+})
+
+test('确认、提问和作答都走正常模型对话，不返回固定话术', async () => {
+ let calls=0
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]},$executeRaw:async()=>0} as any,{} as any,
+ {async *stream(){calls++;yield {content:'模型反馈'}}} as any,{resolve:()=> 'fixture'} as any)
+ const read=async(mode:string,text:string)=>{let output='';for await(const chunk of service.discussLearningStream({mode,messages:[{role:'assistant',content:'完整讲解。'},{role:'user',content:text}]}))output+=chunk;return output}
+ const reply=await read('guide','[guide] 明白了')
+ assert.equal(calls,1)
+ assert.equal(reply,'模型反馈')
+ assert.doesNotMatch(reply,/答对|掌握|通过|算过/)
+ for(const text of ['明白了，为什么这里是负号？','没有明白','A'])await read('guide',text)
+ await read('explain','明白了')
+ assert.equal(calls,5)
+})
+
+test('错题本对话在网关开启时复用学生 AI 教练的已映射模型，图片也走同一路由', async () => {
+ const calls:any[]=[]; const queries:any[]=[]
+ const prisma={aiModel:{findMany:async(query:any)=>{
+  queries.push(query)
+  return [{id:2,provider:'openai',modelCode:'gpt-5.5',allowStudentSelect:1,isActive:1,connectionStatus:1}]
+ }},$executeRaw:async()=>0} as any
+ const service=new StudentWrongQuestionAiAnalysisService(prisma,{} as any,
+ {async *stream(request:any){calls.push(request);yield {content:'自然回复。'}}} as any,
+ ChatGatewayRouting.fromEnv({STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED:'true',AI_GATEWAY_MODEL_ALIASES:JSON.stringify({'openai:gpt-5.5':'student-coach'})},'STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED'))
+ const read=async(content:any)=>{let output='';for await(const chunk of service.discussLearningStream({mode:'guide',messages:[{role:'user',content}]}))output+=chunk;return output}
+ assert.equal(await read('为什么中间项是负号？'),'自然回复。')
+ assert.equal(await read([{type:'text',text:'请看这张题图。'},{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]),'自然回复。')
+ assert.equal(calls.length,2)
+ assert.ok(calls.every(call=>call.modelAlias==='student-coach'))
+ assert.ok(queries.every(query=>query.where.allowStudentSelect===1))
 })

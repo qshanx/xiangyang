@@ -629,3 +629,29 @@ for (const completed of [false, true]) test(`追问兼容流必须正常结束�
   if (completed) assert.equal(await read(), '常数项是不含字母的项。')
   else await assert.rejects(read(), /提前结束/)
 })
+
+for (const stage of ['before-content', 'after-content', 'before-start']) test(`uploaded recognition cancellation ${stage} reaches the gateway and never repairs or completes`, async () => {
+  const controller = new AbortController()
+  let streams = 0, repairs = 0
+  const service = new StudentWrongQuestionAiAnalysisService(
+    { aiModel: { findMany: async () => [{ id: 6, provider: 'zhipu', modelCode: 'glm-5.3-flash' }] } } as any,
+    {} as any,
+    { stream: async function* (request: any) {
+      streams++
+      assert.ok(request.signal instanceof AbortSignal)
+      if (stage === 'before-content') { controller.abort(); request.signal.throwIfAborted() }
+      yield { content: '{"title":"partial' }
+      controller.abort()
+      request.signal.throwIfAborted()
+    }, complete: async () => { repairs++; return { content: '{}' } } } as any,
+    { resolve: () => 'vision' } as any,
+  )
+  if (stage === 'before-start') controller.abort()
+  const events: any[] = []
+  await assert.rejects(async () => {
+    for await (const event of service.recognizeUploadedQuestionImageStream({ mimeType: 'image/png', data: Buffer.from('synthetic') }, controller.signal)) events.push(event)
+  }, { name: 'AbortError' })
+  assert.equal(streams, stage === 'before-start' ? 0 : 1)
+  assert.equal(repairs, 0)
+  assert.equal(events.some(event => event.type === 'completed'), false)
+})

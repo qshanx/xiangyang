@@ -75,8 +75,12 @@ function clone<T>(value: T): T {
   return structuredClone(value)
 }
 
-function createPersistenceHarness(options?: { blocks?: ReturnType<typeof physicalBlocks>; fileHash?: string }) {
-  const chunks = bodyChunks()
+function createPersistenceHarness(options?: {
+  blocks?: ReturnType<typeof physicalBlocks>
+  chunks?: ReturnType<typeof bodyChunks>
+  fileHash?: string
+}) {
+  const chunks = options?.chunks || bodyChunks()
   const chunkMetadata = new Map(chunks.map(chunk => [chunk.id, clone(chunk.metadata)]))
   const state = {
     outlines: [{ id: 700, documentId: DOCUMENT_ID, chapterLabel: '旧目录' }],
@@ -213,6 +217,24 @@ test('合格目录在同一事务内按物理页给全部正文 chunk 绑定两�
       documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
   ])
+})
+
+test('目录页提前出现后续章节名时，章节 chunk 范围仍按物理页计算', async () => {
+  const chunks = bodyChunks()
+  chunks[0].content = '目录：第一单元、第二单元；第一单元导语'
+  const harness = createPersistenceHarness({ chunks })
+  const service = new OutlineService(harness.prisma as any)
+
+  await service.saveOutline(DOCUMENT_ID, candidateOutline())
+
+  assert.deepEqual(
+    harness.state.outlines.map(outline => [
+      outline.chapterLabel,
+      (outline as any).chunkStartIndex,
+      (outline as any).chunkEndIndex,
+    ]),
+    [['第一单元', 0, 3], ['第二单元', 4, 6]],
+  )
 })
 
 test('畸形 revision 在事务写入前失败关闭并保留旧目录和 metadata', async () => {

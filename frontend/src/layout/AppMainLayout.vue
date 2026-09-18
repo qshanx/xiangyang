@@ -87,6 +87,12 @@
         </div>
       </main>
     </div>
+    <InstallShortcutPrompt
+      v-if="showInstallShortcutPrompt && installShortcut?.installMethod.value"
+      :method="installShortcut.installMethod.value"
+      @install="handleInstallShortcut"
+      @dismiss="completeLogout"
+    />
   </div>
 </template>
 
@@ -97,6 +103,8 @@ import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
+import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
+import { installShortcut } from '@/modules/install-shortcut'
 
 const props = withDefaults(defineProps<{
   userName?: string
@@ -117,6 +125,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 const switchingRole = ref(false)
 const focusNavigationExpanded = ref(false)
+const showInstallShortcutPrompt = ref(false)
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -194,8 +203,23 @@ onMounted(() => viewportQuery.addEventListener('change', handleViewportChange))
 onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
 
 function handleLogout() {
+  if (authStore.activeRole === 'student' && installShortcut?.shouldPromptOnStudentLogout()) {
+    installShortcut.markPromptSeen()
+    showInstallShortcutPrompt.value = true
+    return
+  }
+  completeLogout()
+}
+
+function completeLogout() {
+  showInstallShortcutPrompt.value = false
   authStore.logout()
   router.push('/login')
+}
+
+async function handleInstallShortcut() {
+  if (installShortcut?.installMethod.value === 'native') await installShortcut.requestNativeInstall()
+  completeLogout()
 }
 
 function getRoleHome(role: string): string {

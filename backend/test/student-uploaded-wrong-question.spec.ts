@@ -164,11 +164,11 @@ test('精简识别卡必须由教练生成完整讲解，不能把短提示当�
 })
 
 for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} prepared variants without creating an empty training set`, async () => {
-  const created: any[] = []; const trainingSets: any[] = []; const pointQueries: any[] = []; let bankTotalIncrement = 0
+  const created: any[] = []; const trainingSets: any[] = []; let bankTotalIncrement = 0
   const tx: any = {
     studentWrongQuestionSourceImage: { updateMany: async () => ({ count: 0 }) },
     studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: { ...card, variants: card.variants.slice(0, variantCount) } }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
-    subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async (query: any) => { pointQueries.push(query); return [{ id: 7, name: '因式分解', chapterId: 10 }, { id: 8, name: '因式分解', chapterId: 11 }, { id: 9, name: '完全平方公式', chapterId: 12 }] } },
+    subject: { findFirst: async () => ({ id: 3 }) },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
     question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
     wrongQuestion: { create: async () => ({ id: 77 }) }, studentUploadedWrongQuestionTrainingSet: { create: async ({ data }: any) => trainingSets.push(data) },
@@ -182,8 +182,8 @@ for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} pr
   assert.equal(created[0].createdById, 8)
   assert.equal(created[0].content.publicAttribution, '学生上传')
   assert.deepEqual(created[0].content.knowledgePoints, ['因式分解', '完全平方公式'])
-  assert.equal(created[0].knowledgePointId, 9)
-  assert.deepEqual(pointQueries[0].where.name.in, ['因式分解', '完全平方公式'])
+  assert.equal(created[0].knowledgePointId, null)
+  assert.equal(created[0].chapterId, null)
   assert.equal('uploadCoachCard' in created[0].content, false)
   assert.equal(trainingSets.length, variantCount ? 1 : 0)
   if (variantCount) assert.equal(trainingSets[0].questionIds.length, 5)

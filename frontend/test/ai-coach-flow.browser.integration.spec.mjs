@@ -33,6 +33,21 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
   })
 })
 
+test('普通 AI 教练入口有历史记录时仍展示欢迎页，历史链接正常恢复', { skip: skipReason, timeout: 30_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ route: '', requests, messages: [{ id: 1, role: 'assistant', content: '历史会话验证内容' }] }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('今天，我们一起弄懂什么？'))
+    assert.equal(new URL(page.url()).searchParams.has('session'), false)
+    assert.equal(requests.some(r => /chat-sessions\/31\/messages/.test(r.path)), false)
+    assert.equal(requests.some(r => r.path === '/api/student/chat-sessions' && r.method === 'POST'), false)
+    await page.click('.conv-select[aria-label="因式分解"]')
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    await page.reload()
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
+  })
+})
+
 test('知识点深链在学科列表为空时仍只创建一次对应会话', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   await withMockedCoach({ subjects: [], sessions: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6', requests }, async page => {
@@ -80,7 +95,7 @@ async function withMockedCoach(options, verify) {
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
-    await page.goto(`${baseUrl}/student/ai-teacher${options.route || ''}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.goto(`${baseUrl}/student/ai-teacher${options.route ?? '?session=31'}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.input-area', { timeout: 15_000 })
     await verify(page)
   } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
@@ -206,5 +221,46 @@ test('页面切换老师保留失败前模型并按既有协议重试成功', { 
     await page.click('.model-item:nth-child(2)')
     await page.waitForFunction(() => document.querySelector('.model-name')?.textContent.includes('老师乙'))
     assert.equal(attempts, 2)
+  })
+})
+
+for (const operation of ['rename', 'delete-other', 'delete-current', 'clear']) test(`对话列表 ${operation} 保持草稿并允许继续发送`, { skip: skipReason, timeout: 30000 }, async () => {
+  const requests = []
+  const options = { route: '?session=31', requests, messages: [{ id: 1, role: 'assistant', content: '原来的回答' }],
+    sessions: [{ id: 31, title: '会话甲', selectedKbIds: '[]', selectedModel: { id: 1 } }, { id: 32, title: '会话乙', selectedKbIds: '[]' }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (request.method() === 'DELETE') {
+        options.sessions = path.endsWith('/32') ? options.sessions.filter(s => s.id !== 32) : path.endsWith('/31') ? options.sessions.filter(s => s.id !== 31) : []
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { message: '已清空所有对话' } }) }); return true
+      }
+      if (request.method() === 'PATCH' && path.endsWith('/32')) {
+        options.sessions[1].title = '新标题'
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: {} }) }); return true
+      }
+      return false
+    },
+  }
+  await withMockedCoach(options, async page => {
+    page.on('dialog', dialog => void dialog.accept())
+    await page.waitForFunction(() => document.body.innerText.includes('原来的回答'))
+    await page.type('.chat-input', '保留的草稿')
+    const menu = operation === 'clear' ? '对话管理' : operation === 'delete-current' ? '会话甲的对话菜单' : '会话乙的对话菜单'
+    await page.click(`[aria-label="${menu}"]`)
+    const label = operation === 'clear' ? '清空所有对话' : operation === 'rename' ? '重命名' : '删除对话'
+    await page.waitForFunction(label => [...document.querySelectorAll('.el-dropdown-menu__item')].some(e => e.textContent.trim() === label && e.getBoundingClientRect().height), {}, label)
+    await page.evaluate(label => [...document.querySelectorAll('.el-dropdown-menu__item')].find(e => e.textContent.trim() === label && e.getBoundingClientRect().height).click(), label)
+    if (operation === 'rename') {
+      await page.waitForSelector('.rename-input', { timeout: 5000 }); await page.$eval('.rename-input', input => { input.focus(); input.select() }); await page.keyboard.type('新标题'); await page.keyboard.press('Enter')
+      await page.waitForSelector('button[aria-label="新标题"]', { timeout: 5000 })
+    } else {
+      await page.waitForFunction(label => !document.querySelector(`button[aria-label="${label}"]`), {}, operation === 'delete-other' ? '会话乙' : '会话甲')
+    }
+    assert.equal(await page.$eval('.chat-input', e => e.value), '保留的草稿')
+    if (operation === 'delete-other' || operation === 'rename') assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    await page.click('button[aria-label="发送"]')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.match(/题卡作答已收到|请问是否要进行昨日内容小测/))
+    assert.equal(new URL(page.url()).searchParams.get('session'), operation === 'delete-current' || operation === 'clear' ? '77' : '31')
+    assert.ok(requests.some(r => r.path.endsWith('/messages/stream') && r.body.includes('保留的草稿')))
   })
 })

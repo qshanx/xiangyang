@@ -15,7 +15,7 @@ export type ProgressItem = {
   knowledgePointSource: 'curriculum' | 'ai' | 'unavailable'
   practiceBasis: keyof typeof practiceBasisLabels | null
 }
-export function practiceExplanation(item: ProgressItem) {
+export function practiceExplanation(item: Pick<ProgressItem, 'practiceResult' | 'practiceBasis'>) {
   if (item.practiceResult === 'unverified') return '尚无足够的练习判定记录。'
   if (item.practiceBasis) return practiceBasisLabels[item.practiceBasis]
   return item.practiceResult === 'passed' ? '记录显示练习已通过，未保存详细判定依据。' : '记录显示练习未通过，未保存详细判定依据。'
@@ -30,7 +30,7 @@ export function parentNextStep(item: ProgressItem): string | null {
   if (item.stage === 'practice') return '继续完成变式练习，验证是否会做。'
   return item.practiceResult === 'unverified' ? '练习依据不足，后续复习时再验证。' : null
 }
-export function summarizePractice(items: ProgressItem[]) {
+export function summarizePractice(items: Pick<ProgressItem, 'practiceResult'>[]) {
   const counts = { passed: 0, needs_review: 0, unverified: 0 }
   for (const item of items) counts[item.practiceResult]++
   return counts
@@ -39,6 +39,12 @@ export type ProgressReport = {
   period: { from: string; to: string; asOf: string; timezone: string }; generatedAt: string; coverage: 'complete' | 'partial'
   summary: { uploaded: number; processed: number | null; completed: number | null; unfinished: number | null }
   items: ProgressItem[]; backlog: ProgressItem[]; unclassified: ProgressItem[]
+  confirmedSummary?: { processed: number; completed: number; unfinished: number }
+  legacyItems: LegacyProgressItem[]
+}
+export type LegacyProgressItem = Pick<ProgressItem, 'key' | 'subject' | 'knowledgePoint' | 'knowledgePointSource' | 'stage' | 'practiceResult' | 'practiceBasis'>
+export function summarizeLegacy(items: LegacyProgressItem[]) {
+  return { ...summarizePractice(items), completed: items.filter(i => i.stage === 'complete').length }
 }
 export const shanghaiToday = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
 export function previousDate(date: string, days: number) { return new Date(Date.parse(`${date}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10) }
@@ -67,5 +73,8 @@ export function decodeProgressReport(input: any, from: string, to: string): Prog
     || !['items', 'backlog', 'unclassified'].every(k => Array.isArray(value[k]) && value[k].every(item))) throw new Error('invalid_progress_report')
   const normalize = (x: any): ProgressItem => ({ ...x, practiceResult: x.practiceResult ?? 'unverified',
     knowledgePointSource: x.knowledgePointSource ?? (x.knowledgePoint ? 'curriculum' : 'unavailable'), practiceBasis: x.practiceBasis ?? null })
-  return { ...value, items: value.items.map(normalize), backlog: value.backlog.map(normalize), unclassified: value.unclassified.map(normalize) }
+  if (value.confirmedSummary !== undefined && !['processed', 'completed', 'unfinished'].every(k => number(value.confirmedSummary?.[k]))) throw new Error('invalid_confirmed_summary')
+  const legacyItems = value.legacyItems ?? []
+  if (!Array.isArray(legacyItems) || !legacyItems.every(x => item({ ...x, uploadedInPeriod: false, processedInPeriod: false, completedInPeriod: false, lastActivityAt: null }))) throw new Error('invalid_legacy_progress')
+  return { ...value, items: value.items.map(normalize), backlog: value.backlog.map(normalize), unclassified: value.unclassified.map(normalize), legacyItems: legacyItems.map(normalize) }
 }

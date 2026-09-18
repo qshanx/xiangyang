@@ -23,7 +23,7 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.ok(geometry.panelWidth-geometry.width<70,'desktop content uses available width without large side gutters')
       assert.ok(geometry.cardDifference<2,'card and assistant text share a left edge')
       assert.ok(await page.$(`${card} .katex`))
-      assert.equal(await page.$eval('.message.assistant > .rich-copy p',e=>!!e.querySelector('.katex')&&!e.querySelector('.katex-display')),true,'short formula stays within introductory paragraph')
+      assert.equal(await page.$eval('.message.assistant > .rich-copy',e=>!!e.querySelector('.katex')&&!e.querySelector('.katex-display')),true,'short formula renders inline without merging separate paragraphs')
       if(type==='single_choice') {
         assert.equal((await page.$$(`${card} input[type=radio]`)).length,4)
         await page.click(`${card} input[value=B]`)
@@ -47,6 +47,32 @@ for (const type of ['single_choice', 'fill_blank']) {
   })
 }
 
+test('错题本的带图变式同时显示平行四边形图示和可作答题卡', {skip, timeout:25000}, async () => {
+  const question={id:'parallelogram-1',type:'single_choice',stem:'如图，四边形 $AFBD$ 的一组对边是？',options:[{label:'A',text:'$AF$ 与 $BD$'},{label:'B',text:'$AB$ 与 $BF$'},{label:'C',text:'$AD$ 与 $AF$'},{label:'D',text:'$AB$ 与 $BD$'}]}
+  const diagram='先观察题图中的已知关系。\n\n```geometry\nA=point(5,4)\nB=point(0,0)\nD=point(3,0)\nC=point(6,0)\nE=along(A,D,0.5)\nF=point(2,4)\nAB=line(A,B)\nBC=line(B,C)\nBD=line(B,D)\nDC=line(D,C)\nAD=line(A,D)\nAE=line(A,E)\nED=line(E,D)\nAF=line(A,F)\nBF=line(B,F)\nCE=line(C,E)\nEF=line(E,F,dashed=true)\nmark(equal,BD,DC)\nmark(equal,AE,ED)\nmark(parallel,AF,BC)\n```\n\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withConversation(diagram, async page => {
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForSelector(card)
+    assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
+    assert.match(await page.$eval(card,element=>element.textContent),/四边形/)
+    assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/A=point|AI_COACH_QUESTION/)
+  })
+})
+
+test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:20000}, async()=>{
+ await withConversation('第一步：先证平行四边形。\n已知 $AF=BD$。\n第二步：再证明一个角是直角。\n第三步：得出矩形的结论。',async page=>{
+  await page.waitForSelector('.message.assistant > .rich-copy strong')
+  for(const width of [1440,390]){
+   await page.setViewport({width,height:900})
+   const rows=await page.$$eval('.message.assistant > .rich-copy p',els=>els.map(e=>({text:e.textContent,bold:e.querySelector('strong')?.textContent,top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom})))
+   assert.equal(rows.length,3)
+   assert.deepEqual(rows.map(r=>r.bold),['第一步','第二步','第三步'])
+   assert.ok(rows[1].top>=rows[0].bottom&&rows[2].top>=rows[1].bottom)
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  }
+ })
+})
+
 test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:20000}, async()=>{
   await withConversation('先想想怎么算。\n[AI_COACH_QUESTION]not-json[/AI_COACH_QUESTION]',async page=>{
     await page.waitForFunction(()=>document.body.textContent.includes('题卡暂未生成完整'))
@@ -64,6 +90,9 @@ test('学习输入框自动增高，粘贴和拖图可预览移除，默认流�
   await page.waitForSelector(selector)
   await page.focus(selector)
   assert.equal(await page.$eval(selector,e=>{const s=getComputedStyle(e);return parseFloat(s.borderTopWidth)===0&&s.outlineStyle==='none'&&s.boxShadow==='none'}),true,'textarea has no nested focus frame')
+  const composerSurface=await page.$eval('.composer',e=>({background:getComputedStyle(e).backgroundColor,rowHeight:e.querySelector('.input-row').getBoundingClientRect().height}))
+  assert.equal(composerSurface.background,'rgba(0, 0, 0, 0)','composer itself is not a second card')
+  assert.ok(composerSurface.rowHeight<76,'the single input card stays compact before the student types')
   const before=await page.$eval(selector,e=>e.getBoundingClientRect().height)
   for(let i=0;i<5;i++){await page.type(selector,'这是第'+i+'行');await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift')}
   await page.waitForFunction((s,h)=>document.querySelector(s).getBoundingClientRect().height>h,{},selector,before)
@@ -83,15 +112,37 @@ test('学习输入框自动增高，粘贴和拖图可预览移除，默认流�
  })
 })
 
-async function withConversation(content,verify) {
+const learningMapDiagram={
+  points:[{id:'A',label:'A',x:20,y:78,labelPosition:'nw'},{id:'B',label:'B',x:80,y:78,labelPosition:'ne'},{id:'C',label:'C',x:44,y:22,labelPosition:'n'}],
+  segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}],
+}
+
+test('错题学习地图显示保存的标准几何示意图',{skip,timeout:20000},async()=>{
+  await withConversation('这是已保存的学习地图。',async page=>{
+    await page.waitForSelector('.learning-map .geometry-diagram svg')
+    assert.match(await page.$eval('.learning-map .geometry-diagram',element=>element.textContent),/标准示意图/)
+  },{stage:'guide',learningMap:{content:'这是已保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z',diagram:learningMapDiagram}})
+})
+
+test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:20000},async()=>{
+  await withConversation('这是历史保存的学习地图。',async(page,_requests,{diagramRequests})=>{
+    await page.waitForSelector('.learning-map button.secondary')
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent?.trim()==='补绘示意图')?.click())
+    await page.waitForSelector('.learning-map .geometry-diagram svg')
+    assert.equal(diagramRequests(),1)
+  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1920,height:1080})
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{title:'测试原题',userAnswer:'',options:[]},messages:[],conversation:{sessionId:'test',revision:1,stage:'practice',drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage:'practice',status:'complete',content}]}}
+    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
     const requests=[]
+    let diagramRequestCount=0
     await page.setRequestInterception(true)
     page.on('request',async request=>{
       const path=new URL(request.url()).pathname
@@ -106,9 +157,16 @@ async function withConversation(content,verify) {
         snapshot.conversation.revision++
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
       }
+      else if(path.endsWith('/coaching/map/diagram')){
+        assert.equal(request.method(),'POST')
+        diagramRequestCount++
+        snapshot.learningMap={...snapshot.learningMap,diagram:backfillDiagram}
+        snapshot.conversation.revision++
+        data=snapshot
+      }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
-    await verify(page,requests)
+    await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }

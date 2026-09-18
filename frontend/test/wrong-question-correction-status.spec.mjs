@@ -33,14 +33,36 @@ test('错题页区分空集与损坏的列表响应，并保留可读题面和�
   }
   const [item] = decodeWrongQuestionList([{
     id: 7, questionId: 9, resolved: false, title: '例题', subject: '数学', wrongCount: 2,
-    knowledgePoints: ['因式分解'], options: [{ label: 'A', content: '(x+3)²' }],
+    knowledgePoints: ['因式分解'], knowledgePointStatus: 'pending', options: [{ label: 'A', content: '(x+3)²' }],
     userAnswer: 'A', correctAnswer: 'B', sourceCourseName: '八上', sourceLessonTitle: '因式分解',
   }])
   assert.equal(item.title, '例题')
   assert.equal(item.isResolved, false)
+  assert.equal(item.knowledgePointStatus, 'pending')
   assert.equal(formatWrongQuestionAnswer(item.userAnswer, item.options), 'A. (x+3)²')
   assert.equal(wrongQuestionTypeLabel('single_choice'), '单选题')
   assert.equal(wrongQuestionTypeLabel('unknown_private_type'), '题目')
+})
+
+test('错题列表只接受明确的知识点关联状态，并兼容旧接口为待补充', () => {
+  const [legacy] = decodeWrongQuestionList([{
+    id: 8, questionId: 10, resolved: false, title: '旧题', wrongCount: 1,
+    knowledgePoints: [], options: [], userAnswer: '', correctAnswer: '',
+  }])
+  assert.equal(legacy.knowledgePointStatus, 'missing')
+  assert.throws(() => decodeWrongQuestionList([{
+    id: 9, questionId: 11, resolved: false, title: '坏状态', wrongCount: 1,
+    knowledgePoints: [], knowledgePointStatus: 'guess', options: [], userAnswer: '', correctAnswer: '',
+  }]), /wrong_question_invalid_response/)
+})
+
+test('错题详情把知识点作为常驻学习线索，而不是藏在来源折叠区', () => {
+  assert.match(wrongBookSource, /class="knowledge-context"/)
+  assert.match(wrongBookSource, /关联知识点/)
+  assert.match(wrongBookSource, /knowledgePointStatus === 'matched'/)
+  assert.match(wrongBookSource, /暂未关联知识点；不影响先完成这道题/)
+  assert.match(wrongBookSource, /<summary>题目来源<\/summary>/)
+  assert.doesNotMatch(wrongBookSource, /<summary>题目来源与知识点<\/summary>/)
 })
 
 test('订正读题不接收错题身份漂移，答对不覆盖后端未订正结果', () => {

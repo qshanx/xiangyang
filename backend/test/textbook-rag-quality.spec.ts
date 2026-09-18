@@ -64,6 +64,44 @@ test('断在相邻 chunk 的教材原文短语必须判为失败', () => {
   assert.ok(result.score < 85)
 })
 
+test('目录中仅有点号排版差异时，标题短语应视为同一内容', () => {
+  const result = evaluateQualityCase({
+    ...baseCase,
+    expected: {
+      ...baseCase.expected,
+      rawMustKeepPhrases: ['第二节 光合作用'],
+    },
+  }, {
+    rawResponse: {
+      results: [{ chunks: [{ chunkIndex: 98, content: '第五单元 第二章 第二节. 光合作用 98' }] }],
+    },
+    answer: '光合作用是植物利用光能制造有机物并释放氧气的过程。',
+    sources: [{ documentId: 458, sectionCode: '10-1', pageStart: 99, pageEnd: 100 }],
+    sourceAccess: [{ passed: true }],
+  })
+
+  assert.equal(result.checks.rawPhrases[0].kept, true)
+})
+
+test('英文目录标题仅有大小写差异时应视为同一内容', () => {
+  const result = evaluateQualityCase({
+    ...baseCase,
+    expected: {
+      ...baseCase.expected,
+      rawMustKeepPhrases: ['SECTION A'],
+    },
+  }, {
+    rawResponse: {
+      results: [{ chunks: [{ chunkIndex: 41, content: 'A. Section A' }] }],
+    },
+    answer: 'Section A。',
+    sources: [{ documentId: 458, sectionCode: '10-1', pageStart: 99, pageEnd: 100 }],
+    sourceAccess: [{ passed: true }],
+  })
+
+  assert.equal(result.checks.rawPhrases[0].kept, true)
+})
+
 test('章节范围反向和其他章污染都是硬失败', () => {
   const result = evaluateQualityCase(baseCase, {
     rawResponse: {
@@ -118,6 +156,62 @@ test('完整回答、同章来源和可访问原文同时满足才能通过', ()
   assert.equal(result.status, 'PASS')
   assert.equal(result.score, 100)
   assert.deepEqual(result.failures, [])
+})
+
+test('教材答案缺少任一验收要点时，即使总分达到阈值也必须失败', () => {
+  const result = evaluateQualityCase(baseCase, {
+    rawResponse: {
+      results: [{ chunks: [{ chunkIndex: 99, content: '第十章 青藏地区 日照充足 高寒 河谷农业' }] }],
+    },
+    answer: '青藏地区位于青藏高原，气候高寒。',
+    sources: [{ documentId: 458, sectionCode: '10-1', pageStart: 99, pageEnd: 100 }],
+    sourceAccess: [{ passed: true }],
+  })
+
+  assert.equal(result.status, 'FAIL')
+  assert.ok(result.failures.some((failure: any) => failure.code === 'ANSWER_EXPECTED_FACT_MISSING'))
+})
+
+test('数值千分位逗号差异不应误判为教材事实缺失', () => {
+  const result = evaluateQualityCase({
+    ...baseCase,
+    expected: { ...baseCase.expected, answerMustContain: ['5,000'] },
+  }, {
+    rawResponse: { results: [{ chunks: [{ chunkIndex: 1, content: '5,000 years' }] }] },
+    answer: '大约在5000年前。',
+    sources: [{ documentId: 458, sectionCode: '10-1', pageStart: 99, pageEnd: 100 }],
+    sourceAccess: [{ passed: true }],
+  })
+
+  assert.equal(result.checks.answerFacts.passed, true)
+})
+
+test('同一教材事实允许预先声明的等价表述，但任一表述都缺失仍须失败', () => {
+  const testCase = {
+    ...baseCase,
+    expected: {
+      ...baseCase.expected,
+      answerMustContain: ['无理数'],
+      answerMustContainAny: [['不是有理数', '不能写成分数形式']],
+    },
+  }
+  const equivalent = evaluateQualityCase(testCase, {
+    rawResponse: { results: [{ chunks: [{ chunkIndex: 1, content: '无理数 无限不循环小数 日照充足' }] }] },
+    answer: '无理数是无限不循环小数，不能写成分数形式。',
+    sources: [{ documentId: 458, sectionCode: '10-1' }],
+    sourceAccess: [{ passed: true }],
+  })
+  assert.equal(equivalent.status, 'PASS')
+  assert.equal(equivalent.checks.answerFacts.anyOf[0].passed, true)
+
+  const missing = evaluateQualityCase(testCase, {
+    rawResponse: { results: [{ chunks: [{ chunkIndex: 1, content: '无理数 无限不循环小数 日照充足' }] }] },
+    answer: '无理数是无限不循环小数。',
+    sources: [{ documentId: 458, sectionCode: '10-1' }],
+    sourceAccess: [{ passed: true }],
+  })
+  assert.equal(missing.status, 'FAIL')
+  assert.ok(missing.failures.some((failure: any) => failure.message.includes('不是有理数 / 不能写成分数形式')))
 })
 
 test('虚构章节允许原始检索为空，但必须明确拒答且不能伪造来源', () => {

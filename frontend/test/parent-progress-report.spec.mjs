@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dateRangeError, decodeProgressReport, previousDate, summarizePractice, practiceExplanation, parentNextStep } from '../src/modules/parent-progress-report.ts'
+import { dateRangeError, decodeProgressReport, previousDate, summarizePractice, summarizeLegacy, practiceExplanation, parentNextStep } from '../src/modules/parent-progress-report.ts'
 
 test('date controls validate inclusive length, leap days, future and reversed dates', () => {
   assert.equal(previousDate('2026-09-13', 6), '2026-09-07')
@@ -23,6 +23,13 @@ test('response dates and unavailable totals fail closed', () => {
   assert.equal(decodeProgressReport({ data: value }, '2026-09-13', '2026-09-13').summary.completed, null)
   assert.throws(() => decodeProgressReport(value, '2026-09-12', '2026-09-12'))
   assert.throws(() => decodeProgressReport({ ...value, coverage: 'complete' }, '2026-09-13', '2026-09-13'))
+  const legacyItems = [{ key: 'old-1', subject: '数学', knowledgePoint: null, stage: 'complete', practiceResult: 'passed', practiceBasis: 'dialogue_passed' }]
+  const decoded = decodeProgressReport({ ...value, confirmedSummary: { processed: 1, completed: 0, unfinished: 1 }, legacyItems }, '2026-09-13', '2026-09-13')
+  assert.equal(decoded.confirmedSummary.completed, 0)
+  assert.deepEqual(summarizeLegacy(decoded.legacyItems), { completed: 1, passed: 1, needs_review: 0, unverified: 0 })
+  assert.equal(decoded.items.length, 0)
+  assert.throws(() => decodeProgressReport({ ...value, confirmedSummary: { processed: -1 } }, '2026-09-13', '2026-09-13'))
+  assert.throws(() => decodeProgressReport({ ...value, legacyItems: [{ ...legacyItems[0], stage: 'mastered' }] }, '2026-09-13', '2026-09-13'))
 })
 test('distribution weights preserve empty, single-category and small-category counts', () => {
   assert.deepEqual(summarizePractice([]), { passed: 0, needs_review: 0, unverified: 0 })

@@ -31,10 +31,9 @@ test('未来安排严格解码既有 calendar_future 白名单', () => {
   assert.equal(decodeParentFutureCalendarPage({ data: { items: [{ safeTitle: '练习任务', taskType: 'practice', status: 'completed' }], nextCursor: null } }), null)
 })
 
-test('报告入口不把未来任务计划混入已提交练习结果', () => {
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
-  assert.match(source, /decodePracticeReport/)
-  assert.doesNotMatch(source, /getParentLearningCalendarFuture|createParentFutureCalendarResource/)
+test('家长学习报告不混入未来日历，未来安排仍由独立只读资源处理', () => {
+  const source = readFileSync(new URL('../src/views/parent/ProgressReport.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /getParentLearningCalendarFuture|createParentFutureCalendarResource|未来安排/)
 })
 
 test('未来日历把撤权、普通失败和过期 scope 分开，并隔离旧选孩响应', async () => {

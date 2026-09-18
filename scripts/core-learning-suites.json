@@ -20,7 +20,9 @@
     "test/conversation-context.spec.ts",
     "test/active-role.guard.spec.ts",
     "test/auth-active-role.spec.ts",
-    "test/student-chat-session-service.spec.ts"
+    "test/student-chat-session-service.spec.ts",
+    "test/wrong-question-ai-request.spec.ts",
+    "test/wrong-question-ai-request-policy.spec.ts"
   ],
   "frontend": [
     "test/wrong-coach-presentation.spec.mjs",
@@ -40,17 +42,21 @@
     "test/auth-active-role-session.spec.mjs",
     "test/student-learning-projects.spec.mjs",
     "test/wrong-question-stream.spec.mjs",
-    "test/coach-joint-identity.spec.mjs"
+    "test/coach-joint-identity.spec.mjs",
+    "test/coach-session-creation.spec.mjs",
+    "test/coach-session-list-mutations.spec.mjs"
   ],
   "browser": [
     "test/ai-coach-flow.browser.integration.spec.mjs",
     "test/ai-call-statistics.browser.integration.spec.mjs",
+    "test/vocabulary-coach.browser.integration.spec.mjs",
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",
     "test/wrong-question-stream.browser.integration.spec.mjs"
   ],
   "postgres": [
-    "test/student-learning-projects.postgres.integration.spec.ts"
+    "test/student-learning-projects.postgres.integration.spec.ts",
+    "test/vocabulary-learning.postgres.integration.spec.ts"
   ],
   "browser-postgres": [
     "test/integration/core-learning.browser-postgres.spec.mjs"

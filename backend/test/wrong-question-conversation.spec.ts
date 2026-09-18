@@ -24,6 +24,62 @@ test('natural practice streams and saves plain speech despite legacy pending JSO
  assert.equal(f.calls.length,1)
  assert.equal(f.row.isMastered,undefined)
 })
+test('source image is kept for the first learning map and omitted after its complete guide reply',async()=>{
+ const f=fixture()
+ f.row.coachingState.phase='guide'
+ f.row.question={title:'分解因式：x²-6x+9=（ ）',type:'choice',options:[{label:'A',content:'(x-3)²'},{label:'B',content:'(x+3)²'}],knowledgePoints:[]}
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('source-image')})
+ const send=(message:string,requestId:string)=>f.service.learningAction(8,7,{action:'conversation_send',stage:'guide',message,requestId})
+ await send('请根据原题生成学习地图。','guide-map-01')
+ const hasSourceImage=(messages:any[])=>messages.some(message=>Array.isArray(message.content)&&message.content.some((part:any)=>part.type==='image_url'))
+ assert.equal(hasSourceImage(f.calls[0].messages),true)
+ assert.match(f.calls[0].messages[0].content,/分解因式/)
+ await send('为什么中间项是负号？','guide-followup-01')
+ assert.equal(hasSourceImage(f.calls[1].messages),false)
+ assert.ok(f.calls[1].messages.some(message=>message.role==='assistant'&&message.content.includes('先核对中间项。')))
+})
+test('after a learning map, drawing the original parallelogram reattaches the source image',async()=>{
+ const f=fixture()
+ f.row.coachingState.phase='guide'
+ f.row.question={title:'在△ABC中，D是BC中点，E是AD中点，过A作AF∥BC，CE的延长线交AF于F，连接BF。证明四边形AFBD是平行四边形。',type:'short_answer',options:[],knowledgePoints:[]}
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('parallelogram-source-image')})
+ const send=(message:string,requestId:string)=>f.service.learningAction(8,7,{action:'conversation_send',stage:'guide',message,requestId})
+ const hasSourceImage=(messages:any[])=>messages.some(message=>Array.isArray(message.content)&&message.content.some((part:any)=>part.type==='image_url'))
+ await send('请根据原题生成学习地图。','parallelogram-map-01')
+ await send('请按原题画出平行四边形 AFBD 的示意图。','parallelogram-diagram-01')
+ assert.equal(hasSourceImage(f.calls[1].messages),true)
+})
+test('an initial free guide reply does not remove the source image before a learning map exists',async()=>{
+ const f=fixture()
+ f.row.coachingState.phase='guide'
+ f.prisma.studentWrongQuestionSourceImage.findFirst=async()=>({id:1,mimeType:'image/png',data:Buffer.from('source-image')})
+ const send=(message:string,requestId:string)=>f.service.learningAction(8,7,{action:'conversation_send',stage:'guide',message,requestId})
+ await send('请先看看这张题图。','guide-question-01')
+ await send('我还是没看懂。','guide-question-02')
+ const hasSourceImage=(messages:any[])=>messages.some(message=>Array.isArray(message.content)&&message.content.some((part:any)=>part.type==='image_url'))
+ assert.equal(hasSourceImage(f.calls[1].messages),true)
+})
+test('long history keeps the latest learning map but sends a bounded coach context',async()=>{
+ const f=fixture();f.row.coachingState.phase='guide'
+ const now=Date.now(), map=`地图开头${'甲'.repeat(5000)}地图结尾`
+ const messages:any[]=[
+  {id:'map-question',role:'user',content:'请生成学习地图。',stage:'guide',status:'complete',updatedAt:now},
+  {id:'map-answer',replyTo:'map-question',role:'assistant',content:map,stage:'guide',status:'complete',updatedAt:now},
+ ]
+ for(let i=0;i<8;i++) messages.push(
+  {id:`user-${i}`,role:'user',content:`学生历史 ${i} ${'乙'.repeat(1300)}`,stage:'guide',status:'complete',updatedAt:now+i},
+  {id:`assistant-${i}`,replyTo:`user-${i}`,role:'assistant',content:`教练历史 ${i} ${'丙'.repeat(3400)}`,stage:'guide',status:'complete',updatedAt:now+i},
+ )
+ f.row.coachingState.conversation={sessionId:'wrong-question:7',stage:'guide',messages,drafts:{},controls:[],revision:0,collection:{status:'complete',dueAt:0,through:0,attempts:0}}
+ await f.service.learningAction(8,7,{action:'conversation_send',stage:'guide',message:'为什么是负号？',requestId:'bounded-context-01'})
+ const sent=f.calls.at(-1).messages
+ const preserved=sent.find((message:any)=>message.role==='assistant'&&String(message.content).includes('地图开头'))
+ assert.match(preserved.content,/地图开头/)
+ assert.match(preserved.content,/地图结尾/)
+ assert.match(preserved.content,/历史对话已压缩/)
+ assert.ok(sent.length<=16)
+ assert.equal(sent.at(-1).content,'为什么是负号？')
+})
 test('switching stage keeps partial reply and draft; late completion cannot change stage',async()=>{
  const f=fixture();let release!:()=>void
  f.ai.discussLearningStream=async function*(){yield '已经收到';await new Promise<void>(r=>release=r);yield '不应该出现'}
@@ -94,6 +150,22 @@ test('background validates exact coverage and source quotes, rejects fabricated/
  payload={...payload,coveredMessageIds:['answer-1']};await assert.rejects(()=>ai.collectWrongQuestionConversation(input))
  payload={...payload,coveredMessageIds:input.coveredMessageIds,items:[{...payload.items[0],answerQuote:'99'}]};await assert.rejects(()=>ai.collectWrongQuestionConversation(input))
 })
+test('background collection repairs one invalid model payload without changing its evidence',async()=>{
+ const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
+ const longGuide='完整讲解'.repeat(1000)
+ const input={sessionId:'wrong-question:7',wrongQuestionId:7,previousSummary:'',messages:[{id:'guide-1',role:'assistant',content:longGuide,status:'complete'},{id:'question-1',role:'assistant',content:'计算 1+1',status:'complete'},{id:'answer-1',role:'user',content:'3',status:'complete'}],coveredMessageIds:['guide-1','question-1','answer-1']}
+ const payload={summary:'待核对',coveredMessageIds:input.coveredMessageIds,items:[{questionMessageId:'question-1',answerMessageId:'answer-1',questionQuote:'计算 1+1',answerQuote:'3',reason:'加法结果需要核对'}]}
+ const requests:any[]=[]
+ const responses=['这不是 JSON'.repeat(5000),JSON.stringify(payload)]
+ const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>0} as any,{} as any,{complete:async(request:any)=>{requests.push(request);return {content:responses.shift()}}} as any,{resolve:()=> 'fixture'} as any)
+ const result=await ai.collectWrongQuestionConversation(input)
+ assert.equal(requests.length,2)
+ assert.equal(requests[0].messages.at(-1).content.includes(longGuide),false)
+ assert.match(requests[0].messages.at(-1).content,/内容已截断/)
+ assert.match(requests[1].messages.at(-1).content,/coveredMessageIds/)
+ assert.match(requests[1].messages.at(-1).content,/草稿过长/)
+ assert.deepEqual(result,{summary:payload.summary,items:payload.items})
+})
 test('successful image transcription checkpoints survive later summary failure',async()=>{
  const f=fixture();let imageCalls=0,failSummary=true
  f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}]
@@ -111,7 +183,9 @@ test('vision conversation routes images and forwards cancellation to the existin
  const signal=new AbortController().signal;const requests:any[]=[],queries:any[]=[]
  const ai=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async(q:any)=>{queries.push(q.where);return [{id:1,provider:'zhipu',modelCode:'glm-5.3-flash'}]}},$executeRaw:async()=>0} as any,{} as any,{stream:async function*(r:any){requests.push(r);yield {content:'看到了题目。'}}} as any,{resolve:()=> 'vision'} as any)
  const chunks:string[]=[];for await(const chunk of ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}]},signal))chunks.push(chunk)
- assert.equal(requests[0].signal,signal);assert.equal(queries[0].modelCode,'glm-5.3-flash');assert.match(requests[0].messages[0].content,/自然对话练习/);assert.equal(chunks.join(''),'看到了题目。')
+ assert.ok(requests[0].signal instanceof AbortSignal);assert.equal(queries[0].modelCode,'glm-5.3-flash');assert.match(requests[0].messages[0].content,/自然对话练习/);assert.equal(chunks.join(''),'看到了题目。')
+ const cancel=new AbortController();const pending=ai.discussLearningStream({mode:'practice',messages:[{role:'user',content:[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}]}]},cancel.signal)[Symbol.asyncIterator]()
+ await pending.next();cancel.abort();await assert.rejects(pending.next(),{name:'AbortError'});assert.equal(requests[1].signal.aborted,true)
 })
 test('small model chunks coalesce durable writes while preserving all displayed text',async()=>{
  const f=fixture();let writes=0;const save=f.prisma.wrongQuestion.updateMany

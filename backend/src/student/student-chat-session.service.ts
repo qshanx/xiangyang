@@ -27,11 +27,17 @@ export class StudentChatSessionService {
     @Inject(TEACHING_INSTRUCTIONS) private readonly teachingInstructions?: TeachingInstructions,
   ) {}
 
-  async resolveTeachingInstruction(sessionId: number, userId: number, input: Omit<Parameters<TeachingInstructions['resolve']>[0], 'currentVersionId'>) {
+  async resolveTeachingInstruction(
+    sessionId: number,
+    userId: number,
+    input: Omit<Parameters<TeachingInstructions['resolve']>[0], 'currentVersionId'>,
+    options?: Parameters<TeachingInstructions['resolve']>[1],
+  ) {
     if (!this.teachingInstructions) throw new Error('TeachingInstructions is unavailable')
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
     if (!session) throw new NotFoundException('对话不存在')
-    const result = await this.teachingInstructions.resolve({ ...input, currentVersionId: session.instructionVersionId })
+    options?.signal?.throwIfAborted()
+    const result = await this.teachingInstructions.resolve({ ...input, currentVersionId: session.instructionVersionId }, options)
     if (result.kind === 'selected' && result.instruction.versionId !== session.instructionVersionId) {
       const changed = await this.prisma.chatSession.updateMany({
         where: { id: sessionId, userId, status: 1, instructionVersionId: session.instructionVersionId, selectedKbIds: session.selectedKbIds },

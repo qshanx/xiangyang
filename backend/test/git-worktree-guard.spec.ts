@@ -11,7 +11,7 @@ const hooksPath = resolve(projectRoot, '.githooks')
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
 
 function run(command: string, args: string[], cwd: string, input?: string) {
-  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env: fixtureEnv })
+  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env: { ...fixtureEnv, GIT_CONFIG_GLOBAL: '/dev/null' } })
 }
 
 function mustRun(command: string, args: string[], cwd: string) {
@@ -33,14 +33,15 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
 
   const fixtureRoot = mkdtempSync(resolve(tmpdir(), 'xiangyang-git-guard-'))
   const linkedWorktree = `${fixtureRoot}-feature`
+  const mergeWorktree = `${fixtureRoot}-merge`
   const integrationWorktree = `${fixtureRoot}-main`
   try {
     mustRun('git', ['init'], fixtureRoot)
     mustRun('git', ['config', 'user.email', 'test@example.com'], fixtureRoot)
     mustRun('git', ['config', 'user.name', 'Git Guard Test'], fixtureRoot)
     mkdirSync(resolve(fixtureRoot, '.githooks'))
-    for (const hook of ['pre-commit', 'pre-push']) {
-      copyFileSync(resolve(hooksPath, hook === 'pre-push' ? 'worktree-pre-push' : hook), resolve(fixtureRoot, '.githooks', hook))
+    for (const hook of ['pre-commit', 'pre-push', 'worktree-pre-push']) {
+      copyFileSync(resolve(hooksPath, hook), resolve(fixtureRoot, '.githooks', hook))
       mustRun('chmod', ['+x', resolve(fixtureRoot, '.githooks', hook)], fixtureRoot)
     }
     mustRun('bash', [resolve(projectRoot, 'scripts/install-git-worktree-guard.sh')], fixtureRoot)
@@ -50,6 +51,10 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['add', 'README.md'], fixtureRoot)
     mustRun('git', ['commit', '--no-verify', '-m', 'initial'], fixtureRoot)
     mustRun('git', ['branch', '-M', 'source'], fixtureRoot)
+    mustRun('git', ['worktree', 'add', '-b', 'merge-feature', mergeWorktree, 'HEAD'], fixtureRoot)
+    writeFileSync(resolve(mergeWorktree, 'feature.md'), 'merge feature\n')
+    mustRun('git', ['add', 'feature.md'], mergeWorktree)
+    mustRun('git', ['commit', '-m', 'prepare merge feature'], mergeWorktree)
 
     writeFileSync(resolve(fixtureRoot, 'README.md'), 'root edit\n')
     mustRun('git', ['add', 'README.md'], fixtureRoot)
@@ -59,6 +64,8 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
 
     mustRun('git', ['commit', '--allow-empty', '--no-verify', '-m', 'advance main'], fixtureRoot)
     mustRun('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD'], fixtureRoot)
+    mustRun('git', ['merge', '--no-commit', '--no-ff', 'refs/remotes/origin/main'], mergeWorktree)
+    mustRun('git', ['commit', '-m', 'allow merge with current main'], mergeWorktree)
     mustRun('git', ['worktree', 'add', '-b', 'stale-feature', linkedWorktree, 'HEAD~1'], fixtureRoot)
     writeFileSync(resolve(linkedWorktree, 'README.md'), 'feature edit\n')
     mustRun('git', ['add', 'README.md'], linkedWorktree)
@@ -73,7 +80,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['commit', '-m', 'allowed fresh feature commit'], freshWorktree)
 
     const directMainPush = run(
-      resolve(installedHooksPath, 'pre-push'),
+      resolve(fixtureRoot, '.githooks/worktree-pre-push'),
       ['origin', 'https://example.invalid/repo.git'],
       fixtureRoot,
       'refs/heads/main deadbeef refs/heads/main deadbeef\n',
@@ -85,7 +92,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
     mustRun('git', ['worktree', 'add', integrationWorktree, 'main'], fixtureRoot)
     mustRun('git', ['config', '--local', 'xiangyang.integrationWorktree', integrationWorktree], fixtureRoot)
     const integrationPush = run(
-      resolve(installedHooksPath, 'pre-push'),
+      resolve(fixtureRoot, '.githooks/worktree-pre-push'),
       ['origin', 'https://example.invalid/repo.git'],
       integrationWorktree,
       'refs/heads/main deadbeef refs/heads/main deadbeef\n',
@@ -100,6 +107,7 @@ test('项目 Git 钩子阻止主目录提交和直推 main，但允许独立 wor
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true })
     rmSync(linkedWorktree, { recursive: true, force: true })
+    rmSync(mergeWorktree, { recursive: true, force: true })
     rmSync(`${fixtureRoot}-fresh`, { recursive: true, force: true })
     rmSync(integrationWorktree, { recursive: true, force: true })
   }

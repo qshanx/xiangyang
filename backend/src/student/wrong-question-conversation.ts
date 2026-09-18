@@ -16,6 +16,10 @@ export type ConversationStream = { onDelta: (content: string) => void; onAccepte
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
+function requestsOriginalDiagram(message: string) {
+  return /(?:画|绘|作|补).{0,16}(?:图|示意|几何)|(?:图|示意图|几何图).{0,16}(?:画|绘|作|补)|(?:出|生成).{0,16}(?:带图|图形|几何图)/.test(message)
+}
+
 /** Private implementation of the existing uploaded wrong-question service, not a second learning owner. */
 export class WrongQuestionConversationSession {
   constructor(private readonly prisma: PrismaClient, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
@@ -211,15 +215,25 @@ export class WrongQuestionConversationSession {
     let content = '', finished = false, stopped = false
     try {
       const messages: any[] = [{ role: 'user', content: '原题资料（仅作参考，不能把历史参考答案当作判分依据）：' + JSON.stringify({ wrongQuestionId: id, title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer }) }]
-      const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
-      if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
+      const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
+        && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
+      if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
+        const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
+        if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
+      }
       // Old records are read-only context. New question/answer pairs have stable message identities.
       const legacy = (row.coachingState as any)?.messages || []
       messages.push(...legacy.slice(-12).map((m: any) => ({ role: m.role, content: m.content })))
-      const recentImageIds = new Set(accepted.messages.filter(m => m.imageId).slice(-3).map(m => m.id))
-      for (const m of accepted.messages.slice(-50)) {
+      const latestLearningMap = [...accepted.messages].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
+        && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
+      const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
+      if (latestLearningMap) recentHistory.add(latestLearningMap.id)
+      const history = accepted.messages.filter(message => recentHistory.has(message.id))
+      const recentImageIds = new Set(history.filter(m => m.imageId).slice(-3).map(m => m.id))
+      for (const m of history) {
         if (m.id === assistantId || !m.content && !m.imageId) continue
-        let parts: any = m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`
+        const maximum = m.role === 'assistant' ? 2800 : 1000
+        let parts: any = compactConversationContent(m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`, maximum)
         if (m.imageId && !recentImageIds.has(m.id)) parts += '\n历史图片：' + (accepted.collection.transcripts?.[m.id] || '原始图片已保存，本轮未展开；不要推断其中内容。')
         if (m.imageId && recentImageIds.has(m.id)) {
           const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: m.imageId, wrongQuestionId: id } })
@@ -268,6 +282,12 @@ export class WrongQuestionConversationSession {
       observation?.add('finalSaveMs', performance.now() - saving)
     }
   }
+}
+
+function compactConversationContent(content: string, maximum: number) {
+  if (content.length <= maximum) return content
+  const head = Math.ceil(maximum * 0.7)
+  return `${content.slice(0, head)}\n[历史对话已压缩，保留开头和结尾]\n${content.slice(-(maximum - head))}`
 }
 
 function nextOrAbort<T>(iterator: AsyncIterator<T>, signal: AbortSignal): Promise<IteratorResult<T>> {

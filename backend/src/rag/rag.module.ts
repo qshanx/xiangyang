@@ -15,6 +15,7 @@ import {
   STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
   TEACHBACK_CHAT_GATEWAY_ROUTING,
+  wrongQuestionGatewayRoutingFromEnv,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 @Module({
@@ -54,7 +55,7 @@ import {
     },
     {
       provide: STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
-      useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED'),
+      useFactory: () => wrongQuestionGatewayRoutingFromEnv(process.env),
     },
     {
       provide: TEACHBACK_CHAT_GATEWAY_ROUTING,

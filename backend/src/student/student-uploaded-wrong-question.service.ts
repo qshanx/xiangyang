@@ -153,17 +153,9 @@ export class StudentUploadedWrongQuestionService {
       const claimed = await tx.studentUploadedWrongQuestionDraft.updateMany({ where: { id: draft.id, userId, status: 'recognized', expiresAt: { gt: new Date() } }, data: { status: 'confirming' } })
       if (claimed.count !== 1) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
-      const pointCandidates = card.knowledgePoints.length
-        ? await tx.knowledgePoint.findMany({ where: { name: { in: card.knowledgePoints }, ...(subject ? { chapter: { subjectId: subject.id } } : {}) }, select: { id: true, name: true, chapterId: true } })
-        : []
-      // Prefer the most specific AI label that maps to exactly one textbook point.
-      const point = [...card.knowledgePoints]
-        .sort((left, right) => right.length - left.length)
-        .map(name => pointCandidates.filter((candidate: any) => candidate.name === name))
-        .find((candidates: any[]) => candidates.length === 1)?.[0] || null
       const bank = await publicBank(tx, userId, subject?.id)
       const knowledgePointLabels = card.knowledgePoints
-      const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })
+      const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointLabels })
       const wrong = await createUploadedWrongQuestion(tx, {
         userId, questionId: original.id, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
         errorReason: card.errorReason, remediation: card.remediation, analysis: card.analysis, difficulty: card.difficulty,
@@ -172,7 +164,7 @@ export class StudentUploadedWrongQuestionService {
       const moved = await tx.studentWrongQuestionSourceImage.updateMany({ where: { draftId: draft.id }, data: { draftId: null, wrongQuestionId: wrong.id, expiresAt: null } })
       if (draft.sourceImage && moved.count !== 1) throw new ConflictException('原图保存未完成，请重试确认')
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
-      const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })))
+      const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointLabels })))
       if (variants.length) await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId, attempt: 1, questionIds: variants.map(item => item.id), status: 'active' } })
       await tx.studentUploadedWrongQuestionDraft.update({ where: { id: draft.id }, data: { status: 'confirmed' } })
       await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 1 + variants.length } } })
@@ -223,8 +215,7 @@ export class StudentUploadedWrongQuestionService {
     if (state.learningMap && !isLegacyHintMap(row, state)) return this.coaching(userId, id)
     const reference = this.learningReference(row)
     const content = await this.coach.learningMap(reference)
-    const diagram = await this.optionalLearningMapDiagram(row.id, reference)
-    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
+    await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString() } })
     return this.coaching(userId, id)
   }
 
@@ -247,8 +238,7 @@ export class StudentUploadedWrongQuestionService {
         yield event
         continue
       }
-      const diagram = await this.optionalLearningMapDiagram(row.id, reference)
-      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString(), ...(diagram ? { diagram } : {}) } })
+      await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, event.content), learningMap: { content: event.content, recordedAt: new Date().toISOString() } })
       yield { type: 'completed', result: await this.coaching(userId, id) }
     }
   }
@@ -262,15 +252,6 @@ export class StudentUploadedWrongQuestionService {
     if (!diagram) throw new BadRequestException('这道题没有需要绘制的几何示意图')
     await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { ...state.learningMap, diagram } })
     return this.coaching(userId, id)
-  }
-
-  private async optionalLearningMapDiagram(wrongQuestionId: number, reference: ReturnType<StudentUploadedWrongQuestionService['learningReference']>) {
-    if (typeof (this.coach as any).learningMapDiagram !== 'function') return undefined
-    try { return await this.coach.learningMapDiagram(reference) }
-    catch {
-      this.logger.warn(JSON.stringify({ event: 'wrong_question_learning_map_diagram_unavailable', wrongQuestionId }))
-      return undefined
-    }
   }
 
   async learningHistory(userId: number, id: number) {
