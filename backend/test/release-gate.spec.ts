@@ -46,10 +46,13 @@ test('国内直发在健康检查后必须确认生产首页引用的前端入�
   assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\$asset_path" >\/dev\/null/)
 })
 
-test('真实验收工作流必须调用同一份上线检查脚本', () => {
+test('真实验收工作流必须执行健康检查和 AI 教练真实冒烟验收', () => {
   assert.equal(existsSync(liveGateWorkflow), true, '缺少上线 RAG 实测工作流')
 
-  assert.match(readFileSync(liveGateWorkflow, 'utf8'), /scripts\/pre-release-check\.sh --live/)
+  const workflow = readFileSync(liveGateWorkflow, 'utf8')
+  assert.match(workflow, /\/api\/health/)
+  assert.match(workflow, /run-ai-coach-release-smoke\.js/)
+  assert.doesNotMatch(workflow, /pre-release-check\.sh --live/)
 })
 
 test('上线真实验收只能消费 main 上的精确 SHA', () => {
@@ -77,7 +80,7 @@ test('真实验收只能在 validate 通过后进入 production，并追溯已�
   assert.match(releaseJob, /needs: validate/)
   assert.match(releaseJob, /environment: production/)
   assert.match(releaseJob, /ref: \$\{\{ needs\.validate\.outputs\.sha \}\}/)
-  assert.match(releaseJob, /name: rag-release-gate-report-\$\{\{ needs\.validate\.outputs\.sha \}\}/)
+  assert.match(releaseJob, /name: ai-coach-release-gate-report-\$\{\{ needs\.validate\.outputs\.sha \}\}/)
   assert.doesNotMatch(releaseJob, /inputs\.commit_sha/)
 
   const validateSection = workflow.match(/\n  validate:\n([\s\S]*?)\n  release-gate:/)?.[1]
