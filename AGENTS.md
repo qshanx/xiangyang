@@ -13,3 +13,9 @@
 - 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
 - 无法确定应关联哪个 Issue 时，先创建或补充 Issue，再创建 PR。
+
+## CI 执行位置
+
+- CI 测试与构建统一使用本地 `bash scripts/local-ci.sh`。
+- 不得恢复 `.github/workflows/ci.yml`、`core-learning-ci.yml` 或新增替代它们的云端 CI，除非阿磊明确要求。
+- GitHub Actions 保留部署及独立生产验收；部署必须校验对应提交的 `local-ci` 成功记录。

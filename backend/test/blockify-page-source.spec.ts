@@ -24,4 +24,8 @@ test('PDF body blocks keep separate physical-page sources while chunks may span 
   const chunks = service.buildChunksFromBlocks(blocks, { docType: 'textbook' })
   assert.equal(chunks.length, 1)
   assert.deepEqual(chunks[0].blockIdRange.blockIndices, [0, 1])
+  assert.deepEqual(
+    { pageStart: chunks[0].metadata.pageStart, pageEnd: chunks[0].metadata.pageEnd },
+    { pageStart: 8, pageEnd: 9 },
+  )
 })

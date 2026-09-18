@@ -2,8 +2,12 @@ import { config as loadDotenv } from 'dotenv'
 import { NestFactory } from '@nestjs/core'
 import { ValidationPipe, Logger } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
+import * as express from 'express'
 import { join } from 'path'
 import { AppModule } from './app.module'
+import { McpBusinessDataService } from './mcp/mcp-business-data.service'
+import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js'
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js'
 
 const runtimeConfig = loadDotenv()
 // 发布脚本把该非敏感开关固化在生产 .env。PM2 可能保留旧轮次的 false；
@@ -25,6 +29,25 @@ async function bootstrap() {
   }
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule)
+  const rawApp = app.getHttpAdapter().getInstance()
+  const mcp = app.get(McpBusinessDataService)
+  const configuredMcpOrigin = readMcpOrigin(process.env.MCP_PUBLIC_ORIGIN)
+  const mcpResourceMetadataUrl = configuredMcpOrigin
+    ? new URL('/.well-known/oauth-protected-resource/mcp', configuredMcpOrigin).href
+    : undefined
+
+  // OAuth 与 MCP 均由 SDK 的 Streamable HTTP transport 处理，不经过业务 API 前缀。
+  // MCP 鉴权失败时会返回 OAuth resource metadata，引导 ChatGPT 走 PKCE 登录。
+  rawApp.use(mcpAuthRouter({
+    provider: mcp,
+    issuerUrl: configuredMcpOrigin || new URL('http://localhost'),
+    resourceServerUrl: configuredMcpOrigin ? new URL('/mcp', configuredMcpOrigin) : new URL('http://localhost/mcp'),
+    scopesSupported: ['business_metrics:read'],
+    resourceName: '向阳学力私有运营数据',
+  }))
+  rawApp.post('/mcp-login', express.urlencoded({ extended: false }), (req, res) => mcp.handleLogin(req, res))
+  rawApp.post('/mcp', requireBearerAuth({ verifier: mcp, requiredScopes: ['business_metrics:read'], resourceMetadataUrl: mcpResourceMetadataUrl }), (req, res) => mcp.handleMcpRequest(req, res))
+  rawApp.all('/mcp', requireBearerAuth({ verifier: mcp, requiredScopes: ['business_metrics:read'], resourceMetadataUrl: mcpResourceMetadataUrl }), (req, res) => mcp.handleUnsupportedMcpMethod(req, res))
   // 扩大 body-parser 上限（编辑大文本内容需要）
   app.useBodyParser('json', { limit: '50mb' })
 
@@ -76,3 +99,8 @@ async function bootstrap() {
 }
 
 bootstrap()
+
+function readMcpOrigin(value: string | undefined): URL | undefined {
+  if (!value) return undefined
+  try { return new URL(value) } catch { return undefined }
+}

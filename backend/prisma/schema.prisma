@@ -31,6 +31,7 @@ model VocabularyEntry {
   phonetic            String? @db.VarChar(150)
   example             String @db.Text
   exampleTranslation  String? @map("example_translation") @db.Text
+  contextHintZh       String? @map("context_hint_zh") @db.Text
   acceptedEnglish     String[] @default([]) @map("accepted_english")
   acceptedChinese     String[] @default([]) @map("accepted_chinese")
   wordAudioRef        String? @map("word_audio_ref") @db.VarChar(500)
@@ -40,8 +41,10 @@ model VocabularyEntry {
   contentHash         String @unique @map("content_hash") @db.Char(64)
   createdAt           DateTime @default(now()) @map("created_at")
   learningStates      VocabularyLearningState[]
+  directionStates     VocabularyDirectionState[]
   attempts            VocabularyAttempt[]
   audioFeedbacks      VocabularyAudioFeedback[]
+  roundTasks          VocabularyLearningRoundTask[]
   @@index([word])
   @@index([status, grade, edition, volume, version, unitCode, sortOrder], map: "vocabulary_entries_scope_idx")
   @@map("vocabulary_entries")
@@ -70,6 +73,8 @@ model User {
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
   identityAccountMutationReceipts IdentityAccountMutationReceipt[]
+  vocabularyDirectionStates VocabularyDirectionState[]
+  vocabularyLearningRounds VocabularyLearningRound[]
 
   // 角色关联
   roles     UserRole[]
@@ -178,6 +183,7 @@ model User {
   vocabularyLearningStates VocabularyLearningState[]
   vocabularyAttempts VocabularyAttempt[]
   vocabularyAudioFeedbacks VocabularyAudioFeedback[]
+  vocabularyStudySessions VocabularyStudySession[]
 
   @@index([status])
   @@index([phone])
@@ -202,9 +208,94 @@ model VocabularyLearningState {
   learner              User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   entry                VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
   attempts             VocabularyAttempt[]
+  directionStates      VocabularyDirectionState[]
   @@unique([learnerId, entryId])
   @@index([learnerId, dueAt, pausedAt])
   @@map("vocabulary_learning_states")
+}
+
+/// One scheduling record per recall direction. The legacy per-word state stays
+/// as the lesson-unlock summary; this table is the source of due review order.
+model VocabularyDirectionState {
+  id              Int      @id @default(autoincrement())
+  learnerId       Int      @map("learner_id")
+  entryId         String   @map("entry_id") @db.Uuid
+  direction       String   @db.VarChar(32)
+  state           String   @default("new") @db.VarChar(20)
+  correctStreak   Int      @default(0) @map("correct_streak")
+  intervalDays    Int      @default(0) @map("interval_days")
+  dueAt           DateTime @default(now()) @map("due_at")
+  pausedAt        DateTime? @map("paused_at")
+  lastAnsweredAt  DateTime? @map("last_answered_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  learner         User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  entry           VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  learningState   VocabularyLearningState @relation(fields: [learnerId, entryId], references: [learnerId, entryId], onDelete: Cascade)
+  @@unique([learnerId, entryId, direction])
+  @@index([learnerId, dueAt, pausedAt])
+  @@map("vocabulary_direction_states")
+}
+
+/// A resumable, fixed vocabulary task queue. A task is advanced only by the
+/// student; scheduling a failed answer never inserts it back into this queue.
+model VocabularyLearningRound {
+  id         String   @id @default(uuid()) @db.Uuid
+  learnerId  Int      @map("learner_id")
+  grade      String   @db.VarChar(50)
+  edition    String   @db.VarChar(100)
+  volume     String   @db.VarChar(50)
+  unitCode   String   @map("unit_code") @db.VarChar(100)
+  dailyNewWordQuota Int @default(5) @map("daily_new_word_quota")
+  status     String   @default("active") @db.VarChar(20)
+  createdAt  DateTime @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+  learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  tasks      VocabularyLearningRoundTask[]
+  studySessions VocabularyStudySession[]
+  @@index([learnerId, grade, edition, volume, unitCode, status])
+  @@map("vocabulary_learning_rounds")
+}
+
+model VocabularyLearningRoundTask {
+  id          String   @id @default(uuid()) @db.Uuid
+  roundId     String   @map("round_id") @db.Uuid
+  entryId     String   @map("entry_id") @db.Uuid
+  direction   String   @db.VarChar(32)
+  kind        String   @default("new") @db.VarChar(20)
+  position    Int
+  status      String   @default("pending") @db.VarChar(20)
+  verdict     String?  @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+  round       VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  entry       VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([roundId, entryId, direction])
+  @@unique([roundId, position])
+  @@index([roundId, status, position])
+  @@map("vocabulary_learning_round_tasks")
+}
+
+/// 一次连续的背词活动；只保存时间和完成量，用于个性化时段建议与家长摘要。
+model VocabularyStudySession {
+  id              String   @id @default(uuid()) @db.Uuid
+  learnerId       Int      @map("learner_id")
+  roundId         String   @map("round_id") @db.Uuid
+  localDate       String   @map("local_date") @db.VarChar(10)
+  timeZone        String   @default("Asia/Shanghai") @map("time_zone") @db.VarChar(64)
+  status          String   @default("active") @db.VarChar(20)
+  endReason       String?  @map("end_reason") @db.VarChar(20)
+  newWordQuota    Int      @map("new_word_quota")
+  startedAt       DateTime @default(now()) @map("started_at")
+  lastActivityAt  DateTime @default(now()) @map("last_activity_at")
+  endedAt         DateTime? @map("ended_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  learner         User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  round           VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@index([learnerId, localDate], map: "vocabulary_study_sessions_learner_day_idx")
+  @@index([learnerId, status, lastActivityAt], map: "vocabulary_study_sessions_learner_active_idx")
+  @@map("vocabulary_study_sessions")
 }
 
 model VocabularyAttempt {
@@ -217,12 +308,15 @@ model VocabularyAttempt {
   verdict         String   @db.VarChar(20)
   judgeSource     String   @map("judge_source") @db.VarChar(30)
   isRetry         Boolean  @default(false) @map("is_retry")
+  hintUsed        Boolean  @default(false) @map("hint_used")
+  requestId       String?  @map("request_id") @db.VarChar(100)
   createdAt       DateTime @default(now()) @map("created_at")
   learner         User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   entry           VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
   learningState   VocabularyLearningState @relation(fields: [learningStateId], references: [id], onDelete: Cascade)
   @@index([learnerId, createdAt])
   @@index([entryId, createdAt])
+  @@unique([learnerId, requestId])
   @@map("vocabulary_attempts")
 }
 
@@ -4759,6 +4853,58 @@ model AiCallMetric {
   @@index([createdAt])
   @@index([operation, modelCode, createdAt])
   @@map("ai_call_metrics")
+}
+
+/// ChatGPT 私有运营数据 MCP 的 OAuth 客户端注册记录。
+/// 仅保存客户端元数据，不保存客户端密钥；本服务只接受 PKCE 公共客户端。
+model McpOAuthClient {
+  clientId     String   @id @map("client_id") @db.VarChar(200)
+  redirectUris Json     @map("redirect_uris")
+  clientName   String?  @map("client_name") @db.VarChar(200)
+  scope        String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("mcp_oauth_clients")
+}
+
+/// 一个 OAuth 授权请求从待登录到已兑换只会经过一次状态转换。
+/// 授权码只存哈希值，避免数据库泄露后被直接兑换。
+model McpOAuthAuthorization {
+  id            String    @id @db.Uuid
+  clientId      String    @map("client_id") @db.VarChar(200)
+  userId        Int?      @map("user_id")
+  redirectUri   String    @map("redirect_uri") @db.VarChar(2000)
+  resource      String    @db.VarChar(1000)
+  scopes        Json
+  codeChallenge String    @map("code_challenge") @db.VarChar(200)
+  state         String?   @db.VarChar(2000)
+  codeHash      String?   @unique @map("code_hash") @db.Char(64)
+  status        String    @default("pending") @db.VarChar(20)
+  expiresAt     DateTime  @map("expires_at")
+  approvedAt    DateTime? @map("approved_at")
+  consumedAt    DateTime? @map("consumed_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([clientId, expiresAt])
+  @@index([status, expiresAt])
+  @@map("mcp_oauth_authorizations")
+}
+
+/// Refresh token 只保存哈希值，并在每次刷新后轮换、撤销旧值。
+model McpOAuthRefreshToken {
+  tokenHash  String    @id @map("token_hash") @db.Char(64)
+  clientId   String    @map("client_id") @db.VarChar(200)
+  userId     Int       @map("user_id")
+  resource   String    @db.VarChar(1000)
+  scopes     Json
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, expiresAt])
+  @@index([clientId, expiresAt])
+  @@map("mcp_oauth_refresh_tokens")
 }
 
 /// Private message attachment; deleting the owning wrong question deletes its images.

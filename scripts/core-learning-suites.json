@@ -1,0 +1,64 @@
+{
+  "backend": [
+    "test/student-wrong-question-ai-analysis.spec.ts",
+    "test/student-uploaded-wrong-question.spec.ts",
+    "test/wrong-question-stage-json.spec.ts",
+    "test/wrong-question-learning-map.spec.ts",
+    "test/wrong-question-learning-map-ai.spec.ts",
+    "test/wrong-question-feynman.spec.ts",
+    "test/wrong-question-assessment-recovery.spec.ts",
+    "test/wrong-question-dialogue-practice.spec.ts",
+    "test/wrong-question-coaching.spec.ts",
+    "test/wrong-question-manual-next.spec.ts",
+    "test/wrong-question-model-failures.spec.ts",
+    "test/wrong-question-source-image.spec.ts",
+    "test/learning-coach-action.spec.ts",
+    "test/llm-learning-coach-prompt.spec.ts",
+    "test/student-plain-chat.spec.ts",
+    "test/wrong-question-conversation.spec.ts",
+    "test/conversation-stream-lifecycle.spec.ts",
+    "test/conversation-context.spec.ts",
+    "test/active-role.guard.spec.ts",
+    "test/auth-active-role.spec.ts",
+    "test/student-chat-session-service.spec.ts",
+    "test/wrong-question-ai-request.spec.ts",
+    "test/wrong-question-ai-request-policy.spec.ts"
+  ],
+  "frontend": [
+    "test/wrong-coach-presentation.spec.mjs",
+    "test/ai-coach-question.spec.mjs",
+    "test/coach-conversation-presentation.spec.mjs",
+    "test/coach-edit-interaction.spec.mjs",
+    "test/coach-model-label.spec.mjs",
+    "test/coach-model-selection-race.spec.mjs",
+    "test/learning-coach-action.spec.mjs",
+    "test/student-ai-entry.spec.mjs",
+    "test/student-ai-stream-timeout.spec.mjs",
+    "test/wrong-question-coach-route.spec.mjs",
+    "test/wrong-question-correction-status.spec.mjs",
+    "test/wrong-question-load-failure.spec.mjs",
+    "test/wrong-question-request-elapsed.spec.mjs",
+    "test/wrong-question-upload-inputs.spec.mjs",
+    "test/auth-active-role-session.spec.mjs",
+    "test/student-learning-projects.spec.mjs",
+    "test/wrong-question-stream.spec.mjs",
+    "test/coach-joint-identity.spec.mjs",
+    "test/coach-session-creation.spec.mjs",
+    "test/coach-session-list-mutations.spec.mjs"
+  ],
+  "browser": [
+    "test/ai-coach-flow.browser.integration.spec.mjs",
+    "test/ai-call-statistics.browser.integration.spec.mjs",
+    "test/vocabulary-coach.browser.integration.spec.mjs",
+    "test/wrong-question-coach-entry.browser.integration.spec.mjs",
+    "test/learning-project-layout.browser.integration.spec.mjs",
+    "test/wrong-question-stream.browser.integration.spec.mjs"
+  ],
+  "postgres": [
+    "test/student-learning-projects.postgres.integration.spec.ts",
+    "test/vocabulary-learning.postgres.integration.spec.ts"
+  ],
+  "browser-postgres": [
+    "test/integration/core-learning.browser-postgres.spec.mjs"
+  ]
+}

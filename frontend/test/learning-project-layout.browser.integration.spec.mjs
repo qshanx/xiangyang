@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -46,7 +47,7 @@ test('desktop return remains visible with history collapsed and restores student
       await page.waitForSelector('[aria-label="学生导航"]')
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('one new-chat action creates in the selected folder and folder links open the composer', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
@@ -100,8 +101,9 @@ test('one new-chat action creates in the selected folder and folder links open t
         await page.click('.send-btn')
         await page.waitForFunction(() => document.querySelector('.message-row.assistant .msg-text')?.textContent.includes('已收到问题') && document.querySelector('.new-chat-btn')?.disabled === false && new URL(location.href).searchParams.has('session'))
       }
-      assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '复习知识点', '修改作文', '练习英语'])
-      for (const index of [0, 1, 2, 3]) {
+      assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '词汇学习', '修改作文', '练习英语'])
+      assert.equal(await page.$eval('.welcome-action-link', el => el.getAttribute('href')), '/student/ai-teacher/vocabulary')
+      for (const index of [0, 2, 3]) {
         await page.$eval('.chat-input', e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })
         await page.click(`.welcome-actions button:nth-child(${index + 1})`)
         assert.ok(await page.$eval('.chat-input', e => e.value.length > 10))
@@ -141,7 +143,7 @@ test('one new-chat action creates in the selected folder and folder links open t
       if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/contextual-new-chat-${width}.png` })
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('projects remain visible above long history and composer stays compact', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
@@ -264,6 +266,9 @@ test('projects remain visible above long history and composer stays compact', { 
     assert.ok(await page.$eval('.el-dialog', el => el.textContent.includes('选择教材')))
     await page.click('[aria-label="关闭项目设置"]')
     await page.waitForSelector('.el-dialog', { hidden: true })
+    // Model persistence checks below require an explicitly selected history session.
+    await page.click('.conv-select[aria-label="历史对话1"]')
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '1')
     await page.mouse.move(800, 100)
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewport({ width, height: 1000 })
@@ -305,7 +310,7 @@ test('projects remain visible above long history and composer stays compact', { 
       if (process.env.CAPTURE_SCREENSHOTS && width === 1440) await (await page.$('.input-area')).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-composer-light.png` })
     }
     assert.deepEqual(pageErrors, [])
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
 
 test('one composer instruction entry separates conversation preferences from project defaults', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
@@ -359,5 +364,5 @@ test('one composer instruction entry separates conversation preferences from pro
       assert.equal(await page.$eval('#coach-conversation-instruction', e => e.value), '本次简洁一些', 'project changes do not replace the current draft preference')
       await page.close()
     }
-  } finally { await browser.close() }
+  } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })

@@ -75,6 +75,50 @@ export interface ParseResult {
   formatInfo?: Record<string, any>
 }
 
+type PdfTextItemWithPosition = {
+  str?: string
+  transform?: number[]
+  width?: number
+  height?: number
+}
+
+/**
+ * PDF 文本流的绘制顺序经常和页面阅读顺序不同，教材的图文混排尤其明显。
+ * 先按基线分行，再按行内横坐标排序，保证跨页续写文本位于下一页的开头。
+ */
+export function orderPdfTextItemsForReading(items: PdfTextItemWithPosition[]): PdfTextItemWithPosition[] {
+  const positioned = items
+    .filter(item => item.str?.trim())
+    .map((item, index) => ({
+      item,
+      index,
+      x: Number(item.transform?.[4] || 0),
+      y: Number(item.transform?.[5] || 0),
+      height: Math.max(1, Math.abs(Number(item.height || item.transform?.[0] || 0))),
+    }))
+    .sort((a, b) => b.y - a.y || a.x - b.x || a.index - b.index)
+
+  const lines: Array<{ y: number; height: number; entries: typeof positioned }> = []
+  for (const entry of positioned) {
+    const line = lines.find(candidate => Math.abs(candidate.y - entry.y) <= Math.max(2, Math.min(candidate.height, entry.height) * 0.45))
+    if (line) {
+      line.entries.push(entry)
+      continue
+    }
+    lines.push({ y: entry.y, height: entry.height, entries: [entry] })
+  }
+
+  return lines
+    .sort((a, b) => b.y - a.y)
+    .flatMap(line => line.entries.sort((a, b) => a.x - b.x || a.index - b.index).map(entry => entry.item))
+}
+
+/** 教材页码与页脚常被插到跨页续写正文中，解析时不作为正文块保留。 */
+export function isPdfTextItemInPageBody(item: PdfTextItemWithPosition, pageHeight: number): boolean {
+  const y = Number(item.transform?.[5] || 0)
+  return y > Math.min(72, pageHeight * 0.1)
+}
+
 @Injectable()
 export class DocumentParserService {
   private readonly logger = new Logger(DocumentParserService.name)
@@ -435,8 +479,11 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       for (let i = 1; i <= pageCount; i++) {
         const page = await doc.getPage(i)
         const tc = await page.getTextContent()
+        const pageHeight = page.getViewport({ scale: 1 }).height
         // ★ 只取正文区域：利用 pdfjs 文本项的 font-size / content 元数据过滤图表标签
-        const bodyItems = tc.items.filter((item: any) => this.isBodyTextItem(item, tc.styles))
+        const bodyItems = orderPdfTextItemsForReading(
+          tc.items.filter((item: any) => this.isBodyTextItem(item, tc.styles) && isPdfTextItemInPageBody(item, pageHeight)),
+        )
         const pageText = bodyItems
           .map((item: any) => item.str)
           .join(' ')
@@ -614,10 +661,21 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const contents: ParsedContent[] = []
     let sectionIdx = 0
     let currentSection = ''
+    let currentPageNumber: number | undefined
 
     // 教材类非heading标题检测规则
     const UNIT_LINE = /^(第[一二三四五六七八九十百零]+[单元篇章部集])(\s*.*)$/
     const LESSON_LINE = /^(第\s*\d+\s*课\s*\S+)/
+    const PAGE_HEADING = /^#{2,6}\s*第\s*(\d+)\s*页\s*$/
+    const flushCurrentSection = () => {
+      if (!currentSection.trim()) return
+      contents.push({
+        type: 'PARAGRAPH', sectionIndex: sectionIdx++,
+        content: currentSection.trim(),
+        ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
+      })
+      currentSection = ''
+    }
 
     for (const rawLine of lines) {
       const line = rawLine.trimRight()
@@ -635,6 +693,17 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       if (/^[\s\d\-_—=+*·.]+$/.test(line) && line.length > 3) continue
       // 只包含URL的行（行内容几乎全部是URL）
 
+      // PDF-to-Markdown sources use an H2 marker for each physical page.
+      // Preserve it as page metadata instead of treating it as a heading; the
+      // textbook outline extractor relies on the original table-of-contents
+      // pages being distinguishable from body pages.
+      const pageHeading = line.match(PAGE_HEADING)
+      if (pageHeading) {
+        flushCurrentSection()
+        currentPageNumber = Number(pageHeading[1])
+        continue
+      }
+
       // ── 检测标题 ──
       const headingMatch = line.match(/^(#{1,6})\s+(.+)/)
       const unitMatch = !headingMatch ? line.match(UNIT_LINE) : null
@@ -642,13 +711,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
 
       if (headingMatch || unitMatch || lessonMatch) {
         // Save previous section content
-        if (currentSection.trim()) {
-          contents.push({
-            type: 'PARAGRAPH', sectionIndex: sectionIdx++,
-            content: currentSection.trim(),
-          })
-          currentSection = ''
-        }
+        flushCurrentSection()
 
         let title: string
         let level: number
@@ -672,15 +735,14 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
           type: 'SECTION', sectionIndex: sectionIdx++,
           title,
           content: title,
+          ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
           metadata: { headingLevel: level, headingType: metaType },
         })
       } else {
         currentSection += line + '\n'
       }
     }
-    if (currentSection.trim()) {
-      contents.push({ type: 'PARAGRAPH', sectionIndex: sectionIdx++, content: currentSection.trim() })
-    }
+    flushCurrentSection()
 
     // 重建 fullText（排除过滤行 + 保留段落结构）
     const cleanFullText = contents.map(c => c.content).filter(Boolean).join('\n\n')

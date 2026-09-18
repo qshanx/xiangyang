@@ -163,10 +163,67 @@ fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   npx prisma migrate deploy
+  VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
 )
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
 # 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
+
+# Seven-grade textbook sources are explicitly staged by the release operator.
+# Keep volumes separate and only mark this batch done after parsing and vector
+# integrity checks complete for every source. This does not scan arbitrary
+# server folders or re-import duplicate “(1)” files.
+grade7_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-seven-grade-md
+grade7_ingress_marker=/data/xiangyang-grade7-textbook-ingest-20260918.done
+grade7_course_marker=/data/xiangyang-grade7-textbook-courses-20260918.done
+if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
+  grade7_ingress_report="$backup_dir/grade7-textbook-ingest-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/import-staged-grade7-textbooks.ts \
+      --source-root "$grade7_ingress_root" \
+      --storage-root "$backend_dir/uploads/textbook_ingress/20260918-grade7" \
+      --report "$grade7_ingress_report"
+  )
+  install -m 600 /dev/null "$grade7_ingress_marker"
+  echo "✅ 七年级教材入库完成，验收报告: $grade7_ingress_report"
+fi
+
+# Knowledge bases do not automatically become student-facing course cards.
+# Publish only the ten explicitly staged books. When the source lacks a
+# verified DocumentOutline, the publisher creates a clearly labelled textbook
+# knowledge-base entry rather than inventing a chapter hierarchy. This keeps
+# the student course usable while directory recovery continues separately.
+if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_course_marker" ]]; then
+  grade7_course_report="$backup_dir/grade7-textbook-course-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/publish-staged-grade7-textbook-courses.ts \
+      --report "$grade7_course_report"
+  )
+  install -m 600 /dev/null "$grade7_course_marker"
+  echo "✅ 七年级教材课程卡发布完成，验收报告: $grade7_course_report"
+fi
+
+# Markdown sources are copied by the release operator into a separately
+# checksum-verified ingress folder.  This importer is deliberately marker
+# gated: it is resumable by file hash, preserves source copies under uploads,
+# and refuses to call the batch complete when parsing/vector checks fail.
+markdown_corpus_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-all-md-v3-clean
+markdown_corpus_marker=/data/xiangyang-all-md-rag-ingest-20260918.done
+if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker" ]]; then
+  markdown_corpus_report="$backup_dir/all-md-rag-ingest-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/import-staged-textbook-markdown-corpus.ts \
+      --source-root "$markdown_corpus_ingress_root/source" \
+      --storage-root "$backend_dir/uploads/textbook_ingress/20260918-all-md-v3" \
+      --manifest "$markdown_corpus_ingress_root/source-sha256-relative.txt" \
+      --report "$markdown_corpus_report"
+  )
+  install -m 600 /dev/null "$markdown_corpus_marker"
+  echo "✅ Markdown 教材 RAG 入库完成，验收报告: $markdown_corpus_report"
+fi
 
 (
   cd "$release_dir/backend"

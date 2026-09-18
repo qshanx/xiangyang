@@ -81,8 +81,9 @@ export type UpdateTutorConversationContextCommand = {
   context: CommandContext
   conversationRef: string
   title?: string
-  learningRequirements?: string | null
   knowledgeBaseRefs?: string[]
+  /** Student-owned preference for how this conversation's coach should respond. */
+  learningRequirements?: string | null
 }
 
 /** Safe V1 compatibility projection; it is not a Prisma ChatSession row. */
@@ -114,11 +115,12 @@ export type CreateTutorConversationCommand = {
   title?: string
   subject: string
   grade: string
-  learningRequirements?: string | null
   knowledgeBaseRefs?: string[]
   modelRef?: string
   learningProjectId?: number
   learningProjectVersion?: number
+  /** A draft instruction selected before the first message is sent. */
+  learningRequirements?: string | null
 }
 
 /** Safe V1 compatibility projection; numeric identity is restored by the HTTP adapter only. */

@@ -17,6 +17,8 @@ export type WrongQuestionItem = {
   sourceCourseName: string
   sourceLessonTitle: string
   knowledgePoints: string[]
+  knowledgePointStatus: 'matched' | 'pending' | 'missing'
+  hasSourceImage: boolean
   options: WrongQuestionOption[]
   userAnswer: string
   correctAnswer: string
@@ -77,6 +79,12 @@ function count(value: unknown): number {
   return value
 }
 
+function knowledgePointStatus(value: unknown): WrongQuestionItem['knowledgePointStatus'] {
+  if (value === undefined || value === null) return 'missing'
+  if (value === 'matched' || value === 'pending' || value === 'missing') return value
+  invalidResponse()
+}
+
 function decodeOptions(value: unknown): WrongQuestionOption[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) invalidResponse()
@@ -105,6 +113,8 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
       title: optionalText(view.title), questionType: optionalText(view.questionType),
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
       sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],
+      knowledgePointStatus: knowledgePointStatus(view.knowledgePointStatus),
+      hasSourceImage: view.hasSourceImage === true,
       options: decodeOptions(view.options), userAnswer: optionalText(view.userAnswer),
       correctAnswer: optionalText(view.correctAnswer), analysis: optionalText(view.analysis),
       errorReason: optionalText(view.errorReason), createdAt: optionalText(view.createdAt),

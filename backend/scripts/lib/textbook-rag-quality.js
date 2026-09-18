@@ -5,6 +5,8 @@ function compact(value) {
   return String(value || '')
     .replace(/\s+/g, '')
     .replace(/[“”「」『』"']/g, '')
+    .replace(/[,.，。．]/g, '')
+    .toLocaleLowerCase('zh-CN')
     .trim()
 }
 
@@ -111,13 +113,25 @@ function evaluateQualityCase(testCase, observation) {
 
   const answerTerms = Array.isArray(expected.answerMustContain) ? expected.answerMustContain : []
   const answerTermChecks = answerTerms.map(term => ({ term, passed: compact(answer).includes(compact(term)) }))
-  const answerRatio = answerTermChecks.length === 0
+  const answerAnyOfGroups = Array.isArray(expected.answerMustContainAny)
+    ? expected.answerMustContainAny.filter(group => Array.isArray(group) && group.length > 0)
+    : []
+  const answerAnyOfChecks = answerAnyOfGroups.map(terms => ({
+    terms,
+    passed: terms.some(term => compact(answer).includes(compact(term))),
+  }))
+  const answerChecks = [...answerTermChecks, ...answerAnyOfChecks]
+  const answerRatio = answerChecks.length === 0
     ? (answer.trim() ? 1 : 0)
-    : answerTermChecks.filter(check => check.passed).length / answerTermChecks.length
+    : answerChecks.filter(check => check.passed).length / answerChecks.length
   const answerScore = Math.round(answerRatio * 30)
-  checks.answerFacts = { passed: answerRatio === 1, terms: answerTermChecks }
+  checks.answerFacts = { passed: answerRatio === 1, terms: answerTermChecks, anyOf: answerAnyOfChecks }
   for (const check of answerTermChecks.filter(item => !item.passed)) {
-    addFailure(failures, 'ANSWER_EXPECTED_FACT_MISSING', `AI 回答缺少教材要点：${check.term}`, false)
+    // Benchmark 中列出的教材事实是验收基线，而不是可选加分项；漏一项即不能放行。
+    addFailure(failures, 'ANSWER_EXPECTED_FACT_MISSING', `AI 回答缺少教材要点：${check.term}`)
+  }
+  for (const check of answerAnyOfChecks.filter(item => !item.passed)) {
+    addFailure(failures, 'ANSWER_EXPECTED_FACT_MISSING', `AI 回答缺少教材等价要点之一：${check.terms.join(' / ')}`)
   }
 
   let traceabilityScore = 0

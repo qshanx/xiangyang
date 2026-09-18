@@ -34,13 +34,13 @@
               <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
                 <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
                 <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
-                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
+                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
               </div>
             </div>
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
         <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
         <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
@@ -53,7 +53,7 @@
             </span>
             </button>
           </div>
-          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
+          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
         <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
         </div>
@@ -79,8 +79,6 @@
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
       </div>
-
-      <router-link class="vocabulary-learning-entry" to="/student/ai-teacher/vocabulary"><span>Aa</span><span><strong>词汇学习</strong><small>听英音，中英双向复习</small></span><b>→</b></router-link>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
         {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
@@ -464,9 +462,14 @@
           <p>写下题目、卡住的步骤，或上传题目图片。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
           <div class="welcome-actions" aria-label="选择学习任务">
-            <button v-for="task in welcomeTasks" :key="task.title" type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
-              <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
-            </button>
+            <template v-for="task in welcomeTasks" :key="task.title">
+              <router-link v-if="task.to" class="welcome-action-link" :to="task.to">
+                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+              </router-link>
+              <button v-else type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
+                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+              </button>
+            </template>
           </div>
           <span v-if="activeLearningProject" class="welcome-project"><Folder aria-hidden="true" />这次对话将保存在「{{ activeLearningProject.name }}」</span>
         </div>
@@ -533,7 +536,7 @@
             <EditPen aria-hidden="true" /><span>指令</span>
           </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
         <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
@@ -657,6 +660,7 @@ const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
@@ -1334,8 +1338,21 @@ const conversationInstructionDraft = ref('')
 // undefined means inherit the active project's default; null explicitly clears it for a new conversation.
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const draftProjectVersion = ref<number>()
-let sessionSwitchRun = 0
-const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
+const coachSession = createCoachSession({
+  create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
+  list: async () => (await getChatSessions()).data || [],
+  rename: (id, title) => updateChatSession(id, { title }),
+  remove: id => deleteChatSession(id),
+  clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
+  messages: async id => {
+    const response = await getChatMessages(id)
+    return Array.isArray(response.data)
+      ? response.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+      : []
+  },
+  selectModel: (id, modelId) => request.put('/student/chat-sessions/' + id + '/model', { modelId }),
+})
+const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
     ElMessage.info('请等待上传或教材、模型切换完成')
@@ -1370,11 +1387,9 @@ function savedLearningProject(project: LearningProject) {
     draft.version = project.version
   }
   projectEditor.value = null
-  void startNewSessionDraft(project)
+  void startNewSessionDraft(project, true)
 }
 const currentGrade = ref('')
-const sessions = ref<any[]>([])
-const currentSessionId = ref<number | null>(null)
 const hasConversationInstruction = computed(() => {
   if (currentSessionId.value) return Boolean(sessions.value.find(session => session.id === currentSessionId.value)?.learningRequirements?.trim())
   return Boolean((pendingConversationInstruction.value === undefined
@@ -1429,14 +1444,12 @@ async function saveConversationInstruction() {
 const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
   ? Number(route.query.chatSession) : null
 const restoreSubject = typeof route.query.chatSubject === 'string' ? route.query.chatSubject : ''
-let restoringConversation = true
+let restoringConversation = restoreSessionId !== null
 // Explicit project/session navigation writes the URL once; legacy chatSession links remain readable.
 
 const isNewSessionDraft = ref(false)
-const isCreatingSession = ref(false)
+const isCreatingSession = coachSession.creationPending
 let createSessionRequest: Promise<boolean> | null = null
-const creationRetries = new Map<string, { payload: string; key: string }>()
-const messages = ref<any[]>([])
 const desktopHistoryOpen = ref(true)
 const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
@@ -1483,7 +1496,7 @@ function quoteReply(index: number) {
 }
 const welcomeTasks = [
   { title: '讲懂一道题', description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
-  { title: '复习知识点', description: '选一个知识点，梳理重点', prompt: '我想复习这个知识点：\n我已经理解的部分：' },
+  { title: '词汇学习', description: '背教材单词，听英音复习', prompt: '', to: '/student/ai-teacher/vocabulary' },
   { title: '修改作文', description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
   { title: '练习英语', description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
 ]
@@ -1634,11 +1647,7 @@ async function retryConnection() {
 
 // ─── Model selector ───
 const availableModels = ref<any[]>([])
-const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
-const modelSwitchPending = ref(false)
-let modelSelectionVersion = 0
-let sessionsLoadRun = 0
 const modelSelectorRef = ref<HTMLButtonElement | null>(null)
 const modelPanelRef = ref<HTMLElement | null>(null)
 
@@ -1890,18 +1899,15 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
   if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
-  const res = await createChatSession(payload)
-  const session = res.data
-  if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-  currentSessionId.value = session.id
+  const session = await coachSession.create(`materials:${currentSessionId.value}`, payload)
+  if (!session) return false
   currentSubject.value = session.subject || ''
-  await router.replace({ query: { ...route.query, session: String(session.id) } })
   isNewSessionDraft.value = false
-  messages.value = []
   const persistedIds = parseSessionKbIds(session.selectedKbIds)
   selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-  if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+  await router.replace({ query: { ...route.query, session: String(session.id) } })
   ElMessage.success('已为新知识库新建对话，旧记录已保留')
+  return true
 }
 
 async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
@@ -1933,8 +1939,7 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   )
   try {
     if (messageCount > 0) {
-      await createSessionForKnowledgeBases(nextKBs)
-      return true
+      return await createSessionForKnowledgeBases(nextKBs)
     }
     const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
     const persistedSession = res.data || res
@@ -2110,38 +2115,17 @@ async function loadAvailableModels() {
   catch { availableModels.value = []; connectionError.value = true }
 }
 async function selectModel(modelId: number) {
-  if (modelSwitchPending.value) return
   const model = availableModels.value.find(item => item.id === modelId)
-  if (selectedModelId.value === modelId) {
-    showModelPanel.value = false
-    modelSelectorRef.value?.focus()
-    return
-  }
-  if (!currentSessionId.value) {
-    ++modelSelectionVersion
-    selectedModelId.value = modelId
-    showModelPanel.value = false
-    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
-    modelSelectorRef.value?.focus()
-    return
-  }
-  modelSwitchPending.value = true
-  ++modelSelectionVersion
-  const sessionId = currentSessionId.value
+  if (!model) return
+  const changed = selectedModelId.value !== modelId
   try {
-    await request.put('/student/chat-sessions/' + sessionId + '/model', { modelId })
-    const session = sessions.value.find(item => item.id === sessionId)
-    if (session) session.selectedModel = { ...model, id: modelId }
-    if (currentSessionId.value === sessionId) selectedModelId.value = modelId
+    if (!await coachSession.selectModel(model)) return
     showModelPanel.value = false
-    ElMessage.success(`已切换为${coachModelLabel(model?.displayName || model?.label)}`)
+    if (changed) ElMessage.success(`已切换为${coachModelLabel(model.displayName || model.label)}`)
     await nextTick()
     modelSelectorRef.value?.focus()
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message || '切换模型失败，请重试')
-  } finally {
-    ++modelSelectionVersion
-    modelSwitchPending.value = false
   }
 }
 async function openModelPanelFromKeyboard() {
@@ -2203,9 +2187,8 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
   // A routed knowledge-point entry may arrive while unrelated UI loading state
   // is settling; it still owns no conversation and must be allowed to create one.
   if (isCreatingSession.value || currentSessionId.value) return false
-  isCreatingSession.value = true
   try {
-    const res = await createChatSession({
+    const session = await coachSession.create(`scoped:${draftKey()}`, {
       title,
       subject: currentSubject.value,
       grade: currentGrade.value,
@@ -2213,21 +2196,15 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
       ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
       ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
     })
-    const session = res.data
-    if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-    currentSessionId.value = session.id
+    if (!session) return false
     isNewSessionDraft.value = false
     selectedKBs.value = [knowledgeBase]
-    messages.value = []
     showKbSelector.value = false
-    if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     return true
   } catch {
     connectionError.value = true
     ElMessage.error('进入 AI 教练对话失败，请重试')
     return false
-  } finally {
-    isCreatingSession.value = false
   }
 }
 
@@ -2309,20 +2286,16 @@ async function retryRoutedKnowledgePointConversation() {
   if (!entered) await loadSessions()
 }
 async function loadSessions() {
-  const run = ++sessionsLoadRun
-  const modelVersion = modelSelectionVersion
+  const previousId = currentSessionId.value
   try {
-    const res = await getChatSessions()
-    // A refresh started before/during a model change must not restore its old snapshot.
-    if (run !== sessionsLoadRun || modelVersion !== modelSelectionVersion || modelSwitchPending.value) return
-    sessions.value = res.data || []
+    if (!await coachSession.refresh()) return
+    if (previousId && !currentSessionId.value) { invalidateGoalSuggestion(); selectedKBs.value = [] }
+    if (hasRoutedCoachTarget.value && !currentSessionId.value) return
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
     if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
-    if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
-      invalidateGoalSuggestion()
-      currentSessionId.value = null; messages.value = []; selectedKBs.value = []
-    }
-    // 如果有历史对话且未选中任何对话，默认选中最近一次
+    // 进入 AI 教练先展示功能首页；只有显式带 session 参数或恢复中的会话才打开历史对话。
+    if (!currentSessionId.value && !isNewSessionDraft.value && !route.query.session && !restoringConversation) { await startNewSessionDraft(); return }
+    // 只有显式会话链接才恢复历史对话。
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       const requestedSession = Number(route.query.session) || (restoringConversation ? restoreSessionId : null)
       const restored = requestedSession ? sessions.value.find(session => session.id === requestedSession) : undefined
@@ -2333,12 +2306,7 @@ async function loadSessions() {
       await switchSession(restored?.id || sessions.value[0].id, true)
       return
     }
-    if (currentSessionId.value) {
-      const cur = sessions.value.find(s => s.id === currentSessionId.value)
-      if (cur?.selectedModel?.id) selectedModelId.value = cur.selectedModel.id
-    }
   } catch {
-    // 不丢失已有会话—静默失败，保留当前显示的数据
     if (sessions.value.length === 0) connectionError.value = true
   }
 }
@@ -2363,49 +2331,41 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (!await allowConversationNavigation()) return
   replySelection.value = null
   saveComposerDraft()
-  const run = ++sessionSwitchRun
-  sessionHistoryState.value = 'loading'
+  const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
-  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false; pendingConversationInstruction.value = undefined
+  selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false; pendingConversationInstruction.value = undefined
   const session = sessions.value.find(s => s.id === id)
-  if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
   restoreComposerDraft()
   selectedKBs.value = parseSessionKbIds(session?.selectedKbIds).map(kbId => availableKBs.value.find(k=>k.id===kbId) || {id:kbId,name:'教材暂不可用',studentUsable:false})
   await router.replace({ query: { ...(preserveRouteContext ? route.query : {}), session: String(id), project: undefined } })
   try {
-    const res = await getChatMessages(id)
-    if (run !== sessionSwitchRun) return
-    sessionHistoryState.value = 'ready'
-    messages.value = Array.isArray(res.data)
-      ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
-      : []
-    scrollToBottom(true)
+    const result = await history
+    if (currentSessionId.value !== id) return
+    if (result.error) connectionError.value = true
+    if (result.loaded) scrollToBottom(true)
   } catch {
-    if (run === sessionSwitchRun) { connectionError.value = true; sessionHistoryState.value = 'failed' }
+    if (currentSessionId.value === id) connectionError.value = true
   }
 }
-async function startNewSessionDraft(project?: LearningProject) {
+async function startNewSessionDraft(project?: LearningProject, preserveConversationInstruction = false) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
   replySelection.value = null
-  saveComposerDraft(); ++sessionSwitchRun
-  sessionHistoryState.value = 'ready'
+  saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
-  pendingConversationInstruction.value = undefined
+  if (!preserveConversationInstruction) pendingConversationInstruction.value = undefined
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = true
-  currentSessionId.value = null
   restoreComposerDraft()
-  messages.value = []
   showKbSelector.value = false
   showModelPanel.value = false
   if (project) expandedProjects.value.add(project.id)
@@ -2417,7 +2377,6 @@ async function startNewSessionDraft(project?: LearningProject) {
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
   if (createSessionRequest) return createSessionRequest
-  isCreatingSession.value = true
   createSessionRequest = (async () => {
     mobileHistoryOpen.value = false
     invalidateGoalSuggestion()
@@ -2430,21 +2389,14 @@ async function createNewSession(): Promise<boolean> {
     payload.title = coachConversationTitle(userInput.value)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
     try {
-      const encoded = JSON.stringify(payload)
-      let retry = creationRetries.get(draftKey())
-      if (!retry || retry.payload !== encoded) { retry = { payload: encoded, key: crypto.randomUUID() }; creationRetries.set(draftKey(), retry) }
-      const res = await createChatSession(payload, retry.key)
-      const session = res.data
-      creationRetries.delete(draftKey())
-      composerDrafts.delete(draftKey())
-      if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
-      currentSessionId.value = session.id
+      const scope = draftKey()
+      const session = await coachSession.create(scope, payload)
+      if (!session) return false
+      composerDrafts.delete(scope)
       currentSubject.value = session.subject || ''
-      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       isNewSessionDraft.value = false
-      messages.value = []
       showKbSelector.value = false
-      if (session.selectedModel) selectedModelId.value = session.selectedModel.id
+      await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       return true
     } catch (error: any) {
       connectionError.value = true
@@ -2457,7 +2409,6 @@ async function createNewSession(): Promise<boolean> {
     return await createSessionRequest
   } finally {
     createSessionRequest = null
-    isCreatingSession.value = false
   }
 }
 async function startRename(session: any) {
@@ -2474,16 +2425,15 @@ async function confirmRename(id: number) {
   const newTitle = renameTitle.value.trim()
   if (newTitle === session.title) { cancelRename(); return }
   if (!newTitle) { ElMessage.warning('对话名称不能为空'); cancelRename(); return }
-  try { await updateChatSession(id, { title: newTitle }); session.title = newTitle; cancelRename() }
+  try { if (await coachSession.rename(id, newTitle)) cancelRename() }
   catch { ElMessage.error('保存失败'); cancelRename() }
 }
 async function deleteSession(id: number) {
   if (!confirm('确定要删除此对话吗？')) return
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
-    await deleteChatSession(id)
-    sessions.value = sessions.value.filter(s => s.id !== id)
-    if (currentSessionId.value === id) { currentSessionId.value = null; messages.value = []; selectedKBs.value = [] }
+    const result = await coachSession.remove(id)
+    if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
   }
@@ -2493,11 +2443,8 @@ async function clearAllSessions() {
   if (!confirm('⚠️ 确定要清空所有AI历史对话和记忆吗？此操作不可恢复！')) return
   invalidateGoalSuggestion()
   try {
-    const res: any = await clearAllChatSessions()
-    const d = res.data || res
-    sessions.value = []
-    currentSessionId.value = null
-    messages.value = []
+    const d = await coachSession.clear()
+    if (!d) return
     selectedKBs.value = []
     ElMessage.success(d.message || '已清空所有对话')
   } catch (e: any) {
@@ -2525,7 +2472,7 @@ function handleKeydown(e: KeyboardEvent) {
 async function sendMessage(edited?: { content: string; attachments: any[] }) {
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
-  if (isCreatingSession.value) return
+  if (isCreatingSession.value || coachSession.listMutationPending.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
@@ -2803,6 +2750,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  coachSession.dispose()
   ++kbLoadRun
   stopHealthCheck()
   stopGoalSuggestionSession()
@@ -2819,8 +2767,6 @@ onUnmounted(() => {
 .vocabulary-preview-entry small { display:block; margin-top:6px; color:var(--coach-text,#63717b); font-size:12px; }
 .vocabulary-preview-entry>span:last-child { margin-left:auto; }
 .vocabulary-preview-symbol { font:26px Georgia,serif; }
-.vocabulary-learning-entry { display:flex; align-items:center; gap:12px; margin:12px 20px 0; padding:12px 14px; border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:inherit; text-decoration:none; }
-.vocabulary-learning-entry>span:first-child { font:24px Georgia,serif; }.vocabulary-learning-entry strong,.vocabulary-learning-entry small { display:block; }.vocabulary-learning-entry small { color:var(--coach-text,#63717b); font-size:12px; margin-top:3px; }.vocabulary-learning-entry b { margin-left:auto; }
 .project-list-heading { display:flex; align-items:center; justify-content:space-between; padding:16px 10px 6px; color:#68765f; font-size:12px; }
 .project-list-heading button { border:0; background:transparent; font-size:22px; cursor:pointer; }
 .learning-project-item button { display:block; width:100%; border:0; border-radius:8px; background:transparent; text-align:left; padding:10px; color:#34492d; cursor:pointer; }

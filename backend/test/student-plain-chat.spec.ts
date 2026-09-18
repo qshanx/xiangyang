@@ -59,7 +59,7 @@ test('未选教材的普通消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -69,7 +69,7 @@ test('未选教材的问候也交给普通模型，而不是本地教练话术',
   assert.equal(response.content, '这是普通对话回答。')
   assert.deepEqual(fixture.calls, [{
     kind: 'record', question: '你好', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -81,7 +81,7 @@ test('未选教材的流式消息直接调用模型，不检索教材也不附�
   assert.equal(fixture.getRetrievalCalls(), 0)
   assert.deepEqual(fixture.calls, [{
     kind: 'stream', question: '谓语动词是什么？', chunks: [],
-    options: { rawConversation: true, historyMessages: undefined, observationOperation: 'coach_chat' },
+    options: { rawConversation: true, richContentOutput: true, historyMessages: undefined, observationOperation: 'coach_chat' },
   }])
 })
 
@@ -104,8 +104,11 @@ for (const content of ['你好', '这么快', '上一句是什么意思？', '�
 test('选库对话模型失败返回可重试提示，不冒充教材无内容', async () => {
   const f = createFixture(true)
   f.llm.answerWithModel = async () => { throw new Error('upstream unavailable') }
-  const response = await f.service.sendMessage(41, 8, { content: '你好' }, '小满')
-  assert.equal(response.content, '当前老师暂时无法回答，请稍后再试。')
+  await assert.rejects(
+    f.service.sendMessage(41, 8, { content: '你好' }, '小满'),
+    /当前老师暂时无法回答，请稍后再试/,
+  )
+  assert.equal(f.messages.length, 0)
 })
 
 test('普通对话主模型过载时切换到下一位可用老师，并保存新的选择', async () => {
@@ -120,8 +123,57 @@ test('普通对话主模型过载时切换到下一位可用老师，并保存�
   const response = await f.service.sendMessage(41, 8, { content: '你好老师' }, '小满')
 
   assert.equal(response.content, '我是备用老师，已经接手回答。')
-  assert.equal(response.debug?.fallbackUsed, true)
-  assert.equal(response.debug?.selectedModelId, 19)
+  assert.equal(Object.prototype.hasOwnProperty.call(response, 'debug'), false)
+})
+
+test('选库普通聊天不会因后台配置而隐式转入配置教练', async () => {
+  const f = createFixture(true)
+  let instructionResolutions = 0
+  ;(f.service as any).chatSessions = {
+    resolveTeachingInstruction: async () => {
+      instructionResolutions += 1
+      return { kind: 'clarify', message: '不应由普通聊天显示的配置教练追问' }
+    },
+  }
+
+  const response = await f.service.sendMessage(41, 8, { content: '这句话是什么意思？' }, '小满')
+  assert.equal(response.content, '这是普通对话回答。')
+  assert.equal(instructionResolutions, 0)
+  assert.equal(f.calls.length, 1)
+})
+
+test('配置教练的历史清理不删除学生提到引用来源的原话', async () => {
+  const f = createFixture()
+  f.messages.push({
+    id: 1,
+    role: 'user',
+    content: '请说明这道题的引用来源。我的疑问是为什么能约掉 x。',
+    createdAt: new Date(),
+  })
+  const history = await (f.service as any).buildConversationHistory(41)
+  assert.deepEqual(history, [{
+    role: 'user',
+    content: '请说明这道题的引用来源。我的疑问是为什么能约掉 x。',
+  }])
+})
+
+test('默认日志和学生成功响应不携带合成敏感标记', async () => {
+  const f = createFixture()
+  const sensitiveQuestion = 'student-secret-should-not-log'
+  const sensitiveAnswer = 'assistant-secret-should-not-log'
+  const entries: string[] = []
+  ;(f.service as any).logger = {
+    log: (entry: unknown) => entries.push(String(entry)),
+    warn: (entry: unknown) => entries.push(String(entry)),
+    error: (entry: unknown) => entries.push(String(entry)),
+  }
+  f.llm.answerWithModel = async () => ({ content: sensitiveAnswer, sources: [] })
+
+  const response = await f.service.sendMessage(41, 8, { content: sensitiveQuestion }, '小满')
+
+  assert.equal(Object.prototype.hasOwnProperty.call(response, 'debug'), false)
+  assert.equal(entries.join('\n').includes(sensitiveQuestion), false)
+  assert.equal(entries.join('\n').includes(sensitiveAnswer), false)
 })
 
 test('选库连续对话每轮携带背景和上一轮消息', async () => {

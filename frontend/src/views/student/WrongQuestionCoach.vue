@@ -15,7 +15,7 @@
       </div></details></aside>
       <section class="learning-panel" aria-label="同一教练对话">
         <div ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
-          <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
+          <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="mapContent&&!snapshot.learningMap?.diagram&&mapReply?.status!=='streaming'" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
           <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachAnswerOptions v-if="questionFor(message)!.type==='single_choice'" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :options="optionsFor(message)" :disabled="cardDisabled(message)" />
@@ -54,6 +54,7 @@ import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import { splitAiCoachMessage, parseAiCoachAnswer, buildAiCoachAnswerMessage } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
+import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
 // Keep simple option labels with their formula without changing saved teaching text.
@@ -63,7 +64,7 @@ function compactOptions(content:string){
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Message = { id:string; role:'user'|'assistant'; content:string; stage:Phase; status:'complete'|'streaming'|'stopped'|'failed'; requestId?:string; replyTo?:string; imageId?:number }
 type Chat = { sessionId:string; revision:number; stage:Phase; messages:Message[]; drafts:Partial<Record<Phase,string>>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
-type Snapshot = {wrongQuestionId:number; conversation:Chat; messages:Array<{role:string;content:string}>; learningMap?:{content:string}; question:{subject?:string;type?:string;title:string;userAnswer:string;hasSourceImage?:boolean;diagram?:GeometryDiagram;options:Array<{label:string;content:string}>}}
+type Snapshot = {wrongQuestionId:number; conversation:Chat; messages:Array<{role:string;content:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; question:{subject?:string;type?:string;title:string;userAnswer:string;hasSourceImage?:boolean;diagram?:GeometryDiagram;options:Array<{label:string;content:string}>}}
 const steps:Array<{phase:Phase;label:string;description:string;prompt:string;start:string}> = [
  {phase:'guide',label:'学习地图',description:'看懂题目和思路',prompt:'这道题，哪里让你卡住了？',start:'请看原题，先帮我梳理解题思路和关键知识。'},
  {phase:'explain',label:'费曼（可选）',description:'用自己的话讲一讲',prompt:'试着把思路讲给教练听',start:'我想用自己的话讲解这道题，请听我说。'},
@@ -100,6 +101,7 @@ const route=useRoute(),router=useRouter(),id=Number(route.params.id),base=`/stud
 const controlling=ref(false)
 const draftViewer=ref<HTMLDialogElement|null>(null)
 const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=ref(''),input=ref(''),hasReply=ref(false)
+const drawingMapDiagram=ref(false)
 const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
 const {elapsedSeconds}=useRequestElapsed(busy)
 const sourceElement=ref<HTMLElement|null>(null),conversationElement=ref<HTMLElement|null>(null),composerInput=ref<HTMLTextAreaElement|null>(null),imageInput=ref<HTMLInputElement|null>(null),imagePreview=ref(''),pendingImage=ref<File|null>(null)
@@ -119,6 +121,13 @@ const hasPendingImage=computed(()=>pendingRevision.value>=0&&!!pendingSend?.imag
 const waitingForSavedReply=computed(()=>snapshot.value?.conversation.messages.some(m=>m.status==='streaming'))
 const localDrafts:Partial<Record<Phase,string>>={}
 function apply(value:any){value=value.data||value;if(value.wrongQuestionId!==id||!value.conversation||!steps.some(s=>s.phase===value.conversation.stage))throw new Error('学习记录不完整');if(!snapshot.value||value.conversation.revision>=chat.value.revision)snapshot.value=value}
+async function prepareMapDiagram(){
+ if(!snapshot.value||snapshot.value.learningMap?.diagram||drawingMapDiagram.value||busy.value)return
+ drawingMapDiagram.value=true;error.value=''
+ try{apply(await request.post(base+'/map/diagram'));await scroll(true)}
+ catch(e:any){error.value=e?.response?.data?.message||'示意图暂时无法补绘，请稍后重试。'}
+ finally{drawingMapDiagram.value=false}
+}
 function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.scrollHeight-el.scrollTop-el.clientHeight<100}
 async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=conversationElement.value.scrollHeight}
 function remember(){if(!snapshot.value)return;localDrafts[chat.value.stage]=input.value;try{sessionStorage.setItem(draftKey,JSON.stringify(localDrafts))}catch{}}
@@ -277,12 +286,12 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .message .rich-copy :deep(hr) { margin:1.1em 0; border-color:#e0e6e9; }
 .message.user { width:fit-content; max-width:min(77%,640px); padding:14px 20px; border:1px solid #dfe6ea; border-radius:16px 16px 4px 16px; background:#edf1f4; }
 .speaker { color:#70818b; }
-.composer { background:#f7f9fa; border-top:0; flex-shrink:0; padding:12px 20px max(18px,env(safe-area-inset-bottom)); }
+.composer { background:transparent; border-top:0; flex-shrink:0; padding:8px 0 max(8px,env(safe-area-inset-bottom)); }
 .composer > div { width:100%; max-width:none; margin-inline:auto; box-sizing:border-box; }
 .composer > .input-row { margin-inline:auto; background:#fff; border-radius:16px; }
 @media(max-width:899px) {
  .conversation { padding:18px 14px; }
- .composer { padding:8px 14px max(8px,env(safe-area-inset-bottom)); }
+ .composer { padding:6px 0 max(8px,env(safe-area-inset-bottom)); }
  .learning-map .rich-copy { font-size:15px; }
 }
 
@@ -294,19 +303,19 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .conversation > .thinking { padding:0 0 0 40px; margin-block:0; }
 .composer > .stage-continue { margin:0 auto 8px; }
 .composer > .quick-actions { margin:0 auto 6px; }
-.composer > .input-row { margin:0 auto; border-color:#cbd6dd; padding:12px 14px; gap:10px; box-shadow:0 8px 30px rgb(40 53 61 / 6%); }
-.input-row textarea { min-height:58px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.7; }
+.composer > .input-row { margin:0 auto; border-color:#cbd6dd; padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
+.input-row textarea { min-height:46px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.55; }
 .question-card { box-sizing:border-box; min-width:0; max-width:100%; }
 @media(max-width:899px) {
  .message.assistant { padding-left:36px; }
  .message.user { max-width:95%; padding:12px 14px; }
  .message .rich-copy { font-size:15px; line-height:1.8; }
  .conversation > .thinking { padding-left:36px; }
- .composer > .input-row { padding:8px 10px; }
+ .composer > .input-row { padding:7px 10px; }
  .input-row textarea { min-height:44px; }
 }
 
-.composer > .composer-preferences { justify-content:flex-end; color:#70818b; font-size:12px; }
+.composer > .composer-preferences { justify-content:flex-end; min-height:16px; margin-top:4px; padding:0 2px; color:#70818b; font-size:12px; }
 .preview-draft { border:0; background:transparent; padding:0; cursor:zoom-in; }
 .draft-viewer { max-width:90vw; max-height:90dvh; border:0; border-radius:12px; padding:16px; }
 .draft-viewer::backdrop { background:#0009; }

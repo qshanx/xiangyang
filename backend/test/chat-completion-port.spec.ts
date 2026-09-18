@@ -6,7 +6,7 @@ import {
 } from '../src/learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
-import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { ChatGatewayRouting, wrongQuestionGatewayRoutingFromEnv } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { LlmService } from '../src/rag/llm.service'
 
 const request: ChatCompletionRequest = {
@@ -263,4 +263,18 @@ test('V2 Gateway routing is default-off and resolves configured provider:modelCo
   assert.equal(enabled.enabled, true)
   assert.equal(enabled.resolve({ provider: 'DeepSeek', modelCode: 'deepseek-chat' }), 'teacher-primary')
   assert.equal(enabled.resolve({ provider: 'moonshot', modelCode: 'kimi-k2' }), null)
+})
+
+test('wrong-question coaching inherits the enabled student stream route unless explicitly disabled', () => {
+  const inherited = wrongQuestionGatewayRoutingFromEnv({
+    STUDENT_V1_SSE_AI_GATEWAY_ENABLED: 'true',
+    AI_GATEWAY_MODEL_ALIASES: JSON.stringify({ 'openai:gpt-5.5': 'student-coach' }),
+  })
+  const disabled = wrongQuestionGatewayRoutingFromEnv({
+    STUDENT_V1_SSE_AI_GATEWAY_ENABLED: 'true',
+    STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED: 'false',
+    AI_GATEWAY_MODEL_ALIASES: JSON.stringify({ 'openai:gpt-5.5': 'student-coach' }),
+  })
+  assert.equal(inherited.resolve({ provider: 'openai', modelCode: 'gpt-5.5' }), 'student-coach')
+  assert.equal(disabled.enabled, false)
 })

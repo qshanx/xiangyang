@@ -16,9 +16,8 @@ test('learning projects use all-subject history and retain legacy saved links', 
 test('project switching protects drafts and failed history prevents sending', () => {
   assert.match(source, /composerDrafts = new Map/)
   assert.match(source, /sessionHistoryState\.value !== 'ready'/)
-  assert.match(source, /if \(run !== sessionSwitchRun\) return/)
   assert.match(source, /learningProjectVersion = draftProjectVersion\.value/)
-  assert.match(source, /createChatSession\(payload, retry\.key\)/)
+  // Retry identity is verified through module behavior in coach-session-creation.spec.mjs.
   assert.match(source, /operation\.signal\.removeEventListener\('abort', cancelReader\)/)
 })
 

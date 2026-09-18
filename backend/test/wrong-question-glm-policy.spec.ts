@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { WrongQuestionAiRequest } from '../src/student/wrong-question-ai-request'
 import * as assert from 'node:assert/strict'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
@@ -30,7 +31,7 @@ test('live DeepSeek Flash configuration reaches the real streamed explanation re
  assert.equal(requests[0].model, 'deepseek-flash')
  assert.equal(requests[0].thinking.type, 'disabled')
 })
-test('wrong-question coaching falls back to the verified direct Flash route when its gateway alias fails', async () => {
+test('wrong-question coaching never falls through from a failed gateway alias to direct Flash', async () => {
  const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
  const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] } }
  const requests: any[] = []
@@ -44,10 +45,8 @@ test('wrong-question coaching falls back to the verified direct Flash route when
    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ knowledge: '整式', solution: '合并同类项。', pitfalls: '不要漏项。', check: '逐项核对。' }) } }] }))
   },
  )
- const result = await service.learningMap({ title: '合并同类项', difficulty: 1 })
- assert.match(result, /合并同类项/)
- assert.equal(requests.length, 1)
- assert.equal(requests[0].model, 'deepseek-flash')
+ await assert.rejects(service.learningMap({ title: '合并同类项', difficulty: 1 }), (error: any) => error.failure === 'request_failed')
+ assert.equal(requests.length, 0)
 })
 test('single-practice reuses the standard student chat completion path', async () => {
  const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, connectionStatus: 1 }
@@ -122,15 +121,21 @@ test('Flash uses low reasoning for connection, chat and streaming while retainin
   assert.deepEqual((request.body as any).messages,params.messages)
  }
 })
-test('first-content deadline stops applying after first content and still rejects silent streams', async () => {
+test('first-content deadline stops applying after first content and still rejects silent streams', async t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] })
  const adapter = new GenericOpenAiCompatibleAdapter('zhipu','GLM','https://example.test')
  const model={provider:'zhipu',modelCode:'glm-5.3-flash',encryptedApiKey:encrypt('private-test-key')}
  const frame=(text:string)=>new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\n')
- const service: any = new StudentWrongQuestionAiAnalysisService({} as any,{get:()=>adapter} as any,{} as any,ChatGatewayRouting.disabled(),async()=>new Response(new ReadableStream({start(c){c.enqueue(frame('first'));setTimeout(()=>{c.enqueue(frame('second'));c.close()},30)}})))
- const chunks: string[]=[]; for await(const chunk of service.streamWithCompatibilityAdapter(model,[],1200,.3,10)) chunks.push(chunk)
- assert.deepEqual(chunks,['first','second'])
- const silent: any = new StudentWrongQuestionAiAnalysisService({} as any,{get:()=>adapter} as any,{} as any,ChatGatewayRouting.disabled(),async()=>new Response(new ReadableStream({})))
- await assert.rejects(async()=>{for await(const chunk of silent.streamWithCompatibilityAdapter(model,[],1200,.3,10)){}},/首段答案响应超时/)
+ const request = {model,messages:[],maxTokens:1200,temperature:.3,purpose:'recognition' as const}
+ const module = new WrongQuestionAiRequest({get:()=>adapter} as any,{} as any,ChatGatewayRouting.disabled(),async()=>new Response(new ReadableStream({start(c){c.enqueue(frame('first'));setTimeout(()=>{c.enqueue(frame('second'));c.close()},16000)}})))
+ const iterator=module.stream(request)[Symbol.asyncIterator]()
+ assert.equal((await iterator.next()).value,'first')
+ const second=iterator.next(); t.mock.timers.tick(16000)
+ assert.equal((await second).value,'second'); assert.equal((await iterator.next()).done,true)
+ const silent = new WrongQuestionAiRequest({get:()=>adapter} as any,{} as any,ChatGatewayRouting.disabled(),async()=>new Response(new ReadableStream({})))
+ const pending=silent.stream(request)[Symbol.asyncIterator]().next()
+ const rejected=assert.rejects(pending,/首段答案响应超时/)
+ await new Promise<void>(resolve=>setImmediate(resolve));t.mock.timers.tick(15000);await rejected
 })
 
 test('current map, discussion, variant and assessment paths each record one model attempt', async () => {

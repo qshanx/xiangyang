@@ -6,6 +6,9 @@ import { NestFactory } from '@nestjs/core'
 import { PrismaClient } from '@prisma/client'
 import { readFileSync } from 'node:fs'
 import { parse } from 'dotenv'
+import { WrongQuestionAiRequest } from '../../src/student/wrong-question-ai-request'
+import { ChatGatewayRouting } from '../../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { proxyFetch } from '../../src/common/proxy-fetch'
 import { AdapterRegistry } from '../../src/ai-models/adapters/adapter-registry'
 import { StudentUploadedWrongQuestionController } from '../../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../../src/student/student-uploaded-wrong-question.service'
@@ -20,9 +23,10 @@ if(!/^postgres(?:ql)?:\/\/[^@]+@localhost:5432\//.test(sourceEnv.DATABASE_URL||'
 process.env.ENCRYPTION_KEY=sourceEnv.ENCRYPTION_KEY
 if(sourceEnv.HTTPS_PROXY)process.env.HTTPS_PROXY=sourceEnv.HTTPS_PROXY
 let configuredModel:any
+const directRequest=new WrongQuestionAiRequest(new AdapterRegistry(),{} as any,ChatGatewayRouting.disabled(),proxyFetch)
 const model:any={
- async *stream(input:any){for await(const content of (coach as any).streamWithCompatibilityAdapter(configuredModel,input.messages,input.maxTokens||3000,0.3,20000,90000,input.signal,true))yield {content}},
- async complete(input:any){const content=await (coach as any).completeWithCompatibilityAdapter(configuredModel,input.messages,input.maxTokens||6000,0.3,60000);return {content}}
+ async *stream(input:any){for await(const content of directRequest.stream({model:configuredModel,messages:input.messages,maxTokens:input.maxTokens||3000,temperature:0.3,purpose:'guidance',signal:input.signal}))yield {content}},
+ async complete(input:any){const content=await directRequest.complete({model:configuredModel,messages:input.messages,maxTokens:input.maxTokens||6000,temperature:0.3,purpose:'generation',signal:input.signal});return {content}}
 }
 const modelPrisma=new Proxy(prisma,{get(target,key){if(key==='aiModel')return {findMany:async()=>[configuredModel]};return Reflect.get(target,key)}})
 const coach=new StudentWrongQuestionAiAnalysisService(modelPrisma,new AdapterRegistry(),model,{enabled:true,resolve:()=> 'local-configured-model'} as any)

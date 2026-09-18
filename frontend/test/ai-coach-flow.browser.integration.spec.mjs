@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -29,6 +30,21 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
     assert.equal(result.hasKatex, true)
     assert.doesNotMatch(result.text, /\$|\^/)
     assert.doesNotMatch(result.pageText, /AI_COACH_QUESTION|第 2 题|不应展示/)
+  })
+})
+
+test('普通 AI 教练入口有历史记录时仍展示欢迎页，历史链接正常恢复', { skip: skipReason, timeout: 30_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ route: '', requests, messages: [{ id: 1, role: 'assistant', content: '历史会话验证内容' }] }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('今天，我们一起弄懂什么？'))
+    assert.equal(new URL(page.url()).searchParams.has('session'), false)
+    assert.equal(requests.some(r => /chat-sessions\/31\/messages/.test(r.path)), false)
+    assert.equal(requests.some(r => r.path === '/api/student/chat-sessions' && r.method === 'POST'), false)
+    await page.click('.conv-select[aria-label="因式分解"]')
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
+    assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    await page.reload()
+    await page.waitForFunction(() => document.body.innerText.includes('历史会话验证内容'))
   })
 })
 
@@ -79,10 +95,10 @@ async function withMockedCoach(options, verify) {
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
-    await page.goto(`${baseUrl}/student/ai-teacher${options.route || ''}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.goto(`${baseUrl}/student/ai-teacher${options.route ?? '?session=31'}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.input-area', { timeout: 15_000 })
     await verify(page)
-  } finally {
+  } catch (error) { await captureCoreFailure(browser, 'ai-coach-flow').catch(() => {}); throw error } finally {
     await browser.close()
   }
 }
@@ -92,12 +108,14 @@ async function mockApi(request, options) {
   if (!url.pathname.startsWith('/api/')) return request.continue()
   const entry = { method: request.method(), path: url.pathname, body: request.postData() || '' }
   options.requests?.push(entry)
+  if (options.intercept && await options.intercept(request)) return
   const method = request.method()
   const path = url.pathname
   let data = []
   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
   else if (path === '/api/student/account') data = account
-  else if (path === '/api/student/available-ai-models') data = [{ id: 1, label: 'DeepSeek 直连', usageTag: '通用' }]
+  else if (path === '/api/student/available-ai-models') data = options.models ?? [{ id: 1, label: 'DeepSeek 直连', usageTag: '通用' }]
+  else if (path === '/api/student/learning-projects') data = options.projects ?? []
   else if (path === '/api/student/subjects') data = options.subjects ?? [{ name: '数学', isActive: true }]
   else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
   else if (path === '/api/student/learning-materials') data = {
@@ -106,7 +124,7 @@ async function mockApi(request, options) {
   else if (path === '/api/student/knowledge-bases/11/learning-scope') data = options.scope ?? [topic]
   else if (path === '/api/student/chat-sessions' && method === 'GET') data = options.sessions ?? [{ id: 31, title: '因式分解', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 1 }]
   else if (path === '/api/student/chat-sessions' && method === 'POST') {
-    data = { id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
+    data = { ...JSON.parse(request.postData() || '{}'), id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
     options.sessions = [data]
   }
   else if(path === '/api/student/chat-sessions/31/messages/stream'){
@@ -118,3 +136,131 @@ async function mockApi(request, options) {
   else if (path === '/api/health') data = {}
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
+
+
+test('切换历史会话后旧响应不能覆盖消息、模型与教材', { skip: skipReason, timeout: 25_000 }, async () => {
+  let receiveA
+  const pendingA = new Promise(resolve => { receiveA = resolve })
+  const respond = (request, data) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  await withMockedCoach({
+    sessions: [
+      { id: 31, title: '会话甲', selectedKbIds: '[11]', selectedModel: { id: 1 } },
+      { id: 32, title: '会话乙', selectedKbIds: '[]', selectedModel: { id: 2 } },
+    ],
+    models: [{ id: 1, label: '老师甲' }, { id: 2, label: '老师乙' }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/chat-sessions/31/messages') { receiveA(request); return true }
+      if (path === '/api/student/chat-sessions/32/messages') {
+        await respond(request, [{ id: 2, role: 'assistant', content: '乙的历史回答' }]); return true
+      }
+      return false
+    },
+  }, async page => {
+    const requestA = await pendingA
+    await page.click('.conv-select[aria-label="会话乙"]')
+    await page.waitForFunction(() => document.body.innerText.includes('乙的历史回答'))
+    await respond(requestA, [{ id: 1, role: 'assistant', content: '甲的迟到回答' }])
+    await page.waitForNetworkIdle({ idleTime: 200 })
+    assert.doesNotMatch(await page.$eval('body', el => el.innerText), /甲的迟到回答/)
+    assert.equal(new URL(page.url()).searchParams.get('session'), '32')
+    assert.equal(await page.$eval('.material-tool', el => el.getAttribute('title')), '未引用教材', 'B does not inherit A textbook')
+    assert.match(await page.$eval('.model-name', el => el.textContent), /老师乙/)
+    assert.equal(await page.$eval('.conv-select[aria-label="会话乙"]', el => el.getAttribute('aria-pressed')), 'true')
+    await page.type('.chat-input', '下一问')
+    assert.equal(await page.$eval('.send-btn', el => el.disabled), false)
+  })
+})
+
+
+test('项目草稿切换历史后仍可恢复并以原项目创建和刷新会话', { skip: skipReason, timeout: 25_000 }, async () => {
+  const requests = []
+  await withMockedCoach({
+    route: '?project=9', requests,
+    projects: [{ id: 9, name: '数学计划', kbIds: [11], requirements: '循序渐进', version: 3 }],
+  }, async page => {
+    await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('数学计划'))
+    await page.type('.chat-input', '我的项目草稿')
+    await page.click('.conv-select')
+    await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('普通对话'))
+    await page.click('.learning-project-item .project-title')
+    await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '我的项目草稿')
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.body.innerText.includes('请问是否要进行昨日内容小测？'))
+    const creates = requests.filter(r => r.method === 'POST' && r.path === '/api/student/chat-sessions')
+    assert.equal(creates.length, 1)
+    const body = JSON.parse(creates[0].body)
+    assert.equal(body.learningProjectId, 9); assert.equal(body.learningProjectVersion, 3)
+    assert.deepEqual(body.kbIds, [11])
+    assert.equal(new URL(page.url()).searchParams.get('session'), '77')
+    await page.reload({ waitUntil: 'networkidle0' })
+    await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('数学计划'))
+    assert.equal(new URL(page.url()).searchParams.get('session'), '77')
+    assert.equal(requests.filter(r => r.method === 'POST' && r.path === '/api/student/chat-sessions').length, 1)
+  })
+})
+
+test('页面切换老师保留失败前模型并按既有协议重试成功', { skip: skipReason, timeout: 20_000 }, async () => {
+  let attempts = 0
+  await withMockedCoach({
+    models: [{ id: 1, label: '老师甲' }, { id: 2, label: '老师乙' }],
+    intercept: async request => {
+      if (!new URL(request.url()).pathname.endsWith('/31/model')) return false
+      assert.equal(request.method(), 'PUT')
+      assert.deepEqual(JSON.parse(request.postData()), { modelId: 2 })
+      attempts++
+      await request.respond({ status: attempts === 1 ? 500 : 200, contentType: 'application/json', body: JSON.stringify({ code: attempts === 1 ? 500 : 200, message: '模拟失败', data: {} }) })
+      return true
+    },
+  }, async page => {
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent.includes('老师甲'))
+    await page.click('.model-selector')
+    await page.click('.model-item:nth-child(2)')
+    await page.waitForFunction(() => document.body.innerText.includes('模拟失败'))
+    assert.match(await page.$eval('.model-name', el => el.textContent), /老师甲/)
+    await page.click('.model-item:nth-child(2)')
+    await page.waitForFunction(() => document.querySelector('.model-name')?.textContent.includes('老师乙'))
+    assert.equal(attempts, 2)
+  })
+})
+
+for (const operation of ['rename', 'delete-other', 'delete-current', 'clear']) test(`对话列表 ${operation} 保持草稿并允许继续发送`, { skip: skipReason, timeout: 30000 }, async () => {
+  const requests = []
+  const options = { route: '?session=31', requests, messages: [{ id: 1, role: 'assistant', content: '原来的回答' }],
+    sessions: [{ id: 31, title: '会话甲', selectedKbIds: '[]', selectedModel: { id: 1 } }, { id: 32, title: '会话乙', selectedKbIds: '[]' }],
+    intercept: async request => {
+      const path = new URL(request.url()).pathname
+      if (request.method() === 'DELETE') {
+        options.sessions = path.endsWith('/32') ? options.sessions.filter(s => s.id !== 32) : path.endsWith('/31') ? options.sessions.filter(s => s.id !== 31) : []
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { message: '已清空所有对话' } }) }); return true
+      }
+      if (request.method() === 'PATCH' && path.endsWith('/32')) {
+        options.sessions[1].title = '新标题'
+        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: {} }) }); return true
+      }
+      return false
+    },
+  }
+  await withMockedCoach(options, async page => {
+    page.on('dialog', dialog => void dialog.accept())
+    await page.waitForFunction(() => document.body.innerText.includes('原来的回答'))
+    await page.type('.chat-input', '保留的草稿')
+    const menu = operation === 'clear' ? '对话管理' : operation === 'delete-current' ? '会话甲的对话菜单' : '会话乙的对话菜单'
+    await page.click(`[aria-label="${menu}"]`)
+    const label = operation === 'clear' ? '清空所有对话' : operation === 'rename' ? '重命名' : '删除对话'
+    await page.waitForFunction(label => [...document.querySelectorAll('.el-dropdown-menu__item')].some(e => e.textContent.trim() === label && e.getBoundingClientRect().height), {}, label)
+    await page.evaluate(label => [...document.querySelectorAll('.el-dropdown-menu__item')].find(e => e.textContent.trim() === label && e.getBoundingClientRect().height).click(), label)
+    if (operation === 'rename') {
+      await page.waitForSelector('.rename-input', { timeout: 5000 }); await page.$eval('.rename-input', input => { input.focus(); input.select() }); await page.keyboard.type('新标题'); await page.keyboard.press('Enter')
+      await page.waitForSelector('button[aria-label="新标题"]', { timeout: 5000 })
+    } else {
+      await page.waitForFunction(label => !document.querySelector(`button[aria-label="${label}"]`), {}, operation === 'delete-other' ? '会话乙' : '会话甲')
+    }
+    assert.equal(await page.$eval('.chat-input', e => e.value), '保留的草稿')
+    if (operation === 'delete-other' || operation === 'rename') assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+    await page.click('button[aria-label="发送"]')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.match(/题卡作答已收到|请问是否要进行昨日内容小测/))
+    assert.equal(new URL(page.url()).searchParams.get('session'), operation === 'delete-current' || operation === 'clear' ? '77' : '31')
+    assert.ok(requests.some(r => r.path.endsWith('/messages/stream') && r.body.includes('保留的草稿')))
+  })
+})

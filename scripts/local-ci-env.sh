@@ -4,10 +4,13 @@ set -euo pipefail
 for candidate in /opt/homebrew/opt/postgresql@16/bin /opt/homebrew/opt/postgresql@15/bin /usr/local/opt/postgresql@16/bin; do
   if [[ -d "$candidate" ]]; then export PATH="$candidate:$PATH"; fi
 done
-for binary in node npm git pg_ctl initdb createdb psql curl; do
+binaries="node npm git curl"
+case "${LOCAL_CI_SCOPE:-full}" in full|backend) binaries="$binaries pg_ctl initdb createdb psql" ;; esac
+for binary in $binaries; do
   command -v "$binary" >/dev/null || { echo "缺少 $binary；请安装 Node 22 / PostgreSQL 后重试。" >&2; exit 1; }
 done
 [[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || { echo '本地 CI 要求 Node 22。' >&2; exit 1; }
+if [[ "${LOCAL_CI_SCOPE:-full}" == full || "${LOCAL_CI_SCOPE:-full}" == frontend ]]; then
 if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
   if [[ -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]]; then
     export CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -16,3 +19,5 @@ if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
   fi
 fi
 [[ -x "$CHROME_EXECUTABLE_PATH" ]] || { echo '请安装 Chrome 或配置 CHROME_EXECUTABLE_PATH。' >&2; exit 1; }
+
+fi

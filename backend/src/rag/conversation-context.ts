@@ -62,7 +62,7 @@ export class ConversationContext {
       options: {
         ...observation,
         rawConversation: true,
-        ...(!input.ordinary ? { richContentOutput: true } : {}),
+        richContentOutput: true,
         ...(projectInstruction ? { projectInstruction } : {}),
         historyMessages: history.length ? history : undefined,
       },

@@ -8,7 +8,7 @@ import { StudentUploadedWrongQuestionController } from '../../src/student/studen
 import { StudentUploadedWrongQuestionService } from '../../src/student/student-uploaded-wrong-question.service'
 import { StudentWrongQuestionAiAnalysisService } from '../../src/student/student-wrong-question-ai-analysis.service'
 const url=process.env.WRONG_QUESTION_ACCEPTANCE_DATABASE_URL
-if(!url||!/^postgresql:\/\/conversation_test@127\.0\.0\.1:55449\/natural_conversation$/.test(url))throw new Error('Use the dedicated local synthetic database only')
+if(!url||!/^postgresql:\/\/conversation_test@127\.0\.0\.1:\d+\/natural_conversation$/.test(url))throw new Error('Use the dedicated local synthetic database only')
 const prisma=new PrismaClient({datasources:{db:{url}}})
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms))
 let learnerId=0;const failedRequests=new Set<string>();const droppedRequests=new Set<string>();let failedReads=0
@@ -64,7 +64,16 @@ async function main(){
  http.get('/api/student/wrong-questions',async(_:any,res:any)=>{const rows=await prisma.wrongQuestion.findMany({where:{userId:learnerId},orderBy:{createdAt:'desc'},include:{question:true}});res.json(rows.map(r=>({id:r.id,questionId:r.questionId,title:r.question.title,questionType:r.question.type,resolved:false,coachingStarted:true,sourceCourseName:'',sourceLessonTitle:'',knowledgePoints:[],options:[],userAnswer:r.userAnswer,correctAnswer:'',analysis:'',errorReason:'',createdAt:r.createdAt,wrongCount:1})))})
  http.post('/api/acceptance/collect',async(_:any,res:any)=>{await service.collectConversations();res.json({ok:true})})
  http.get('/api/acceptance/state',async(_:any,res:any)=>res.json(await prisma.wrongQuestion.findMany({where:{userId:learnerId},select:{id:true,coachingState:true}})))
- await app.listen(55452,'127.0.0.1');console.log('Synthetic automation only ready on 55452')
+ // CI serves the built Vue application on the same origin: browser requests reach
+ // the actual controller/service/database, with no Puppeteer HTTP interception.
+ if(process.env.CORE_CI_FRONTEND_DIST){
+  const express=require('express'),path=require('node:path')
+  const dist=path.resolve(process.env.CORE_CI_FRONTEND_DIST)
+  http.use(express.static(dist))
+  http.get(/^(?!\/api\/).*/,(_:any,res:any)=>res.sendFile(path.join(dist,'index.html')))
+ }
+ const port=Number(process.env.CORE_CI_PORT||55452)
+ await app.listen(port,'127.0.0.1');console.log(`Synthetic automation only ready on ${port}`)
  process.on('SIGTERM',async()=>{await app.close();await prisma.$disconnect();process.exit(0)})
 }
 void main()

@@ -282,8 +282,8 @@ const SEVEN_STUDENT_STRATEGIES = `【学生状态识别与回应策略】
 // ═════════════════════════════════════════════════════════════════════
 
 const MATH_DIAGRAM_OUTPUT_RULES = `▎数学题图示
-当数学题涉及几何关系、坐标系、函数曲线，且图示能明显帮助学生理解时，在对应讲解段落中配图。不需要画图的题不要强行添加。
-学生明确要求配图且条件足够时，回答必须包含下面支持的图形代码块；不能仅说“以下是配图”而不提供图形内容。无法生成时如实说明，不声称已经画图。
+你可自行判断是否需要图示：数学题涉及几何关系、坐标系或函数曲线，且图示能明显帮助学生理解时，可在对应讲解段落中直接配图，无需等待学生明确要求。不需要画图的题不要强行添加。
+一旦决定配图且题干条件足够，回答必须包含下面支持的图形代码块；不能仅说“以下是配图”而不提供图形内容。无法生成时如实说明，不声称已经画图。
 
 涉及中点、垂足、交点、平行或直角构造时，优先用 geometry 代码块。平台计算关系、校验标记并渲染成 SVG 图，不需要学生运行代码。例如：
 \`\`\`geometry
@@ -550,7 +550,8 @@ const DIRECT_KNOWLEDGE_ANSWER_RULES = `【本轮教材直接问答模式 — 高
 6. 只使用本轮参考资料支持结论，并在对应结论后标注真实来源编号。
 7. 不得输出思考过程、内部分析、角色指令、自检过程或“等待学生反馈”之类幕后文字；只输出面向学生的答案和必要解题步骤。
 8. 涉及原命题和逆命题时必须明确区分：原命题成立不代表它的逆命题必然成立，逆命题需要独立证明；不得声称证明其中一个通常就能得到另一个。
-9. 复述定义或定理时，优先忠实采用参考资料的原文条件和结论，不添加额外条件，不改变逻辑方向。`
+9. 复述定义或定理时，优先忠实采用参考资料的原文条件和结论，不添加额外条件，不改变逻辑方向。
+10. 用户点名的对象、地区、章节或概念，只要参考资料中有对应依据，答案首段必须完整写出该名称；不得只用“这里”“该地区”等代称，以免教材对象不清。`
 
 @Injectable()
 export class LlmService {
@@ -629,12 +630,7 @@ export class LlmService {
     const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesCount=${llmMessages.length}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesRoles=${JSON.stringify(llmMessages.map(m => m.role))}`)
-    this.logger.log(`[LLM_MESSAGES_DEBUG] lastUserMessage=${question.substring(0, 100)}`)
-    const firstHistoryIndex = systemPrompt ? 1 : 0
-    if (llmMessages.length - firstHistoryIndex > 1) {
-      this.logger.log(`[LLM_MESSAGES_DEBUG] firstHistoryMessage前300字: ${llmMessages[firstHistoryIndex].content.substring(0, 300)}`)
-      this.logger.log(`[LLM_MESSAGES_DEBUG] lastHistoryMessage前300字: ${llmMessages[llmMessages.length - 2].content.substring(0, 300)}`)
-    }
+    this.logger.log(`[LLM_MESSAGES_DEBUG] questionChars=${question.length}`)
 
     const llmStartTime = Date.now()
     this.logger.log(`[AI_CALL_START] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode}`)
@@ -661,7 +657,7 @@ export class LlmService {
       const llmLatencyMs = llmEndTime - llmStartTime
       const statusMatch = e.message.match(/API (\d+):/)
       statusCode = statusMatch ? parseInt(statusMatch[1]) : 0
-      this.logger.warn(`[AI_CALL_FAILED] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode} statusCode=${statusCode} latencyMs=${llmLatencyMs} error=${e.message.substring(0, 200)}`)
+      this.logger.warn(`[AI_CALL_FAILED] modelId=${modelId} provider=${model.provider} modelCode=${model.modelCode} statusCode=${statusCode} latencyMs=${llmLatencyMs}`)
       throw e
     }
 
@@ -691,7 +687,9 @@ export class LlmService {
     maxTokens: number,
     temperature = 0.3,
     modelCodeOverride?: string,
+    signal?: AbortSignal,
   ): Promise<string> {
+    signal?.throwIfAborted()
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new ModelCompletionError('model_unconfigured', '模型未配置')
 
@@ -701,7 +699,7 @@ export class LlmService {
     }
 
     const effectiveModel = modelCodeOverride ? { ...model, modelCode: modelCodeOverride } : model
-    const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, undefined, messages)
+    const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, signal, messages)
     if (!content.trim() || content === '（模型返回为空）') {
       throw new ModelCompletionError('empty_content', '模型返回内容为空')
     }
@@ -817,8 +815,8 @@ export class LlmService {
         let result: string
         result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
         if (result?.trim() && result.trim() !== '（模型返回为空）') return result
-      } catch (e: any) {
-        this.logger.warn(`[LLM] ${cfg.provider} env key failed: ${e.message}`)
+      } catch {
+        this.logger.warn(`[LLM] ${cfg.provider} env key failed`)
       }
     }
     return null
@@ -839,12 +837,12 @@ export class LlmService {
           let result: string
           result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
           if (result?.trim() && result.trim() !== '（模型返回为空）') return result
-        } catch (e: any) {
-          this.logger.warn(`[LLM] DB model ${model.name} failed: ${e.message}`)
+        } catch {
+          this.logger.warn(`[LLM] DB model ${model.name} failed`)
         }
       }
-    } catch (e: any) {
-      this.logger.warn(`[LLM] DB model query failed: ${e.message}`)
+    } catch {
+      this.logger.warn('[LLM] DB model query failed')
     }
     return null
   }
@@ -963,11 +961,12 @@ ${MATH_DIAGRAM_OUTPUT_RULES}
 1. 事实结论只能来自下方参考资料，不得凭记忆补全。
 2. 资料足够时直接回答；资料只支持部分结论时，明确说明哪一部分无法确认。
 3. 对每个关键结论就近标注实际支持它的 [S编号]，不得编造来源。
-4. 不输出 HTML，不堆砌无关开场白、鸡汤或重复建议。
-5. 回答完用户明确要求的事项后即停止，不添加参考资料未直接支持的延伸结论。
-6. 表格、公式或图文混排资料中，检索文本没有展开表格单元格时，只能说明检索文本未完整展示数据，不能断言原 PDF 没有数据。
-7. 检索文本只显示表头、字段名或“补充完整”等任务说明时，不得把原表描述为“空白表格”或“空表”；应明确说明当前文本抽取未展示单元格数据。
-8. 不得用其他页面或常识补写分数标准、答案、数值或表格内容；来源片段没有直接支持的内容必须删除。
+4. 参考资料即使是英文或中英混排，也必须先按原文理解后再用中文作答；不得因为资料不是中文而声称没有依据。
+5. 不输出 HTML，不堆砌无关开场白、鸡汤或重复建议。
+6. 回答完用户明确要求的事项后即停止，不添加参考资料未直接支持的延伸结论。
+7. 表格、公式或图文混排资料中，检索文本没有展开表格单元格时，只能说明检索文本未完整展示数据，不能断言原 PDF 没有数据。
+8. 检索文本只显示表头、字段名或“补充完整”等任务说明时，不得把原表描述为“空白表格”或“空表”；应明确说明当前文本抽取未展示单元格数据。
+9. 不得用其他页面或常识补写分数标准、答案、数值或表格内容；来源片段没有直接支持的内容必须删除。
 
 【当前教学信息】
 ${teachingInfo}

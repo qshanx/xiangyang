@@ -52,7 +52,6 @@ type StudentV1SendMessageResponse = {
   content: string
   sources: SourceCitation[]
   modelName: string
-  debug?: Record<string, unknown>
   evidenceRefs?: string[]
   evidenceCorrelationId?: string
   stateVersion?: number
@@ -308,8 +307,8 @@ export class StudentService {
         await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
         this.logger.warn(`[sendMessage] 模型 ${modelId} 调用失败，已切换备用模型 ${fallbackModelId}`)
         return { result, modelId: fallbackModelId, fallbackUsed: true }
-      } catch (fallbackError: any) {
-        this.logger.warn(`[sendMessage] 备用模型 ${fallbackModelId} 也不可用: ${fallbackError?.message || '未知错误'}`)
+      } catch {
+        this.logger.warn(`[sendMessage] 备用模型 ${fallbackModelId} 也不可用`)
         throw primaryError
       }
     }
@@ -354,8 +353,16 @@ export class StudentService {
     }
   }
 
-  private async prepareTeachingInstruction(session: { id: number; selectedKbIds: string | null; selectedModelId: number | null; subject: string | null }, userId: number, dto: LearningUnitMessageDto) {
+  private async prepareTeachingInstruction(
+    session: { id: number; selectedKbIds: string | null; selectedModelId: number | null; subject: string | null; instructionVersionId?: number | null },
+    userId: number,
+    dto: LearningUnitMessageDto,
+    signal?: AbortSignal,
+  ) {
     if (!this.chatSessions?.resolveTeachingInstruction) return null
+    const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
+    // A published configuration is not an implicit mode switch for ordinary chat.
+    if (ordinaryConversation && !session.instructionVersionId) return null
     const kbIds = await this.filterAccessibleKbIds(userId, this.parseSessionKbIds(session.selectedKbIds))
     // 未选择教材时是普通模型对话，不加载教练配置或预设提示词。
     if (kbIds.length === 0) return null
@@ -365,7 +372,7 @@ export class StudentService {
     const resolution = await this.chatSessions.resolveTeachingInstruction(session.id, userId, {
       question: dto.content, subject: session.subject || '', authorizedKnowledgeBaseIds: kbIds,
       modelAlias: model?.modelAlias || null, requireKnowledgeBase: !!dto.taskRef || !!dto.contentScope,
-    })
+    }, signal ? { signal } : undefined)
     return { resolution, model, kbIds }
   }
 
@@ -374,6 +381,7 @@ export class StudentService {
     dto: LearningUnitMessageDto, studentName: string | undefined,
     teaching: NonNullable<Awaited<ReturnType<StudentService['prepareTeachingInstruction']>>>,
     evidenceContext?: LearningUnitEvidenceContext,
+    signal?: AbortSignal,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const { resolution, model, kbIds } = teaching
     if (resolution.kind === 'legacy') return
@@ -406,15 +414,18 @@ export class StudentService {
       const historyMessages = await this.buildConversationHistory(session.id)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       try {
+        signal?.throwIfAborted()
         const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
           coachInstruction: instruction,
           promptProfile: 'ai_learning_coach',
           subject: session.subject || '数学',
           grade: session.grade || '',
           historyMessages,
+          ...(signal ? { signal } : {}),
         })
-        for await (const token of result.stream) { content += token; yield { type: 'text_delta', text: token } }
-      } catch {
+        for await (const token of result.stream) { signal?.throwIfAborted(); content += token; yield { type: 'text_delta', text: token } }
+      } catch (error) {
+        if (signal?.aborted) throw error
         throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
       }
       if (!content.trim()) throw new StudentMessageStreamError('COACH_UNAVAILABLE', '这次回答没有完成，请重试。')
@@ -488,15 +499,11 @@ export class StudentService {
     this.logger.log('[STUDENT_RAG_TRACE] sessionId=' + sessionId + ' raw_selectedKbIds=' + JSON.stringify(selectedKbIds) + ' subject=' + (session.subject || '') + ' grade=' + (session.grade || ''))
 
     let kbList: any[] = []
-    let kbNames: string[] = []
-
     if (selectedKbIds.length > 0) {
       kbList = await this.prisma.knowledgeBase.findMany({
         where: { id: { in: selectedKbIds }, isActive: 1 },
       })
-      kbNames = kbList.map(kb => kb.name)
-      this.logger.log(`[KB_SELECTED_DEBUG] sessionId=${sessionId} selectedKbIds=${JSON.stringify(selectedKbIds)} kbNames=${JSON.stringify(kbNames)}`)
-      this.logger.log('[STUDENT_RAG_TRACE] kb_details=' + JSON.stringify(kbList.map(k => ({ id: k.id, name: k.name, subjectId: k.subjectId, gradeId: k.gradeId }))))
+      this.logger.log(`[STUDENT_RAG_TRACE] sessionId=${sessionId} selectedKnowledgeBaseCount=${kbList.length}`)
 
       const validIds = kbList.map(kb => kb.id)
       const invalidIds = selectedKbIds.filter(id => !validIds.includes(id))
@@ -513,7 +520,7 @@ export class StudentService {
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
       learningRequirements: session.learningRequirements,
-      ordinary: !dto.contentScope && !dto.learningMode,
+      ordinary: !dto.contentScope && !dto.learningMode && !dto.taskRef,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })
     const { instructionPrompts = [], instructionNames = [], historyMessages = [] } = conversationTurn.options
@@ -527,7 +534,7 @@ export class StudentService {
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
         if (dto.attachments.some(att => att.type === 'image')) throw e
-        this.logger.warn(`[sendMessage] 附件解析失败: ${e.message}`)
+        this.logger.warn('[sendMessage] attachment_parse_failed')
       }
     }
     // Phase24-F: 确定使用的模型
@@ -553,7 +560,6 @@ export class StudentService {
 
     const logStartTime = Date.now()
     this.logger.log(`[sendMessage] sessionId=${sessionId} userId=${userId}`)
-    this.logger.log(`[sendMessage] question=${dto.content}`)
     this.logger.log(`[sendMessage] selectedModelId=${activeModelId}`)
     if (activeModelId) {
       const modelInfo = await this.prisma.aiModel.findUnique({
@@ -570,7 +576,7 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode) {
+    if (selectedKbIds.length > 0 && !dto.contentScope && !dto.learningMode && !dto.taskRef) {
       const { options, chunks } = conversationTurn
       const llmStartTime = Date.now()
       try {
@@ -579,13 +585,14 @@ export class StudentService {
           : { result: await this.llm.answer(llmQuestion, chunks, options), modelId: null, fallbackUsed: true }
         activeModelId = response.modelId
         fallbackUsed = response.fallbackUsed
+        if (!response.result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
         answer = response.result.content
         llmCalled = true
         responseLength = answer.length
       } catch (e: any) {
         llmError = e.message || '未知错误'
         this.logger.warn('[sendMessage] 选库对话模型调用失败')
-        answer = '当前老师暂时无法回答，请稍后再试。'
+        throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
       } finally {
         llmLatencyMs = Date.now() - llmStartTime
       }
@@ -597,7 +604,7 @@ export class StudentService {
       this.logger.log('[sendMessage] 本地问候语回复')
     } else if (selectedKbIds.length === 0) {
       if (!activeModelId) {
-        answer = '暂无可用老师，请联系老师配置AI模型。'
+        throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
       } else {
         const llmStartTime = Date.now()
         try {
@@ -608,6 +615,7 @@ export class StudentService {
           })
           activeModelId = response.modelId
           fallbackUsed = response.fallbackUsed
+          if (!response.result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
           answer = response.result.content
           llmCalled = true
           responseLength = answer.length
@@ -615,26 +623,24 @@ export class StudentService {
         } catch (e: any) {
           llmLatencyMs = Date.now() - llmStartTime
           llmError = e.message || '未知错误'
-          this.logger.warn(`[sendMessage] 普通对话模型调用失败: ${llmError}`)
-          answer = '当前老师暂时无法回答，请稍后再试。'
+          this.logger.warn('[sendMessage] ordinary_chat_model_failed')
+          throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
         }
       }
     } else {
       if (!(await this.embedder.areKnowledgeBasesReady(selectedKbIds))) {
-        answer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
-        this.logger.warn(`[sendMessage] KB embedding not ready: ${JSON.stringify(selectedKbIds)}`)
+        this.logger.warn(`[sendMessage] knowledge_base_not_ready sessionId=${sessionId} count=${selectedKbIds.length}`)
+        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。')
       } else {
         const validDocIds = (await this.prisma.knowledgeDocument.findMany({
         where: { knowledgeBaseId: { in: selectedKbIds }, qualityStatus: { not: 3 } },
         select: { id: true, fileName: true },
       }))
-      this.logger.log('[STUDENT_RAG_TRACE] rag_entry selectedKbIds=' + JSON.stringify(selectedKbIds) +
-        ' validDocIds=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
-        ' question=' + (dto.content || '').substring(0, 100))
+      this.logger.log(`[STUDENT_RAG_TRACE] sessionId=${sessionId} validDocumentCount=${validDocIds.length}`)
       const validIdList = validDocIds.map(d => d.id)
       if (validIdList.length === 0) {
         this.logger.warn(`[sendMessage] 所有文档均为 FAIL，跳过 RAG`)
-        answer = '当前选择的知识库未能完整读取，暂时无法准确回答。'
+        throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前选择的知识库未能完整读取，暂时无法准确回答。')
       } else {
         this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
         const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
@@ -653,14 +659,6 @@ export class StudentService {
           : await this.sourceCitations.resolve(chunks)
         retrievedChunkCount = chunks.length
         this.logger.log(`[sendMessage] retrievedChunkCount=${chunks.length}`)
-        for (let _ci = 0; _ci < chunks.length; _ci++) {
-          this.logger.log('[STUDENT_RAG_TRACE] matched_chunk idx=' + _ci +
-            ' docId=' + chunks[_ci].documentId +
-            ' kbId=' + chunks[_ci].knowledgeBaseId +
-            ' file=' + (chunks[_ci].fileName || '').substring(0, 50) +
-            ' score=' + (chunks[_ci]as any).score?.toFixed(2) +
-            ' preview=' + (chunks[_ci].content || '').substring(0, 80).replace(/\n/g, ' '))
-        }
 
         if (chunks.length > 0) {
           if (activeModelId) {
@@ -683,6 +681,7 @@ export class StudentService {
                 promptProfile: 'ai_learning_coach' as const,
               }
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
+              if (!result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
               answer = result.content
               llmCalled = true
               responseLength = result.content.length
@@ -691,21 +690,23 @@ export class StudentService {
               llmCalled = false
               llmLatencyMs = Date.now() - llmStartTime
               llmError = e.message || '未知错误'
-              this.logger.warn(`[sendMessage] 主模型调用失败，尝试降级: ${llmError}`)
+              this.logger.warn('[sendMessage] structured_chat_primary_model_failed')
               try {
                 const fallbackResult = await this.llm.answer(dto.content, chunks, { promptProfile: 'ai_learning_coach' })
+                if (!fallbackResult.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
                 answer = fallbackResult.content
                 fallbackUsed = true
                 this.logger.log(`[sendMessage] 降级成功，使用answer()回退`)
               } catch (fallbackErr: any) {
                 fallbackUsed = false
-                this.logger.warn(`[sendMessage] 降级也失败: ${fallbackErr.message}`)
-                answer = '当前老师暂时无法回答，请稍后再试。'
+                this.logger.warn('[sendMessage] structured_chat_fallback_model_failed')
+                throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
               }
             }
           } else {
             this.logger.log(`[sendMessage] 无可用模型，使用默认策略 fallbackUsed=true`)
             const result = await this.llm.answer(dto.content, chunks, { promptProfile: 'ai_learning_coach' })
+            if (!result.content.trim()) throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
             answer = result.content
             fallbackUsed = true
           }
@@ -745,9 +746,8 @@ export class StudentService {
     this.logger.log(`[sendMessage] llmLatencyMs=${llmLatencyMs}`)
     this.logger.log(`[sendMessage] responseLength=${responseLength}`)
     this.logger.log(`[sendMessage] totalLatencyMs=${totalLatency}`)
-    this.logger.log(`[sendMessage] llmError=${llmError || '无'}`)
+    this.logger.log(`[sendMessage] llmFailed=${llmError ? 'true' : 'false'}`)
     this.logger.log(`[sendMessage] ========================`)
-    this.logger.log(`[sendMessage] 最终回答前200字: ${answer.substring(0, 200)}`)
 
     const persistence = await this.persistLearningUnitTurn({
       sessionId,
@@ -762,27 +762,11 @@ export class StudentService {
     if (persistence.kind === 'replay') return persistence.response
     const transactionResult = persistence.turn
 
-    // Phase24-G.0: 返回调试字段
     const response: StudentV1SendMessageResponse = {
       role: 'assistant',
       content: reply,
       sources: responseSources,
       modelName: modelLabel,
-      debug: {
-        llmCalled,
-        fallbackUsed,
-        selectedModelId: activeModelId,
-        provider: (session as any)._modelProvider || null,
-        modelCode: (session as any)._modelCode || null,
-        retrievedChunkCount,
-        instructionPromptCount: instructionPrompts.length,
-        instructionPromptUsed: instructionPrompts.length > 0,
-        instructionPromptNames: instructionNames,
-        instructionPromptSource,
-        llmLatencyMs,
-        responseLength,
-        error: llmError || undefined,
-      },
     }
     return this.attachLearningUnitEvidenceMetadata(response, {
       ...transactionResult,
@@ -1056,33 +1040,13 @@ export class StudentService {
     const historyMessages: Array<{ role: 'user' | 'assistant'; content: string }> = []
     for (const msg of recentMessages) {
       let content = msg.content || ''
-            // Clean: remove old prefix lines (emoji headers, 引用来源, etc.)
-      // Using simple string-based approach to avoid encoding issues
-      const lines = content.split('\n')
-      const cleanedLines: string[] = []
-      let inReferenceSection = false
-      for (const line of lines) {
-        if (line.includes('━━━ 引用来源') || line.includes('引用来源')) {
-          inReferenceSection = true
-          break
-        }
-        if (line.startsWith('📌') || line.startsWith('🧠') || line.startsWith('🗂️') || line.startsWith('📝')) {
-          continue
-        }
-        if (line.startsWith('📄 来源：') || line.startsWith('  [chunkId=') || line.startsWith('  · ')) {
-          continue
-        }
-        if (line.startsWith('⚠️')) continue
-        cleanedLines.push(line)
+      if (msg.role === 'assistant') {
+        content = content.split(/\n━━━ 引用来源/)[0].split('{"llmCalled"')[0].trim()
       }
-      content = cleanedLines.join('\n').trim()
-      // Remove debug JSON at the end if present
-      const debugIdx = content.indexOf('{"llmCalled"')
-      if (debugIdx > -1) content = content.substring(0, debugIdx).trim()
-if (content && content.length > 0) {
+      if (content && content.length > 0) {
         historyMessages.push({
           role: msg.role as 'user' | 'assistant',
-          content: content.length > 1500 ? content.substring(0, 1500) : content,
+          content: content.length > 1500 ? content.substring(0, 1492) + '…[历史节选]' : content,
         })
       } else if (msg.role === 'user' && msg.attachments && Array.isArray(msg.attachments) && msg.attachments.length > 0) {
         const att = msg.attachments as any; const attNames = att.map((a) => a.fileName || '文件').join('、');
@@ -1100,7 +1064,7 @@ if (content && content.length > 0) {
       if (totalChars + h.content.length > maxHistoryChars) {
         const remaining = maxHistoryChars - totalChars
         if (remaining > 100) {
-          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, remaining) })
+          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, Math.max(0, remaining - 8)) + '…[历史节选]' })
           totalChars += remaining
         }
         break
@@ -1110,14 +1074,7 @@ if (content && content.length > 0) {
     }
     const capped = cappedNewestFirst.reverse()
 
-    // Log
-    const lastRoles = capped.slice(-6).map(m => m.role)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] sessionId=' + sessionId)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyMessageCount=' + capped.length)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyLastRoles=' + JSON.stringify(lastRoles))
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyTotalChars=' + totalChars)
-    const preview = capped.map(m => '[' + m.role + '] ' + m.content.substring(0, 80)).join('\n').substring(0, 1000)
-    this.logger.log('[CONTEXT_HISTORY_DEBUG] historyPreview前1000字: ' + preview)
+    this.logger.log(`[CONTEXT_HISTORY] sessionId=${sessionId} messageCount=${capped.length} totalChars=${totalChars}`)
 
     return capped
   }
@@ -2168,9 +2125,9 @@ async *streamMessage(
       return
     }
 
-    const teaching = await this.prepareTeachingInstruction(session, userId, dto)
+    const teaching = await this.prepareTeachingInstruction(session, userId, dto, signal)
     if (teaching && teaching.resolution.kind !== 'legacy') {
-      yield* this.streamConfiguredCoach(session, userId, dto, studentName, teaching, evidenceContext)
+      yield* this.streamConfiguredCoach(session, userId, dto, studentName, teaching, evidenceContext, signal)
       return
     }
 
@@ -2188,7 +2145,7 @@ async *streamMessage(
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
         if (signal?.aborted || dto.attachments!.some(att => att.type === 'image')) throw e
-        this.logger.warn(`[sendMessageStream] 附件解析失败: ${e.message}`)
+        this.logger.warn('[sendMessageStream] attachment_parse_failed')
         llmQuestion = dto.content
       }
     }
@@ -2209,7 +2166,7 @@ async *streamMessage(
       await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
     }
 
-    const ordinaryConversation = !dto.contentScope && !dto.learningMode
+    const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
       learningRequirements: session.learningRequirements,
@@ -2226,9 +2183,7 @@ async *streamMessage(
           where: { knowledgeBaseId: { in: selectedKbIds }, qualityStatus: { not: 3 } },
           select: { id: true, fileName: true },
         }))
-        this.logger.log('[STUDENT_RAG_TRACE_STREAM] selectedKbIds=' + JSON.stringify(selectedKbIds) +
-          ' validDocs=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
-          ' question=' + (dto.content || '').substring(0, 100))
+        this.logger.log(`[STUDENT_RAG_TRACE_STREAM] sessionId=${sessionId} validDocumentCount=${validDocIds.length}`)
         const validIdList = validDocIds.map(d => d.id)
         const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
           ? `${dto.learningTarget}\n${dto.content}`
@@ -2244,12 +2199,6 @@ async *streamMessage(
         candidateSources = dto.contentScope
           ? scoped?.sources || []
           : await this.sourceCitations.resolve(chunks)
-        for (let _ci = 0; _ci < chunks.length; _ci++) {
-          this.logger.log('[STUDENT_RAG_TRACE_STREAM] matched_chunk idx=' + _ci +
-            ' docId=' + chunks[_ci].documentId +
-            ' kbId=' + chunks[_ci].knowledgeBaseId +
-            ' file=' + (chunks[_ci].fileName || '').substring(0, 50))
-        }
       }
     }
 
@@ -2273,8 +2222,7 @@ async *streamMessage(
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
     if (conversationBackground === undefined && selectedKbIds.length > 0 && indexNotReady) {
-      fullAnswer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
-      yield { type: 'text_delta', text: fullAnswer }
+      throw new StudentMessageStreamError('KNOWLEDGE_BASE_UNAVAILABLE', '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。')
     } else if (conversationBackground === undefined && selectedKbIds.length > 0 && chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
@@ -2331,10 +2279,10 @@ async *streamMessage(
               }
               if (!fullAnswer.trim()) throw new Error('备用模型未返回正文')
               await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: fallbackModelId } })
-              this.logger.warn(`[sendMessageStream] 模型 ${activeModelId} 流式失败，已切换备用模型 ${fallbackModelId}`)
+              this.logger.warn('[sendMessageStream] stream_fallback_model_selected')
               recoveredWithFallback = true
             } catch (fallbackError: any) {
-              this.logger.warn(`[sendMessageStream] 备用模型 ${fallbackModelId} 流式调用失败: ${fallbackError?.message || '未知错误'}`)
+              this.logger.warn('[sendMessageStream] stream_fallback_model_failed')
             }
           }
         }
@@ -2345,7 +2293,7 @@ async *streamMessage(
         } else if (ordinaryConversation) {
           throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
         } else {
-        this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
+        this.logger.warn('[sendMessageStream] stream_model_failed_before_content')
         try {
           const fallbackStartedAt = Date.now()
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_request_started elapsedMs=0 route=direct`)
@@ -2362,25 +2310,14 @@ async *streamMessage(
           fullAnswer = result.content
           this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
         } catch (e2: any) {
-          this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)
-          if (gatewayModel) {
-            fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
-          } else {
-            // Phase26-Fix: 最终降级 — 使用answer()至少返回chunk内容
-            try {
-              const result = await this.llm.answer(llmQuestion, chunks)
-              fullAnswer = result.content
-            } catch {
-              fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
-            }
-          }
+          this.logger.error('[sendMessageStream] stream_fallback_chat_failed')
+          throw new StudentMessageStreamError('CHAT_MODEL_STREAM_FAILED', '回答未完成，请重试。')
         }
         yield { type: 'text_delta', text: fullAnswer }
         }
       }
     } else {
-      fullAnswer = '暂无可用老师，请联系老师配置AI模型。'
-      yield { type: 'text_delta', text: fullAnswer }
+      throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '当前老师暂时无法回答，请稍后再试。')
     }
 
     yield* completeTurn(fullAnswer, candidateSources)

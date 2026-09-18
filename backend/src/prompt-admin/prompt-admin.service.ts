@@ -174,7 +174,11 @@ export class PromptAdminService implements TeachingInstructions {
       (!config.knowledgeBaseIds.length || config.knowledgeBaseIds.some(id => kbIds.includes(id))))
   }
 
-  async resolve(input: Parameters<TeachingInstructions['resolve']>[0]): Promise<TeachingInstructionResolution> {
+  async resolve(
+    input: Parameters<TeachingInstructions['resolve']>[0],
+    options?: Parameters<TeachingInstructions['resolve']>[1],
+  ): Promise<TeachingInstructionResolution> {
+    options?.signal?.throwIfAborted()
     let current: CoachInstruction | null = null
     if (input.currentVersionId) {
       const version = await this.prisma.knowledgePromptVersion.findUnique({
@@ -209,8 +213,10 @@ export class PromptAdminService implements TeachingInstructions {
     if (!input.modelAlias) return UNAVAILABLE
     let decision: any
     try {
+      options?.signal?.throwIfAborted()
       const response = await this.chat.complete({
         modelAlias: input.modelAlias, maxTokens: 150, temperature: 0,
+        ...(options?.signal ? { signal: options.signal } : {}),
         messages: [
           { role: 'system', content: `你负责为学习教练选择已发布的教学指令。只返回 JSON：{"action":"select","instructionId":整数}、{"action":"keep"} 或 {"action":"clarify"}。
 当前已选指令存在时，答题、追问、举例、请求提示、闲聊一律 keep；只有学生明确提出不同的学习目标时才 select。选择同一指令用 keep，不能因后台新版本而改变本次学习。
@@ -220,7 +226,11 @@ export class PromptAdminService implements TeachingInstructions {
         ],
       })
       decision = JSON.parse(response.content)
-    } catch { return UNAVAILABLE }
+    } catch (error) {
+      if (options?.signal?.aborted) throw error
+      return UNAVAILABLE
+    }
+    options?.signal?.throwIfAborted()
     if (current && (decision?.action === 'keep' || (decision?.action === 'select' && current.instructionId === decision.instructionId))) {
       const live = await this.prisma.knowledgePrompt.findFirst({ where: { id: current.instructionId, status: 1 } })
       const config = coachConfig(live?.constraints)

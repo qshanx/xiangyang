@@ -197,7 +197,7 @@ test('反思保存成功后第五步完成并落完成时间', async () => {
   const { store, handler } = makeHandler()
   store.conversation = { lessonId: 99, knowledgePointId: KP, chatSessionId: 77, chatTotalMessages: 6, updatedAt: new Date() }
   store.preClass = completedAssessment()
-  store.postClass = completedAssessment({ items: [{ questionRef: 'question:1', status: 'correct' }] })
+  store.postClass = completedAssessment()
   let view = await handler.read({ learnerId: LEARNER, lessonId: LESSON })
   view = await handler.completeStep({ learnerId: LEARNER, lessonId: LESSON, step: 1, expectedRevision: view.revision })
   store.injectRelations(store.knowledgePointIds.flatMap(id => [{ knowledgePointId: id, relationIndex: 0, correct: true }, { knowledgePointId: id, relationIndex: 1, correct: true }]))
@@ -228,7 +228,7 @@ test('安全投影只暴露步骤与摘要，不含私有对话或原始作答',
   const { store, handler } = makeHandler()
   store.conversation = { lessonId: 99, knowledgePointId: KP, chatSessionId: 77, chatTotalMessages: 6, updatedAt: new Date() }
   store.preClass = completedAssessment()
-  store.postClass = completedAssessment({ items: [{ questionRef: 'question:1', status: 'correct' }] })
+  store.postClass = completedAssessment()
   store.reflection = true
   store.latestCompletedRound = 55
   let view = await handler.read({ learnerId: LEARNER, lessonId: LESSON })

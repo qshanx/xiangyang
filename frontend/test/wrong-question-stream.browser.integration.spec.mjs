@@ -1,3 +1,4 @@
+import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -26,7 +27,7 @@ async function fixture(options,verify){
   const reply={id:'reply-'+sends.length,role:'assistant',content:'',status:'streaming',stage:body.stage,replyTo:user.id}
   snapshot.conversation.messages.push(reply);snapshot.conversation.revision++
   res.write(frame('accepted',{conversation:clone(snapshot.conversation)}))
-  reply.content=options.map?'学习地图完整答案':'已保存的回复'
+  reply.content=options.reply ?? (options.map?'学习地图完整答案':'已保存的回复')
   res.write(frame('delta',{content:reply.content}))
   if(options.hang&&sends.length===1){res.on('close',()=>{if(reply.status==='streaming'){reply.status='stopped';snapshot.conversation.revision++}});return}
   reply.status='complete';snapshot.conversation.revision++
@@ -63,7 +64,7 @@ async function fixture(options,verify){
   await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
   await page.waitForSelector(input)
   await verify({page,snapshot,sends,controls,connections})
- }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+ }catch(error){await captureCoreFailure(browser,'wrong-question-stream').catch(()=>{});throw error}finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 }
 
 test('学习地图 done 无需 EOF 即结束等待，刷新只读已保存结果',{skip,timeout:20000},async()=>{
@@ -86,6 +87,17 @@ test('版本冲突保留草稿，手动重试复用命令身份且不重复写�
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的回复')&&!document.querySelector('.thinking'))
   assert.equal(sends.length,2);assert.equal(sends[0].requestId,sends[1].requestId)
   assert.equal(snapshot.conversation.messages.filter(m=>m.role==='user').length,1)
+ })
+})
+
+test('错题聊天将受控 geometry 回复渲染为图示',{skip,timeout:20000},async()=>{
+ const reply='这是三角形示意图。\n\n```geometry\nA=point(0,3)\nB=point(0,0)\nC=point(4,0)\nAB=line(A,B)\nBC=line(B,C)\nCA=line(C,A)\n```'
+ await fixture({reply},async({page})=>{
+  await page.type(input,'帮我画一个三角形');await button(page,'发送')
+  await page.waitForSelector('.conversation .geometry-diagram img')
+  assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
+	  assert.match(await page.$eval('.conversation .geometry-diagram',element=>element.textContent),/几何示意图/)
+  assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/A=point/)
  })
 })
 

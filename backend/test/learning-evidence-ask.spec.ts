@@ -22,7 +22,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
     subject: '数学',
     grade: '七年级',
     selectedKbIds: '[]',
-    selectedModelId: null,
+    selectedModelId: 7,
     selectedModel: null,
   }
   const prisma: any = {
@@ -64,7 +64,10 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
         row.sessionId === where.sessionId && (!where.id?.in || where.id.in.includes(row.id))
       )),
     },
-    aiModel: { findFirst: async () => null },
+    aiModel: {
+      findFirst: async () => ({ id: 7 }),
+      findUnique: async () => ({ displayName: '测试老师', usageTag: 'test', provider: 'test', modelCode: 'test-model' }),
+    },
     learningEvidenceRecord: {
       findUnique: async ({ where }: any) => evidenceRows.find(row => (
         row.idempotencyKey === where.idempotencyKey
@@ -94,7 +97,12 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
   const service = new StudentService(
     prisma,
     {} as any,
-    {} as any,
+    {
+      answerWithModel: async () => ({ content: '测试老师的回答。', sources: [] }),
+      answerWithModelStream: async () => ({
+        stream: (async function* () { yield '测试老师的回答。' })(),
+      }),
+    } as any,
     {} as any,
     {} as any,
     { selectForAnswer: () => [] } as any,

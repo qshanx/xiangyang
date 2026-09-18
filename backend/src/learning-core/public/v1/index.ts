@@ -40,3 +40,6 @@ export { LEARNING_PROJECTS } from './learning-projects'
 export type { LearningProjects, LearningProject } from './learning-projects'
 export * from '../../five-step/public/v1/five-step-summary'
 export * from '../../teacher-task/public/v1/teacher-task-questions'
+
+export * from '../../five-step/public/v1/five-step-summary'
+export * from '../../teacher-task/public/v1/teacher-task-questions'

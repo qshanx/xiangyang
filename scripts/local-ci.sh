@@ -15,51 +15,120 @@ if [[ "${1:-}" == --verify ]]; then
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
   exit 0
 fi
-[[ "$#" == 0 ]] || { echo '用法: bash scripts/local-ci.sh [--verify]' >&2; exit 2; }
+[[ "$#" == 0 || "$#" == 1 && ( "$1" == --full || "$1" == --plan ) ]] || { echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full]' >&2; exit 2; }
+# A verified clean commit needs no second test run. --full explicitly forces a rerun.
+if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]]; then
+  echo "复用当前提交的 CI 通过记录：$sha"
+  exit 0
+fi
+if [[ "${1:-}" == --full ]]; then
+  plan='{"scope":"full","base":null,"reason":"显式全量复核"}'
+else
+  plan=$(node scripts/local-ci-plan.mjs)
+fi
+if [[ "${1:-}" == --plan ]]; then echo "$plan"; exit 0; fi
+export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
+source scripts/local-ci-env.sh
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
-rm -f "$state/success"
+rm -f "$state/success" "$state/scope"
 was_clean=false
 clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$report"
+printf '%s\n' "$plan" > "$report/plan.json"
+echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
-  if "$@" > "$report/$label.log" 2>&1; then
+  "$@" > "$report/$label.log" 2>&1 &
+  local step_pid=$!
+  (
+    timer_pid=''
+    trap '[[ -z "$timer_pid" ]] || kill "$timer_pid" 2>/dev/null || true; exit 0' TERM
+    while true; do
+      sleep 15 &
+      timer_pid=$!
+      wait "$timer_pid" || exit 0
+      kill -0 "$step_pid" 2>/dev/null || exit 0
+      local progress
+      progress=$(grep -E '^(ok|not ok) [0-9]+ - ' "$report/$label.log" | tail -n 1 || true)
+      if [[ -n "$progress" ]]; then
+        echo "… ${label} 仍在运行：${progress}"
+      else
+        echo "… ${label} 仍在运行"
+      fi
+    done
+  ) &
+  local heartbeat_pid=$!
+  if wait "$step_pid"; then
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "PASS $label" | tee -a "$report/summary.txt"
     return 0
   else
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "FAIL $label" | tee -a "$report/summary.txt"
     tail -15 "$report/$label.log"
     failed=1
     return 1
   fi
 }
-# Locked installations prevent a stale node_modules tree from certifying a commit.
-for package in backend frontend ocr-service; do
-  step "install-$package" npm --prefix "$package" ci --include=dev --no-audit --no-fund || exit 1
-done
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
-# Avoid inheriting optional database acceptance targets from a developer shell.
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
-step prisma npm --prefix backend run prisma:generate || exit 1
-step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
-step rag-tests npm --prefix backend run test:rag-quality || true
-step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
-step backend-build npm --prefix backend run build || true
-step frontend npm --prefix frontend run test:ci || true
-if step frontend-build npm --prefix frontend run build; then
-  step browser bash scripts/local-ci-browser.sh || true
-fi
-step ocr npm --prefix ocr-service test || true
-step gateway npm --prefix prototypes/ai-gateway-prototype test || true
+install_package() { step "install-$1" node scripts/local-ci-install.mjs "$1" || exit 1; }
+backend_checks() {
+  install_package backend
+  step prisma npm --prefix backend run prisma:generate || exit 1
+  step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+  step rag-tests npm --prefix backend run test:rag-quality || true
+  step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
+  step backend-build npm --prefix backend run build || true
+}
+frontend_checks() {
+  install_package frontend
+  step frontend npm --prefix frontend run test:ci || true
+  step frontend-build npm --prefix frontend run build
+}
+case "$LOCAL_CI_SCOPE" in
+  docs)
+    base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
+    step whitespace git diff --check "$base" || true
+    ;;
+  config)
+    install_package backend
+    step configuration bash scripts/local-ci-config.sh || true
+    ;;
+  frontend)
+    if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi
+    ;;
+  coach-prompts)
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
+    step backend-build npm --prefix backend run build || true
+    ;;
+  backend) backend_checks ;;
+  ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
+  gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+  full)
+    backend_checks
+    step configuration bash scripts/local-ci-config.sh || true
+    if frontend_checks; then step core-learning bash scripts/run-core-learning-ci.sh --prepared || true; fi
+    install_package ocr-service
+    step ocr npm --prefix ocr-service test || true
+    step gateway npm --prefix prototypes/ai-gateway-prototype test || true
+    ;;
+  *) echo "未知检查范围，拒绝执行" >&2; exit 1 ;;
+esac
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
 if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]]; then
+  printf '%s\n' "$LOCAL_CI_SCOPE" > "$state/scope"
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"
   echo "CI 通过：${sha}。可推送后登记本地 CI 状态。"
 else
