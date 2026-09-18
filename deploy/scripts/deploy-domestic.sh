@@ -175,6 +175,7 @@ fi
 grade7_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-seven-grade-md
 grade7_ingress_marker=/data/xiangyang-grade7-textbook-ingest-20260918.done
 grade7_course_marker=/data/xiangyang-grade7-textbook-courses-20260918.done
+grade7_scope_marker=/data/xiangyang-grade7-textbook-source-isolation-20260918.done
 if [[ -d "$grade7_ingress_root" && ! -f "$grade7_ingress_marker" ]]; then
   grade7_ingress_report="$backup_dir/grade7-textbook-ingest-report.json"
   (
@@ -202,6 +203,20 @@ if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_course_marker" ]]; then
   )
   install -m 600 /dev/null "$grade7_course_marker"
   echo "✅ 七年级教材课程卡发布完成，验收报告: $grade7_course_report"
+fi
+
+# The initial batch shared existing textbook knowledge bases with historical
+# PDFs. Keep the staged source on the published KB and isolate only the older
+# siblings before student acceptance, preventing same-title cross-book RAG.
+if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_scope_marker" ]]; then
+  grade7_scope_report="$backup_dir/grade7-textbook-source-isolation-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/isolate-staged-grade7-textbook-sources.ts \
+      --report "$grade7_scope_report"
+  )
+  install -m 600 /dev/null "$grade7_scope_marker"
+  echo "✅ 七年级教材与历史同名资料已隔离，报告: $grade7_scope_report"
 fi
 
 # Markdown sources are copied by the release operator into a separately
