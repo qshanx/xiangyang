@@ -13,6 +13,9 @@ export type TeachingInstructionResolution =
   | { kind: 'clarify'; message: string }
   | { kind: 'selected'; instruction: CoachInstruction }
 
+/** Request-scoped controls. They never become instruction or session state. */
+export type TeachingInstructionRuntimeOptions = { signal?: AbortSignal }
+
 export interface TeachingInstructions {
   resolve(input: {
     question: string
@@ -21,7 +24,7 @@ export interface TeachingInstructions {
     modelAlias: string | null
     requireKnowledgeBase: boolean
     currentVersionId?: number | null
-  }): Promise<TeachingInstructionResolution>
+  }, options?: TeachingInstructionRuntimeOptions): Promise<TeachingInstructionResolution>
 }
 
 /** Public dependency token for the student conversation boundary. */

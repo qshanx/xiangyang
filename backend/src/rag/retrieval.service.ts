@@ -253,7 +253,7 @@ export class RetrievalService {
   ): Promise<ChunkResult[]> {
     if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
 
-    this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] enter kbIds=${JSON.stringify(knowledgeBaseIds)} docIds=${JSON.stringify(documentIds || [])} question=${question.substring(0, 80)}`)
+    this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=${knowledgeBaseIds.length} documentCount=${documentIds?.length || 0} questionChars=${question.length}`)
 
     // `English search terms` 是词面召回的辅助词，不能参与教材、章节和目录
     // 的结构判断；否则一个错误的改写词会把请求误判到另一个 UNIT。
@@ -261,7 +261,7 @@ export class RetrievalService {
     const userIntents = detectIntent(structureQuestion)
     const hasIntent = userIntents.length > 0 && userIntents[0] !== 'none'
     if (hasIntent) {
-      this.logger.log(`[RAG_INTENT_DETECT] question="${question.substring(0, 60)}" intents=${JSON.stringify(userIntents)}`)
+      this.logger.log(`[RAG_INTENT_DETECT] intentCount=${userIntents.length}`)
     }
 
     const missingDocumentResult = !scope && await this.buildMissingExplicitDocumentResult(
@@ -449,8 +449,8 @@ export class RetrievalService {
       let queryVec: number[] | null = null
       try {
         queryVec = await this.embedder.embedText(semanticQuestion, 'query')
-      } catch (error: any) {
-        this.logger.warn(`[RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval: ${error?.message || error}`)
+      } catch {
+        this.logger.warn('[RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval')
         await scoreLexically()
       }
       if (queryVec) {
@@ -568,10 +568,9 @@ export class RetrievalService {
       }
     }
 
-    this.logger.log(`[RAG_RETRIEVE_DEBUG] question=${question} topK=${topK} totalHits=${ranked.length}`)
+    this.logger.log(`[RAG_RETRIEVE_DEBUG] topK=${topK} totalHits=${ranked.length}`)
     for (let i = 0; i < ranked.length && i < topK; i++) {
-      this.logger.log(`[RAG_CHUNK_${i + 1}] chunkId=${ranked[i].result.chunkId} documentId=${ranked[i].result.documentId} fileName=${ranked[i].result.fileName} score=${ranked[i].score.toFixed(4)}`)
-      this.logger.log(`content=${ranked[i].result.content.substring(0, 200)}`)
+      this.logger.log(`[RAG_CHUNK_${i + 1}] chunkId=${ranked[i].result.chunkId} documentId=${ranked[i].result.documentId} score=${ranked[i].score.toFixed(4)}`)
     }
 
     const topResults = ranked.slice(0, topK).map(s => s.result)
