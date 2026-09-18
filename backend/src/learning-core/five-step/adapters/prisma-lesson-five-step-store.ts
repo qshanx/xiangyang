@@ -103,6 +103,10 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         if (!row) return null
         const snapshot = row.questionSnapshot as { questions?: Array<{ questionRef?: unknown }> } | null
+        if (kind === 'post_class' && (!Array.isArray(snapshot?.questions)
+          || snapshot.questions.some(item => typeof item?.questionRef !== 'string'))) {
+          throw new LearningCoreError('invalid_state', '课后小测题目证据不完整，暂不能确认完成')
+        }
         const questionRefs = Array.isArray(snapshot?.questions)
           ? snapshot.questions.map(item => (typeof item?.questionRef === 'string' ? item.questionRef : null)).filter((ref): ref is string => ref !== null)
           : []
@@ -117,18 +121,34 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
         })
         return round?.id ?? null
       },
-      findUnresolvedWrongQuestions: async ({ learnerId, questionIds }): Promise<WrongQuestionResolution[]> => {
+      findUnresolvedWrongQuestions: async ({ learnerId, questionIds, assessmentRef }): Promise<WrongQuestionResolution[]> => {
+        const requiredIds = [...new Set(questionIds)]
+        const missing = () => requiredIds.map(questionId => ({ questionId, resolved: false }))
+        // A correction is evidence for a specific completed assessment, not
+        // any historical attempt at the same question. Missing scope fails closed.
+        if (!assessmentRef) return missing()
+        const assessment = await prisma.learningAssessment.findFirst({
+          where: { learnerId, assessmentRef, kind: 'post_class', state: 'completed' },
+          select: { id: true },
+        })
+        if (!assessment) return missing()
         const rows = await prisma.wrongQuestion.findMany({
-          where: { userId: learnerId, questionId: { in: questionIds } },
+          where: { userId: learnerId, questionId: { in: requiredIds }, sourceType: 'learning_assessment', sourceId: assessment.id },
           select: { questionId: true, resolvedAt: true, isMastered: true, correctionStatus: true },
           orderBy: { id: 'desc' },
         })
-        const latest = new Map<number, (typeof rows)[number]>()
-        for (const row of rows) if (!latest.has(row.questionId)) latest.set(row.questionId, row)
-        return [...latest.entries()].map(([questionId, row]) => ({
-          questionId,
-          resolved: row.resolvedAt !== null || row.isMastered === 1 || row.correctionStatus === 'resolved',
-        }))
+        return requiredIds.map(questionId => {
+          const questionRows = rows.filter(row => row.questionId === questionId)
+          return {
+            questionId,
+            // Do not let a newer "resolved" row erase contradictory evidence.
+            // Every record for this assessment obligation must independently
+            // prove resolution before step four can advance.
+            resolved: questionRows.length > 0 && questionRows.every(row =>
+              row.resolvedAt != null || row.isMastered === 1 || row.correctionStatus === 'resolved',
+            ),
+          }
+        })
       },
       hasLessonReflection: async ({ learnerId, lessonId }) => {
         const fiveStepCard = await prisma.reflectionCard.findFirst({
