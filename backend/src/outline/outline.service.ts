@@ -1088,6 +1088,14 @@ export class OutlineService {
       return
     }
 
+    const chunkPageRanges = new Map(chunkBindings.map(binding => [
+      binding.id,
+      {
+        pageStart: Number(binding.metadata.pageStart),
+        pageEnd: Number(binding.metadata.pageEnd),
+      },
+    ]))
+
     await this.prisma.$transaction(async (tx) => {
       // 候选通过全部门禁后，才在同一事务内删除旧目录并写入新目录。
       await tx.documentOutline.deleteMany({
@@ -1097,31 +1105,20 @@ export class OutlineService {
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i]
 
-        // 计算 chunk 范围
+        // 按物理页计算 chunk 范围。不能按正文中的章标签判断，因为目录页会提前出现后续章节名。
         let chunkStart: number | null = null
         let chunkEnd: number | null = null
-        if (chunks.length > 0) {
-          for (const chunk of chunks) {
-            if (chunk.content.includes(e.chapterLabel)) {
-              chunkStart = chunk.chunkIndex
-              break
-            }
-          }
-          if (chunkStart !== null) {
-            if (i + 1 < entries.length) {
-              const nextLabel = entries[i + 1].chapterLabel
-              for (const chunk of chunks) {
-                if (chunk.content.includes(nextLabel)) {
-                  chunkEnd = chunk.chunkIndex - 1
-                  if (chunkEnd < chunkStart) chunkEnd = chunkStart
-                  break
-                }
-              }
-            }
-            if (chunkEnd === null) {
-              chunkEnd = chunks[chunks.length - 1].chunkIndex
-            }
-          }
+        const scopedChunks = Number.isInteger(e.pageStart) && Number.isInteger(e.pageEnd)
+          ? chunks.filter(chunk => {
+            const range = chunkPageRanges.get(chunk.id)
+            return range
+              && range.pageEnd >= e.pageStart!
+              && range.pageStart <= e.pageEnd!
+          })
+          : []
+        if (scopedChunks.length > 0) {
+          chunkStart = Math.min(...scopedChunks.map(chunk => chunk.chunkIndex))
+          chunkEnd = Math.max(...scopedChunks.map(chunk => chunk.chunkIndex))
         }
 
         const outline = await tx.documentOutline.create({

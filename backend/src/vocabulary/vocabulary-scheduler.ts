@@ -17,7 +17,12 @@ export function scheduleVocabularyReview(
   verdict: VocabularyVerdict,
   now: Date,
 ): VocabularySchedule {
-  if (verdict === 'uncertain') return { ...current, dueAt: now }
+  if (verdict === 'uncertain') return {
+    state: current.state,
+    correctStreak: current.correctStreak,
+    intervalDays: current.intervalDays,
+    dueAt: now,
+  }
 
   if (verdict === 'correct') {
     const correctStreak = current.correctStreak + 1
@@ -45,6 +50,20 @@ export function normalizeEnglishAnswer(value: string) {
 
 export function normalizeChineseAnswer(value: string) {
   return value.trim().replace(/[，。；、！!？?]/g, '').replace(/\s+/g, '')
+}
+
+/**
+ * A semicolon/comma-separated textbook gloss often lists interchangeable
+ * Chinese renderings (for example, “现在；立刻”).  Treat each complete gloss
+ * as an accepted answer, never an arbitrary substring of the student's text.
+ * Explicitly curated accepted expressions are included as well.
+ */
+export function chineseAnswerCandidates(meaning: string, accepted: string[] = []) {
+  return [...new Set([
+    meaning,
+    ...accepted,
+    ...meaning.split(/[；;、，,]/),
+  ].map(normalizeChineseAnswer).filter(Boolean))]
 }
 
 function addDays(now: Date, days: number) {

@@ -16,8 +16,7 @@ test('家长待处理区只保留通知安全投影，拒绝额外或非法字�
   assert.throws(() => decodeParentNotificationFeed({ items: [{ ...safeItem, occurredAt: '2026-08-29' }], nextCursor: null }))
 })
 
-test('共享报告不呈现通知资源标识或新增通知写入', () => {
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
-  assert.match(source, /decodePracticeReport/)
-  assert.doesNotMatch(source, /notificationRef|taskRef|summaryRef|request\.(?:post|patch)/)
+test('家长学习报告不混入通知资源或内部引用', () => {
+  const source = readFileSync(new URL('../src/views/parent/ProgressReport.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /getParentNotifications|notificationRef|taskRef|summaryRef/)
 })

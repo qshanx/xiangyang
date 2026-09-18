@@ -24,7 +24,7 @@ AI 模型配置统一使用向阳现有 `/teacher/models` 与 AiModelsService / 
 
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
 
-学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
+学生 V1 AI 教练是一个提示词能力，不另建本地测试状态机。页内教材入口直接把整本教材绑定到新会话；外部知识点入口通过稳定 `contentRef + knowledgePointRef` 调用同一页面，再由 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析展示名，直接创建以知识点命名的会话。两种入口共用服务端提示词读取路径，会话保留所属学科。现有 PromptAdmin 深 Module 经 `TeachingInstructions.resolve` 提供已发布的教练指令：超级管理员配置适用场景与通用/教材资料规则，选择器只经 ChatCompletionPort 请求已配置的 AI Gateway，并校验候选、发布状态及适用范围。其可选运行参数仅传递请求级取消信号，不进入指令、幂等指纹或会话状态。`StudentChatSessionService` 独占新增 `ChatSession.instructionVersionId` 的 CAS 写入；指令正文和版本由 PromptAdmin 独占，普通追问保留不可变版本，明确换目标才更换引用。普通选库聊天没有已固定版本时仍使用轻量上下文，不因后台发布配置隐式切换流程。V1 非流式和 SSE 共用配置教学路径，通用指令可无教材，教材指令仍要求授权和有效检索；缺少教练配置时保留旧教材指令与数学提示词兼容路径。AI 生成的选择/填空题与学生作答通过受限标记保存在既有聊天消息中，只用于交互和后续统计，不直接写掌握度、错题、任务或 LearningRound 状态。
 
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
 
@@ -437,4 +437,3 @@ flowchart LR
 后台任务与原始消息同处一份权威状态。服务内单一 30 秒 Pump 扫描已到期的持久标记：反思、主动退出、暂停或切步触发整理，其他记录无活动 5 分钟后整理。CAS 租约允许多个实例竞争但仅当前 token 最终化；一次处理最多 40 条消息，90 秒超时、120 秒租约、连续无新进展最多 3 次尝试。每张图片转录按当前租约单独保存检查点；超时后停止发起后续调用，重试复用已完成转录。新消息不会被旧任务结果覆盖；重启后过期任务可重新领取。图片先由现有视觉能力产生待核对转录，失败则不推进覆盖进度。AI 摘要必须声明本批完整消息 ID 列表，候选题目/作答引用、顺序和原话由程序核对；图片转录及 AI 错因保持 unverified，不写正式成绩、订正通过或掌握事实。
 
 此版本仍需后续真实模型质量验收；JSON 覆盖检查只能证明来源关联与处理范围，不证明 AI 没有遗漏语义或推理正确。长期更大规模时可将私有队列标记迁到既有持久任务基础设施，当前不新建通用任务平台。
-

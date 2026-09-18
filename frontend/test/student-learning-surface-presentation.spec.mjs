@@ -28,13 +28,13 @@ test('AI coach keeps context, upload and input on the same working surface', () 
   assert.match(coach, /@keydown="handleKeydown"/)
 })
 
-test('Meadow coach theme is scoped with readable action text', () => {
+test('AI 教练沿用 Meadow 页面作用域与可读文字颜色', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
   const theme = [...coach.matchAll(/\.ai-teacher-page \{([^}]+)\}/g)].map(match => match[1]).join('\n')
   assert.ok(theme)
+  assert.match(theme, /color: #294326;/)
   assert.match(theme, /--coach-accent: #447f4f;/)
-  assert.match(theme, /--coach-accent-strong: #285d35;/)
-  assert.match(theme, /--coach-text: #233329;/)
+  assert.doesNotMatch(theme, /--color-primary/)
   assert.match(coach, /<style scoped>/)
   assert.match(coach, /createLearningRoundResource/)
   assert.match(coach, /@click="openSource\(source\)"/)

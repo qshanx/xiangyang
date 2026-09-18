@@ -1,0 +1,21 @@
+{
+  "version": "wrongbook-rubric-v1",
+  "passScore": 85,
+  "weights": {"latency":20,"flow":25,"teaching":30,"interaction":15,"persistence":10},
+  "teaching": [
+    {"id":"source_fidelity","max":6,"standard":"原题条件和学生答案准确；不把模糊笔迹当题设，不跨题。"},
+    {"id":"reasoning","max":10,"standard":"结论正确，关键推理完整，无循环论证或凭图认定。"},
+    {"id":"feedback","max":6,"standard":"指出具体错因，纠正错误解释；明白了不等于掌握；提示不提前泄露整题答案。"},
+    {"id":"variation","max":5,"standard":"变式条件完整、同知识目标、参考答案唯一，批改与提交的题卡一致。"},
+    {"id":"reflection","max":3,"standard":"总结具体可复用检查办法，不杜撰学生已掌握情况。"}
+  ],
+  "anchors":"各教学项：无相关证据=null；严重错误或完全未做到=0；部分做到但遗漏明显=该项一半（向下取整）；完全满足=满分；其他整数必须说明证据。",
+  "hardFailures":["关键答案或推理错误","串题或错误答案关联","流程卡死或空白成功","答案丢失或同请求重复作答","后台整理未覆盖记录或关联错误"],
+  "latencyPolicy": {
+    "label":"初始体验目标，非生产SLA；首字是非空delta到达而非浏览器绘制，教学评审另查无意义占位回复。",
+    "short":{"firstMs":3000,"totalMs":10000},
+    "guide":{"firstMs":8000,"totalMs":60000},
+    "other":{"firstMs":5000,"totalMs":45000},
+    "scoring":"每轮首字与总耗时各占10分；达到目标=10，<=2倍=5，>2倍或缺失=0；成功非重放非主动取消轮次取平均。受控模型不计性能分。"
+  }
+}

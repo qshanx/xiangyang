@@ -34,13 +34,13 @@
               <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
                 <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
                 <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
-                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
+                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
               </div>
             </div>
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
         <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
         <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
@@ -53,7 +53,7 @@
             </span>
             </button>
           </div>
-          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
+          <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
         <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
         </div>
@@ -536,7 +536,7 @@
             <EditPen aria-hidden="true" /><span>指令</span>
           </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
         <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
@@ -1341,6 +1341,9 @@ const draftProjectVersion = ref<number>()
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
   list: async () => (await getChatSessions()).data || [],
+  rename: (id, title) => updateChatSession(id, { title }),
+  remove: id => deleteChatSession(id),
+  clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
   messages: async id => {
     const response = await getChatMessages(id)
     return Array.isArray(response.data)
@@ -1441,7 +1444,7 @@ async function saveConversationInstruction() {
 const restoreSessionId = !hasRoutedCoachTarget.value && !roundTaskRef.value && !roundWrongQuestionRef.value && typeof route.query.chatSession === 'string' && /^[1-9]\d*$/.test(route.query.chatSession)
   ? Number(route.query.chatSession) : null
 const restoreSubject = typeof route.query.chatSubject === 'string' ? route.query.chatSubject : ''
-let restoringConversation = true
+let restoringConversation = restoreSessionId !== null
 // Explicit project/session navigation writes the URL once; legacy chatSession links remain readable.
 
 const isNewSessionDraft = ref(false)
@@ -2287,9 +2290,12 @@ async function loadSessions() {
   try {
     if (!await coachSession.refresh()) return
     if (previousId && !currentSessionId.value) { invalidateGoalSuggestion(); selectedKBs.value = [] }
+    if (hasRoutedCoachTarget.value && !currentSessionId.value) return
     const requestedProject = learningProjects.value.find(p => p.id === Number(route.query.project))
     if (!currentSessionId.value && requestedProject && !route.query.session) { await startNewSessionDraft(requestedProject); return }
-    // 如果有历史对话且未选中任何对话，默认选中最近一次
+    // 进入 AI 教练先展示功能首页；只有显式带 session 参数或恢复中的会话才打开历史对话。
+    if (!currentSessionId.value && !isNewSessionDraft.value && !route.query.session && !restoringConversation) { await startNewSessionDraft(); return }
+    // 只有显式会话链接才恢复历史对话。
     if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       const requestedSession = Number(route.query.session) || (restoringConversation ? restoreSessionId : null)
       const restored = requestedSession ? sessions.value.find(session => session.id === requestedSession) : undefined
@@ -2419,16 +2425,15 @@ async function confirmRename(id: number) {
   const newTitle = renameTitle.value.trim()
   if (newTitle === session.title) { cancelRename(); return }
   if (!newTitle) { ElMessage.warning('对话名称不能为空'); cancelRename(); return }
-  try { await updateChatSession(id, { title: newTitle }); session.title = newTitle; cancelRename() }
+  try { if (await coachSession.rename(id, newTitle)) cancelRename() }
   catch { ElMessage.error('保存失败'); cancelRename() }
 }
 async function deleteSession(id: number) {
   if (!confirm('确定要删除此对话吗？')) return
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
-    await deleteChatSession(id)
-    sessions.value = sessions.value.filter(s => s.id !== id)
-    if (currentSessionId.value === id) { currentSessionId.value = null; messages.value = []; selectedKBs.value = [] }
+    const result = await coachSession.remove(id)
+    if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
   }
@@ -2438,11 +2443,8 @@ async function clearAllSessions() {
   if (!confirm('⚠️ 确定要清空所有AI历史对话和记忆吗？此操作不可恢复！')) return
   invalidateGoalSuggestion()
   try {
-    const res: any = await clearAllChatSessions()
-    const d = res.data || res
-    sessions.value = []
-    currentSessionId.value = null
-    messages.value = []
+    const d = await coachSession.clear()
+    if (!d) return
     selectedKBs.value = []
     ElMessage.success(d.message || '已清空所有对话')
   } catch (e: any) {
@@ -2470,7 +2472,7 @@ function handleKeydown(e: KeyboardEvent) {
 async function sendMessage(edited?: { content: string; attachments: any[] }) {
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
-  if (isCreatingSession.value) return
+  if (isCreatingSession.value || coachSession.listMutationPending.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return

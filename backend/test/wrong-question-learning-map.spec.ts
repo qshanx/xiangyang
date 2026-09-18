@@ -12,16 +12,19 @@ function fixture() {
 }
 test('地图保存后重读不重复调用，历史读取不触发AI，越权拒绝',async()=>{const f=fixture();const a=await f.service.prepareLearningMap(8,7);assert.match(a.learningMap.content,/完整解题/);await f.service.prepareLearningMap(8,7);assert.equal(f.calls(),1);assert.equal((await f.service.learningHistory(8,7)).learningMap.content,a.learningMap.content);await assert.rejects(()=>f.service.prepareLearningMap(9,7),/错题不存在/)})
 test('流式地图只在完整内容到达后保存',async()=>{const f=fixture(),events:any[]=[];for await(const event of f.service.prepareLearningMapStream(8,7))events.push(event);assert.deepEqual(events.map(event=>event.type),['answer_preview','first_content','delta','completed']);assert.match(f.row.coachingState.learningMap.content,/## 最终答案/);assert.equal(f.row.coachingState.version,1)})
-test('学习地图保存经过校验的讲解图，并可为旧的纯文字讲解补绘', async () => {
+test('学习地图不自动绘图，学生选择补绘时才追加经过校验的讲解图', async () => {
  const f=fixture(), diagram={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
- f.ai.learningMapDiagram=async()=>diagram
+ let diagramCalls=0
+ f.ai.learningMapDiagram=async()=>{diagramCalls++;return diagram}
  const first=await f.service.prepareLearningMap(8,7)
- assert.deepEqual(first.learningMap.diagram,diagram)
+ assert.equal(first.learningMap.diagram,undefined)
+ assert.equal(diagramCalls,0)
  assert.equal(f.row.coachingState.version,1)
  f.row.coachingState.learningMap={content:'已有完整讲解',recordedAt:'2026-09-12'}
  const completed=await f.service.prepareLearningMapDiagram(8,7)
  assert.equal(completed.learningMap.content,'已有完整讲解')
  assert.deepEqual(completed.learningMap.diagram,diagram)
+ assert.equal(diagramCalls,1)
  assert.equal(f.row.coachingState.version,2)
 })
 test('一道正确结束本轮，重放不重复提交，不写长期掌握',async()=>{const f=fixture();await f.service.prepareLearningMap(8,7);await f.service.learningAction(8,7,{version:1,requestId:'enter-001',action:'practice',message:''});const v=await f.service.prepareSinglePractice(8,7);assert.equal(v.training.questions.length,1);const b={version:v.version,requestId:'answer-001',attempt:1,questionId:1,answer:'(x-4)^2'};assert.equal((await f.service.answerSinglePractice(8,7,b)).phase,'review');assert.equal(f.sets[0].submittedAnswers.length,1);assert.notEqual(f.row.isMastered,1);assert.equal(f.row.wrongCount,0);assert.equal((await f.service.answerSinglePractice(8,7,b)).phase,'review');await assert.rejects(()=>f.service.answerSinglePractice(8,7,{...b,answer:'changed'}),/变化|冲突/)})

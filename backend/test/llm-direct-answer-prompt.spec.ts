@@ -15,6 +15,7 @@ test('教材直接问答使用精简专用提示词，完整作答且不泄露�
   assert.match(prompt, /不得输出思考过程/)
   assert.match(prompt, /原命题成立不代表它的逆命题必然成立/)
   assert.match(prompt, /复述定义或定理时.*不添加额外条件/)
+  assert.match(prompt, /答案首段必须完整写出该名称/)
   assert.match(prompt, /检索文本没有展开表格单元格.*不能断言原 PDF 没有数据/)
   assert.match(prompt, /不得把原表描述为“空白表格”或“空表”/)
   assert.match(prompt, /不得用其他页面或常识补写分数标准/)

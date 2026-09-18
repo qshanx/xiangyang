@@ -89,16 +89,19 @@ test('leaving stays on cancel and only proceeds after explicit confirmation', as
   }
 })
 
-test('coach sidebar never resets the page before navigation guards decide', () => {
+test('coach sidebar preserves leave guards, but re-entering a history URL creates a fresh draft', async () => {
   const layout = readFileSync(new URL('../src/layout/StudentLayout.vue', import.meta.url), 'utf8')
   const source = ts.createSourceFile('layout.ts', layout.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1], ts.ScriptTarget.Latest, true)
   const calls = []
+  const route = { path: '/student/ai-teacher', query: { session: '841' } }
   const go = handler('goTo', {
-    isAiTeacherRoute: { value: true }, route: { path: '/student/ai-teacher' },
-    router: { push: path => calls.push(path) }, navigateTo: () => calls.push('reset'),
+    isAiTeacherRoute: { value: true }, route,
+    router: { push: async path => { calls.push(path); route.query = {} } }, navigateTo: () => calls.push('reset'),
   }, source)
   const event = { button: 0, preventDefault() {} }
-  go(event, '/student/dashboard')
-  go(event, '/student/ai-teacher')
+  await go(event, '/student/dashboard')
   assert.deepEqual(calls, ['/student/dashboard'])
+  route.query = { session: '841' }
+  await go(event, '/student/ai-teacher')
+  assert.deepEqual(calls, ['/student/dashboard', '/student/ai-teacher', 'reset'])
 })

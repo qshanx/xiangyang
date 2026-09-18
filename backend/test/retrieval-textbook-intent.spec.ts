@@ -3,6 +3,168 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+test('列出某章目录时，编号示例不能误路由为单节定位', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+  const question = '请按教材顺序完整列出第四章“实数”的直属目录项，使用 4-1、4-2 这样的编号标记并给出每项 PDF 物理页码。'
+
+  assert.equal(service.isDeterministicOutlineRequest(question), true)
+  assert.equal(service.isDeterministicSectionLocationRequest(question), false)
+})
+
+test('按教材顺序列出某章的十节内容属于目录请求，不走正文分块', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+
+  assert.equal(
+    service.isDeterministicOutlineRequest('请按教材顺序列出第五章的十节内容，并给出教材来源。'),
+    true,
+  )
+})
+
+test('英文教材 UNIT 范围目录请求必须走确定性大纲，不进入正文检索', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+
+  assert.equal(
+    service.isDeterministicOutlineRequest('列出 UNIT 1 到 UNIT 9 的主题，并给出教材来源。'),
+    true,
+  )
+})
+
+test('英文教材指定 UNIT 的直属目录项必须走确定性大纲，不能漏掉 Self Check', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+
+  assert.equal(
+    service.isDeterministicOutlineRequest('列出 UNIT 1 “When was he born?” 的直属目录项，并给出 PDF 物理页码。'),
+    true,
+  )
+})
+
+test('英文教材不存在的 UNIT 必须返回确定性拒答', async () => {
+  const service = new RetrievalService({} as any, {} as any, {
+    getOutline: async () => [
+      { chapterLabel: 'UNIT 1', chapterTitle: 'When was it invented?', sections: [] },
+      { chapterLabel: 'UNIT 10', chapterTitle: 'I remember meeting all of you in Grade 6.', sections: [] },
+    ],
+  } as any)
+
+  const result = await (service as any).buildMissingChapterResult('UNIT11', [477], 87)
+
+  assert.equal(result?.chunkId, -99)
+  assert.match(result?.content || '', /UNIT11/)
+  assert.match(result?.content || '', /不存在/)
+})
+
+test('ContentSupply 归一特殊 chunkId 后，教材不存在章节仍必须识别为拒答', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+
+  assert.equal(service.isMissingChapterResult([{
+    chunkId: 0,
+    documentId: 477,
+    fileName: '教材.pdf',
+    content: '当前已验收的教材目录中不存在“UNIT11”。我不会编造章节标题或内容。',
+    score: 1,
+    knowledgeBaseId: 87,
+  }]), true)
+})
+
+test('含 PDF 物理起始页的父子节点定位走确定性章节定位', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+  const question = '定位父节点“第六章 一次函数”下的小节“3 一次函数的图象”：说明父节点、sectionCode 和 PDF 物理起始页。'
+
+  assert.equal(service.isDeterministicSectionLocationRequest(question), true)
+})
+
+test('教材文件名中的中点变体必须命中同一本教材，不能误拒答', async () => {
+  const document = {
+    id: 471,
+    fileName: '【教材】八年级上册语文人教统编版（五•四学制）.pdf',
+  }
+  const service = new RetrievalService({
+    knowledgeDocument: { findMany: async () => [document] },
+  } as any, {} as any, {} as any)
+
+  const result = await (service as any).buildMissingExplicitDocumentResult(
+    '请只针对《【教材】八年级上册语文人教统编版（五·四学制）.pdf》回答。',
+    [83],
+    [471],
+  )
+
+  assert.equal(result, null)
+})
+
+test('语义检索移除文件名和溯源格式要求，但保留中文知识问题', () => {
+  const service = new RetrievalService({} as any, {} as any, {} as any)
+  const question = '请只根据《【教材】九年级全一册英语鲁教版（五·四学制）.pdf》回答：茶最早在什么时候被饮用？标明所属 UNIT、sectionCode 与 PDF 物理页码，并给出可点击教材来源。'
+
+  assert.equal(
+    (service as any).stripRetrievalScaffolding(question),
+    '茶最早在什么时候被饮用？',
+  )
+})
+
+test('英文检索改写附带的错误 UNIT 不能覆盖用户未指定的正文召回', async () => {
+  const service = new RetrievalService({
+    knowledgeChunk: {
+      findMany: async () => [
+        {
+          id: 1, documentId: 477,
+          content: 'UNIT 1 tea was first drunk about 5000 years ago. Shen Nong discovered tea.',
+          metadata: { sectionCode: '1-A' },
+          document: { fileName: '【教材】英语.pdf', knowledgeBaseId: 87 },
+        },
+        {
+          id: 2, documentId: 477,
+          content: 'UNIT 6 Sad movies make me cry.',
+          metadata: { sectionCode: '6-A' },
+          document: { fileName: '【教材】英语.pdf', knowledgeBaseId: 87 },
+        },
+      ],
+    },
+  } as any, { isLexicalMode: () => true } as any, {} as any)
+
+  const results = await service.retrieve(
+    '茶最早什么时候被饮用？\nEnglish search terms: tea 5000 years Shen Nong Unit 6',
+    [87], 8, [477],
+  )
+
+  assert.deepEqual(results.map(result => result.chunkId), [1])
+})
+
+test('目录展示同时保留统一章节码与活动单元原始任务层级', async () => {
+  const service = new RetrievalService({
+    knowledgeDocument: { findUnique: async () => ({ fileName: '【教材】七年级下册语文.pdf' }) },
+  } as any, {} as any, {
+    getOutline: async () => [{
+      chapterLabel: '第六单元', chapterTitle: '活动·探究', pageStart: 150,
+      sections: [{ sectionNo: '任务一', sectionCode: '6-1', sectionTitle: '阅读与探讨', pageNumber: 151 }],
+    }],
+  } as any)
+
+  const result = await (service as any).buildOutlineResult([465], '【教材】七年级下册语文.pdf', 78)
+
+  assert.match(result?.content || '', /6-1（任务一） 阅读与探讨/)
+})
+
+test('完整目录会分别统计普通小节、主题学习项和附录', async () => {
+  const service = new RetrievalService({
+    knowledgeDocument: { findUnique: async () => ({ fileName: '【教材】七年级地理.pdf' }) },
+  } as any, {} as any, {
+    getOutline: async () => [
+      {
+        chapterLabel: '第六章', chapterTitle: '中国的地理差异', sections: [
+          { sectionNo: '第一节', sectionCode: '6-1', sectionTitle: '自然特征与农业' },
+          { sectionNo: '【跨学科主题学习】', sectionCode: '6-X1', sectionTitle: '了解二十四节气' },
+        ],
+      },
+      { chapterLabel: '附录', chapterTitle: '本书常用地图图例', sections: [] },
+    ],
+  } as any)
+
+  const result = await (service as any).buildOutlineResult([458], '【教材】七年级地理.pdf', 74)
+
+  assert.match(result?.content || '', /编号课\/正式小节 1 个；全部子目录项 2 个/)
+  assert.match(result?.content || '', /学习\/跨学科主题项 1 个；附录 1 个/)
+})
+
 test('an internal chapter scope filters candidates before semantic ranking', async () => {
   const prisma: any = {
     knowledgeChunk: {
@@ -125,6 +287,39 @@ test('同一教材的多个附录按标题分别展示，不被相同 label 去�
   assert.equal((result.content.match(/\n附录 /g) || []).length, 2)
 })
 
+test('询问末章之后的附录名称和页码时走确定性目录检索', async () => {
+  const document = { id: 457, fileName: '【教材】七年级上册地理鲁教版（五·四学制）.pdf' }
+  const prisma: any = {
+    knowledgeDocument: {
+      findMany: async () => [document],
+      findUnique: async () => ({ fileName: document.fileName }),
+    },
+    documentOutline: { findMany: async () => [] },
+    documentBlock: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(
+    prisma,
+    { embedText: async () => { throw new Error('附录目录请求不应进入语义检索') } } as any,
+    { getOutline: async () => [
+      { chapterLabel: '第一章', chapterTitle: '从世界看中国', pageStart: 6, sections: [] },
+      { chapterLabel: '第五章', chapterTitle: '发展与合作', pageStart: 118, sections: [] },
+      { chapterLabel: '附录', chapterTitle: '本书常用地图图例', pageStart: 136, sections: [] },
+    ] } as any,
+  )
+
+  const [result] = await service.retrieve(
+    '《【教材】七年级上册地理鲁教版（五·四学制）.pdf》第五章之后有没有附录？附录叫什么、从 PDF 第几页开始？',
+    [74],
+    8,
+    [457],
+  )
+
+  assert.equal(result.chunkId, 0)
+  assert.equal(result.documentId, 457)
+  assert.match(result.content, /附录 本书常用地图图例/)
+  assert.match(result.content, /PDF第136页/)
+})
+
 test('下册目录问题只读取下册教材，不混入上册', async () => {
   const prisma: any = {
     knowledgeDocument: {
@@ -239,6 +434,15 @@ test('不存在章节即使带“全部内容”也必须先拒答，不能回�
   assert.equal(result.chunkId, -99)
   assert.match(result.content, /不存在.*第999章|第999章.*不存在/)
   assert.doesNotMatch(result.content, /第六章 中国的地理差异/)
+
+  const [unitResult] = await service.retrieve(
+    '请只针对《【教材】七年级下册地理鲁教版（五·四学制）.pdf》介绍第九单元；如果没有请明确说明。',
+    [74],
+    8,
+    [458],
+  )
+  assert.equal(unitResult.chunkId, -99)
+  assert.match(unitResult.content, /不存在.*第九单元|第九单元.*不存在/)
 })
 
 test('阿拉伯数字章号能匹配中文数字目录，只返回所在分册', async () => {

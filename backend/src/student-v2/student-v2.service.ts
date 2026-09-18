@@ -457,7 +457,7 @@ export class StudentV2Service {
 
     // ★★★ 知识库结构/目录查询检测 ★★★
     // 识别"所有章节""章节目录""知识库目录""本书有哪些单元"等自然语言
-    const kbStructurePattern = /(所有章节|章节目录|教材目录|所有目录|知识库.*目录|引用.*知识库.*目录|输出.*目录|全部章节|本书.*哪些|引用.*知识库.*章节|所有单元|目录.*全部|本册|本册教材|多少章节|全书.*结构|全书.*目录|有多少.*章|有多少.*单元|有什么.*章|有什么.*单元|列出.*章|列出.*单元|罗列.*章|罗列.*单元|(?:上册|下册|全册).*章节(?:内容|列表|结构|目录)?)/i
+    const kbStructurePattern = /(所有章节|章节目录|教材目录|所有目录|完整的?目录|知识库.*目录|引用.*知识库.*目录|输出.*目录|全部章节|本书.*哪些|引用.*知识库.*章节|所有单元|目录.*全部|本册|本册教材|多少章节|全书.*结构|全书.*目录|有多少.*章|有多少.*单元|有什么.*章|有什么.*单元|列出.*章|列出.*单元|罗列.*章|罗列.*单元|(?:上册|下册|全册).*章节(?:内容|列表|结构|目录)?)/i
     const isKbStructureQuery = kbStructurePattern.test(dto.content)
     if (isKbStructureQuery) {
       const outlines = await this.prisma.documentOutline.findMany({
@@ -827,6 +827,10 @@ export class StudentV2Service {
     const range = chapterMap.get(chapterInfo.chapterName)
 
     if (!range) {
+      // A legacy Markdown import may not yet have a reliable chapter map.
+      // In that case, falling back to normal text retrieval is safer than
+      // incorrectly claiming that an existing unit/chapter is absent.
+      if (chapterMap.size === 0) return null
       // Check if the chapter number exceeds the max chapter in this book
       const allChapterNames = Array.from(chapterMap.keys())
       // Convert Chinese numerals to check if "exists"
@@ -1462,7 +1466,12 @@ export class StudentV2Service {
       .filter(item => rootPattern.test(item.line))
     if (rootIndices.length === 0) return content.trim()
 
-    const explicit = question.match(/(?:第\s*[一二三四五六七八九十百\d]+\s*(?:章|单元)|(?:BRIDGING\s+)?UNIT\s+\d+|WELCOME\s+UNIT)/i)?.[0]
+    const explicitRoots = [...question.matchAll(/(?:第\s*[一二三四五六七八九十百\d]+\s*(?:章|单元)|(?:BRIDGING\s+)?UNIT\s+\d+|WELCOME\s+UNIT)/gi)]
+      .map(match => match[0])
+    // “第六章到第十一章”是全范围目录请求，不能像“第十章有哪些小节”一样只截取首个匹配章。
+    const explicit = [...new Set(explicitRoots.map(value => value.replace(/\s+/g, '').toLocaleLowerCase('zh-CN')))].length === 1
+      ? explicitRoots[0]
+      : undefined
     const normalize = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase('zh-CN')
     const requested = explicit
       ? rootIndices.find(item => normalize(item.line).startsWith(normalize(explicit)))

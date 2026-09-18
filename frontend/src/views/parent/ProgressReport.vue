@@ -1,6 +1,7 @@
 <template>
   <main class="parent-report">
-    <header class="report-heading"><PageHeader title="学习报告" /><button class="refresh" :disabled="loading" @click="refresh">刷新</button></header>
+    <header class="report-heading"><PageHeader title="学习报告" description="了解孩子学了什么，以及错题处理到哪一步。" /><button class="refresh" :disabled="loading" @click="refresh">刷新报告</button></header>
+    <p class="report-scope">错题学习按所选时段统计；词汇学习展示今天与近 7 天的完成情况。</p>
     <section class="date-panel" aria-label="报告时间范围">
       <div class="presets"><button v-for="n in [1, 7, 30]" :key="n" :class="{ selected: preset === n }" :aria-pressed="preset === n" @click="choose(n)">{{ n === 1 ? '今天' : `近 ${n} 天` }}</button></div>
       <details class="custom-range"><summary>自选日期</summary><form class="custom-dates" @submit.prevent="applyDates"><label>从<input v-model="draftFrom" type="date" aria-label="开始日期" :max="today" /></label><label>至<input v-model="draftTo" type="date" aria-label="结束日期" :max="today" /></label><button class="primary-button" type="submit">查看</button></form></details>
@@ -16,30 +17,36 @@
       <p v-if="loading" class="state-card" role="status">正在整理这段时间的学习记录…</p>
       <section v-else-if="failed" class="state-card" role="alert">报告加载失败，请稍后重试。<button @click="loadReport">重试</button></section>
       <template v-else-if="report">
-        <p v-if="report.coverage === 'partial'" class="coverage" role="status">旧记录时间不完整，以下仅展示已确认数据。</p>
+        <p v-if="report.coverage === 'partial'" class="coverage" role="status">部分旧记录缺少时间。以下展示有时间依据的已确认数量，可能少于实际学习量；旧题当前状态单独列出，不算作本期新增成果。</p>
         <section class="overview" aria-label="学习概况"><p class="section-kicker">{{ isToday ? '今日错题' : '错题进展' }}</p>
-          <h2 v-if="report.coverage === 'complete' && !periodItems.length">暂无错题记录</h2>
-          <h2 v-else-if="report.coverage === 'complete'">{{ report.summary.processed }} 道已处理，{{ report.summary.completed }} 道已完成</h2>
+          <h2 v-if="report.coverage === 'complete' && !periodItems.length">{{ isToday ? '今天' : '这段时间' }}暂无错题学习记录</h2>
+          <h2 v-else-if="report.coverage === 'complete'">处理了 {{ report.summary.processed }} 道错题，完成 {{ report.summary.completed }} 道</h2>
           <h2 v-else-if="report.confirmedSummary">{{ report.confirmedSummary.processed }} 道已处理，{{ report.confirmedSummary.completed }} 道已完成</h2>
-          <h2 v-else>历史记录待补充</h2>
-          <dl class="metrics"><div><dt>上传</dt><dd>{{ report.summary.uploaded }}</dd></div><div><dt>处理</dt><dd>{{ periodCounts.processed ?? '—' }}</dd></div><div class="metric-complete"><dt>完成</dt><dd>{{ periodCounts.completed ?? '—' }}</dd></div><div><dt>待继续</dt><dd>{{ periodCounts.unfinished ?? '—' }}</dd></div></dl>
+          <h2 v-else>部分历史记录待补充</h2>
+          <dl class="metrics"><div><dt>上传</dt><dd>{{ report.summary.uploaded }}</dd></div><div><dt>{{ report.coverage === 'partial' ? '已确认处理' : '处理' }}</dt><dd>{{ periodCounts.processed ?? '—' }}</dd></div><div class="metric-complete"><dt>{{ report.coverage === 'partial' ? '已确认完成' : '完成' }}</dt><dd>{{ periodCounts.completed ?? '—' }}</dd></div><div><dt>{{ report.coverage === 'partial' ? '已确认仍在进行' : '待继续' }}</dt><dd>{{ periodCounts.unfinished ?? '—' }}</dd></div></dl>
           <section class="mastery-summary" aria-label="掌握情况">
-            <h3>练习结果</h3>
+            <h3>有时间依据的练习结果</h3>
             <div v-if="periodItems.length" class="mastery-distribution" aria-hidden="true">
               <template v-for="(_, result) in practiceLabels" :key="result"><span v-if="masteryCounts[result]" class="distribution-segment" :class="result" :style="{ flex: `${masteryCounts[result]} 1 0%` }" /></template>
             </div>
-            <p v-else class="empty">暂无练习结果</p>
+            <p v-else class="empty">本期暂未读取到有时间依据的练习记录。</p>
             <dl class="mastery-counts"><div v-for="(label, result) in practiceLabels" :key="result"><dt><span class="distribution-swatch" :class="result" aria-hidden="true" />{{ label }}</dt><dd :class="result">{{ masteryCounts[result] }}<span> 道</span></dd></div></dl>
-            <details class="metric-detail"><summary>统计口径</summary><p>仅统计本期列出的 {{ periodItems.length }} 道错题。完成表示错题流程已走完，练习通过不等于长期掌握。</p></details>
+            <details class="metric-detail"><summary>统计口径</summary><p>仅统计本期列出的 {{ periodItems.length }} 道错题，依据截至所选日期的练习结果；练习通过不等于长期掌握，证据不足显示待验证。</p></details>
           </section>
+        </section>
+        <section v-if="vocabularySummary" class="content-card vocabulary-summary" aria-label="词汇学习"><header><h2>词汇学习</h2><span>今天</span></header>
+          <dl class="metrics"><div><dt>新学单词</dt><dd>{{ vocabularySummary.today.newWordCount }}</dd></div><div><dt>复习单词</dt><dd>{{ vocabularySummary.today.reviewWordCount }}</dd></div><div class="metric-complete"><dt>完成词数</dt><dd>{{ vocabularySummary.today.completedWordCount }}</dd></div><div><dt>待复习</dt><dd>{{ vocabularySummary.today.dueReviewCount }}</dd></div></dl>
+          <p v-if="vocabularySummary.timing.status === 'ready'" class="metric-note">近 28 天的记录显示，孩子通常在 {{ vocabularySummary.timing.recommendedWindow }} 更容易完成词汇学习。该结论来自 {{ vocabularySummary.timing.sampleCount }} 次有效学习，不限制其他时间开始。</p><p v-else class="metric-note">正在了解更适合孩子的学习时段；满 28 天观察期且累计 14 个学习日后才会给出个人建议。</p>
+          <ul class="vocabulary-days"><li v-for="day in vocabularySummary.recentDays" :key="day.localDate"><span>{{ day.localDate.slice(5).replace('-', '/') }}</span><span>新学 {{ day.newWordCount }}</span><span>复习 {{ day.reviewWordCount }}</span><strong>完成 {{ day.completedWordCount }}</strong></li></ul>
         </section>
         <details v-if="report.legacyItems.length" class="content-card legacy-evidence" aria-label="旧题当前状态">
           <summary><span>旧题当前状态</span><small>{{ report.legacyItems.length }} 道，时间不详</small></summary>
           <dl class="metrics"><div><dt>流程已完成</dt><dd>{{ legacyCounts.completed }}</dd></div><div><dt>练习已通过</dt><dd>{{ legacyCounts.passed }}</dd></div><div><dt>仍需巩固</dt><dd>{{ legacyCounts.needs_review }}</dd></div><div><dt>练习待验证</dt><dd>{{ legacyCounts.unverified }}</dd></div></dl>
+          <p class="metric-note">当前状态不计入本期完成量；流程完成与练习通过可属于同一道题，不相加。</p>
           <details class="backlog"><summary>查看这 {{ report.legacyItems.length }} 道题的已有记录</summary><ul class="progress-list"><li v-for="item in report.legacyItems" :key="item.key"><div><h3>{{ item.subject }} · {{ item.knowledgePoint || '学习内容待补充' }}</h3><p v-if="item.knowledgePointSource === 'ai'" class="topic-source">AI 归纳 · 尚未匹配教材知识点</p><p class="practice-basis">依据：{{ practiceExplanation(item) }}</p></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul></details>
         </details>
         <section class="content-card" aria-label="学了什么"><header><h2>学了什么</h2><span>按题目查看进展</span></header><p v-if="!periodItems.length" class="empty">{{ report.coverage === 'partial' ? '这段时间没有可确认的学习条目。' : '有了学习记录后，这里会显示具体内容。' }}</p>
-          <ul class="progress-list"><li v-for="item in periodItems" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '学习内容待补充' }}</h3><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }}</template></p><details class="item-detail"><summary>查看练习依据</summary><p class="practice-basis">{{ practiceExplanation(item) }}</p></details></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
+          <ul class="progress-list"><li v-for="item in periodItems" :key="item.key"><div><p class="subject">{{ item.subject }}</p><h3>{{ item.knowledgePoint || '学习内容待补充' }}</h3><p v-if="item.knowledgePointSource === 'ai'" class="topic-source">AI 归纳 · 尚未匹配教材知识点</p><p class="activity">{{ item.uploadedInPeriod ? '本期上传' : '此前上传' }}<template v-if="item.lastActivityAt"> · {{ formatTime(item.lastActivityAt) }} 有学习记录</template></p><details class="item-detail"><summary>查看练习依据</summary><p class="practice-basis">{{ practiceExplanation(item) }}</p></details></div><div class="item-status"><span class="stage" :class="{ complete: item.stage === 'complete' }">{{ progressLabels[item.stage] }}</span><span class="practice-result" :class="item.practiceResult">{{ practiceLabels[item.practiceResult] }}</span></div></li></ul>
         </section>
         <section class="content-card" aria-label="需要关注"><header><h2>需要关注</h2></header>
           <ul v-if="attentionItems.length" class="attention-list"><li v-for="item in attentionItems.slice(0, 3)" :key="item.key"><strong>{{ item.subject }} · {{ item.knowledgePoint || '学习内容待补充' }}<span v-if="item.knowledgePointSource === 'ai'">（AI 归纳）</span></strong><p>{{ parentNextStep(item) }}</p></li></ul><p v-else-if="report.coverage === 'complete' && periodItems.length">本期涉及的错题流程均已完成，练习已有通过记录。</p><p v-else-if="report.coverage === 'complete'">暂无本期需要关注的错题。</p><p v-else>部分进度缺少历史依据，暂不能判断是否全部完成。</p>
@@ -56,13 +63,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
-import { getParentTaskSummaryChildren } from '@/api/parent'
+import { getParentTaskSummaryChildren, getParentVocabularySummary } from '@/api/parent'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, practiceExplanation, parentNextStep, summarizePractice, summarizeLegacy, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
 
 const today = ref(shanghaiToday()), from = ref(today.value), to = ref(today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
-const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null)
+const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null), vocabularySummary = ref<any>(null)
 const childResource = createParentTaskSummaryChildrenResource(getParentTaskSummaryChildren)
 const { children, selectedChildId: selectedId, state: childState } = childResource
 const isToday = computed(() => from.value === today.value && to.value === today.value)
@@ -76,7 +83,7 @@ const masteryCounts = computed(() => summarizePractice(periodItems.value))
 const periodCounts = computed(() => report.value?.coverage === 'partial' && report.value.confirmedSummary ? report.value.confirmedSummary : report.value?.summary || { processed: null, completed: null, unfinished: null })
 const legacyCounts = computed(() => summarizeLegacy(report.value?.legacyItems || []))
 let run = 0, controller: AbortController | undefined
-function clear() { ++run; controller?.abort(); report.value = null; loading.value = false; failed.value = false }
+function clear() { ++run; controller?.abort(); report.value = null; vocabularySummary.value = null; loading.value = false; failed.value = false }
 const unsubscribe = subscribeSessionEpoch(clear)
 function selectChild(event: Event) { childResource.select(Number((event.target as HTMLSelectElement).value) || null) }
 function choose(days: number) {
@@ -96,9 +103,11 @@ async function loadReport() {
   const current = run, epoch = captureSessionEpoch(), start = from.value, end = to.value
   controller = new AbortController(); loading.value = true
   try {
-    const value = await request.get(`/parent/children/${id}/progress-report`, { params: { from: start, to: end }, signal: controller.signal })
+    const [progressResult, vocabularyResult] = await Promise.allSettled([request.get(`/parent/children/${id}/progress-report`, { params: { from: start, to: end }, signal: controller.signal }), getParentVocabularySummary(id)])
     if (current !== run || !isSessionEpochCurrent(epoch)) return
-    report.value = decodeProgressReport(value, start, end)
+    if (progressResult.status === 'rejected') throw progressResult.reason
+    report.value = decodeProgressReport(progressResult.value, start, end)
+    if (vocabularyResult.status === 'fulfilled') vocabularySummary.value = vocabularyResult.value?.data ?? vocabularyResult.value
   } catch { if (current === run && isSessionEpochCurrent(epoch)) failed.value = true }
   finally { if (current === run) loading.value = false }
 }
@@ -188,6 +197,9 @@ input:hover, select:hover { border-color: var(--color-brand-ink); }
 .needs_review { color: var(--color-focus-ring); }
 .content-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .content-card h2 { font-size: var(--font-size-xl); margin: 0; }
+.vocabulary-days { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 18px 0 0; padding: 0; }
+.vocabulary-days li { display: grid; gap: 3px; min-width: 110px; padding: 10px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.vocabulary-days strong { color: var(--color-text-primary); }
 .content-card header span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .legacy-evidence { padding: 0; }
 .legacy-evidence > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 20px 24px; cursor: pointer; list-style: none; }

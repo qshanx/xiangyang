@@ -19,6 +19,14 @@ test('学生端 Meadow 主题只挂在学生 Layout，且覆盖所有学生页�
   assert.match(theme, /--color-brand-blue-dark/)
 })
 
+test('学生侧栏只保留成长档案，个人中心以抽屉打开', () => {
+  assert.match(layout, /StudentProfileDrawer v-model="profileDrawerOpen"/)
+  assert.match(layout, /label: '成长档案'/)
+  assert.match(layout, /label: '个人中心'[\s\S]*action: 'profile'/)
+  assert.doesNotMatch(layout, /label: '待回应'/)
+  assert.doesNotMatch(layout, /label: '协作提醒'/)
+})
+
 test('今日学习保留晨光田野与多色学习语义，不得回退单绿覆盖', () => {
   assert.match(dashboard, /class="hero-sun"/)
   assert.match(dashboard, /class="hero-field"/)
@@ -30,16 +38,10 @@ test('今日学习保留晨光田野与多色学习语义，不得回退单绿�
   assert.doesNotMatch(dashboard, /--dashboard-accent|#41633b|#2f4d2e|hero-sun,\s*\.hero-field \{ display: none/)
 })
 
-test('AI 教练的 Meadow 色彩只在页面作用域内定义', () => {
+test('学生页面不覆盖 Meadow 的全局主题色', () => {
   for (const page of studentViews) {
     let content = source(`src/views/student/${page}`)
-    if (page === 'AiTeacher.vue') {
-      const theme = [...content.matchAll(/\.ai-teacher-page \{[^}]+\}/g)].map(match => match[0]).join('\n')
-      assert.ok(theme)
-      assert.match(theme, /--coach-accent: #447f4f;/)
-      assert.doesNotMatch(content, /:root\s*\{|:global\(/)
-      content = content.replace(/\.ai-teacher-page \{[^}]+\}/g, '')
-    }
+    if (page === 'AiTeacher.vue') assert.doesNotMatch(content, /:root\s*\{|:global\(/)
     assert.doesNotMatch(content, /--color-primary\s*:|--color-secondary\s*:/, page)
   }
 })

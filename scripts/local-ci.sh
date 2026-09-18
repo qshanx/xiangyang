@@ -2,6 +2,10 @@
 # --verify checks an existing successful, clean HEAD; never runs tests or publishes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Hooks export repository-local Git variables. Tests create other repositories;
+# let Git discover each command's repository from cwd instead of the caller hook.
+for key in $(git rev-parse --local-env-vars); do unset "$key"; done
+source scripts/local-ci-env.sh
 state=.runtime/local-ci
 mkdir -p "$state"
 clean() { [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; }
@@ -38,10 +42,34 @@ failed=0
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
-  if "$@" > "$report/$label.log" 2>&1; then
+  "$@" > "$report/$label.log" 2>&1 &
+  local step_pid=$!
+  (
+    timer_pid=''
+    trap '[[ -z "$timer_pid" ]] || kill "$timer_pid" 2>/dev/null || true; exit 0' TERM
+    while true; do
+      sleep 15 &
+      timer_pid=$!
+      wait "$timer_pid" || exit 0
+      kill -0 "$step_pid" 2>/dev/null || exit 0
+      local progress
+      progress=$(grep -E '^(ok|not ok) [0-9]+ - ' "$report/$label.log" | tail -n 1 || true)
+      if [[ -n "$progress" ]]; then
+        echo "… ${label} 仍在运行：${progress}"
+      else
+        echo "… ${label} 仍在运行"
+      fi
+    done
+  ) &
+  local heartbeat_pid=$!
+  if wait "$step_pid"; then
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "PASS $label" | tee -a "$report/summary.txt"
     return 0
   else
+    kill "$heartbeat_pid" 2>/dev/null || true
+    wait "$heartbeat_pid" 2>/dev/null || true
     echo "FAIL $label" | tee -a "$report/summary.txt"
     tail -15 "$report/$label.log"
     failed=1
@@ -77,6 +105,12 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   frontend)
     if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi
+    ;;
+  coach-prompts)
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
+    step backend-build npm --prefix backend run build || true
     ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;

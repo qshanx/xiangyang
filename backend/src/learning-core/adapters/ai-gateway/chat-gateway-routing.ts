@@ -68,3 +68,15 @@ export class ChatGatewayRouting {
     return `${String(provider || '').trim().toLowerCase()}:${String(modelCode || '').trim()}`
   }
 }
+
+/**
+ * Wrong-question coaching belongs to the same student coaching journey. Unless
+ * it is explicitly disabled, it follows the already-enabled V1 stream route.
+ */
+export function wrongQuestionGatewayRoutingFromEnv(env: GatewayRoutingEnvironment): ChatGatewayRouting {
+  return ChatGatewayRouting.fromEnv({
+    ...env,
+    STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED:
+      env.STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED ?? env.STUDENT_V1_SSE_AI_GATEWAY_ENABLED,
+  }, 'STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED')
+}

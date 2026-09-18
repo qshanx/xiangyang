@@ -94,6 +94,11 @@
       <router-link to="/student/courses" class="empty-btn">浏览课程</router-link>
     </div>
 
+    <section v-if="vocabularyToday" class="vocabulary-today-card" :class="{ recommended: vocabularyToday.isRecommendedNow }" aria-label="今日词汇学习">
+      <div><span class="tag tag-blue">词汇学习</span><h4>{{ vocabularyToday.isRecommendedNow ? '现在是你通常更容易完成词汇学习的时段' : '背教材单词，复习优先' }}</h4><p>{{ vocabularyToday.timing?.status === 'ready' ? `你的记录显示 ${vocabularyToday.timing.recommendedWindow} 通常更容易完成词汇学习；也可以随时开始。` : '默认从当前课时顺序学习 5 个新词，到期复习优先。' }}</p></div>
+      <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher/vocabulary')">开始背单词</button>
+    </section>
+
     <section v-if="todayPlan?.coachAction" class="coach-action-card" aria-label="行动与追踪">
       <div class="coach-action-copy">
         <span class="tag tag-sun">行动与追踪</span>
@@ -234,7 +239,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
-import { getStudentDashboard } from '@/api/student'
+import { getStudentDashboard, vocabularyApi } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
@@ -251,6 +256,7 @@ const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
+const vocabularyToday = ref<any>(null)
 const startingItemRef = ref<string | null>(null)
 const completingCoachActionRef = ref<string | null>(null)
 const {
@@ -313,6 +319,7 @@ async function loadDashboard() {
     ElMessage.error('加载学习数据失败')
   }
   loading.value = false
+  try { const response = await vocabularyApi.timing(); vocabularyToday.value = response.data ?? response } catch { vocabularyToday.value = { timing: { status: 'collecting' }, isRecommendedNow: false } }
 }
 
 /** 计划项只携带领域 target；本页面把 target 映射到已存在的学生流程。 */
@@ -498,6 +505,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-btn-primary { color: var(--color-text-on-bright); background: var(--gradient-sun); box-shadow: var(--shadow-primary); }
 .plan-choice-btn { min-height: 44px; border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
 .coach-action-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 16px; padding: 18px 20px; border: 1px solid rgba(255,149,0,.35); border-radius: 16px; background: #fffaf0; }.coach-action-copy { min-width: 0; }.coach-action-copy h4 { margin: 6px 0 4px; color: var(--color-brand-ink); font-size: 15px; }.coach-action-copy p { margin: 0; color: var(--color-text-regular); font-size: 13px; line-height: 1.6; }.coach-action-copy .coach-action-date { margin-top: 4px; color: var(--color-text-placeholder); font-size: 12px; }.coach-action-copy .coach-action-reminder { margin-top: 6px; color: var(--color-danger); font-weight: 700; }
+.vocabulary-today-card { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); margin-top:16px; padding:18px 20px; border:1px solid var(--color-border); border-radius:16px; background:var(--color-bg-card); }.vocabulary-today-card.recommended { border-color:var(--color-secondary); background:var(--color-secondary-bg); }.vocabulary-today-card h4 { margin:6px 0 4px; color:var(--color-brand-ink); font-size:15px; }.vocabulary-today-card p { margin:0; color:var(--color-text-regular); font-size:13px; line-height:1.6; }
 .teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
 .teachback-body { flex: 1; min-width: 0; }
 .teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 14px; line-height: 1.6; }
@@ -539,7 +547,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .error-state { text-align: center; padding: 80px 20px; }
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
-@container (max-width: 980px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .hero-cta { flex-wrap: wrap; } .score-card { width: 100%; box-sizing: border-box; } .stats-row { grid-template-columns: repeat(2, minmax(0,1fr)); } .quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } .plan-cards, .bottom-row { grid-template-columns: 1fr; } .plan-main-card, .coach-action-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .coach-action-card .plan-btn { width: 100%; } }
+@container (max-width: 980px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .hero-cta { flex-wrap: wrap; } .score-card { width: 100%; box-sizing: border-box; } .stats-row { grid-template-columns: repeat(2, minmax(0,1fr)); } .quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } .plan-cards, .bottom-row { grid-template-columns: 1fr; } .plan-main-card, .coach-action-card, .vocabulary-today-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .coach-action-card .plan-btn, .vocabulary-today-card .plan-btn { width: 100%; } }
 @container (max-width: 560px) { .greeting { font-size: 26px; } .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quick-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } .plan-main-card, .plan-card { padding: 18px; } .plan-card { align-items: flex-start; flex-wrap: wrap; } .plan-card .plan-btn { margin-left: 64px; } .plan-choice-btn { margin-left: 64px; } }
 
 @container (max-width: 560px) {

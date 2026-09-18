@@ -11,6 +11,7 @@ const wrongQuestionSelect = {
   errorReason: true,
   wrongCount: true,
   uploadCoachCard: true,
+  sourceImage: { select: { id: true } },
   coachingState: true,
   createdAt: true,
 } satisfies Prisma.WrongQuestionSelect
@@ -111,26 +112,30 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
 
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
+      const uploaded = uploadedQuestion(item.uploadCoachCard)
       const subject = question?.subjectId === null || question?.subjectId === undefined
         ? undefined
         : subjectById.get(question.subjectId)
+      const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
+      const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
+      const knowledgePoints = matchedKnowledgePoints.length ? matchedKnowledgePoints : candidateKnowledgePoints
       return {
         wrongQuestionRef: `wrong-question:${item.id}`,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
-        title: question?.title ?? '',
-        ...(question?.type ? { questionType: question.type } : {}),
+        title: uploaded.title || question?.title || '',
+        ...(uploaded.type || question?.type ? { questionType: uploaded.type || question?.type } : {}),
         ...(question?.chapter?.course?.name
           ? { sourceCourseName: question.chapter.course.name }
           : {}),
         ...(question?.chapter?.title
           ? { sourceLessonTitle: question.chapter.title }
           : {}),
-        knowledgePoints: question?.knowledgePoints.length
-          ? question.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : [])
-          : uploadedKnowledgePoints(item.uploadCoachCard),
+        knowledgePoints,
+        knowledgePointStatus: matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
         coachingStarted: !!item.coachingState && Number((item.coachingState as any).version) > 0,
-        options: question?.options.map(option => ({ ...option })) ?? [],
+        hasSourceImage: !!item.sourceImage,
+        options: uploaded.options.length ? uploaded.options : question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,
         ...(question?.analysis ? { analysis: question.analysis } : {}),
@@ -141,6 +146,23 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       }
     })
   }
+}
+
+function uploadedQuestion(value: unknown): { title: string; type: string; options: Array<{ label: string; content: string }> } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { title: '', type: '', options: [] }
+  const card = value as Record<string, unknown>
+  const title = typeof card.title === 'string' ? card.title.trim() : ''
+  const type = typeof card.type === 'string' ? card.type.trim() : ''
+  if (!Array.isArray(card.options)) return { title, type, options: [] }
+  const labels = new Set<string>()
+  const options = card.options.flatMap(option => {
+    if (!option || typeof option !== 'object' || Array.isArray(option)) return []
+    const row = option as Record<string, unknown>
+    if (typeof row.label !== 'string' || !row.label.trim() || typeof row.content !== 'string' || !row.content.trim() || labels.has(row.label)) return []
+    labels.add(row.label)
+    return [{ label: row.label, content: row.content }]
+  })
+  return options.length === card.options.length ? { title, type, options } : { title, type, options: [] }
 }
 
 function uploadedKnowledgePoints(value: unknown): string[] {

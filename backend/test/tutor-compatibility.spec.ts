@@ -10,7 +10,12 @@ function createV1Service(prisma: any, aiRouter: any = {}) {
   return new StudentService(
     prisma,
     {} as any,
-    {} as any,
+    {
+      answerWithModel: async () => ({ content: '测试老师的回答。', sources: [] }),
+      answerWithModelStream: async () => ({
+        stream: (async function* () { yield '测试老师的回答。' })(),
+      }),
+    } as any,
     {} as any,
     aiRouter,
     { selectForAnswer: () => [] } as any,
@@ -33,7 +38,7 @@ function createV1ConversationPrisma() {
     subject: '数学',
     grade: '七年级',
     selectedKbIds: '[]',
-    selectedModelId: null,
+    selectedModelId: 7,
     selectedModel: null,
   }
   const prisma: any = {
@@ -55,7 +60,8 @@ function createV1ConversationPrisma() {
     knowledgeBase: { findMany: async () => [{ id: 6 }] },
     aiModel: {
       findMany: async () => [],
-      findFirst: async () => null,
+      findFirst: async () => ({ id: 7 }),
+      findUnique: async () => ({ displayName: '测试老师', usageTag: 'test', provider: 'test', modelCode: 'test-model' }),
     },
   }
   return { prisma, messages }

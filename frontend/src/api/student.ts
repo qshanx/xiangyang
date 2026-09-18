@@ -47,12 +47,17 @@ export function completeDailyTask(taskId: number) {
 }
 
 export type VocabularyLesson = { code: string; title: string; order: number; completed: boolean; locked: boolean }
-export type VocabularyScope = { grade: string; edition: string; volume: string; lessons: VocabularyLesson[] }
-export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; skipEntryId?: string }
+export type VocabularyScope = { grade: string; edition: string; volume: string; recommended?: boolean; lessons: VocabularyLesson[] }
+export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number }
 export const vocabularyApi = {
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
+  timing: () => request.get('/student/vocabulary/timing'),
+  plan: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/plan', { params: scope }),
+  startRound: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/rounds', scope),
   next: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/next', { params: scope }),
-  answer: (input: { entryId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean }) => request.post('/student/vocabulary/answers', input),
+  advance: (taskId: string) => request.post(`/student/vocabulary/round-tasks/${taskId}/advance`),
+  reveal: (taskId: string, hintUsed = false) => request.post(`/student/vocabulary/round-tasks/${taskId}/reveal`, { hintUsed }),
+  answer: (input: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }) => request.post('/student/vocabulary/answers', input),
   pause: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/pause', scope),
   resume: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/resume', scope),
   audioFeedback: (input: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }) => request.post('/student/vocabulary/audio-feedback', input),

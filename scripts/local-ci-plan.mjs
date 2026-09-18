@@ -8,12 +8,21 @@ const ciFiles = new Set([
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
 ])
+const coachPromptFiles = new Set([
+  'backend/src/rag/llm.service.ts',
+  'backend/src/student/wrong-question-coach-instructions.ts',
+  'backend/test/llm-stream-empty-response.spec.ts',
+  'backend/test/wrong-question-learning-map-ai.spec.ts',
+])
 export function classify(files) {
   const scopes = new Set()
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
     if (ciFiles.has(file) || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
-    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models)\/|frontend\/src\/(modules|router|stores|api)\/)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
+    // This is a closed allowlist for pure diagram prompt constants and their tests.
+    // Service, persistence, routing and every other student-domain change stay full CI.
+    if (coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
+    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models|vocabulary)\/|backend\/test\/vocabulary.*\.spec\.ts|frontend\/src\/(modules|router|stores|api|views\/student\/VocabularyCoach\.vue)|frontend\/test\/vocabulary-coach\.browser\.integration\.spec\.mjs)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
     if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')

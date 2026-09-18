@@ -32,7 +32,8 @@ test('done returns the snapshot without waiting for EOF and releases the connect
   assert.equal(source.cancelled,1); assert.equal(source.stream.locked,false)
   assert.equal(calls[0][1].signal.aborted,true)
   assert.equal(calls[0][1].headers.Authorization,'Bearer synthetic-token')
-  assert.deepEqual(JSON.parse(calls[0][1].body),command)
+  const {traceId,...sent}=JSON.parse(calls[0][1].body)
+  assert.match(traceId,/^[0-9a-f-]{36}$/);assert.deepEqual(sent,command)
 })
 
 test('UTF-8, CRLF and multi-line data may be split at every byte', async t => {
@@ -138,4 +139,41 @@ test('failed image preparation does not send a model request', async t => {
   const {client,calls}=fixture(t,()=>assert.fail('model request'))
   await assert.rejects(client.run(async()=>{throw new Error('upload failed')},()=>{}),/upload failed/)
   assert.equal(calls.length,0)
+})
+
+test('telemetry correlates the attempt and separates first text from done, ignoring empty deltas',async t=>{
+ let time=0;const source=body(),records=[]
+ const client=createWrongQuestionStream('/api/test/action/stream',async(_url,options)=>{
+  assert.match(JSON.parse(options.body).traceId,/^[0-9a-f-]{36}$/);time=20;return new Response(source.stream)
+ },m=>records.push(m),()=>time)
+ t.after(()=>client.dispose())
+ const running=client.run(async()=>{time=10;return {...command,message:'明白了'}},()=>{})
+ await flush();time=30;source.controller.enqueue(encode(event('accepted',{conversation:{}})));await flush()
+ time=50;source.controller.enqueue(encode(event('delta',{content:''})));await flush()
+ time=300;source.controller.enqueue(encode(event('delta',{content:'好的'})));await flush()
+ time=3000;source.controller.enqueue(encode(event('done',snapshot)));await running
+ assert.equal(records.length,1)
+ assert.deepEqual({...records[0],traceId:'id'},{traceId:'id',stage:'guide',messageKind:'acknowledgement',outcome:'success',prepareMs:10,headersMs:20,acceptedMs:30,firstContentMs:300,elapsedMs:3000})
+})
+test('telemetry records cancellation once without fabricated first content; observer error cannot break cleanup',async t=>{
+ const source=body(),records=[]
+ const client=createWrongQuestionStream('/api/test/action/stream',async()=>new Response(source.stream),m=>{records.push(m);throw new Error('telemetry unavailable')})
+ t.after(()=>client.dispose())
+ const running=client.run(async()=>command,()=>{});await flush();client.cancel();await assert.rejects(running)
+ assert.equal(records.length,1);assert.equal(records[0].outcome,'cancelled');assert.equal(records[0].firstContentMs,null);assert.equal(source.cancelled,1)
+})
+test('timeout is separate from retry; each attempt gets a fresh trace without changing the command request ID',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const source=body(),records=[],sent=[];let time=0
+ const client=createWrongQuestionStream('/api/test/action/stream',async(_url,options)=>{
+  sent.push(JSON.parse(options.body));return sent.length===1?new Response(source.stream):new Response(event('done',snapshot))
+ },m=>records.push(m),()=>time)
+ t.after(()=>client.dispose())
+ const first=client.run(async()=>command,()=>{}),rejected=assert.rejects(first,e=>e.kind==='timeout')
+ await flush();time=105000;t.mock.timers.tick(105000);await rejected
+ await client.run(async()=>command,()=>{})
+ assert.deepEqual(records.map(r=>r.outcome),['timeout','success'])
+ assert.equal(records[0].elapsedMs,105000);assert.equal(records[0].firstContentMs,null)
+ assert.notEqual(sent[0].traceId,sent[1].traceId)
+ assert.deepEqual(sent.map(s=>s.requestId),[command.requestId,command.requestId])
 })

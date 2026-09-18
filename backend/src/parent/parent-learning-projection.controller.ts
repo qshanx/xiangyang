@@ -1,12 +1,12 @@
 import { Controller, Get, Header, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
-  FIVE_STEP_SUMMARY,
-  type FiveStepSummary,
   LEARNING_PROJECTION,
   LearningCoreError,
+  FIVE_STEP_SUMMARY,
   type LearningAccess,
   type LearningProjection,
+  type FiveStepSummary,
 } from '../learning-core/public/v1'
 import {
   learningCoreHttpContext,
