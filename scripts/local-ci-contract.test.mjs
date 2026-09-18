@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+// A pre-push caller's GIT_DIR must not redirect fixture commands to the real repo.
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+
 // Exercise the real gate with cheap stand-ins for expensive project checks.
 test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
   const root = mkdtempSync(join(tmpdir(), 'xiangyang-ci-contract-'))
-  const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env: { ...fixtureEnv, GIT_CONFIG_GLOBAL: '/dev/null', ...env } })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })

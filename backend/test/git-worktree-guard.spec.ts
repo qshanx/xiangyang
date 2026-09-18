@@ -7,10 +7,11 @@ import { test } from 'node:test'
 
 const projectRoot = resolve(__dirname, '../..')
 const hooksPath = resolve(projectRoot, '.githooks')
+// Git hooks export repository-local variables; fixtures must never inherit them.
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
 
 function run(command: string, args: string[], cwd: string, input?: string) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
-  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null' } })
+  return spawnSync(command, args, { cwd, encoding: 'utf8', input, env: { ...fixtureEnv, GIT_CONFIG_GLOBAL: '/dev/null' } })
 }
 
 function mustRun(command: string, args: string[], cwd: string) {

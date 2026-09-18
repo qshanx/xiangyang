@@ -26,3 +26,21 @@ test('isolated PostgreSQL persists observations and computes filtered aggregates
     await prisma.$disconnect()
   }
 })
+
+test('trace lookup joins client/server/model rows, client retries deduplicate, first-content P95 ignores missing values', { skip: !process.env.AI_METRICS_TEST_DATABASE_URL },async()=>{
+ const url=process.env.AI_METRICS_TEST_DATABASE_URL!;assert.equal(new URL(url).hostname,'127.0.0.1')
+ const prisma=new PrismaClient({datasources:{db:{url}}}),traceId=require('node:crypto').randomUUID()
+ const details={traceId,stage:'guide',messageKind:'acknowledgement',acceptedMs:50}
+ const base={provider:'internal',route:'provider_default' as const,streaming:true,outcome:'success' as const,modelCode:'acknowledgement',details,elapsedMs:3000,firstContentMs:500}
+ try{
+  await recordAiCall(prisma,{...base,operation:'wrongbook_client_guide'})
+  await recordAiCall(prisma,{...base,operation:'wrongbook_client_guide'})
+  await recordAiCall(prisma,{...base,operation:'wrongbook_server_guide'})
+  await recordAiCall(prisma,{...base,operation:'guidance',modelCode:'synthetic-model'})
+  const result:any=await new AiCallStatisticsService(prisma).read({traceId})
+  assert.equal(result.recent.length,3);assert.equal(result.groups.length,3)
+  assert.ok(result.groups.every((g:any)=>g.count===1&&g.firstContentP95Ms===500))
+  assert.ok(result.recent.every((r:any)=>r.details.traceId===traceId))
+  assert.equal((await new AiCallStatisticsService(prisma).read({traceId:require('node:crypto').randomUUID()}) as any).recent.length,0)
+ }finally{await prisma.$executeRaw`DELETE FROM ai_call_metrics WHERE details->>'traceId' = ${traceId}`;await prisma.$disconnect()}
+})

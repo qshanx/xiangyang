@@ -2,12 +2,17 @@ import { Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 
 export type CallIdentity = { operation: string; modelCode: string; provider: string; route: 'configured_endpoint' | 'provider_default' | 'gateway' }
-export type CallObservation = CallIdentity & { streaming: boolean; outcome: 'success' | 'failed' | 'cancelled'; elapsedMs: number; firstContentMs: number | null }
+export type CallObservation = CallIdentity & { streaming: boolean; outcome: 'success' | 'failed' | 'cancelled'; elapsedMs: number; firstContentMs: number | null; details?: Record<string, unknown> }
 const logger = new Logger('AiCallMetrics')
 
 /** A failed observation must never replace the model result or leak provider errors. */
 export async function recordAiCall(prisma: PrismaClient, row: CallObservation): Promise<void> {
   try {
+    if (row.details) {
+      await prisma.$executeRaw`INSERT INTO ai_call_metrics (operation, model_code, provider, route, streaming, outcome, elapsed_ms, first_content_ms, created_at, details)
+        VALUES (${row.operation}, ${row.modelCode.slice(0, 200)}, ${row.provider.slice(0, 80)}, ${row.route}, ${row.streaming}, ${row.outcome}, ${row.elapsedMs}, ${row.firstContentMs}, ${new Date()}, ${JSON.stringify(row.details)}::jsonb) ON CONFLICT DO NOTHING`
+      return
+    }
     await prisma.$executeRaw`INSERT INTO ai_call_metrics (operation, model_code, provider, route, streaming, outcome, elapsed_ms, first_content_ms, created_at)
       VALUES (${row.operation}, ${row.modelCode.slice(0, 200)}, ${row.provider.slice(0, 80)}, ${row.route}, ${row.streaming}, ${row.outcome}, ${row.elapsedMs}, ${row.firstContentMs}, ${new Date()})`
   } catch { logger.warn('AI_CALL_METRIC_WRITE_FAILED') }

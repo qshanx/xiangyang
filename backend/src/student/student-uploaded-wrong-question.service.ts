@@ -1,3 +1,5 @@
+import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
+import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream, type WrongQuestionConversation } from './wrong-question-conversation'
 import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from './wrong-question-dialogue-practice'
@@ -300,6 +302,16 @@ export class StudentUploadedWrongQuestionService {
       if (!updated.count) throw new ConflictException('学习进度已更新，请同步后继续')
     })
     return this.coaching(userId, id)
+  }
+
+  recordConversationLatency(row: CallObservation) { void recordAiCall(this.prisma, row) }
+
+  async recordClientLatency(userId: number, id: number, body: unknown) {
+    const data = clientLatency(body)
+    if (!await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: { id: true } })) throw new NotFoundException('错题不存在')
+    this.recordConversationLatency({ operation: `wrongbook_client_${data.stage}`, modelCode: String(data.messageKind), provider: 'internal', route: 'provider_default', streaming: true,
+      outcome: data.outcome === 'success' ? 'success' : data.outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Number(data.elapsedMs), firstContentMs: data.firstContentMs as number | null, details: { ...data, wrongQuestionId: id } })
+    return { accepted: true }
   }
 
   async learningAction(userId: number, id: number, body: any, stream?: ConversationStream) {
