@@ -22,8 +22,12 @@ EOF
   exit 1
 fi
 
-if git show-ref --verify --quiet refs/remotes/origin/main \
-  && ! git merge-base --is-ancestor refs/remotes/origin/main HEAD; then
+includes_origin_main() {
+  git merge-base --is-ancestor refs/remotes/origin/main HEAD \
+    || { git rev-parse --verify --quiet MERGE_HEAD >/dev/null && git merge-base --is-ancestor refs/remotes/origin/main MERGE_HEAD; }
+}
+
+if git show-ref --verify --quiet refs/remotes/origin/main && ! includes_origin_main; then
   cat >&2 <<'EOF'
 已拒绝提交：当前任务分支没有包含已拉取的 origin/main。
 请先执行 git fetch origin main，再 rebase origin/main；逐项处理冲突后再提交。

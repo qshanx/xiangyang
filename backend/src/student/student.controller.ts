@@ -134,8 +134,8 @@ export class StudentController {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
-        ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.learningProjectId !== undefined ? { learningProjectId: dto.learningProjectId, learningProjectVersion: dto.learningProjectVersion } : {}),
+        ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
         ...(dto.modelId && dto.modelId > 0 ? { modelRef: `model:${dto.modelId}` } : {}),
       })
@@ -162,8 +162,8 @@ export class StudentController {
           context: learningCoreCommandHttpContext(req),
           conversationRef: `student-v1:${id}`,
           ...(dto.title !== undefined ? { title: dto.title } : {}),
-          ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
           ...(dto.kbIds !== undefined ? { knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`) } : {}),
+          ...(dto.learningRequirements !== undefined ? { learningRequirements: dto.learningRequirements?.trim() || null } : {}),
         })
         return this.toLegacyRenamedSession(id, req.user.id, outcome)
       }

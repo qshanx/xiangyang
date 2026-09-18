@@ -8,11 +8,10 @@ PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/scripts/release-retention.sh"
+export AI_LEARNING_ROUND_ENABLED="${AI_LEARNING_ROUND_ENABLED:-false}"
 export RELEASE_RETENTION_COUNT="${RELEASE_RETENTION_COUNT:-3}"
 export BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 export RELEASE_MIN_FREE_GB="${RELEASE_MIN_FREE_GB:-20}"
-
-export AI_LEARNING_ROUND_ENABLED="${AI_LEARNING_ROUND_ENABLED:-false}"
 
 if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   echo "国内服务器源码目录必须是 /data/xiangyang-source" >&2
@@ -42,6 +41,8 @@ restore_path() {
   cp -a "$backup" "$target"
 }
 
+# Preserve immutable hashed Vite chunks for clients that still reference a
+# previous entry script; the new index and current assets overwrite conflicts.
 stage_frontend_dist() {
   local current="$1"
   local next="$2"
@@ -266,7 +267,7 @@ fi
   exit 1
 )
 
-rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next" "$public_frontend_dir/dist.next"
+rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
@@ -342,7 +343,9 @@ acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
     --report "$backup_dir/ai-coach-release-smoke-report.json"
 )
 
-release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"
 trap - ERR
+if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
+  echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
+fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
 echo "备份与数据库恢复点: $backup_dir"

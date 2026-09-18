@@ -693,23 +693,23 @@ test('教师工作台只提供授权班级任务入口，不在首页拼装工�
   assert.doesNotMatch(source, /attentionCounts|stageTotals/)
 })
 
-test('家长报告入口共用受授权的练习报告页面', () => {
-  for (const page of ['Dashboard', 'Report']) {
-    const source = readFileSync(new URL(`../src/views/parent/${page}.vue`, import.meta.url), 'utf8')
-    assert.match(source, /<PracticeReport\s*\/>/)
-    assert.match(source, /import PracticeReport from '\.\/PracticeReport.vue'/)
-  }
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
-  assert.match(source, /createParentTaskSummaryChildrenResource\(getParentTaskSummaryChildren\)/)
-  assert.match(source, /children.selectedChildId.value/)
-  assert.match(source, /decodePracticeReport/)
+test('家长学习报告只通过授权账号和安全进度投影展示学习状态', () => {
+  const source = readFileSync(
+    new URL('../src/views/parent/ProgressReport.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /createParentTaskSummaryChildrenResource/)
+  assert.match(source, /\/parent\/children\/\$\{id\}\/progress-report/)
+  assert.match(source, /decodeProgressReport/)
+  assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 
-test('共享报告按 accessMode 隐藏共享账号的孩子选择语义', () => {
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
-  assert.match(source, /child.accessMode === 'guardian_binding'/)
-  assert.match(source, /v-if="canSelect"/)
-  assert.match(source, /children.select\(Number/)
+test('家长学习报告按 accessMode 隐藏共享账号的孩子选择语义', () => {
+  const report = readFileSync(new URL('../src/views/parent/ProgressReport.vue', import.meta.url), 'utf8')
+
+  assert.match(report, /accessMode === 'shared_self'/)
+  assert.match(report, /children\.length > 1 \|\| children\[0\]\?\.accessMode !== 'shared_self'/)
 })
 
 test('学生成长档案只保留路由对外的单一页面 Module', () => {
