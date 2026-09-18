@@ -827,6 +827,10 @@ export class StudentV2Service {
     const range = chapterMap.get(chapterInfo.chapterName)
 
     if (!range) {
+      // A legacy Markdown import may not yet have a reliable chapter map.
+      // In that case, falling back to normal text retrieval is safer than
+      // incorrectly claiming that an existing unit/chapter is absent.
+      if (chapterMap.size === 0) return null
       // Check if the chapter number exceeds the max chapter in this book
       const allChapterNames = Array.from(chapterMap.keys())
       // Convert Chinese numerals to check if "exists"
