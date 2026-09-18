@@ -211,7 +211,7 @@ fi
 markdown_corpus_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-all-md-v3-clean
 markdown_corpus_marker=/data/xiangyang-all-md-rag-ingest-20260918.done
 if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker" ]]; then
-  markdown_corpus_report="$backup_dir/all-md-rag-ingest-report.json"
+  markdown_corpus_report="$backend_dir/uploads/textbook_ingress/20260918-all-md-v3/import-report.json"
   (
     cd "$release_dir/backend"
     npx ts-node scripts/import-staged-textbook-markdown-corpus.ts \

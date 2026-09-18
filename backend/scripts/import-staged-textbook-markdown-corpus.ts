@@ -5,7 +5,7 @@ import { ConfigModule } from '@nestjs/config'
 import { NestFactory } from '@nestjs/core'
 import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { DatabaseModule } from '../src/database/database.module'
 import { buildMarkdownCorpusCatalog, type MarkdownCorpusEntry } from '../src/knowledge-admin/staged-textbook-markdown-catalog'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
@@ -26,6 +26,7 @@ type Report = {
   blocked: Blocked[]
   failed: Failed[]
   needsGradeMapping: Array<{ relativePath: string; stageLabel: string | null }>
+  currentRelativePath: string | null
 }
 
 @Module({ imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }), DatabaseModule, KnowledgeAdminModule] })
@@ -65,7 +66,7 @@ async function sourceFile(root: string, relativePath: string) {
   return candidate
 }
 
-async function manifestHashes(manifestPath: string | undefined, sourceRoot: string): Promise<Map<string, string> | null> {
+async function manifestHashes(manifestPath: string | undefined): Promise<Map<string, string> | null> {
   if (!manifestPath) return null
   const text = await readFile(resolve(manifestPath), 'utf8')
   const hashes = new Map<string, string>()
@@ -78,6 +79,13 @@ async function manifestHashes(manifestPath: string | undefined, sourceRoot: stri
   }
   if (!hashes.size) throw new Error('SHA 清单为空')
   return hashes
+}
+
+async function persistReport(reportPath: string | undefined, report: Report) {
+  if (!reportPath) return
+  const resolved = resolve(reportPath)
+  await mkdir(dirname(resolved), { recursive: true })
+  await writeFile(resolved, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
 }
 
 async function resolveOwner(prisma: any) {
@@ -164,23 +172,37 @@ async function main() {
   if (!sourceRootArg || !storageRootArg) throw new Error('必须传入 --source-root=<暂存目录> 与 --storage-root=<持久上传目录>')
   const sourceRoot = await realpath(resolve(sourceRootArg))
   if (!(await stat(sourceRoot)).isDirectory()) throw new Error('source-root 必须是目录')
-  const expectedHashes = await manifestHashes(argument('manifest'), sourceRoot)
+  const expectedHashes = await manifestHashes(argument('manifest'))
   const catalog = buildMarkdownCorpusCatalog(await discoverMarkdown(sourceRoot))
-  const report: Report = { sourceRoot, storageRoot: resolve(storageRootArg), manifestPath: argument('manifest') ? resolve(argument('manifest')!) : null, dryRun: process.argv.includes('--dry-run'), completed: [], skipped: [], blocked: [], failed: [], needsGradeMapping: [] }
+  const reportPath = argument('report')
+  const report: Report = { sourceRoot, storageRoot: resolve(storageRootArg), manifestPath: argument('manifest') ? resolve(argument('manifest')!) : null, dryRun: process.argv.includes('--dry-run'), completed: [], skipped: [], blocked: [], failed: [], needsGradeMapping: [], currentRelativePath: null }
   for (const entry of catalog) if (entry.stageLabel === '高中' || (entry.gradeName && !['三年级', '四年级', '五年级', '七年级', '八年级', '九年级'].includes(entry.gradeName))) report.needsGradeMapping.push({ relativePath: entry.relativePath, stageLabel: entry.stageLabel })
-  if (expectedHashes && expectedHashes.size !== catalog.length) throw new Error(`SHA 清单与目录文件数不一致: manifest=${expectedHashes.size}, markdown=${catalog.length}`)
+  if (expectedHashes && expectedHashes.size !== catalog.length) {
+    report.blocked.push({ relativePath: '$batch', reason: `SHA_MANIFEST_COUNT_MISMATCH:manifest=${expectedHashes.size},markdown=${catalog.length}` })
+    await persistReport(reportPath, report)
+    process.stdout.write(`${JSON.stringify({ files: catalog.length, completed: 0, skipped: 0, blocked: 1, failed: 0, needsGradeMapping: report.needsGradeMapping.length, dryRun: report.dryRun })}\n`)
+    process.exitCode = 1
+    return
+  }
   if (report.dryRun) report.skipped.push(...catalog.map(entry => ({ relativePath: entry.relativePath, reason: 'DRY_RUN_READY' })))
   else {
     process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'disabled'
-    const app = await NestFactory.createApplicationContext(MarkdownCorpusImportCliModule, { logger: ['error', 'warn'] })
+    let app: Awaited<ReturnType<typeof NestFactory.createApplicationContext>> | undefined
     try {
+      app = await NestFactory.createApplicationContext(MarkdownCorpusImportCliModule, { logger: ['error', 'warn'] })
       const prisma: any = app.get('PRISMA')
       const admin = app.get(KnowledgeAdminService)
       const importer = app.get(DocumentImportService)
       const embedder = app.get(EmbeddingService)
       const ownerId = await resolveOwner(prisma)
       for (const entry of catalog) {
-        if (!entry.subjectName) { report.blocked.push({ relativePath: entry.relativePath, reason: 'SOURCE_SUBJECT_UNRESOLVED' }); continue }
+        report.currentRelativePath = entry.relativePath
+        await persistReport(reportPath, report)
+        if (!entry.subjectName) {
+          report.blocked.push({ relativePath: entry.relativePath, reason: 'SOURCE_SUBJECT_UNRESOLVED' })
+          await persistReport(reportPath, report)
+          continue
+        }
         try {
           const result = await importEntry({ entry, sourceRoot, storageRoot: report.storageRoot, expectedHashes, prisma, admin, importer, embedder, ownerId })
           if ('skipped' in result) report.skipped.push({ relativePath: entry.relativePath, reason: result.reason })
@@ -188,11 +210,18 @@ async function main() {
         } catch (error) {
           report.failed.push({ relativePath: entry.relativePath, reason: error instanceof Error ? error.message : 'UNKNOWN_ERROR' })
         }
+        await persistReport(reportPath, report)
       }
-    } finally { await app.close() }
+    } catch (error) {
+      report.failed.push({ relativePath: report.currentRelativePath ?? '$batch', reason: error instanceof Error ? error.message : 'UNEXPECTED_BATCH_ERROR' })
+    } finally {
+      if (app) await app.close().catch(error => {
+        report.failed.push({ relativePath: report.currentRelativePath ?? '$batch', reason: `APP_CLOSE_FAILED:${error instanceof Error ? error.message : 'UNKNOWN_ERROR'}` })
+      })
+      report.currentRelativePath = null
+    }
   }
-  const reportPath = argument('report')
-  if (reportPath) await writeFile(resolve(reportPath), `${JSON.stringify(report, null, 2)}\n`, 'utf8')
+  await persistReport(reportPath, report)
   process.stdout.write(`${JSON.stringify({ files: catalog.length, completed: report.completed.length, skipped: report.skipped.length, blocked: report.blocked.length, failed: report.failed.length, needsGradeMapping: report.needsGradeMapping.length, dryRun: report.dryRun })}\n`)
   if (report.failed.length > 0 || report.blocked.length > 0) process.exitCode = 1
 }
