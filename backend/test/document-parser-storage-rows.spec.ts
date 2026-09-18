@@ -17,3 +17,18 @@ test('bounds parsed-content rows without truncating Markdown text', () => {
   assert.equal(rows.map((row: any) => row.content).join('').replace(/\\\\x/g, '\\x'), body)
   assert.ok(rows.every((row: any) => row.charCount === row.content.length))
 })
+
+test('retries compatible parsed-content rows individually after a bulk PostgreSQL escape failure', async () => {
+  const inserted: any[] = []
+  const parser = new DocumentParserService({ documentContent: {
+    createMany: async () => { throw new Error('unexpected end of hex escape') },
+    create: async ({ data }: any) => { inserted.push(data) },
+  } } as any, {} as any, {} as any, {} as any)
+
+  await (parser as any).saveDocumentContentRows([
+    { documentId: 9, knowledgeBaseId: 4, contentType: 'PARAGRAPH', content: 'a' },
+    { documentId: 9, knowledgeBaseId: 4, contentType: 'PARAGRAPH', content: 'b' },
+  ])
+
+  assert.deepEqual(inserted.map(row => row.content), ['a', 'b'])
+})

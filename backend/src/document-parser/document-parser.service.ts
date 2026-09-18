@@ -228,7 +228,7 @@ export class DocumentParserService {
         // source page fail safely at the parse gate instead of taking down the
         // whole marker-gated textbook import during a release.
         for (let index = 0; index < createData.length; index += 50) {
-          await this.prisma.documentContent.createMany({ data: createData.slice(index, index + 50) })
+          await this.saveDocumentContentRows(createData.slice(index, index + 50))
         }
       }
 
@@ -898,6 +898,21 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       }
     }
     return rows
+  }
+
+  private async saveDocumentContentRows(rows: Prisma.DocumentContentCreateManyInput[]): Promise<void> {
+    try {
+      await this.prisma.documentContent.createMany({ data: rows })
+    } catch (error: any) {
+      // Prisma's PostgreSQL createMany path may serialize a literal `\\x` in
+      // older Markdown exports as a bytea escape. A normal parameterized
+      // INSERT does not share that parser path, so retry the same prepared rows
+      // one by one. Any genuine invalid row still throws and marks only that
+      // document as failed at the existing import gate.
+      if (!/hex escape|column is too long/i.test(String(error?.message || error))) throw error
+      this.logger.warn(`[Parser] Retrying ${rows.length} parsed rows with single-row inserts after bulk INSERT compatibility failure`)
+      for (const row of rows) await this.prisma.documentContent.create({ data: row })
+    }
   }
 
   private classifyPage(text: string, pageNum: number, totalPages: number, docType: DocumentType): PageType {
