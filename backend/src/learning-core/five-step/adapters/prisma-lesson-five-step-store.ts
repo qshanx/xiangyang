@@ -137,13 +137,16 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
           select: { questionId: true, resolvedAt: true, isMastered: true, correctionStatus: true },
           orderBy: { id: 'desc' },
         })
-        const latest = new Map<number, (typeof rows)[number]>()
-        for (const row of rows) if (!latest.has(row.questionId)) latest.set(row.questionId, row)
         return requiredIds.map(questionId => {
-          const row = latest.get(questionId)
+          const questionRows = rows.filter(row => row.questionId === questionId)
           return {
             questionId,
-            resolved: !!row && (row.resolvedAt != null || row.isMastered === 1 || row.correctionStatus === 'resolved'),
+            // Do not let a newer "resolved" row erase contradictory evidence.
+            // Every record for this assessment obligation must independently
+            // prove resolution before step four can advance.
+            resolved: questionRows.length > 0 && questionRows.every(row =>
+              row.resolvedAt != null || row.isMastered === 1 || row.correctionStatus === 'resolved',
+            ),
           }
         })
       },

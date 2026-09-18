@@ -1,5 +1,5 @@
-import test from 'node:test'
-import assert from 'node:assert/strict'
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import { LessonFiveStepProgressHandler } from '../src/learning-core/five-step/implementation/lesson-five-step-progress-handler'
 import { PrismaLessonFiveStepStore } from '../src/learning-core/five-step/adapters/prisma-lesson-five-step-store'
 
@@ -42,7 +42,10 @@ function fixture() {
   const resolveQuestion = (questionId: number, sourceId = 41) => corrections.push({
     id: corrections.length + 1, userId: 11, questionId, sourceId, sourceType: 'learning_assessment', resolvedAt: new Date(), isMastered: 0, correctionStatus: 'resolved',
   })
-  return { learning, assessment, corrections, events, handler, complete, resolveQuestion }
+  const leaveUnresolved = (questionId: number, sourceId = 41) => corrections.push({
+    id: corrections.length + 1, userId: 11, questionId, sourceId, sourceType: 'learning_assessment', resolvedAt: null, isMastered: 0, correctionStatus: 'pending',
+  })
+  return { learning, assessment, corrections, events, handler, complete, resolveQuestion, leaveUnresolved }
 }
 
 const rejectionCases: Array<{ name: string; prepare: (f: ReturnType<typeof fixture>) => void }> = [
@@ -91,6 +94,14 @@ test('five-step evidence: all correct remains eligible without correction rows',
 test('five-step evidence: every same-assessment correction resolved unlocks reflection', async () => {
   const f = fixture(); f.resolveQuestion(61); f.resolveQuestion(62)
   assert.equal((await f.complete()).currentStep, 5)
+})
+
+test('five-step evidence: conflicting duplicate corrections remain unresolved', async () => {
+  const f = fixture()
+  f.resolveQuestion(61); f.leaveUnresolved(61); f.resolveQuestion(62)
+  await assert.rejects(f.complete, (error: any) => error.code === 'invalid_state')
+  const view = await f.handler.readSafeProjection({ learnerId: 11, lessonId: 21 })
+  assert.equal(view.postClass.unresolvedCorrectionCount, 1)
 })
 
 test('five-step evidence: retry after missing obligations are repaired succeeds', async () => {
