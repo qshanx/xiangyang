@@ -13,4 +13,7 @@ export type GuardianProgressReport = {
   generatedAt: string; coverage: 'complete' | 'partial'
   summary: { uploaded: number; processed: number | null; completed: number | null; unfinished: number | null }
   items: GuardianProgressItem[]; backlog: GuardianProgressItem[]; unclassified: GuardianProgressItem[]
+  confirmedSummary?: { processed: number; completed: number; unfinished: number }
+  /** Current snapshots only; never counts of actions in the requested period. */
+  legacyItems?: Pick<GuardianProgressItem, 'key' | 'subject' | 'knowledgePoint' | 'knowledgePointSource' | 'stage' | 'practiceResult' | 'practiceBasis'>[]
 }

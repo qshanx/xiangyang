@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { WrongQuestionLatency, latencyTrace, messageKind } from './wrong-question-latency'
 import { BadRequestException, Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
@@ -165,9 +167,17 @@ export class StudentUploadedWrongQuestionController {
   @Header('Cache-Control', 'private, no-store')
   action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }
 
+  @Post('wrong-questions/:id/coaching/latency')
+  @Header('Cache-Control', 'private, no-store')
+  latency(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.recordClientLatency(req.user.id, id, body) }
+
   @Post('wrong-questions/:id/coaching/action/stream')
   async actionStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: any, @Res() res: Response) {
     if (!['chat', 'conversation_send'].includes(body?.action)) throw new BadRequestException('流式入口只接收对话消息')
+    const observation = new WrongQuestionLatency(latencyTrace(body.traceId) ? body.traceId : randomUUID(), ['guide', 'explain', 'practice', 'review'].includes(body.stage) ? body.stage : 'unknown', messageKind(body.message))
+    observation.context.wrongQuestionId = id
+    if (typeof body.requestId === 'string' && /^[-a-zA-Z0-9]{8,80}$/.test(body.requestId)) observation.context.requestId = body.requestId
+    let outcome: 'success' | 'failed' | 'cancelled' = 'failed'
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'private, no-store')
@@ -179,17 +189,20 @@ export class StudentUploadedWrongQuestionController {
     res.on('close', cancel)
     try {
       const result = await this.uploads.learningAction(req.user.id, id, body, {
-        signal: cancellation.signal,
+        signal: cancellation.signal, observation,
         onDelta: content => writeEvent(res, 'delta', { content }),
         onAccepted: conversation => writeEvent(res, 'accepted', { conversation }),
       })
-      if (!cancellation.signal.aborted) writeEvent(res, 'done', result)
+      if (!cancellation.signal.aborted) { outcome = observation.context.replyStatus === 'failed' ? 'failed' : observation.context.replyStatus === 'stopped' ? 'cancelled' : 'success'; writeEvent(res, 'done', result) }
     } catch (error) {
       if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeLearningMapMessage(error), status: error instanceof HttpException ? error.getStatus() : 503 })
     } finally {
+      if (cancellation.signal.aborted) outcome = 'cancelled'
       res.off('close', cancel)
       cancellation.abort()
       res.end()
+      this.uploads.recordConversationLatency({ operation: `wrongbook_server_${observation.context.stage}`, modelCode: String(observation.context.messageKind), provider: 'internal', route: 'provider_default', streaming: true,
+        outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: observation.details() })
     }
   }
 

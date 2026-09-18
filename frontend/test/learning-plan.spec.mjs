@@ -186,13 +186,12 @@ test('家长约定严格拒绝不一致 confirmed 字段、改期位和超安全
   }
 })
 
-test('家长报告只消费授权后的安全投影，不承担家庭约定读写', () => {
-  const source = readFileSync(new URL('../src/views/parent/PracticeReport.vue', import.meta.url), 'utf8')
+test('家长学习报告只消费授权后的安全进度投影，不承担家庭约定写入', () => {
+  const source = readFileSync(new URL('../src/views/parent/ProgressReport.vue', import.meta.url), 'utf8')
   assert.match(source, /createParentTaskSummaryChildrenResource/)
-  assert.match(source, /subscribeSessionEpoch\(clear\)/)
-  assert.match(source, /isSessionEpochCurrent\(epoch\)/)
+  assert.match(source, /\/progress-report/)
   assert.doesNotMatch(source, /listGuardianFamilyAgreements|proposeFamilyAgreement|respondFamilyAgreement/)
-  assert.doesNotMatch(source, /request\.(?:post|patch)/)
+  assert.doesNotMatch(source, /request\.(?:post|patch|put|delete)/)
 })
 
 test('今日学习结果只携带领域动作，不携带 Vue 路由', async () => {

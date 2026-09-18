@@ -43,32 +43,36 @@ const knownFailures = new Set(
 const runTests = () => new Promise((resolveRun, rejectRun) => {
   const child = spawn(process.execPath, [
     '--test',
+    '--test-reporter=tap',
     '--test-timeout=120000',
     '--require',
     'ts-node/register',
     ...testFiles,
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const observedFailures = new Set()
-  let incompleteLine = ''
-  const recordFailures = chunk => {
-    const lines = `${incompleteLine}${chunk}`.split(/\r?\n/)
-    incompleteLine = lines.pop()
-    for (const line of lines) {
+  // Each pipe owns its decoder and partial line. A stderr fragment must never
+  // become a prefix of a stdout TAP result (or split a UTF-8 test name).
+  const capture = (stream, destination) => {
+    let incompleteLine = ''
+    const recordLine = line => {
       const match = line.match(/^not ok \d+ - (.+)$/)
       if (match) observedFailures.add(match[1].replace(/^.*\/backend\//, ''))
     }
+    stream.setEncoding('utf8')
+    stream.on('data', chunk => {
+      const lines = `${incompleteLine}${chunk}`.split(/\r?\n/)
+      incompleteLine = lines.pop()
+      for (const line of lines) recordLine(line)
+      destination.write(chunk)
+    })
+    stream.once('end', () => {
+      if (incompleteLine) recordLine(incompleteLine.replace(/\r$/, ''))
+    })
   }
-  child.stdout.on('data', chunk => {
-    recordFailures(chunk)
-    process.stdout.write(chunk)
-  })
-  child.stderr.on('data', chunk => {
-    recordFailures(chunk)
-    process.stderr.write(chunk)
-  })
+  capture(child.stdout, process.stdout)
+  capture(child.stderr, process.stderr)
   child.once('error', rejectRun)
   child.once('close', (status, signal) => {
-    recordFailures('\n')
     resolveRun({ status, signal, observedFailures })
   })
 })
@@ -97,7 +101,12 @@ runTests().then(result => {
       '\n',
     )
     process.exitCode = 1
-  } else if (result.status && result.status !== 0) {
+  } else if (result.status !== 0 && (result.status !== 1 || result.observedFailures.size === 0)) {
+    // Empty/unrecognised output and infrastructure exit codes are not proof
+    // that every failure belongs to the historical baseline.
+    process.stderr.write(`\nCI 测试进程异常退出（${result.status}），没有可豁免的完整失败依据。\n`)
+    process.exitCode = 1
+  } else if (result.status !== 0) {
     process.stdout.write(
       `\nCI 基线通过：${result.observedFailures.size} 项均为 origin/main 已知历史失败。` +
       (resolvedKnownFailures.length

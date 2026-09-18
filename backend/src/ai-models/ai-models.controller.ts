@@ -40,7 +40,7 @@ export class AiModelsController {
   }
 
   @Get('call-statistics') @Permission('ai_model:view') @Header('Cache-Control', 'private, no-store')
-  callStatistics(@Req() req: any, @Query() query: { days?: string; operation?: string; model?: string }) {
+  callStatistics(@Req() req: any, @Query() query: { days?: string; operation?: string; model?: string; traceId?: string }) {
     assertStatisticsAccess(req.user)
     return this.statistics.read(query)
   }

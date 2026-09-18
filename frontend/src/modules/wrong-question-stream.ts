@@ -1,5 +1,7 @@
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
+export type StreamLatency = { traceId: string; stage: string; messageKind: string; outcome: 'success' | 'failed' | 'cancelled' | 'timeout'; prepareMs: number | null; headersMs: number | null; acceptedMs: number | null; firstContentMs: number | null; elapsedMs: number }
+
 type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string } }
 export class WrongQuestionStreamError extends Error {
   readonly kind: 'cancelled' | 'timeout' | 'protocol' | 'server'
@@ -16,7 +18,7 @@ export class WrongQuestionStreamError extends Error {
  * prepare includes the existing optional image upload in the same 105-second budget.
  * Only a done event returns a saved snapshot; progress never implies completion.
  */
-export function createWrongQuestionStream(endpoint: string, transport: typeof fetch = globalThis.fetch) {
+export function createWrongQuestionStream(endpoint: string, transport: typeof fetch = globalThis.fetch, observe?: (metric: StreamLatency) => void, now = () => performance.now()) {
   let active: AbortController | undefined
   let disposed = false
   const cancel = () => active?.abort(new WrongQuestionStreamError('回复已中断，内容已保留。', 'cancelled'))
@@ -25,6 +27,9 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
   async function run(prepare: (signal: AbortSignal) => Promise<unknown>, onProgress: (event: Progress) => void) {
     if (disposed) throw new WrongQuestionStreamError('回复已中断，内容已保留。', 'cancelled')
     cancel()
+    const started = now()
+    const elapsed = () => Math.max(0, Math.round(now() - started))
+    const metric: StreamLatency = { traceId: crypto.randomUUID(), stage: '', messageKind: 'other', outcome: 'failed', prepareMs: null, headersMs: null, acceptedMs: null, firstContentMs: null, elapsedMs: 0 }
     const controller = new AbortController(), epoch = captureSessionEpoch()
     active = controller
     const { signal } = controller
@@ -42,7 +47,12 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
     const timeout = setTimeout(() => controller.abort(new WrongQuestionStreamError('回复等待超时，内容已保留，请重试。', 'timeout')), 105_000)
     try {
       check()
-      const body = await wait(prepare(signal))
+      const prepared = await wait(prepare(signal))
+      const body = prepared && typeof prepared === 'object' ? { ...prepared, traceId: metric.traceId } : prepared
+      const command = prepared as { stage?: string; message?: string } | null
+      metric.prepareMs = elapsed(); metric.stage = command?.stage || ''
+      const message = command?.message || ''
+      metric.messageKind = /^(明白了|懂了|知道了|好的|好|我学会了|理解了)[。！!\s]*$/.test(message.trim()) ? 'acknowledgement' : /^我的选择[:：]/.test(message) ? 'card_answer' : message.trim().length <= 20 ? 'short_message' : 'long_message'
       check()
       const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
       const response = await wait(transport(endpoint, {
@@ -54,6 +64,7 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
         return response
       }))
       check()
+      metric.headersMs = elapsed()
       reader = response.body?.getReader()
       if (!response.ok) {
         // Read error bodies through the same owned reader so cancellation also
@@ -93,19 +104,26 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
           try { value = JSON.parse(data) } catch { throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol') }
           if (!value || typeof value !== 'object') throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol')
           if (event === 'error') throw new WrongQuestionStreamError(value.message || '回复暂未完成', 'server', value.status)
-          if (event === 'done') return value
+          if (event === 'done') { metric.outcome = 'success'; return value }
           if (event === 'accepted') {
             if (!value.conversation || typeof value.conversation !== 'object') throw new WrongQuestionStreamError('学习记录不完整', 'protocol')
+            metric.acceptedMs ??= elapsed()
             onProgress({ event, value })
           } else if (event === 'delta') {
             if (typeof value.content !== 'string') throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol')
+            if (value.content) metric.firstContentMs ??= elapsed()
             onProgress({ event, value })
           }
           check()
         }
         if (part.done) throw new WrongQuestionStreamError('连接中断，已经收到的内容已保留。', 'protocol')
       }
+    } catch (error) {
+      metric.outcome = signal.aborted ? (signal.reason?.kind === 'timeout' ? 'timeout' : 'cancelled') : 'failed'
+      throw error
     } finally {
+      metric.elapsedMs = elapsed()
+      if (isSessionEpochCurrent(epoch) && metric.stage) { try { observe?.(metric) } catch { /* Observability must not change chat results. */ } }
       clearTimeout(timeout)
       signal.removeEventListener('abort', onAbort)
       if (reader) {

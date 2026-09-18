@@ -35,7 +35,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import * as crypto from 'crypto'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -73,6 +73,35 @@ export interface ParseResult {
   rowCount?: number
   documentType?: DocumentType
   formatInfo?: Record<string, any>
+}
+
+// PostgreSQL accepts large TEXT values, but bulk INSERTs containing an entire
+// Markdown textbook in one row are fragile in the production driver path. Keep
+// the parsed-content mirror bounded; the canonical Block/Chunk pipeline below
+// still receives the complete ParseResult and is not truncated.
+const DOCUMENT_CONTENT_MAX_CHARS = 48_000
+
+function storageSafeText(value: string): string {
+  // A few PDF-to-Markdown exporters leave a literal, incomplete `\\x` escape
+  // in their output. PostgreSQL's legacy text/bytea handling rejects it while
+  // importing a large VALUES list. Escape just that malformed sequence without
+  // changing valid hexadecimal literals or ordinary textbook content.
+  return value.replace(/\\x(?![0-9a-fA-F]{2})/g, '\\\\x')
+}
+
+function splitDocumentContent(value: string): string[] {
+  if (value.length <= DOCUMENT_CONTENT_MAX_CHARS) return [value]
+  const pieces: string[] = []
+  let rest = value
+  while (rest.length > DOCUMENT_CONTENT_MAX_CHARS) {
+    let boundary = rest.lastIndexOf('\n', DOCUMENT_CONTENT_MAX_CHARS)
+    if (boundary < DOCUMENT_CONTENT_MAX_CHARS / 2) boundary = rest.lastIndexOf('。', DOCUMENT_CONTENT_MAX_CHARS)
+    if (boundary < DOCUMENT_CONTENT_MAX_CHARS / 2) boundary = DOCUMENT_CONTENT_MAX_CHARS
+    pieces.push(rest.slice(0, boundary).trimEnd())
+    rest = rest.slice(boundary).trimStart()
+  }
+  if (rest) pieces.push(rest)
+  return pieces
 }
 
 type PdfTextItemWithPosition = {
@@ -194,21 +223,13 @@ export class DocumentParserService {
 
       // ─── Step 3: Write DocumentContent with pageType in metadata (not in column) ───
       if (result.contents.length > 0) {
-        const createData = result.contents.map((c, i) => ({
-          documentId: docId,
-          knowledgeBaseId: doc.knowledgeBaseId,
-          contentType: c.type,
-          pageNumber: c.pageNumber ?? null,
-          sheetName: c.sheetName ?? null,
-          rowIndex: c.rowIndex ?? null,
-          sectionIndex: c.sectionIndex ?? i,
-          title: c.title ?? null,
-          content: c.content,
-          charCount: c.content.length,
-          sortOrder: i,
-          metadata: { ...(c.metadata || {}), pageType: c.pageType },
-        }))
-        await this.prisma.documentContent.createMany({ data: createData })
+        const createData = this.buildDocumentContentRows(docId, doc.knowledgeBaseId, result.contents)
+        // Bound the statement as well as individual rows. This makes a bad
+        // source page fail safely at the parse gate instead of taking down the
+        // whole marker-gated textbook import during a release.
+        for (let index = 0; index < createData.length; index += 50) {
+          await this.saveDocumentContentRows(createData.slice(index, index + 50))
+        }
       }
 
             // ─── Step 3.5: Generate DocumentBlocks (NEW) ───
@@ -304,7 +325,10 @@ export class DocumentParserService {
 
     } catch (e: any) {
       this.logger.error(`[Parser] Failed doc ${docId}: ${e.message}`, e.stack)
-      await this.markFail(docId, 'UNKNOWN_ERROR')
+      const detail = typeof e?.message === 'string'
+        ? e.message.replace(/[\r\n\t]+/g, ' ').slice(0, 420)
+        : 'UNKNOWN_ERROR'
+      await this.markFail(docId, `PARSER_RUNTIME_ERROR:${detail}`)
     }
   }
 
@@ -661,10 +685,23 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const contents: ParsedContent[] = []
     let sectionIdx = 0
     let currentSection = ''
+    let currentPageNumber: number | undefined
 
     // 教材类非heading标题检测规则
     const UNIT_LINE = /^(第[一二三四五六七八九十百零]+[单元篇章部集])(\s*.*)$/
     const LESSON_LINE = /^(第\s*\d+\s*课\s*\S+)/
+    const PAGE_HEADING = /^#{2,6}\s*第\s*(\d+)\s*页\s*$/
+    const PAGE_COMMENT = /^<!--\s*page\s+(\d+)\s*-->$/i
+    let maxPageNumber = 0
+    const flushCurrentSection = () => {
+      if (!currentSection.trim()) return
+      contents.push({
+        type: 'PARAGRAPH', sectionIndex: sectionIdx++,
+        content: currentSection.trim(),
+        ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
+      })
+      currentSection = ''
+    }
 
     for (const rawLine of lines) {
       const line = rawLine.trimRight()
@@ -682,6 +719,18 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       if (/^[\s\d\-_—=+*·.]+$/.test(line) && line.length > 3) continue
       // 只包含URL的行（行内容几乎全部是URL）
 
+      // PDF-to-Markdown sources use an H2 marker for each physical page.
+      // Preserve it as page metadata instead of treating it as a heading; the
+      // textbook outline extractor relies on the original table-of-contents
+      // pages being distinguishable from body pages.
+      const pageMarker = line.match(PAGE_HEADING) || line.match(PAGE_COMMENT)
+      if (pageMarker) {
+        flushCurrentSection()
+        currentPageNumber = Number(pageMarker[1])
+        maxPageNumber = Math.max(maxPageNumber, currentPageNumber)
+        continue
+      }
+
       // ── 检测标题 ──
       const headingMatch = line.match(/^(#{1,6})\s+(.+)/)
       const unitMatch = !headingMatch ? line.match(UNIT_LINE) : null
@@ -689,13 +738,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
 
       if (headingMatch || unitMatch || lessonMatch) {
         // Save previous section content
-        if (currentSection.trim()) {
-          contents.push({
-            type: 'PARAGRAPH', sectionIndex: sectionIdx++,
-            content: currentSection.trim(),
-          })
-          currentSection = ''
-        }
+        flushCurrentSection()
 
         let title: string
         let level: number
@@ -719,20 +762,23 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
           type: 'SECTION', sectionIndex: sectionIdx++,
           title,
           content: title,
+          ...(currentPageNumber === undefined ? {} : { pageNumber: currentPageNumber }),
           metadata: { headingLevel: level, headingType: metaType },
         })
       } else {
         currentSection += line + '\n'
       }
     }
-    if (currentSection.trim()) {
-      contents.push({ type: 'PARAGRAPH', sectionIndex: sectionIdx++, content: currentSection.trim() })
-    }
+    flushCurrentSection()
 
     // 重建 fullText（排除过滤行 + 保留段落结构）
     const cleanFullText = contents.map(c => c.content).filter(Boolean).join('\n\n')
 
-    return { fullText: cleanFullText || raw.trim(), contents }
+    return {
+      fullText: cleanFullText || raw.trim(),
+      contents,
+      ...(maxPageNumber > 0 ? { pageCount: maxPageNumber } : {}),
+    }
   }
 
   private async parseXlsx(filePath: string): Promise<ParseResult> {
@@ -819,12 +865,57 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const cleanedFullTextParts: string[] = []
     for (const c of result.contents) {
       c.content = this.cleanLine(c.content)
+      // document_contents.title is VARCHAR(500); retain the full heading in
+      // content while bounding its display/index field for every parser type.
+      if (c.title) c.title = this.cleanLine(c.title).slice(0, 500)
       c.pageType = this.classifyPage(c.content, c.pageNumber || 0, result.pageCount || 1, docType)
       if (c.content.trim().length > 0) cleanedFullTextParts.push(c.content)
     }
     result.fullText = cleanedFullTextParts.join('\n')
     result.fullText = this.normalizeStructure(result.fullText)
     result.documentType = docType
+  }
+
+  private buildDocumentContentRows(documentId: number, knowledgeBaseId: number, contents: ParsedContent[]): Prisma.DocumentContentCreateManyInput[] {
+    const rows: Prisma.DocumentContentCreateManyInput[] = []
+    for (const [contentIndex, source] of contents.entries()) {
+      const content = storageSafeText(source.content)
+      const title = source.title ? storageSafeText(source.title).slice(0, 500) : null
+      const sheetName = source.sheetName ? storageSafeText(source.sheetName).slice(0, 200) : null
+      for (const [partIndex, part] of splitDocumentContent(content).entries()) {
+        if (!part) continue
+        rows.push({
+          documentId,
+          knowledgeBaseId,
+          contentType: source.type,
+          pageNumber: source.pageNumber ?? null,
+          sheetName,
+          rowIndex: source.rowIndex ?? null,
+          sectionIndex: source.sectionIndex ?? contentIndex,
+          title: partIndex === 0 ? title : null,
+          content: part,
+          charCount: part.length,
+          sortOrder: rows.length,
+          metadata: { ...(source.metadata || {}), pageType: source.pageType, sourceContentIndex: contentIndex, contentPartIndex: partIndex },
+        })
+      }
+    }
+    return rows
+  }
+
+  private async saveDocumentContentRows(rows: Prisma.DocumentContentCreateManyInput[]): Promise<void> {
+    try {
+      await this.prisma.documentContent.createMany({ data: rows })
+    } catch (error: any) {
+      // Prisma's PostgreSQL createMany path may serialize a literal `\\x` in
+      // older Markdown exports as a bytea escape. A normal parameterized
+      // INSERT does not share that parser path, so retry the same prepared rows
+      // one by one. Any genuine invalid row still throws and marks only that
+      // document as failed at the existing import gate.
+      if (!/hex escape|column is too long/i.test(String(error?.message || error))) throw error
+      this.logger.warn(`[Parser] Retrying ${rows.length} parsed rows with single-row inserts after bulk INSERT compatibility failure`)
+      for (const row of rows) await this.prisma.documentContent.create({ data: row })
+    }
   }
 
   private classifyPage(text: string, pageNum: number, totalPages: number, docType: DocumentType): PageType {
@@ -1220,7 +1311,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // ─── 1. 移除不可见/控制字符（保留换行和常见标点） ───
     // 全面覆盖 C0/C1/Cf 类 + 孤立代理对 + 零宽字符 + 替换字符区
     t = t.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x9F]/g, '')
-    t = t.replace(/[\uD800-\uDFFF](?![\uD800-\uDFFF])/g, '')
+    t = t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')
+    t = t.replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1')
     t = t.replace(/[￰-￿]/g, '')
     // 零宽/不可见字符（U+200B-U+200F, U+2028-U+202F, U+FEFF 等）
     t = t.replace(new RegExp('[\u200B-\u200F\u2028-\u202F\uFEFF]', 'g'), '')

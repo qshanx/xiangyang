@@ -503,7 +503,7 @@ export class StudentWrongQuestionAiAnalysisService {
     })
   }
 
-  async *discussLearningStream(input: { mode?: unknown; messages?: unknown }, signal?: AbortSignal): AsyncIterable<string> {
+  async *discussLearningStream(input: { mode?: unknown; messages?: unknown; observation?: Record<string, unknown> }, signal?: AbortSignal): AsyncIterable<string> {
     const { isGuide, instruction, messages } = this.discussionContext(input)
     const lastMessage = messages.at(-1)?.content
     const hintOnly = input.mode === 'practice' && typeof lastMessage === 'string' && /(?:给点提示|给个提示|给我.*提示|一点提示|不会|不知道)[。！!？?\s]*$/.test(lastMessage)
@@ -537,7 +537,7 @@ export class StudentWrongQuestionAiAnalysisService {
         lastError = error
         if (!canTryNextWrongQuestionModel(error, content, signal)) throw error
       } finally {
-        void recordAiCall(this.prisma, { ...callIdentity(isGuide ? 'guidance' : 'teachback', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: success ? 'success' : signal?.aborted ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs })
+        void recordAiCall(this.prisma, { ...callIdentity(isGuide ? 'guidance' : 'teachback', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: success ? 'success' : signal?.aborted ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs, details: input.observation })
       }
     }
     throw lastError || new WrongQuestionAnalysisUnavailableError('暂时没有收到回复，请重试')
