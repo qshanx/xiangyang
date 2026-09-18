@@ -844,6 +844,9 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     const cleanedFullTextParts: string[] = []
     for (const c of result.contents) {
       c.content = this.cleanLine(c.content)
+      // document_contents.title is VARCHAR(500); retain the full heading in
+      // content while bounding its display/index field for every parser type.
+      if (c.title) c.title = this.cleanLine(c.title).slice(0, 500)
       c.pageType = this.classifyPage(c.content, c.pageNumber || 0, result.pageCount || 1, docType)
       if (c.content.trim().length > 0) cleanedFullTextParts.push(c.content)
     }
@@ -1245,7 +1248,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // ─── 1. 移除不可见/控制字符（保留换行和常见标点） ───
     // 全面覆盖 C0/C1/Cf 类 + 孤立代理对 + 零宽字符 + 替换字符区
     t = t.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x9F]/g, '')
-    t = t.replace(/[\uD800-\uDFFF](?![\uD800-\uDFFF])/g, '')
+    t = t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')
+    t = t.replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1')
     t = t.replace(/[￰-￿]/g, '')
     // 零宽/不可见字符（U+200B-U+200F, U+2028-U+202F, U+FEFF 等）
     t = t.replace(new RegExp('[\u200B-\u200F\u2028-\u202F\uFEFF]', 'g'), '')
