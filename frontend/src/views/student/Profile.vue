@@ -68,8 +68,18 @@
           <RouterLink to="/student/wrong-book">错题本</RouterLink>
         </nav>
       </section>
+      <section v-if="installShortcut?.canOfferManualEntry.value" class="profile-card install-entry" aria-labelledby="install-entry-title">
+        <header class="card-heading"><div><h2 id="install-entry-title">桌面快捷入口</h2><p>将向阳添加到桌面或主屏幕，之后可直接打开。</p></div></header>
+        <button class="install-entry-action" type="button" @click="showInstallShortcut = true">添加向阳到桌面</button>
+      </section>
     </template>
   </main>
+  <InstallShortcutPrompt
+    v-if="showInstallShortcut && installShortcut?.installMethod.value"
+    :method="installShortcut.installMethod.value"
+    @install="handleManualInstall"
+    @dismiss="showInstallShortcut = false"
+  />
 </template>
 
 <script setup lang="ts">
@@ -79,6 +89,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import { changeStudentAccountPassword, getStudentAccount, updateStudentDisplayName } from '@/api/student'
 import { createStudentAccountResource } from '@/modules/student-account'
 import { useAuthStore } from '@/stores/auth'
+import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
+import { installShortcut } from '@/modules/install-shortcut'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -95,6 +107,7 @@ const oldPassword = ref('')
 const newPassword = ref('')
 const confirmedPassword = ref('')
 const passwordError = ref('')
+const showInstallShortcut = ref(false)
 
 watch(state, (current) => {
   if (current.status === 'loaded' && displayNameState.value.status !== 'saving') displayName.value = current.account.name
@@ -119,6 +132,11 @@ async function savePassword() {
   await router.replace('/login')
 }
 
+async function handleManualInstall() {
+  if (installShortcut?.installMethod.value === 'native') await installShortcut.requestNativeInstall()
+  showInstallShortcut.value = false
+}
+
 function formatDate(value: string | null): string {
   return value ? new Date(value).toLocaleDateString('zh-CN') : '暂未登记'
 }
@@ -128,5 +146,5 @@ onUnmounted(accountResource.dispose)
 </script>
 
 <style scoped>
-.profile-page { display: grid; max-width: 820px; gap: 18px; }.profile-card, .state-panel { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-panel p { margin-top: 0; color: var(--color-text-secondary); }.account-card { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }.avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary-bg); font-size: 30px; }.account-heading h2, .card-heading h2 { margin: 0; color: var(--color-text-primary); }.account-heading p, .card-heading p, .form-hint, .enrollment-grid span { color: var(--color-text-secondary); }.account-heading p, .card-heading p { margin: 6px 0 0; font-size: 14px; }.account-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 0; padding-top: 18px; border-top: 1px solid var(--color-border-light); }.account-facts div, .enrollment-grid div { min-width: 0; }.account-facts dt, .enrollment-grid span { display: block; font-size: 12px; }.account-facts dd, .enrollment-grid strong { display: block; margin: 6px 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: 14px; }.card-heading { margin-bottom: 18px; }.single-field-form, .password-form { display: grid; gap: 8px; max-width: 520px; }.single-field-form label, .password-form label { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }.field-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.field-action input, .password-form input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; }.form-hint, .form-error, .form-success { margin: 0; font-size: 13px; }.form-error { color: var(--color-danger); }.form-success { color: var(--color-success); }.enrollment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }.enrollment-state { color: var(--color-text-secondary); }.enrollment-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.enrollment-unavailable p { margin: 0; }.learning-entry nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.learning-entry a { padding: 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-primary); text-align: center; text-decoration: none; }.learning-entry a:hover, .learning-entry a:focus-visible { background: var(--color-primary-bg); }@media (max-width: 640px) { .profile-card, .state-panel { padding: 20px; }.account-facts, .enrollment-grid, .learning-entry nav { grid-template-columns: minmax(0, 1fr); }.field-action { grid-template-columns: minmax(0, 1fr); }.field-action :deep(.el-button) { width: 100%; }.enrollment-unavailable { align-items: flex-start; flex-direction: column; } }
+.profile-page { display: grid; max-width: 820px; gap: 18px; }.profile-card, .state-panel { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-panel p { margin-top: 0; color: var(--color-text-secondary); }.account-card { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }.avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary-bg); font-size: 30px; }.account-heading h2, .card-heading h2 { margin: 0; color: var(--color-text-primary); }.account-heading p, .card-heading p, .form-hint, .enrollment-grid span { color: var(--color-text-secondary); }.account-heading p, .card-heading p { margin: 6px 0 0; font-size: 14px; }.account-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 0; padding-top: 18px; border-top: 1px solid var(--color-border-light); }.account-facts div, .enrollment-grid div { min-width: 0; }.account-facts dt, .enrollment-grid strong { display: block; margin: 6px 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: 14px; }.account-facts dt, .enrollment-grid span { display: block; font-size: 12px; }.card-heading { margin-bottom: 18px; }.single-field-form, .password-form { display: grid; gap: 8px; max-width: 520px; }.single-field-form label, .password-form label { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }.field-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.field-action input, .password-form input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; }.form-hint, .form-error, .form-success { margin: 0; font-size: 13px; }.form-error { color: var(--color-danger); }.form-success { color: var(--color-success); }.enrollment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }.enrollment-state { color: var(--color-text-secondary); }.enrollment-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.enrollment-unavailable p { margin: 0; }.learning-entry nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.learning-entry a { padding: 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-primary); text-align: center; text-decoration: none; }.learning-entry a:hover, .learning-entry a:focus-visible { background: var(--color-primary-bg); }.install-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.install-entry .card-heading { margin: 0; }.install-entry-action { flex: 0 0 auto; padding: 8px 0; border: 0; background: transparent; color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer; }.install-entry-action:hover, .install-entry-action:focus-visible { text-decoration: underline; }@media (max-width: 640px) { .profile-card, .state-panel { padding: 20px; }.account-facts, .enrollment-grid, .learning-entry nav { grid-template-columns: minmax(0, 1fr); }.field-action { grid-template-columns: minmax(0, 1fr); }.field-action :deep(.el-button) { width: 100%; }.enrollment-unavailable, .install-entry { align-items: flex-start; flex-direction: column; } }
 </style>

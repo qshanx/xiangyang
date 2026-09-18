@@ -1,0 +1,109 @@
+import { computed, ref } from 'vue'
+
+export const installPromptSeenKey = 'xy-install-prompt-seen'
+
+type NativeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome?: string }>
+}
+
+type BrowserEnvironment = {
+  navigator: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'> & { standalone?: boolean }
+  matchMedia: (query: string) => Pick<MediaQueryList, 'matches'>
+  addEventListener: (type: string, listener: EventListener) => void
+  removeEventListener: (type: string, listener: EventListener) => void
+  localStorage: Pick<Storage, 'getItem' | 'setItem'>
+}
+
+function isIosBrowser(browser: BrowserEnvironment): boolean {
+  const platform = browser.navigator.platform || ''
+  return /iPad|iPhone|iPod/.test(platform)
+    || (/Mac/.test(platform) && browser.navigator.maxTouchPoints > 1)
+}
+
+function isStandaloneBrowser(browser: BrowserEnvironment): boolean {
+  return browser.matchMedia('(display-mode: standalone)').matches || browser.navigator.standalone === true
+}
+
+export function createInstallShortcutController(browser: BrowserEnvironment) {
+  const isStandalone = ref(isStandaloneBrowser(browser))
+  const isIos = ref(isIosBrowser(browser))
+  const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
+  const installMethod = computed<'native' | 'ios-guide' | null>(() => {
+    if (isStandalone.value) return null
+    if (nativePrompt.value) return 'native'
+    return isIos.value ? 'ios-guide' : null
+  })
+  const canOfferManualEntry = computed(() => installMethod.value !== null)
+
+  const onBeforeInstallPrompt: EventListener = (event) => {
+    const installEvent = event as NativeInstallPromptEvent
+    if (typeof installEvent.prompt !== 'function') return
+    installEvent.preventDefault()
+    nativePrompt.value = installEvent
+  }
+  const onInstalled: EventListener = () => {
+    nativePrompt.value = null
+    isStandalone.value = true
+  }
+
+  browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  browser.addEventListener('appinstalled', onInstalled)
+
+  function hasSeenPrompt(): boolean {
+    try {
+      return browser.localStorage.getItem(installPromptSeenKey) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function markPromptSeen() {
+    try {
+      browser.localStorage.setItem(installPromptSeenKey, '1')
+    } catch {
+      // 本地偏好不可写时，安装能力不能影响正常退出。
+    }
+  }
+
+  function shouldPromptOnStudentLogout(): boolean {
+    return canOfferManualEntry.value && !hasSeenPrompt()
+  }
+
+  async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+    const prompt = nativePrompt.value
+    if (!prompt) return 'unavailable'
+    nativePrompt.value = null
+    try {
+      await prompt.prompt()
+      const choice = await prompt.userChoice
+      return choice?.outcome === 'accepted' ? 'accepted' : 'dismissed'
+    } catch {
+      return 'dismissed'
+    }
+  }
+
+  function dispose() {
+    browser.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+    browser.removeEventListener('appinstalled', onInstalled)
+  }
+
+  return {
+    isStandalone,
+    installMethod,
+    canOfferManualEntry,
+    shouldPromptOnStudentLogout,
+    markPromptSeen,
+    requestNativeInstall,
+    dispose,
+  }
+}
+
+function getBrowserEnvironment(): BrowserEnvironment | null {
+  if (typeof window === 'undefined') return null
+  return window
+}
+
+export const installShortcut = getBrowserEnvironment()
+  ? createInstallShortcutController(getBrowserEnvironment()!)
+  : null
