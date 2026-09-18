@@ -233,8 +233,10 @@ export class SourceCitationService {
     for (const bracket of normalizedAnswer.matchAll(/\[(?:来源于|来源|教材来源|资料来源)[^\]]+\]/gi)) {
       for (const match of bracket[0].matchAll(/\bS(\d+)\b/gi)) labels.add(`S${Number(match[1])}`)
     }
-    if (labels.size === 0) return []
-    return sources.filter(source => labels.has(source.citationLabel))
+    const selected = sources.filter(source => labels.has(source.citationLabel))
+    // 模型偶尔会遗漏 [S1]，但检索已经命中了授权教材。此时仍须保留
+    // 一个可核验的来源入口，不能把“没有引用编号”伪装成“没有来源”。
+    return selected.length > 0 ? selected : sources.slice(0, 3)
   }
 
   private findOutline(outlines: any[], chunkIndex?: number, page?: number): any | undefined {

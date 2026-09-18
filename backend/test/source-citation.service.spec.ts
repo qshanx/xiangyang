@@ -99,8 +99,14 @@ test('selectForAnswer only exposes sources explicitly cited by the answer', () =
     service.selectForAnswer('[来源于 S1, S2, S4]', sources).map(s => s.citationLabel),
     ['S1', 'S2', 'S4'],
   )
-  assert.deepEqual(service.selectForAnswer('模型没有输出编号。', sources), [])
-  assert.deepEqual(service.selectForAnswer('模型输出了无效编号 [S99]。', sources), [])
+  assert.deepEqual(
+    service.selectForAnswer('模型没有输出编号。', sources).map(s => s.citationLabel),
+    ['S1', 'S2', 'S3'],
+  )
+  assert.deepEqual(
+    service.selectForAnswer('模型输出了无效编号 [S99]。', sources).map(s => s.citationLabel),
+    ['S1', 'S2', 'S3'],
+  )
 })
 
 test('resolve gives synthetic outline results a durable textbook page range', async () => {
