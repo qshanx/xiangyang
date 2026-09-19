@@ -74,7 +74,7 @@
           <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
           <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
-            <div class="chat-header-title">AI 学习教练 · Seven老师</div>
+            <div class="chat-header-title">{{ activeLearningProject?.name || '普通对话' }} · Seven老师</div>
             <div class="chat-header-sub">{{ activeLearningProject?.name || '你的学习伙伴，随时提问，一起进步' }}</div>
           </div>
         </div>
@@ -3756,7 +3756,7 @@ onUnmounted(() => {
 .composer-toolbar .send-btn { background: #356d41; }
 .composer-toolbar .send-btn:hover:not(:disabled) { background: #285d35; }
 @media (min-width: 769px) {
-  .conversation-sidebar .sidebar-header { display: none; }
+  .conversation-sidebar .sidebar-header { display: flex; }
   .conversation-sidebar .conversation-list { padding-top: 16px; }
 }
 
