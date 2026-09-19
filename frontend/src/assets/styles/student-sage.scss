@@ -178,10 +178,14 @@
  */
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary {
   background: linear-gradient(135deg, #f5bf5c, #f3b544);
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(243, 181, 68, 0.26);
   color: var(--color-text-on-bright);
 }
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:is(:hover, :focus) {
   background: linear-gradient(135deg, #f6c770, #f3ba52);
+  border-color: transparent;
+  box-shadow: 0 8px 20px rgba(243, 181, 68, 0.34);
 }
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:active { background: linear-gradient(135deg, #e7a62e, #dc9b25); }
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--default:is(:hover, :focus) { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
