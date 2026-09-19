@@ -1,5 +1,5 @@
 <template>
-  <PageHeader title="我的" description="查看账户资料与学籍信息，管理账户安全。" />
+  <PageHeader title="个人中心" description="每一点成长，都值得被看见。" />
   <main class="profile-page">
     <el-skeleton v-if="state.status === 'loading'" :rows="8" animated />
     <section v-else-if="state.status === 'failed'" class="state-panel" aria-live="polite">
@@ -8,26 +8,14 @@
     </section>
     <template v-else>
       <section class="profile-card account-card" aria-label="账户资料">
-        <div class="avatar" aria-hidden="true">👤</div>
-        <div class="account-heading"><h2>{{ state.account.name }}</h2><p>学生账户</p></div>
+        <div class="avatar" aria-hidden="true"><UserFilled /></div>
+        <div class="account-heading"><h2>{{ state.account.name }}</h2><p>让每一次学习，都向阳而生。</p><el-button class="edit-profile-button" plain type="primary" @click="profileDrawerOpen = true">编辑资料 <EditPen /></el-button></div>
+        <img class="profile-leaves" src="@/assets/brand/garden-leaves.svg" alt="" />
         <dl class="account-facts">
           <div><dt>用户名</dt><dd>{{ state.account.username }}</dd></div>
           <div><dt>手机号</dt><dd>{{ state.account.maskedPhone || '未登记' }}</dd></div>
           <div><dt>注册日期</dt><dd>{{ formatDate(state.account.createdAt) }}</dd></div>
         </dl>
-      </section>
-
-      <section class="profile-card" aria-labelledby="display-name-title">
-        <header class="card-heading"><div><h2 id="display-name-title">显示姓名</h2><p>修改后，使用同一账号的家长端也会显示新姓名。</p></div></header>
-        <form class="single-field-form" @submit.prevent="saveDisplayName">
-          <label for="student-display-name">显示姓名</label>
-          <div class="field-action">
-            <input id="student-display-name" v-model="displayName" name="displayName" autocomplete="name" maxlength="100" :disabled="displayNameState.status === 'saving'" :aria-describedby="displayNameState.status === 'failed' ? 'display-name-error' : undefined" />
-            <el-button native-type="submit" type="primary" :loading="displayNameState.status === 'saving'">保存</el-button>
-          </div>
-          <p v-if="displayNameState.status === 'failed'" id="display-name-error" class="form-error" role="alert">{{ displayNameState.message }}</p>
-          <p v-else-if="displayNameState.status === 'succeeded'" class="form-success" role="status">{{ displayNameState.message }}</p>
-        </form>
       </section>
 
       <section class="profile-card" aria-labelledby="enrollment-title">
@@ -44,8 +32,9 @@
         </div>
       </section>
 
-      <section class="profile-card" aria-labelledby="password-title">
-        <header class="card-heading"><div><h2 id="password-title">账户安全</h2><p>修改密码后，当前账号在学生端和家长端的所有旧会话都会退出。</p></div></header>
+      <details class="profile-card security-card" aria-labelledby="password-title">
+        <summary id="password-title">账户与安全 <span>修改密码</span></summary>
+        <p class="security-note">修改密码后，当前账号在学生端和家长端的所有旧会话都会退出。</p>
         <form class="password-form" @submit.prevent="savePassword">
           <label for="old-password">原密码</label>
           <input id="old-password" v-model="oldPassword" type="password" name="current-password" autocomplete="current-password" :disabled="passwordState.status === 'saving'" />
@@ -58,10 +47,10 @@
           <p v-else-if="passwordState.status === 'failed'" class="form-error" role="alert">{{ passwordState.message }}</p>
           <el-button native-type="submit" type="primary" :loading="passwordState.status === 'saving'">修改密码</el-button>
         </form>
-      </section>
+      </details>
 
       <section class="profile-card learning-entry" aria-labelledby="learning-entry-title">
-        <header class="card-heading"><div><h2 id="learning-entry-title">学习入口</h2><p>查看权威学习页面，不在账户页重复计算学习数据。</p></div></header>
+        <header class="card-heading"><div><h2 id="learning-entry-title">我的学习</h2><p>回看学习足迹，继续今天的进步。</p></div></header>
         <nav aria-label="学习入口">
           <RouterLink to="/student/study-analysis">学习画像 / 报告</RouterLink>
           <RouterLink to="/student/study-records">学习记录</RouterLink>
@@ -74,6 +63,7 @@
       </section>
     </template>
   </main>
+  <StudentProfileDrawer v-model="profileDrawerOpen" @update:model-value="onProfileDrawerChange" />
   <InstallShortcutPrompt
     v-if="showInstallShortcut && installShortcut?.installMethod.value"
     :method="installShortcut.installMethod.value"
@@ -83,7 +73,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { UserFilled, EditPen } from '@element-plus/icons-vue'
+import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { changeStudentAccountPassword, getStudentAccount, updateStudentDisplayName } from '@/api/student'
@@ -100,22 +92,15 @@ const accountResource = createStudentAccountResource({
   changePassword: changeStudentAccountPassword,
 })
 const state = computed(() => accountResource.state.value)
-const displayNameState = computed(() => accountResource.displayNameState.value)
 const passwordState = computed(() => accountResource.passwordState.value)
-const displayName = ref('')
 const oldPassword = ref('')
 const newPassword = ref('')
 const confirmedPassword = ref('')
 const passwordError = ref('')
 const showInstallShortcut = ref(false)
 
-watch(state, (current) => {
-  if (current.status === 'loaded' && displayNameState.value.status !== 'saving') displayName.value = current.account.name
-}, { immediate: true })
-
-async function saveDisplayName() {
-  await accountResource.updateDisplayName(displayName.value)
-}
+const profileDrawerOpen = ref(false)
+function onProfileDrawerChange(open: boolean) { if (!open) void accountResource.refresh() }
 
 async function savePassword() {
   passwordError.value = ''

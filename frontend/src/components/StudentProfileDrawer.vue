@@ -1,5 +1,5 @@
 <template>
-  <el-drawer :model-value="modelValue" title="个人资料" direction="rtl" size="min(620px, 100%)" :with-header="true" @close="$emit('update:modelValue', false)">
+  <el-drawer class="student-garden-drawer" :model-value="modelValue" title="个人资料" direction="rtl" size="min(440px, 100%)" :with-header="true" @close="$emit('update:modelValue', false)">
     <div class="profile-drawer">
       <el-skeleton v-if="state.status === 'loading'" :rows="8" animated />
       <section v-else-if="state.status === 'failed'" class="drawer-state" role="status"><p>{{ state.message }}</p><button type="button" @click="resource.refresh">重新加载</button></section>
@@ -52,14 +52,15 @@ const schoolName = computed(() => state.value.status === 'loaded' && state.value
 function avatarGlyph(id: StudentAvatarPreset) { return avatarOptions.find(option => option.id === id)?.glyph || '🙂' }
 async function save() {
   if (state.value.status !== 'loaded' || saving.value) return
+  const requestedName = displayName.value.trim()
   saving.value = true; error.value = ''
   try {
     if (selectedAvatar.value !== state.value.account.avatarPreset) {
       await updateStudentAvatarPreset({ schemaVersion: 1, avatarPreset: selectedAvatar.value, expectedAccountStateVersion: state.value.account.accountStateVersion })
       await resource.refresh()
     }
-    if (state.value.status === 'loaded' && displayName.value.trim() !== state.value.account.name) {
-      const updated = await resource.updateDisplayName(displayName.value)
+    if (state.value.status === 'loaded' && requestedName !== state.value.account.name) {
+      const updated = await resource.updateDisplayName(requestedName)
       if (!updated) {
         error.value = resource.displayNameState.value.status === 'failed' ? resource.displayNameState.value.message : '资料保存失败，请重试。'
         return

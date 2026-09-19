@@ -1,16 +1,21 @@
 <template>
-  <AppMainLayout data-student-meadow user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
+  <AppMainLayout data-student-meadow data-student-garden user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
+    <template #topbar-leading>
+      <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
+    </template>
+    <template #topbar-actions><router-link class="student-notifications" to="/student/attention-center" aria-label="查看待回应消息"><Bell /></router-link></template>
+    <template #sidebar-footer><button class="student-account-link" type="button" @click="profileDrawerOpen = true"><span class="student-account-avatar"><User /></span><span><strong>个人资料</strong><small>学生身份</small></span><Setting class="student-account-settings" /></button></template>
     <template #sidebar="{ compact }">
       <nav aria-label="学生导航" :class="{ 'compact-nav': compact }">
         <div v-for="group in navigationGroups" :key="group.title" class="nav-section">
           <p class="nav-section-title">{{ group.title }}</p>
           <el-tooltip v-for="item in group.items" :key="item.path" :content="item.label" :disabled="!compact" :trigger="['hover', 'focus']" placement="right">
             <button v-if="item.action === 'profile'" type="button" class="nav-item" :aria-label="item.label" @click="profileDrawerOpen = true">
-              <span class="nav-icon" aria-hidden="true"><component v-if="isAiTeacherRoute" :is="coachNavIcons[item.path]" /><template v-else>{{ item.icon }}</template></span>
+              <span class="nav-icon" aria-hidden="true"><component :is="coachNavIcons[item.path]" /></span>
               <span class="nav-label">{{ item.label }}</span>
             </button>
             <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)" v-else>
-              <span class="nav-icon" aria-hidden="true"><component v-if="isAiTeacherRoute" :is="coachNavIcons[item.path]" /><template v-else>{{ item.icon }}</template></span>
+              <span class="nav-icon" aria-hidden="true"><component :is="coachNavIcons[item.path]" /></span>
               <span class="nav-label">{{ item.label }}</span>
             </a>
           </el-tooltip>
@@ -25,7 +30,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick } from '@element-plus/icons-vue'
+import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 import AppMainLayout from './AppMainLayout.vue'
 import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
@@ -39,10 +44,12 @@ const coachNavIcons: Record<string, Component> = {
 }
 const route = useRoute()
 const router = useRouter()
+const courseQuery = ref('')
+function searchCourses() { void router.push({ path: '/student/learn', query: courseQuery.value.trim() ? { q: courseQuery.value.trim() } : {} }) }
 const { navigateTo, navigationResetVersion } = useNavigationReset()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
-const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
+const studentPageKey = computed(() => `${route.path}:${route.query.q || ''}:${navigationResetVersion.value}`)
 const navigationGroups = [
   { title: '学习 · STUDY', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
@@ -53,7 +60,7 @@ const navigationGroups = [
   ] },
   { title: '成长 · GROWTH', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },
-    { path: '/student/profile', label: '个人中心', icon: '👤', action: 'profile' },
+    { path: '/student/profile', label: '个人中心', icon: '👤', action: '' },
   ] },
 ]
 

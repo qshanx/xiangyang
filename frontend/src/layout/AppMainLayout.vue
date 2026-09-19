@@ -30,7 +30,7 @@
       </div>
 
       <div class="sidebar-footer" v-show="!isCollapsed">
-        <span class="sidebar-version">v1.0</span>
+        <slot name="sidebar-footer"><span class="sidebar-version">v1.0</span></slot>
       </div>
     </aside>
 
@@ -54,10 +54,10 @@
         >
           <span class="collapse-icon">{{ isCollapsed ? '☰' : '✕' }}</span>
         </button>
-        <div class="topbar-title">
+        <slot name="topbar-leading"><div class="topbar-title">
           <h2 class="topbar-page">{{ pageTitle }}</h2>
           <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
-        </div>
+        </div></slot>
         <div class="topbar-right">
           <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
             <span>当前身份</span>
@@ -74,6 +74,7 @@
             </select>
             <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
           </label>
+          <slot name="topbar-actions" />
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>

@@ -1,0 +1,40 @@
+import { defineConfig } from 'vite'
+import baseConfig from './vite.config.ts'
+import { previewResponse } from './preview/student-garden-fixtures.mjs'
+
+// Explicit local-only entry point. Never imported by the production build.
+export default defineConfig(context => {
+  if (context.command !== 'serve') throw new Error('UI preview is for local development only')
+  const base = baseConfig(context)
+  return {
+    ...base,
+    server: { host: '127.0.0.1', port: 5198, strictPort: true, open: false },
+    plugins: [...base.plugins, {
+      name: 'student-garden-local-preview',
+      transformIndexHtml() {
+        return [
+          { tag: 'script', attrs: { type: 'module' }, children: "localStorage.setItem('xy-token', 'student-garden-local-preview'); localStorage.removeItem('xy-refresh-token');", injectTo: 'head-prepend' },
+          { tag: 'style', children: 'body{padding-top:24px} .app-main-layout{height:calc(100dvh - 24px)!important}', injectTo: 'head' },
+          { tag: 'div', attrs: { id: 'local-preview-note', style: 'position:fixed;inset:0 0 auto;height:24px;z-index:5000;text-align:center;background:#edf3e7;color:#53644f;font:11px/24px system-ui;pointer-events:none' }, children: '本地 UI 预览 · 示例数据 · 学习记录不会提交', injectTo: 'body' },
+        ]
+      },
+      configureServer(server) {
+        server.middlewares.use(async (req, res, next) => {
+          if (!req.url?.startsWith('/api/')) return next()
+          try {
+            let raw = ''
+            for await (const chunk of req) raw += chunk
+            const result = previewResponse(new URL(req.url, 'http://localhost'), req.method, raw ? JSON.parse(raw) : {})
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(JSON.stringify({ code: result.status, message: result.message || '本地示例数据', data: result.data, timestamp: '2026-09-19T00:00:00.000Z' }))
+          } catch {
+            res.statusCode = 400
+            res.end(JSON.stringify({ code: 400, message: '预览请求格式无效' }))
+          }
+        })
+      },
+    }],
+  }
+})

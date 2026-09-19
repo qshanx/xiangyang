@@ -8,13 +8,12 @@
   <template v-else-if="data">
     <!-- ═══ 晨光田野 HERO：问候 + 学习指数（对齐 style-meadow 原型） ═══ -->
     <div class="hero">
-      <div class="hero-sun"></div>
-      <div class="hero-field"></div>
+      <div class="garden-botanical" aria-hidden="true"><span>让每一次学习<br />都向阳而生</span><img src="@/assets/brand/garden-leaves.svg" alt="" /></div>
       <div class="hero-text">
         <p class="hero-date">{{ todayText }}</p>
-        <h2 class="greeting">{{ data.profile.name }}，<em>向阳而生</em>。</h2>
+        <h2 class="greeting">{{ data.profile.greeting }}，{{ data.profile.name }}！<span class="greeting-sun" aria-hidden="true">☀</span></h2>
         <p class="greeting-sub">
-          {{ data.profile.greeting }} · {{ data.profile.gradeName || '未设置年级' }} · {{ data.profile.learningGoal || '今天先完成一个学习闭环，把它变成你的新掌握点。' }}
+          新的一天，从专注学习开始。{{ data.profile.learningGoal || '' }}
         </p>
         <div class="hero-cta">
           <button type="button" class="hero-btn-primary" :disabled="heroPrimaryDisabled" @click="startHeroAction">{{ heroPrimaryLabel }}</button>
@@ -94,6 +93,15 @@
       <router-link to="/student/courses" class="empty-btn">浏览课程</router-link>
     </div>
 
+    <section class="garden-dashboard-summary" aria-label="学习数据">
+      <div class="stats-row">
+        <router-link to="/student/study-records" class="stat-card"><div class="stat-k">本周学习</div><div class="stat-v">{{ weekStudyHours }}<small>小时</small></div><span class="garden-stat-action">查看学习记录 →</span></router-link>
+        <router-link to="/student/study-records?tab=practice" class="stat-card"><div class="stat-k">累计练习</div><div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div><span class="garden-stat-action">回看练习 →</span></router-link>
+        <router-link to="/student/study-analysis" class="stat-card"><div class="stat-k">正确率</div><div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div><span class="garden-stat-action">查看学习分析 →</span></router-link>
+        <router-link to="/student/study-records?tab=calendar" class="stat-card"><div class="stat-k">连续学习</div><div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div><span class="garden-stat-action">我的学习足迹 →</span></router-link>
+      </div>
+    </section>
+
     <section v-if="vocabularyToday" class="vocabulary-today-card" :class="{ recommended: vocabularyToday.isRecommendedNow }" aria-label="今日词汇学习">
       <div><span class="tag tag-blue">词汇学习</span><h4>{{ vocabularyToday.isRecommendedNow ? '现在是你通常更容易完成词汇学习的时段' : '背教材单词，复习优先' }}</h4><p>{{ vocabularyToday.timing?.status === 'ready' ? `你的记录显示 ${vocabularyToday.timing.recommendedWindow} 通常更容易完成词汇学习；也可以随时开始。` : '默认从当前课时顺序学习 5 个新词，到期复习优先。' }}</p></div>
       <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher/vocabulary')">开始背单词</button>
@@ -142,30 +150,6 @@
           <p>累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
         </div>
       </div>
-
-    <!-- ═══ 四个统计卡片：标签 + 大数字 + 渐变进度条 ═══ -->
-    <div class="stats-row">
-      <router-link to="/student/study-records" class="stat-card">
-        <div class="stat-k">本周学习</div>
-        <div class="stat-v">{{ weekStudyHours }}<small>h</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.week + '%', background: 'linear-gradient(90deg,#FFB400,#FF7A00)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-records?tab=practice" class="stat-card">
-        <div class="stat-k">累计练习</div>
-        <div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.practice + '%', background: 'linear-gradient(90deg,#1E9BE0,#1778C7)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-analysis" class="stat-card">
-        <div class="stat-k">正确率</div>
-        <div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.accuracy + '%', background: 'linear-gradient(90deg,#8CC63F,#5E9A0E)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-records?tab=calendar" class="stat-card">
-        <div class="stat-k">连续学习</div>
-        <div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.streak + '%', background: 'linear-gradient(90deg,#8CC63F,#7CB518)' }"></i></div>
-      </router-link>
-    </div>
 
     <StudentFamilyAgreements />
 
@@ -416,17 +400,6 @@ const ringPct = computed(() => Math.min(Math.max(data.value?.summary?.learningIn
 
 /** 本周学习小时数 */
 const weekStudyHours = computed(() => ((data.value?.summary?.weekStudyMinutes ?? 0) / 60).toFixed(1))
-
-/** 四条渐变进度条的宽度（装饰性进度，按合理上限截断） */
-const barPcts = computed(() => {
-  const s = data.value?.summary ?? {}
-  return {
-    week: Math.min(((s.weekStudyMinutes ?? 0) / 600) * 100, 100),
-    practice: Math.min(((s.totalPracticeQuestions ?? 0) / 650) * 100, 100),
-    accuracy: Math.min(s.accuracy ?? 0, 100),
-    streak: Math.min(((s.streakDays ?? 0) / 30) * 100, 100),
-  }
-})
 
 onMounted(() => { loadDashboard(); refreshTodayPlan() })
 </script>
