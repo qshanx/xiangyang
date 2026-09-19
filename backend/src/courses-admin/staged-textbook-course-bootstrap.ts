@@ -123,9 +123,10 @@ export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | 
     throw new Error('STAGED_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
-  const sources = knowledgeBase.documents.filter(document => document.filePath.startsWith(prefix)
+  const sources = knowledgeBase.documents.filter(document => (options.sourceFileHash
+    ? document.fileHash === options.sourceFileHash
+    : document.filePath.startsWith(prefix))
     && document.totalChunks > 0
-    && (!options.sourceFileHash || document.fileHash === options.sourceFileHash)
     && (document.outlines.length > 0 || options.allowUnstructuredFallback))
   if (sources.length !== 1) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return sources[0]

@@ -60,8 +60,9 @@ test('allows another mapped student grade to publish its accepted RAG source', a
   assert.equal(result.status, 'published')
 })
 
-test('publishes the exact staged source when a knowledge base has multiple imported files', async () => {
+test('publishes the exact staged source even when its accepted file uses a historical storage path', async () => {
   const f = harness()
+  f.knowledgeBase.documents[1].filePath = '/data/xiangyang/backend/uploads/legacy-preserved/a.md'
   const result = await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94, '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7', { sourceFileHash: 'target' })
   assert.equal(result.sourceDocumentId, 702)
 })
