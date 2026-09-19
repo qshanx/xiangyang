@@ -110,7 +110,7 @@ async function main() {
           where: {
             name: entry.knowledgeBaseName,
             subjectId: subject.id,
-            gradeId: { in: [grade.id, null] },
+            OR: [{ gradeId: grade.id }, { gradeId: null }],
             status: { not: 2 },
             documents: { some: { fileHash: expectedSourceHash, totalChunks: { gt: 0 } } },
           },
