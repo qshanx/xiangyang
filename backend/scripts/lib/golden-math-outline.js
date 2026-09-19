@@ -629,6 +629,17 @@ const LUJIAO_REPAIRS = {
   },
 }
 
+// 以原 PDF 的目录和章首页人工复核。部分 OCR PDF 的章首页是图片，
+// 不能依赖文字层或错误的印刷页偏移推算。
+const LUJIAO_CHAPTER_PAGE_REPAIRS = {
+  449: [8, 34, 102, 150],
+  450: [8, 34, 72, 100, 144],
+  459: [8, 50, 80, 102, 132, 162],
+  467: [3, 23, 55, 93, 135],
+  482: [8, 44, 68, 96, 126],
+  483: [8, 38, 56, 90],
+}
+
 // 以原 PDF 目录和正文物理页双重复核的辅助目录项。
 // 这些节点不计入正式小节数，但必须出现在“全部目录项”中。
 const LUJIAO_REVIEWED_SUPPORTS = {
@@ -951,10 +962,25 @@ function buildLujiaoOutline({ documentId, expectation, tocEntries, pdfPages, tot
         pageNumber,
       })
     })
+    // A chapter opener often precedes its first numbered lesson by one
+    // physical PDF page.  Use the chapter row in the table of contents
+    // first: it remains reliable even when the opener itself is an image
+    // page with no PDF text layer (for example doc467 p3).
+    const bodyStartPage = Math.max(...expectation.tocPhysicalPages) + 1
+    const tocChapter = titleAndPrintedPage(cleanTocRow(block[0]?.text || ''))
+    const reviewedChapterPage = LUJIAO_CHAPTER_PAGE_REPAIRS[documentId]?.[chapterIndex]
+    const chapterPage = reviewedChapterPage || (Number.isInteger(tocChapter.printedPage)
+      ? tocChapter.printedPage + expectation.physicalPageOffset
+      : locateTitlePage(
+          pdfPages,
+          `${chapterLabel} ${chapterTitle}`,
+          bodyStartPage,
+          totalPages,
+        ) || sections[0]?.pageNumber || null)
     return {
       chapterLabel,
       chapterTitle,
-      pageStart: sections[0]?.pageNumber ?? null,
+      pageStart: chapterPage,
       pageEnd: null,
       coreSectionCount,
       supportSectionCount,

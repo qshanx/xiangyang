@@ -143,3 +143,32 @@ test('15 本物理化学全覆盖计数与审阅 OCR 金标准', () => {
   assert.deepEqual(structuredChapters(ocrBook.outline).map((chapter: any) => chapter.sections.length), [3, 4, 3, 4, 4, 3, 4])
   assert.equal(ocrBook.parserEvidence.supplements.length, 8)
 })
+
+test('七年级地理保留目录前置的地理第一课，并与正文物理页对齐', () => {
+  const report = generateGoldenOutlineReport({ manifestPath, documentIds: [447] })
+  const geography = report.results[0]
+
+  assert.equal(geography.status, 'GOLDEN_READY')
+  assert.equal(geography.parserEvidence.evidenceRoute, 'reviewed-ocr-golden')
+  assert.equal(geography.parserEvidence.subject, 'geography')
+  assert.deepEqual(geography.parserEvidence.tocPhysicalPages, [4, 5])
+  assert.equal(geography.parserEvidence.physicalPageOffset, 5)
+  assert.deepEqual(geography.outline[0], {
+    chapterLabel: '教材前置内容',
+    chapterTitle: '与同学们谈地理——地理第一课',
+    pageStart: 6,
+    pageEnd: 9,
+    sections: [{
+      sectionNo: '导言',
+      sectionTitle: '与同学们谈地理——地理第一课',
+      sectionCode: '0-1',
+      pageNumber: 6,
+    }],
+  })
+  assert.equal(geography.outline[1].chapterLabel, '第一章')
+  assert.equal(geography.outline[1].pageStart, 10)
+  assert.deepEqual(
+    geography.bodyAnchors.map((anchor: any) => anchor.physicalPage),
+    [6, 10, 75],
+  )
+})

@@ -187,6 +187,24 @@ test('doc450 第八章同时保留 4 个正式小节和 2 个辅助目录项', (
   )
 })
 
+test('鲁教五四制数学使用已复核的正文起始页，目录不再整体偏移一页', () => {
+  const report = generateMathGoldenOutlineReport({
+    manifestPath,
+    documentIds: [449, 450, 459, 467, 482, 483],
+  })
+  const startsByDocument = new Map(report.results.map((result: any) => [
+    result.documentId,
+    result.outline.map((chapter: any) => chapter.pageStart),
+  ]))
+
+  assert.deepEqual(startsByDocument.get(449), [8, 34, 102, 150, 194, 198])
+  assert.deepEqual(startsByDocument.get(450), [8, 34, 72, 100, 144, 173, 176])
+  assert.deepEqual(startsByDocument.get(459), [8, 50, 80, 102, 132, 162, 201, 204])
+  assert.deepEqual(startsByDocument.get(467), [3, 23, 55, 93, 135, 180, 183])
+  assert.deepEqual(startsByDocument.get(482), [8, 44, 68, 96, 126, 185, 188])
+  assert.deepEqual(startsByDocument.get(483), [8, 38, 56, 90, 141, 148, 152])
+})
+
 test('17 本数学金标准 fixture 具有逐本精确计数和三个稳定页码锚点', () => {
   const report = generateMathGoldenOutlineReport({ manifestPath })
   const expectedCounts: Record<number, number[]> = {
