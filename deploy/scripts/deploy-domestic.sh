@@ -107,6 +107,9 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
   node "$PROJECT_DIR/deploy/scripts/ensure-learning-evidence-source-version-secret.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-evidence-source-version-secret"
+  node "$PROJECT_DIR/deploy/scripts/ensure-learner-course-browse-cursor-secret.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-learner-course-browse-cursor-secret"
   node "$PROJECT_DIR/deploy/scripts/ensure-learning-asset-roots.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-asset-roots" \
