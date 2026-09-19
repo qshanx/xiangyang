@@ -10,8 +10,8 @@ function harness(gradeName = '七年级') {
   const knowledgeBase = {
     id: 701, name: '【教材】七年级上册地理鲁教版（五·四学制）', gradeId: 7, subjectId: 5, status: 0, isActive: 0,
     grade: { name: gradeName }, subject: { name: '地理' }, documents: [
-      { id: 7010, filePath: '/data/xiangyang/backend/uploads/legacy/old-geography.md', totalChunks: 10, currentReadyVersionId: null, outlines: [{ chapterNo: 99, chapterLabel: '旧目录', chapterTitle: '不应使用', sortOrder: 0, sections: [] }] },
-      { id: 702, filePath: '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7/a.md', totalChunks: 80, currentReadyVersionId: 703, outlines: [
+      { id: 7010, filePath: '/data/xiangyang/backend/uploads/legacy/old-geography.md', fileHash: 'old', totalChunks: 10, currentReadyVersionId: null, outlines: [{ chapterNo: 99, chapterLabel: '旧目录', chapterTitle: '不应使用', sortOrder: 0, sections: [] }] },
+      { id: 702, filePath: '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7/a.md', fileHash: 'target', totalChunks: 80, currentReadyVersionId: 703, outlines: [
       { chapterNo: 1, chapterLabel: '第一章', chapterTitle: '地球和地图', sortOrder: 0, sections: [{ sectionNo: '1.1', sectionTitle: '地球的形状和大小', sortOrder: 0 }] },
       { chapterNo: 2, chapterLabel: '第二章', chapterTitle: '陆地和海洋', sortOrder: 1, sections: [] },
     ] }],
@@ -58,6 +58,12 @@ test('allows another mapped student grade to publish its accepted RAG source', a
   const f = harness('八年级')
   const result = await f.service.run(701, '八年级上册地理鲁教版（五·四学制）', -94, '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7')
   assert.equal(result.status, 'published')
+})
+
+test('publishes the exact staged source when a knowledge base has multiple imported files', async () => {
+  const f = harness()
+  const result = await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94, '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7', { sourceFileHash: 'target' })
+  assert.equal(result.sourceDocumentId, 702)
 })
 
 test('rejects an empty directory instead of inventing a course', () => {

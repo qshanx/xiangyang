@@ -15,6 +15,7 @@ type LegacyOutline = {
 type LegacyDocument = {
   id: number
   filePath: string
+  fileHash: string
   totalChunks: number
   currentReadyVersionId: number | null
   outlines: LegacyOutline[]
@@ -32,7 +33,7 @@ type LegacyKnowledgeBase = {
 
 type LessonPlan = { title: string; sortOrder: number; content: string }
 type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
-type BootstrapOptions = { allowUnstructuredFallback?: boolean }
+type BootstrapOptions = { allowUnstructuredFallback?: boolean; sourceFileHash?: string }
 
 /**
  * Builds a student course from an already accepted textbook RAG source.
@@ -58,7 +59,7 @@ export class StagedTextbookCourseBootstrap {
           grade: { select: { name: true } }, subject: { select: { name: true } },
           documents: {
             select: {
-              id: true, filePath: true, totalChunks: true, currentReadyVersionId: true,
+              id: true, filePath: true, fileHash: true, totalChunks: true, currentReadyVersionId: true,
               outlines: {
                 orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }],
                 select: {
@@ -124,6 +125,7 @@ export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | 
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
   const sources = knowledgeBase.documents.filter(document => document.filePath.startsWith(prefix)
     && document.totalChunks > 0
+    && (!options.sourceFileHash || document.fileHash === options.sourceFileHash)
     && (document.outlines.length > 0 || options.allowUnstructuredFallback))
   if (sources.length !== 1) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return sources[0]

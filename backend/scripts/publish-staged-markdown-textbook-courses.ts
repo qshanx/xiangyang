@@ -2,7 +2,9 @@ import 'dotenv/config'
 
 import { PrismaClient } from '@prisma/client'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { dirname, join, relative, resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { buildMarkdownCorpusCatalog } from '../src/knowledge-admin/staged-textbook-markdown-catalog'
 import { StagedTextbookCourseBootstrap } from '../src/courses-admin/staged-textbook-course-bootstrap'
 
@@ -48,6 +50,10 @@ async function discoverMarkdown(root: string, current = root): Promise<string[]>
   return paths
 }
 
+async function sourceHash(sourceRoot: string, relativePath: string): Promise<string> {
+  return createHash('sha256').update(await readFile(join(sourceRoot, relativePath))).digest('hex')
+}
+
 async function writeReport(reportPath: string | undefined, report: Report) {
   if (!reportPath) return
   const output = resolve(reportPath)
@@ -88,7 +94,7 @@ async function main() {
           entry.knowledgeBaseName.replace(/^【教材】\s*/, ''),
           -1000 + index,
           storageRoot,
-          { allowUnstructuredFallback: true },
+          { allowUnstructuredFallback: true, sourceFileHash: await sourceHash(sourceRoot, entry.relativePath) },
         )
         const gate = await assertStudentCourseReady(prisma, knowledgeBase.id)
         report.published.push({ relativePath: entry.relativePath, knowledgeBaseId: knowledgeBase.id, ...result, ...gate })
