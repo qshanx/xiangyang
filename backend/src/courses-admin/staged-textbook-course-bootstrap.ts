@@ -75,6 +75,7 @@ export class StagedTextbookCourseBootstrap {
       }) as LegacyKnowledgeBase | null
       const source = stagedTextbookLegacySource(knowledgeBase, sourcePathPrefix, options)
       const plans = stagedTextbookCoursePlans(source.outlines, options)
+      await tx.knowledgeBase.update({ where: { id: knowledgeBaseId }, data: { isActive: 1, status: 1 } })
 
       let course = await tx.course.findFirst({
         where: { defaultKnowledgeBaseId: knowledgeBaseId, status: { not: 2 } },
@@ -122,7 +123,7 @@ export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | 
   }
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
   const sources = knowledgeBase.documents.filter(document => document.filePath.startsWith(prefix)
-    && document.currentReadyVersionId === null && document.totalChunks > 0
+    && document.totalChunks > 0
     && (document.outlines.length > 0 || options.allowUnstructuredFallback))
   if (sources.length !== 1) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return sources[0]

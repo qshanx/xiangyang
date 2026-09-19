@@ -75,7 +75,7 @@ async function main() {
       }
       try {
         const knowledgeBase = await prisma.knowledgeBase.findFirst({
-          where: { name: entry.knowledgeBaseName, grade: { name: entry.gradeName }, subject: { name: entry.subjectName }, status: 1, isActive: 1 },
+          where: { name: entry.knowledgeBaseName, grade: { name: entry.gradeName }, subject: { name: entry.subjectName }, status: { not: 2 } },
           select: { id: true },
           orderBy: { id: 'asc' },
         })

@@ -8,17 +8,20 @@ function harness(gradeName = '七年级') {
   const chapters: any[] = []
   const knowledgePoints: any[] = []
   const knowledgeBase = {
-    id: 701, name: '【教材】七年级上册地理鲁教版（五·四学制）', gradeId: 7, subjectId: 5,
+    id: 701, name: '【教材】七年级上册地理鲁教版（五·四学制）', gradeId: 7, subjectId: 5, status: 0, isActive: 0,
     grade: { name: gradeName }, subject: { name: '地理' }, documents: [
       { id: 7010, filePath: '/data/xiangyang/backend/uploads/legacy/old-geography.md', totalChunks: 10, currentReadyVersionId: null, outlines: [{ chapterNo: 99, chapterLabel: '旧目录', chapterTitle: '不应使用', sortOrder: 0, sections: [] }] },
-      { id: 702, filePath: '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7/a.md', totalChunks: 80, currentReadyVersionId: null, outlines: [
+      { id: 702, filePath: '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7/a.md', totalChunks: 80, currentReadyVersionId: 703, outlines: [
       { chapterNo: 1, chapterLabel: '第一章', chapterTitle: '地球和地图', sortOrder: 0, sections: [{ sectionNo: '1.1', sectionTitle: '地球的形状和大小', sortOrder: 0 }] },
       { chapterNo: 2, chapterLabel: '第二章', chapterTitle: '陆地和海洋', sortOrder: 1, sections: [] },
     ] }],
   }
   const tx: any = {
     $executeRawUnsafe: async () => undefined,
-    knowledgeBase: { findUnique: async () => knowledgeBase },
+    knowledgeBase: {
+      findUnique: async () => knowledgeBase,
+      update: async ({ data }: any) => Object.assign(knowledgeBase, data),
+    },
     course: {
       findFirst: async ({ where }: any) => courses.find(row => row.defaultKnowledgeBaseId === where.defaultKnowledgeBaseId) ?? null,
       create: async ({ data }: any) => { const row = { id: nextId++, ...data }; courses.push(row); return row },
@@ -34,7 +37,7 @@ function harness(gradeName = '七年级') {
       create: async ({ data }: any) => { const row = { id: nextId++, ...data }; knowledgePoints.push(row); return row },
     },
   }
-  return { service: new StagedTextbookCourseBootstrap({ $transaction: async (callback: any) => callback(tx) }), courses, chapters, knowledgePoints }
+  return { service: new StagedTextbookCourseBootstrap({ $transaction: async (callback: any) => callback(tx) }), courses, chapters, knowledgePoints, knowledgeBase }
 }
 
 test('publishes only the existing textbook outline as a student course', async () => {
@@ -43,6 +46,8 @@ test('publishes only the existing textbook outline as a student course', async (
   assert.deepEqual(result, { courseId: 1, sourceDocumentId: 702, units: 2, lessons: 2, status: 'published' })
   assert.equal(f.courses[0].defaultKnowledgeBaseId, 701)
   assert.equal(f.courses[0].status, 1)
+  assert.equal(f.knowledgeBase.status, 1)
+  assert.equal(f.knowledgeBase.isActive, 1)
   assert.deepEqual(f.chapters.filter(row => row.type === 'unit').map(row => row.title), ['第一章 地球和地图', '第二章 陆地和海洋'])
   assert.deepEqual(f.chapters.filter(row => row.type === 'lesson').map(row => row.title), ['地球的形状和大小', '第二章 陆地和海洋'])
   await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94, '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7')
