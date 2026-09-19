@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute">
     <template #topbar-leading>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
     </template>
@@ -36,6 +36,7 @@ import AppMainLayout from './AppMainLayout.vue'
 import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
 import { useNavigationReset } from '@/composables/useNavigationReset'
 import { isStudentAiV1EntryMode } from '@/config/student-ai-entry-mode'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
 const coachNavIcons: Record<string, Component> = {
   '/student/dashboard': House, '/student/learn': Reading, '/student/ai-teacher': ChatDotRound,
@@ -47,6 +48,7 @@ const router = useRouter()
 const courseQuery = ref('')
 function searchCourses() { void router.push({ path: '/student/learn', query: courseQuery.value.trim() ? { q: courseQuery.value.trim() } : {} }) }
 const { navigateTo, navigationResetVersion } = useNavigationReset()
+const { studentStyleTheme } = useStudentStyleTheme()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const studentPageKey = computed(() => `${route.path}:${route.query.q || ''}:${navigationResetVersion.value}`)

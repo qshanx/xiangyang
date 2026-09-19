@@ -57,6 +57,26 @@
           <RouterLink to="/student/wrong-book">错题本</RouterLink>
         </nav>
       </section>
+      <section class="profile-card style-entry" aria-labelledby="style-entry-title">
+        <header class="card-heading"><div><h2 id="style-entry-title">界面风格</h2><p>选择一套你喜欢的学习界面配色。</p></div></header>
+        <div class="style-theme-options" role="radiogroup" aria-label="学习界面风格">
+          <button
+            v-for="theme in studentStyleThemes"
+            :key="theme.id"
+            type="button"
+            class="style-theme-option"
+            :class="{ selected: studentStyleTheme === theme.id, [`style-theme-${theme.id}`]: true }"
+            :data-theme-option="theme.id"
+            :aria-checked="studentStyleTheme === theme.id"
+            role="radio"
+            @click="setStudentStyleTheme(theme.id)"
+          >
+            <span class="style-theme-preview" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="style-theme-copy"><strong>{{ theme.name }}</strong><small>{{ theme.description }}</small></span>
+            <span v-if="studentStyleTheme === theme.id" class="style-theme-selected">已选</span>
+          </button>
+        </div>
+      </section>
       <section v-if="installShortcut?.canOfferManualEntry.value" class="profile-card install-entry" aria-labelledby="install-entry-title">
         <header class="card-heading"><div><h2 id="install-entry-title">桌面快捷入口</h2><p>将向阳添加到桌面或主屏幕，之后可直接打开。</p></div></header>
         <button class="install-entry-action" type="button" @click="showInstallShortcut = true">添加向阳到桌面</button>
@@ -83,6 +103,7 @@ import { createStudentAccountResource } from '@/modules/student-account'
 import { useAuthStore } from '@/stores/auth'
 import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
 import { installShortcut } from '@/modules/install-shortcut'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -98,6 +119,7 @@ const newPassword = ref('')
 const confirmedPassword = ref('')
 const passwordError = ref('')
 const showInstallShortcut = ref(false)
+const { studentStyleTheme, studentStyleThemes, setStudentStyleTheme } = useStudentStyleTheme()
 
 const profileDrawerOpen = ref(false)
 function onProfileDrawerChange(open: boolean) { if (!open) void accountResource.refresh() }
@@ -132,4 +154,23 @@ onUnmounted(accountResource.dispose)
 
 <style scoped>
 .profile-page { display: grid; max-width: 820px; gap: 18px; }.profile-card, .state-panel { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-panel p { margin-top: 0; color: var(--color-text-secondary); }.account-card { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }.avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary-bg); font-size: 30px; }.account-heading h2, .card-heading h2 { margin: 0; color: var(--color-text-primary); }.account-heading p, .card-heading p, .form-hint, .enrollment-grid span { color: var(--color-text-secondary); }.account-heading p, .card-heading p { margin: 6px 0 0; font-size: 14px; }.account-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 0; padding-top: 18px; border-top: 1px solid var(--color-border-light); }.account-facts div, .enrollment-grid div { min-width: 0; }.account-facts dt, .enrollment-grid strong { display: block; margin: 6px 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: 14px; }.account-facts dt, .enrollment-grid span { display: block; font-size: 12px; }.card-heading { margin-bottom: 18px; }.single-field-form, .password-form { display: grid; gap: 8px; max-width: 520px; }.single-field-form label, .password-form label { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }.field-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.field-action input, .password-form input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; }.form-hint, .form-error, .form-success { margin: 0; font-size: 13px; }.form-error { color: var(--color-danger); }.form-success { color: var(--color-success); }.enrollment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }.enrollment-state { color: var(--color-text-secondary); }.enrollment-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.enrollment-unavailable p { margin: 0; }.learning-entry nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.learning-entry a { padding: 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-primary); text-align: center; text-decoration: none; }.learning-entry a:hover, .learning-entry a:focus-visible { background: var(--color-primary-bg); }.install-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.install-entry .card-heading { margin: 0; }.install-entry-action { flex: 0 0 auto; padding: 8px 0; border: 0; background: transparent; color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer; }.install-entry-action:hover, .install-entry-action:focus-visible { text-decoration: underline; }@media (max-width: 640px) { .profile-card, .state-panel { padding: 20px; }.account-facts, .enrollment-grid, .learning-entry nav { grid-template-columns: minmax(0, 1fr); }.field-action { grid-template-columns: minmax(0, 1fr); }.field-action :deep(.el-button) { width: 100%; }.enrollment-unavailable, .install-entry { align-items: flex-start; flex-direction: column; } }
+
+.style-theme-options { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
+.style-theme-option { display:grid; grid-template-columns:46px minmax(0, 1fr) auto; gap:12px; align-items:center; min-height:82px; padding:12px; border:1px solid var(--color-border-light); border-radius:var(--radius-md); background:var(--color-bg-card); color:var(--color-text-primary); font:inherit; text-align:left; cursor:pointer; }
+.style-theme-option:hover { border-color:var(--color-primary-light); background:var(--color-primary-bg); }
+.style-theme-option:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:3px; }
+.style-theme-option.selected { border-color:var(--color-primary); background:var(--color-primary-bg); }
+.style-theme-preview { display:grid; grid-template-columns:repeat(2, 1fr); grid-template-rows:repeat(2, 1fr); gap:3px; width:46px; height:46px; padding:5px; box-sizing:border-box; border-radius:10px; background:#eff5ec; }
+.style-theme-preview i { display:block; border-radius:3px; background:#397b3e; }
+.style-theme-preview i:first-child { grid-row:1 / -1; background:#285b31; }
+.style-theme-smart-blue .style-theme-preview { background:#eaf3ff; }
+.style-theme-smart-blue .style-theme-preview i { background:#1565c0; }
+.style-theme-smart-blue .style-theme-preview i:first-child { background:#0d47a1; }
+.style-theme-copy { min-width:0; }
+.style-theme-copy strong, .style-theme-copy small { display:block; }
+.style-theme-copy strong { font-size:14px; }
+.style-theme-copy small { margin-top:4px; color:var(--color-text-secondary); font-size:12px; line-height:1.45; }
+.style-theme-selected { color:var(--color-primary); font-size:12px; font-weight:700; white-space:nowrap; }
+
+@media (max-width: 640px) { .style-theme-options { grid-template-columns:minmax(0, 1fr); } }
 </style>

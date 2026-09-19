@@ -75,6 +75,64 @@
   -webkit-font-smoothing: antialiased;
 }
 
+// 智能少年蓝：复用同一组语义令牌，让学生端的已存在组件能整体换色。
+[data-student-garden][data-student-style="smart-blue"], .student-garden-drawer.student-style-smart-blue {
+  --color-primary: #1565c0;
+  --color-primary-light: #5798de;
+  --color-primary-dark: #0d47a1;
+  --color-primary-bg: #eaf3ff;
+  --color-secondary: #2878ca;
+  --color-secondary-light: #90c4f5;
+  --color-secondary-dark: #145ba7;
+  --color-secondary-bg: #edf5ff;
+  --color-brand-blue: #1565c0;
+  --color-brand-blue-dark: #0d47a1;
+  --color-brand-blue-bg: #eaf3ff;
+  --color-brand-ink: #162d4a;
+  --color-bg: #f6f9fd;
+  --color-bg-page: #f6f9fd;
+  --color-bg-secondary: #eef4fb;
+  --color-bg-card: #fff;
+  --color-text-primary: #162a43;
+  --color-text-regular: #40566f;
+  --color-text-secondary: #65778b;
+  --color-text-placeholder: #718196;
+  --color-border: #d7e3f0;
+  --color-border-light: #e5edf6;
+  --color-control-border: #91abc5;
+  --color-focus-ring: #1565c0;
+  --color-success: #27845d;
+  --color-warning: #b8751e;
+  --color-danger: #b4423b;
+  --color-info: #64778c;
+  --gradient-sun: linear-gradient(115deg, #3f8fe4, #1565c0);
+  --gradient-green: linear-gradient(90deg, #2878ca, #559ce0);
+  --shadow-sm: 0 3px 14px rgba(24, 71, 125, .05);
+  --shadow-card-hover: 0 5px 20px rgba(24, 71, 125, .1);
+  --el-color-primary: #1565c0;
+  --el-color-primary-light-3: #5798de;
+  --el-color-primary-light-5: #86b8ea;
+  --el-color-primary-light-7: #b6d5f3;
+  --el-color-primary-light-8: #d2e5f8;
+  --el-color-primary-light-9: #eaf3ff;
+  --el-color-primary-dark-2: #0d47a1;
+  --el-color-success: #27845d;
+  --el-color-success-light-3: #62aa8b;
+  --el-color-success-light-5: #94c8b1;
+  --el-color-success-light-7: #c5e3d4;
+  --el-color-success-light-9: #eef8f2;
+  --el-color-success-dark-2: #1c6647;
+  --el-color-info: #64778c;
+  --el-color-info-light-3: #91a2b4;
+  --el-color-info-light-5: #b2bfcd;
+  --el-color-info-light-7: #d1d9e2;
+  --el-color-info-light-9: #f1f4f7;
+  --el-color-info-dark-2: #495b70;
+  --el-text-color-primary: #162a43;
+  --el-text-color-regular: #40566f;
+  --el-border-color: #d7e3f0;
+}
+
 [data-student-garden].app-main-layout {
   .sidebar { width: 208px; background: #fcfdfb; border-color: var(--color-border-light); }
   .sidebar.collapsed { width: 64px; }
@@ -303,4 +361,118 @@
   [data-student-garden] .profile-page .profile-leaves { width: 110px; opacity: .4; }
   [data-student-garden] .profile-page .account-card { padding: 22px; }
   [data-student-garden] .report-page .report-section { padding: 18px; }
+}
+
+// The blue style intentionally keeps content and layout intact. These overrides
+// cover the remaining garden-specific surfaces that predate semantic tokens.
+[data-student-garden][data-student-style="smart-blue"] {
+  &.focus-mode {
+    --color-bg: #f6f9fd;
+    --color-border-light: #d7e3f0;
+    --color-primary: #1565c0;
+    --color-primary-bg: #eaf3ff;
+    --color-primary-dark: #0d47a1;
+    --color-brand-ink: #162d4a;
+    --color-focus-ring: #0d47a1;
+  }
+
+  &.app-main-layout {
+    .sidebar { background:#fbfdff; }
+    .nav-item, .student-notifications { color:#294d73; }
+    .nav-item.router-link-active { background:#eaf3ff; color:#0d47a1; }
+    .student-account-avatar { background:#eaf3ff; color:#1565c0; }
+    .topbar { background:#fff; }
+    .student-global-search { background:#f2f6fb; }
+    .el-button--primary { background:#1565c0; border-color:#1565c0; }
+    .el-button--primary.is-plain { background:#eaf3ff; border-color:#b6d5f3; color:#0d47a1; }
+    .el-button--primary:hover { background:#0d47a1; }
+  }
+
+  .student-dashboard {
+    .hero { border-color:#dbe7f4; background:linear-gradient(105deg, #fff 20%, #f0f6ff); }
+    .garden-botanical img { filter:hue-rotate(145deg) saturate(.78); }
+    .garden-botanical > span { color:#1f5f9e; }
+    .plan-icon { background:#4b8fd4; }
+    .garden-stat-action { background:#edf5ff; color:#1565c0; }
+  }
+
+  .self-directed-page {
+    .continue-card { background:#edf5ff; border-color:#dbe7f4; }
+    .subject-tabs button.active, .course-link { background:#1565c0; border-color:#1565c0; }
+    .subject-mark, .course-card:nth-child(4n+3) .subject-mark { background:#eaf3ff; color:#1565c0; }
+    .course-card:nth-child(4n+2) .subject-mark { background:#eef5ff; color:#1f72c7; }
+    .course-card:nth-child(4n+4) .subject-mark { background:#edf4fb; color:#3c6f9f; }
+    .progress-track { background:#e6eef7; }
+  }
+
+  .garden-wrong-stats > div:nth-child(3) strong { color:#1565c0; }
+  .wrongbook-page { --accent:#1565c0; --blue:#1565c0; }
+  .wrongbook-page .primary { background:#1565c0; border-color:#1565c0; }
+  .wrongbook-page .question-row.selected { background:#edf5ff; box-shadow:inset 3px 0 #1565c0; }
+  .wrongbook-page :is(.subjects, .statuses) button.active { background:#eaf3ff; color:#0d47a1; border-color:#b6d5f3; }
+  .garden-report-nav [aria-current] { color:#1565c0; border-bottom-color:#1565c0; }
+  .report-page .summary-tab.active { color:#0d47a1; background:#eaf3ff; }
+
+  .profile-page {
+    .account-card { background:linear-gradient(110deg, #fff 40%, #f0f6ff); }
+    .profile-leaves { filter:hue-rotate(145deg) saturate(.78); }
+    .avatar { color:#1c67b7; background:#eaf3ff; box-shadow:0 0 0 1px #d6e4f3; }
+    .enrollment-grid, .learning-entry a { background:#f5f9fe; }
+  }
+
+  .garden-course-list .garden-subject-mark,
+  .garden-course-symbol,
+  .five-step-page .fs-coach-avatar,
+  .vocabulary-coach .speaker,
+  .vocabulary-coach .completion-mark { background:#eaf3ff; color:#1565c0; }
+  .garden-course-list .card:nth-child(3n+2) .garden-subject-mark { background:#eef5ff; color:#1f72c7; }
+  .garden-course-list .card:nth-child(3n) .garden-subject-mark { background:#edf4fb; color:#3c6f9f; }
+  .garden-course-hero, .five-step-page .fs-hero, .vocabulary-coach .vocabulary-header { border-color:#dbe7f4; }
+  .garden-course-hero, .five-step-page .fs-hero, .vocabulary-coach .vocabulary-header { background-color:#fff; }
+  .garden-course-hero progress::-webkit-progress-bar { background:#e6eef7; }
+  .garden-lesson-number { background:#edf5ff; color:#2367a9; }
+  .five-step-page .fs-message-student .fs-bubble { background:#eaf3ff; border-color:#d6e5f5; }
+  .five-step-page :is(.fs-text-button, .fs-secondary, .fs-step-chip.current),
+  .vocabulary-coach :is(.plan-note, .context-hint, .context-hint-text) { background:#eaf3ff; border-color:#b6d5f3; color:#0d47a1; }
+
+  .ai-teacher-page {
+    --workspace-canvas:#f6f9fd;
+    --workspace-sidebar:#f2f7fd;
+    --workspace-ink:#162a43;
+    --workspace-muted:#65778b;
+    --workspace-line:#d7e3f0;
+    --workspace-tint:#eaf3ff;
+    --workspace-green:#1565c0;
+    --coach-accent:#1565c0;
+    --coach-accent-strong:#0d47a1;
+    --coach-accent-soft:#eaf3ff;
+    --coach-text:#162a43;
+    --coach-muted:#65778b;
+  }
+  .conversation-sidebar { background:linear-gradient(140deg, #f8fbff, #edf5ff); }
+  .conversation-sidebar .sidebar-header .sidebar-new-chat { background:#1565c0; border-color:#1565c0; }
+  .conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#0d47a1; border-color:#0d47a1; }
+  .learning-project-item .project-row.active, .ordinary-history .conversation-item.active { background:#eaf3ff; }
+  .ordinary-history { border-color:#dce7f2; }
+  .ordinary-history .conversation-item.active .conv-title { color:#0d47a1; }
+  .chat-main { background:radial-gradient(circle at 104% 6%, #e2f0ff 0, #f1f7ff 130px, transparent 131px), #f8fbff; }
+  .chat-main::before { filter:hue-rotate(145deg) saturate(.78); }
+  .coach-account-link > span { border-color:#dcecff; background:#b8dcff; color:#0d47a1; }
+  .welcome-icon, .welcome-task-icon { background:#eaf3ff; }
+  .welcome-actions .welcome-task-icon svg { color:#1565c0; }
+  .welcome-actions button, .welcome-action-link { border-color:#dce7f2; box-shadow:0 3px 12px rgba(24, 71, 125, .06); }
+  .composer-shell { border-color:#a9c8e8; box-shadow:0 4px 22px rgba(24, 71, 125, .08); }
+  .composer-shell:focus-within { box-shadow:0 0 0 3px rgba(21, 101, 192, .12); }
+  .composer-toolbar .send-btn { background:#1565c0; color:#fff; }
+  .composer-toolbar .send-btn:hover:not(:disabled) { background:#0d47a1; color:#fff; }
+  .composer-toolbar .send-btn:disabled { background:#e2eaf2; color:#6f7e8d; }
+  .composer-toolbar .stop-btn { background:#eaf3ff; color:#1565c0; }
+}
+
+.student-garden-drawer.student-style-smart-blue {
+  .current-avatar { background:#eaf3ff; border-color:#d6e5f5; }
+  .avatar-option { background:#edf5ff; }
+  .avatar-option.selected { border-color:#1565c0; box-shadow:0 0 0 2px #d9eaff; }
+  .profile-section input, .info-grid div, .institution { background:#f5f9fe; }
+  .primary { background:#1565c0; border-color:#1565c0; }
 }
