@@ -128,7 +128,7 @@ async function main() {
         })
         const sourceDocumentId = knowledgeBase?.documents[0]?.id
         if (!knowledgeBase || !sourceDocumentId) {
-          report.failed.push({ relativePath: entry.relativePath, reason: 'RAG_KNOWLEDGE_BASE_NOT_READY' })
+          report.skipped.push({ relativePath: entry.relativePath, reason: 'RAG_KNOWLEDGE_BASE_DEFERRED' })
           continue
         }
         if (knowledgeBase.gradeId !== grade.id) {
