@@ -7,7 +7,6 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 function createBrowser({ standalone = false, ios = false, macSafari = false } = {}) {
   const listeners = new Map()
-  const storage = new Map()
   const browser = {
     navigator: {
       userAgent: ios
@@ -22,10 +21,6 @@ function createBrowser({ standalone = false, ios = false, macSafari = false } = 
     matchMedia: (query) => ({ matches: standalone && query === '(display-mode: standalone)' }),
     addEventListener: (name, listener) => listeners.set(name, listener),
     removeEventListener: (name) => listeners.delete(name),
-    localStorage: {
-      getItem: (key) => storage.get(key) ?? null,
-      setItem: (key, value) => storage.set(key, value),
-    },
     emit: (name, event) => listeners.get(name)?.(event),
   }
   return browser
@@ -64,7 +59,7 @@ test('不支持安装的浏览器不显示无效入口，standalone 优先于原
   assert.equal(standalone.installMethod.value, null)
 })
 
-test('浏览器安装事件出现后，首次退出可提示一次；展示后不再重复', () => {
+test('浏览器提供原生安装事件后才显示可直接安装的入口', () => {
   const browser = createBrowser()
   const controller = createInstallShortcutController(browser)
   let prevented = false
@@ -73,9 +68,7 @@ test('浏览器安装事件出现后，首次退出可提示一次；展示后�
 
   assert.equal(prevented, true)
   assert.equal(controller.canOfferManualEntry.value, true)
-  assert.equal(controller.shouldPromptOnStudentLogout(), true)
-  controller.markPromptSeen()
-  assert.equal(controller.shouldPromptOnStudentLogout(), false)
+  assert.equal(controller.installMethod.value, 'native')
 })
 
 test('调用原生安装流程后不会遗留失效的安装操作', async () => {
@@ -115,11 +108,11 @@ test('安装后的启动入口会进入受保护的学生首页，并保留登�
   assert.match(login, /return redirect/)
 })
 
-test('iPhone 和 macOS Safari 的引导只在用户明确确认后退出', () => {
+test('iPhone 和 macOS Safari 的入口明确说明需要用户完成系统步骤', () => {
   const prompt = read('../src/components/InstallShortcutPrompt.vue')
+  const layout = read('../src/layout/AppMainLayout.vue')
 
-  assert.match(prompt, /Safari 点“分享”，再选“添加到主屏幕”/)
-  assert.match(prompt, /已添加，继续退出/)
-  assert.match(prompt, /暂不，直接退出/)
-  assert.match(prompt, /Safari 点“分享”或“文件”，再选“添加到程序坞”/)
+  assert.match(prompt, /底部工具栏点“…”或“分享”/)
+  assert.match(prompt, /Safari 菜单栏选择“文件”/)
+  assert.doesNotMatch(layout, /shouldPromptOnStudentLogout|markPromptSeen/)
 })

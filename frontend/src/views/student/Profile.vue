@@ -78,17 +78,15 @@
         </div>
       </section>
       <section v-if="installShortcut?.canOfferManualEntry.value" class="profile-card install-entry" aria-labelledby="install-entry-title">
-        <header class="card-heading"><div><h2 id="install-entry-title">桌面快捷入口</h2><p>将向阳添加到桌面或主屏幕，之后可直接打开。</p></div></header>
-        <button class="install-entry-action" type="button" @click="showInstallShortcut = true">添加向阳到桌面</button>
+        <header class="card-heading"><div><h2 id="install-entry-title">桌面快捷入口</h2><p>{{ installShortcut?.installMethod.value === 'native' ? '点击后由浏览器确认添加，之后可从桌面直接打开。' : '按浏览器步骤添加到桌面或主屏幕，之后可直接打开。' }}</p></div></header>
+        <button class="install-entry-action" type="button" @click="handleInstallShortcut">{{ installShortcut?.installMethod.value === 'native' ? '添加向阳到桌面' : '查看添加步骤' }}</button>
       </section>
     </template>
   </main>
   <StudentProfileDrawer v-model="profileDrawerOpen" @update:model-value="onProfileDrawerChange" />
   <InstallShortcutPrompt
-    v-if="showInstallShortcut && installShortcut?.installMethod.value"
-    :method="installShortcut.installMethod.value"
-    flow="manual"
-    @install="handleManualInstall"
+    v-if="showInstallShortcut && installGuideMethod"
+    :method="installGuideMethod"
     @dismiss="showInstallShortcut = false"
   />
 </template>
@@ -121,6 +119,10 @@ const confirmedPassword = ref('')
 const passwordError = ref('')
 const showInstallShortcut = ref(false)
 const { studentStyleTheme, studentStyleThemes, setStudentStyleTheme } = useStudentStyleTheme()
+const installGuideMethod = computed<'ios-guide' | 'mac-safari-guide' | null>(() => {
+  const method = installShortcut?.installMethod.value
+  return method === 'ios-guide' || method === 'mac-safari-guide' ? method : null
+})
 
 const profileDrawerOpen = ref(false)
 function onProfileDrawerChange(open: boolean) { if (!open) void accountResource.refresh() }
@@ -140,9 +142,14 @@ async function savePassword() {
   await router.replace('/login')
 }
 
-async function handleManualInstall() {
-  if (installShortcut?.installMethod.value === 'native') await installShortcut.requestNativeInstall()
-  showInstallShortcut.value = false
+async function handleInstallShortcut() {
+  const controller = installShortcut
+  const method = controller?.installMethod.value
+  if (method === 'native' && controller) {
+    await controller.requestNativeInstall()
+    return
+  }
+  showInstallShortcut.value = method === 'ios-guide' || method === 'mac-safari-guide'
 }
 
 function formatDate(value: string | null): string {

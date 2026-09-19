@@ -49,7 +49,7 @@ test('安装启动入口恢复学生会话；无 token 或失效 token 进入带
   }
 })
 
-test('Chromium 原生安装提示后确认安装，再正常退出', { skip, timeout: 20_000 }, async () => {
+test('Chromium 点击个人中心按钮后直接调起原生安装确认', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
@@ -65,40 +65,30 @@ test('Chromium 原生安装提示后确认安装，再正常退出', { skip, tim
       })
       window.dispatchEvent(event)
     })
-    await clickButton(chromium, '退出')
-    await chromium.waitForSelector('.install-shortcut-prompt')
-    await clickButton(chromium, '添加到桌面')
-    await chromium.waitForFunction(() => location.pathname === '/login')
+    await chromium.waitForSelector('.install-entry-action')
+    await clickButton(chromium, '添加向阳到桌面')
     assert.equal(await chromium.evaluate(() => window.__installPrompted), 1)
+    assert.equal(new URL(chromium.url()).pathname, '/student/profile')
   } finally {
     await browser.close()
   }
 })
 
-test('iPhone 引导展示时保持会话，两个明确退出选择都能正常退出', { skip, timeout: 20_000 }, async () => {
+test('iPhone 的个人中心入口展示系统操作步骤，不影响当前会话', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const context = await browser.createBrowserContext()
     const iphone = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'iphone-session' })
     await iphone.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
-    await iphone.waitForSelector('.logout-btn')
-    await clickButton(iphone, '退出')
+    await iphone.waitForSelector('.install-entry-action')
+    await clickButton(iphone, '查看添加步骤')
     await iphone.waitForSelector('.install-shortcut-prompt')
     assert.match(await iphone.$eval('.install-shortcut-prompt', element => element.textContent), /添加到主屏幕/)
     assert.equal(new URL(iphone.url()).pathname, '/student/profile')
     assert.equal(await iphone.evaluate(() => localStorage.getItem('xy-token')), 'iphone-session')
-    await clickButton(iphone, '暂不，直接退出')
-    await iphone.waitForFunction(() => location.pathname === '/login')
-
-    const iphoneConfirmed = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'iphone-confirmed-session' })
-    await iphoneConfirmed.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
-    await iphoneConfirmed.waitForSelector('.logout-btn')
-    await clickButton(iphoneConfirmed, '退出')
-    await iphoneConfirmed.waitForSelector('.install-shortcut-prompt')
-    assert.equal(new URL(iphoneConfirmed.url()).pathname, '/student/profile')
-    await clickButton(iphoneConfirmed, '已添加，继续退出')
-    await iphoneConfirmed.waitForFunction(() => location.pathname === '/login')
+    await clickButton(iphone, '知道了')
+    assert.equal(new URL(iphone.url()).pathname, '/student/profile')
   } finally {
     await browser.close()
   }
@@ -115,7 +105,7 @@ test('macOS Safari 在我的页提供添加到程序坞指引', { skip, timeout:
     await macSafari.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded', timeout: 5_000 })
     await macSafari.waitForSelector('.profile-card', { timeout: 5_000 })
     await macSafari.waitForSelector('.install-entry-action', { timeout: 5_000 })
-    await clickButton(macSafari, '添加向阳到桌面')
+    await clickButton(macSafari, '查看添加步骤')
     await macSafari.waitForSelector('.install-shortcut-prompt')
     assert.match(await macSafari.$eval('.install-shortcut-prompt', element => element.textContent), /添加到程序坞/)
     assert.equal(new URL(macSafari.url()).pathname, '/student/profile')

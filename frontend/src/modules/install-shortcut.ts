@@ -1,7 +1,5 @@
 import { computed, ref } from 'vue'
 
-export const installPromptSeenKey = 'xy-install-prompt-seen'
-
 type NativeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome?: string }>
@@ -12,7 +10,6 @@ type BrowserEnvironment = {
   matchMedia: (query: string) => Pick<MediaQueryList, 'matches'>
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
-  localStorage: Pick<Storage, 'getItem' | 'setItem'>
 }
 
 function isIosBrowser(browser: BrowserEnvironment): boolean {
@@ -60,26 +57,6 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
   browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
   browser.addEventListener('appinstalled', onInstalled)
 
-  function hasSeenPrompt(): boolean {
-    try {
-      return browser.localStorage.getItem(installPromptSeenKey) === '1'
-    } catch {
-      return false
-    }
-  }
-
-  function markPromptSeen() {
-    try {
-      browser.localStorage.setItem(installPromptSeenKey, '1')
-    } catch {
-      // 本地偏好不可写时，安装能力不能影响正常退出。
-    }
-  }
-
-  function shouldPromptOnStudentLogout(): boolean {
-    return canOfferManualEntry.value && !hasSeenPrompt()
-  }
-
   async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
     const prompt = nativePrompt.value
     if (!prompt) return 'unavailable'
@@ -102,8 +79,6 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
     isStandalone,
     installMethod,
     canOfferManualEntry,
-    shouldPromptOnStudentLogout,
-    markPromptSeen,
     requestNativeInstall,
     dispose,
   }
