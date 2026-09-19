@@ -30,7 +30,11 @@ async function assertStudentCourseReady(prisma: PrismaClient, knowledgeBaseId: n
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`
-  return process.argv.slice(2).find(value => value.startsWith(prefix))?.slice(prefix.length)
+  const args = process.argv.slice(2)
+  const inline = args.find(value => value.startsWith(prefix))?.slice(prefix.length)
+  if (inline) return inline
+  const index = args.indexOf(`--${name}`)
+  return index >= 0 ? args[index + 1] : undefined
 }
 
 async function discoverMarkdown(root: string, current = root): Promise<string[]> {
