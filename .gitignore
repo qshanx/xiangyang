@@ -19,6 +19,24 @@ artifacts/core-learning/
 backend/backups/
 backend/reports/
 deliverables/
+# Only benchmark tools, standards and templates are versioned.
+benchmark/**
+!benchmark/README.md
+!benchmark/TEST_PLAN.md
+!benchmark/RUNBOOK.md
+!benchmark/REVIEW.md
+!benchmark/scripts/
+!benchmark/scripts/*.mjs
+!benchmark/ai-review/
+!benchmark/ai-review/*.py
+!benchmark/ai-review/*.mjs
+!benchmark/ai-review/README.md
+!benchmark/cases/
+!benchmark/cases/CASE_TEMPLATE.md
+!benchmark/results/
+!benchmark/results/RESULT_TEMPLATE.md
+!benchmark/feedback/
+!benchmark/feedback/README.md
 *.dump
 *.dump.manifest.json
 # local editor / OS files

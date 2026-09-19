@@ -1,0 +1,2 @@
+# Current production releases use git archive.
+/benchmark export-ignore
