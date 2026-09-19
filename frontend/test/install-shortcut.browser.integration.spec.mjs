@@ -94,6 +94,37 @@ test('iPhone 的个人中心入口展示系统操作步骤，不影响当前会�
   }
 })
 
+test('第三次进入学生端后让用户选择延后或停止当前设备的提醒', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    for (let visit = 1; visit <= 3; visit += 1) {
+      const page = await createStudentPage(context, {
+        environment: browserEnvironments.iphone,
+        token: 'reminder-session',
+        resetStorage: visit === 1,
+      })
+      await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.profile-card')
+      if (visit < 3) assert.equal(await page.$('.install-shortcut-prompt'), null)
+      else {
+        await page.waitForSelector('.install-shortcut-prompt')
+        assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /7 天后提醒/)
+        await clickButton(page, '7 天后提醒')
+      }
+      await page.close()
+    }
+
+    const later = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'reminder-session', resetStorage: false })
+    await later.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await later.waitForSelector('.profile-card')
+    assert.equal(await later.$('.install-shortcut-prompt'), null)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('macOS Safari 在我的页提供添加到程序坞指引', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
@@ -136,9 +167,9 @@ test('不支持浏览器和 standalone 环境都不显示无效安装入口', { 
   }
 })
 
-async function createStudentPage(context, { environment, token, expired = false }) {
+async function createStudentPage(context, { environment, token, expired = false, resetStorage = true }) {
   const page = await context.newPage()
-  await page.evaluateOnNewDocument(({ environment, token }) => {
+  await page.evaluateOnNewDocument(({ environment, token, resetStorage }) => {
     for (const [key, value] of Object.entries({
       userAgent: environment.userAgent,
       platform: environment.platform,
@@ -153,9 +184,9 @@ async function createStudentPage(context, { environment, token, expired = false 
     if (environment.suppressNativeInstallPrompt) {
       window.addEventListener('beforeinstallprompt', event => event.stopImmediatePropagation(), true)
     }
-    localStorage.clear()
+    if (resetStorage) localStorage.clear()
     if (token) localStorage.setItem('xy-token', token)
-  }, { environment, token })
+  }, { environment, token, resetStorage })
   await page.setRequestInterception(true)
   page.on('request', request => void mockApi(request, expired))
   return page

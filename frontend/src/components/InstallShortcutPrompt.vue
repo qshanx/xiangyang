@@ -2,19 +2,30 @@
   <section class="install-shortcut-prompt" role="dialog" aria-modal="true" aria-labelledby="install-shortcut-title">
     <div class="install-shortcut-copy">
       <p class="install-shortcut-eyebrow">向阳快捷入口</p>
-      <h2 id="install-shortcut-title">按以下步骤添加向阳</h2>
+      <h2 id="install-shortcut-title">{{ mode === 'reminder' ? '想把向阳添加到桌面吗？' : '按以下步骤添加向阳' }}</h2>
       <p v-if="method === 'ios-guide'" class="install-shortcut-guide">请在浏览器底部工具栏点“…”或“分享”，再选“添加到主屏幕”。</p>
-      <p v-else class="install-shortcut-guide">请在 Safari 菜单栏选择“文件”，再选“添加到程序坞”。</p>
+      <p v-else-if="method === 'mac-safari-guide'" class="install-shortcut-guide">请在 Safari 菜单栏选择“文件”，再选“添加到程序坞”。</p>
+      <p v-else class="install-shortcut-guide">点击后由浏览器确认添加，之后可从桌面直接打开。</p>
     </div>
     <div class="install-shortcut-actions">
-      <button class="install-shortcut-primary" type="button" @click="$emit('dismiss')">知道了</button>
+      <template v-if="mode === 'reminder'">
+        <button class="install-shortcut-primary" type="button" @click="$emit('install')">{{ method === 'native' ? '现在添加' : '查看添加步骤' }}</button>
+        <button class="install-shortcut-dismiss" type="button" @click="$emit('remind-later')">7 天后提醒</button>
+        <button class="install-shortcut-dismiss" type="button" @click="$emit('never-remind')">此设备不再提醒</button>
+      </template>
+      <button v-else class="install-shortcut-primary" type="button" @click="$emit('dismiss')">知道了</button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-defineProps<{ method: 'ios-guide' | 'mac-safari-guide' }>()
-defineEmits<{ dismiss: [] }>()
+withDefaults(defineProps<{
+  method: 'native' | 'ios-guide' | 'mac-safari-guide'
+  mode?: 'reminder' | 'guide'
+}>(), {
+  mode: 'guide',
+})
+defineEmits<{ install: []; dismiss: []; 'remind-later': []; 'never-remind': [] }>()
 </script>
 
 <style scoped>

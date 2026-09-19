@@ -88,6 +88,14 @@
         </div>
       </main>
     </div>
+    <InstallShortcutPrompt
+      v-if="showInstallReminder && installPromptMethod"
+      :method="installPromptMethod"
+      mode="reminder"
+      @install="handleInstallReminder"
+      @remind-later="handleRemindLater"
+      @never-remind="handleNeverRemind"
+    />
   </div>
 </template>
 
@@ -98,6 +106,8 @@ import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
+import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
+import { installShortcut } from '@/modules/install-shortcut'
 
 const props = withDefaults(defineProps<{
   userName?: string
@@ -118,6 +128,9 @@ const route = useRoute()
 const authStore = useAuthStore()
 const switchingRole = ref(false)
 const focusNavigationExpanded = ref(false)
+const showInstallReminder = ref(false)
+const hasRecordedInstallVisit = ref(false)
+const installPromptMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => installShortcut?.installMethod.value ?? null)
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -191,8 +204,38 @@ watch(() => route.fullPath, () => {
   if (isMobile.value) isCollapsed.value = true
 })
 
-onMounted(() => viewportQuery.addEventListener('change', handleViewportChange))
+onMounted(() => {
+  viewportQuery.addEventListener('change', handleViewportChange)
+  maybeShowInstallReminder()
+})
 onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
+
+watch(installPromptMethod, maybeShowInstallReminder)
+
+function maybeShowInstallReminder() {
+  if (hasRecordedInstallVisit.value || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
+  hasRecordedInstallVisit.value = true
+  showInstallReminder.value = installShortcut.recordStudentVisit()
+}
+
+async function handleInstallReminder() {
+  const controller = installShortcut
+  if (controller?.installMethod.value === 'native') {
+    const outcome = await controller.requestNativeInstall()
+    if (outcome !== 'accepted') controller.remindLater()
+  }
+  showInstallReminder.value = false
+}
+
+function handleRemindLater() {
+  installShortcut?.remindLater()
+  showInstallReminder.value = false
+}
+
+function handleNeverRemind() {
+  installShortcut?.stopReminding()
+  showInstallReminder.value = false
+}
 
 function completeLogout() {
   authStore.logout()

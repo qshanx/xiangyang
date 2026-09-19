@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { createInstallShortcutController } from '../src/modules/install-shortcut.ts'
+import { createInstallShortcutController, installReminderStorageKey } from '../src/modules/install-shortcut.ts'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 function createBrowser({ standalone = false, ios = false, macSafari = false } = {}) {
   const listeners = new Map()
+  const storage = new Map()
   const browser = {
     navigator: {
       userAgent: ios
@@ -21,6 +22,10 @@ function createBrowser({ standalone = false, ios = false, macSafari = false } = 
     matchMedia: (query) => ({ matches: standalone && query === '(display-mode: standalone)' }),
     addEventListener: (name, listener) => listeners.set(name, listener),
     removeEventListener: (name) => listeners.delete(name),
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
     emit: (name, event) => listeners.get(name)?.(event),
   }
   return browser
@@ -86,6 +91,25 @@ test('调用原生安装流程后不会遗留失效的安装操作', async () =>
   assert.equal(controller.canOfferManualEntry.value, false)
 })
 
+test('第三次使用后才提醒，并允许按设备延后或永久关闭提醒', () => {
+  const browser = createBrowser({ ios: true })
+  let now = 1_000
+  const controller = createInstallShortcutController(browser, () => now)
+
+  assert.equal(controller.recordStudentVisit(), false)
+  assert.equal(controller.recordStudentVisit(), false)
+  assert.equal(controller.recordStudentVisit(), true)
+
+  controller.remindLater()
+  assert.equal(controller.recordStudentVisit(), false)
+  now += 7 * 24 * 60 * 60 * 1000
+  assert.equal(controller.recordStudentVisit(), true)
+
+  controller.stopReminding()
+  assert.equal(controller.recordStudentVisit(), false)
+  assert.match(browser.localStorage.getItem(installReminderStorageKey), /"disabled":true/)
+})
+
 test('浏览器报告已安装后隐藏所有快捷入口', () => {
   const browser = createBrowser()
   const controller = createInstallShortcutController(browser)
@@ -108,11 +132,14 @@ test('安装后的启动入口会进入受保护的学生首页，并保留登�
   assert.match(login, /return redirect/)
 })
 
-test('iPhone 和 macOS Safari 的入口明确说明需要用户完成系统步骤', () => {
+test('提醒弹窗让用户选择现在添加、稍后提醒或在当前设备关闭提醒', () => {
   const prompt = read('../src/components/InstallShortcutPrompt.vue')
   const layout = read('../src/layout/AppMainLayout.vue')
 
   assert.match(prompt, /底部工具栏点“…”或“分享”/)
   assert.match(prompt, /Safari 菜单栏选择“文件”/)
+  assert.match(prompt, /7 天后提醒/)
+  assert.match(prompt, /此设备不再提醒/)
+  assert.match(layout, /recordStudentVisit/)
   assert.doesNotMatch(layout, /shouldPromptOnStudentLogout|markPromptSeen/)
 })
