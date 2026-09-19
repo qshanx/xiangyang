@@ -133,28 +133,37 @@ export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | 
 }
 
 export function stagedTextbookCoursePlans(outlines: LegacyOutline[], options: BootstrapOptions = {}): UnitPlan[] {
-  if (!outlines.length && options.allowUnstructuredFallback) {
-    return [{
-      title: '教材知识库',
-      sortOrder: 0,
-      lessons: [{
-        title: '教材导学',
-        sortOrder: 0,
-        content: '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。',
-      }],
-    }]
+  if (!outlines.length && options.allowUnstructuredFallback) return unstructuredFallbackPlan()
+  const hasMalformedTitle = outlines.some(outline => ![outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ').trim()
+    || outline.sections.some(section => !section.sectionTitle.trim()))
+  if (hasMalformedTitle) {
+    if (options.allowUnstructuredFallback) return unstructuredFallbackPlan()
+    throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   }
   const plans = outlines.map((outline, unitIndex) => {
     const title = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ').trim()
-    if (!title) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
     const lessons = outline.sections.length > 0
       ? outline.sections.map((section, lessonIndex) => lessonPlan(section.sectionTitle.trim(), lessonIndex))
       : [lessonPlan(title, 0)]
-    if (lessons.some(lesson => !lesson.title)) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
     return { title, sortOrder: unitIndex, lessons }
   })
-  if (!plans.length) throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
+  if (!plans.length) {
+    if (options.allowUnstructuredFallback) return unstructuredFallbackPlan()
+    throw new Error('STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
+  }
   return plans
+}
+
+function unstructuredFallbackPlan(): UnitPlan[] {
+  return [{
+    title: '教材知识库',
+    sortOrder: 0,
+    lessons: [{
+      title: '教材导学',
+      sortOrder: 0,
+      content: '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。',
+    }],
+  }]
 }
 
 function lessonPlan(title: string, sortOrder: number): LessonPlan {

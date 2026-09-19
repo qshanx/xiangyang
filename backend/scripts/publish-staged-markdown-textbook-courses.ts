@@ -80,8 +80,16 @@ async function main() {
         continue
       }
       try {
+        const [grade, subject] = await Promise.all([
+          prisma.grade.findFirst({ where: { name: entry.gradeName, isActive: 1 }, select: { id: true } }),
+          prisma.subject.findFirst({ where: { name: entry.subjectName, isActive: 1 }, select: { id: true } }),
+        ])
+        if (!grade || !subject) {
+          report.skipped.push({ relativePath: entry.relativePath, reason: 'STUDENT_GRADE_OR_SUBJECT_UNMAPPED' })
+          continue
+        }
         const knowledgeBase = await prisma.knowledgeBase.findFirst({
-          where: { name: entry.knowledgeBaseName, grade: { name: entry.gradeName }, subject: { name: entry.subjectName }, status: { not: 2 } },
+          where: { name: entry.knowledgeBaseName, gradeId: grade.id, subjectId: subject.id, status: { not: 2 } },
           select: { id: true },
           orderBy: { id: 'asc' },
         })
