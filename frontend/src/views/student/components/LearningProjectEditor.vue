@@ -45,8 +45,8 @@ async function save(){
 }
 </script>
 <style scoped>
-.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.editor-heading h2{margin:0;font-size:18px}.editor-heading button{min-width:40px;min-height:40px;padding:4px;background:transparent;color:#195674;font-size:24px;border:0}
-label{display:block;margin:12px 0;color:#28353d}input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #e1e7eb;border-radius:8px;padding:10px;font:inherit}input[type=checkbox]{margin-right:10px;accent-color:#237ba9}.books{max-height:220px;overflow:auto}.books label{padding:10px;border:1px solid #e1e7eb;border-radius:8px}.hint{color:#63717b;font-size:13px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}button{padding:10px 18px;border:1px solid #e1e7eb;border-radius:8px;cursor:pointer}button[type=submit]{background:#237ba9;color:white}button:disabled{opacity:.6;cursor:default}
+.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.editor-heading h2{margin:0;font-size:18px}.editor-heading button{min-width:40px;min-height:40px;padding:4px;background:transparent;color:var(--color-primary-dark);font-size:24px;border:0}
+label{display:block;margin:12px 0;color:var(--color-text-primary)}input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid var(--color-border);border-radius:8px;padding:10px;font:inherit}input[type=checkbox]{margin-right:10px;accent-color:var(--color-primary)}.books{max-height:220px;overflow:auto}.books label{padding:10px;border:1px solid var(--color-border);border-radius:8px}.hint{color:var(--color-text-secondary);font-size:13px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}button{padding:10px 18px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}button[type=submit]{background:var(--color-primary);color:white}button:disabled{opacity:.6;cursor:default}
 </style>
 <style scoped>
 .editor-heading button { color:var(--color-primary-dark); }

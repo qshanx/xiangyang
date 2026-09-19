@@ -614,7 +614,7 @@ onUnmounted(() => {
 
 .sg-positive { border-left-color: #5E9A0E; }
 .sg-reminder { border-left-color: #FFB400; }
-.sg-info { border-left-color: #1E9BE0; }
+.sg-info { border-left-color: var(--color-brand-blue); }
 
 .sg-header {
   display: flex;

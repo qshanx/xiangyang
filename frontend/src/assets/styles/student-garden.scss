@@ -8,6 +8,10 @@
   --color-secondary-light: #a1b99a;
   --color-secondary-dark: #326c38;
   --color-secondary-bg: #edf4e9;
+  // 资料、复测等旧页面仍使用“blue”变量名；学生端将它映射为信息叶绿。
+  --color-brand-blue: #5d8063;
+  --color-brand-blue-dark: #2f653b;
+  --color-brand-blue-bg: #edf4e9;
   --color-brand-ink: #203c2d;
   --color-bg: #f6f8f4;
   --color-bg-page: #f6f8f4;
@@ -23,7 +27,9 @@
   --color-control-border: #99aa98;
   --color-focus-ring: #397b3e;
   --color-success: #397b3e;
+  --color-warning: #b8751e;
   --color-danger: #b4423b;
+  --color-info: #64766a;
   --gradient-sun: linear-gradient(115deg, #4c8944, #39763e);
   --gradient-green: linear-gradient(90deg, #4c8d48, #5d9754);
   --shadow-sm: 0 3px 14px rgba(35, 64, 38, .035);
@@ -38,6 +44,30 @@
   --el-color-primary-light-8: #dfebda;
   --el-color-primary-light-9: #f0f5ed;
   --el-color-primary-dark-2: #285b31;
+  --el-color-success: #397b3e;
+  --el-color-success-light-3: #6b9f68;
+  --el-color-success-light-5: #97b992;
+  --el-color-success-light-7: #c6d9c1;
+  --el-color-success-light-9: #f0f5ed;
+  --el-color-success-dark-2: #285b31;
+  --el-color-warning: #b8751e;
+  --el-color-warning-light-3: #d3a15d;
+  --el-color-warning-light-5: #e3c28f;
+  --el-color-warning-light-7: #f1debf;
+  --el-color-warning-light-9: #fcf6ed;
+  --el-color-warning-dark-2: #8f5b13;
+  --el-color-danger: #b4423b;
+  --el-color-danger-light-3: #ce7972;
+  --el-color-danger-light-5: #dfa7a2;
+  --el-color-danger-light-7: #edcac7;
+  --el-color-danger-light-9: #fbefee;
+  --el-color-danger-dark-2: #8e302b;
+  --el-color-info: #64766a;
+  --el-color-info-light-3: #93a096;
+  --el-color-info-light-5: #b2bcb4;
+  --el-color-info-light-7: #d1d7d2;
+  --el-color-info-light-9: #f1f3f1;
+  --el-color-info-dark-2: #4b5b51;
   --el-text-color-primary: #20352a;
   --el-text-color-regular: #405449;
   --el-border-color: #dfe6dd;
@@ -147,10 +177,10 @@
   .course-grid { grid-template-columns: 1fr; gap: 12px; }
   .course-card { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: auto auto auto; column-gap: 20px; row-gap: 5px; padding: 16px; position: relative; }
   .course-card-topline { grid-column: 1; grid-row: 1 / 4; margin: 0; display: grid; gap: 0; }
-  .subject-mark { width: 70px; height: 70px; border-radius: 9px; background: #e7edff; color: #4877cb; font-size: 30px; font-weight: 600; display: grid; place-items: center; }
-  .course-card:nth-child(4n+2) .subject-mark { background: #fff0d6; color: #b87b19; }
+  .subject-mark { width: 70px; height: 70px; border-radius: 9px; background: #e7f0df; color: var(--color-primary); font-size: 30px; font-weight: 600; display: grid; place-items: center; }
+  .course-card:nth-child(4n+2) .subject-mark { background: #fff3dd; color: #9a6c20; }
   .course-card:nth-child(4n+3) .subject-mark { background: #e7f1ee; color: #417d67; }
-  .course-card:nth-child(4n+4) .subject-mark { background: #f8ebdf; color: #aa793f; }
+  .course-card:nth-child(4n+4) .subject-mark { background: #f7ede2; color: #8b6949; }
   .status-label { margin-top: 6px; font-size: 10px; text-align: center; }
   .course-card h3 { grid-column: 2; grid-row: 1; margin: 2px 0 0; font-size: 16px; }
   .course-meta { grid-column: 2; grid-row: 2; margin: 0; font-size: 12px; }

@@ -433,21 +433,21 @@ onUnmounted(() => { stopTimer() })
 /* ─── 目录导航 ─── */
 .sc-toc { display: flex; flex-direction: column; gap: 2px; }
 .toc-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--color-text-regular); text-decoration: none; transition: all 0.15s; }
-.toc-item:hover { background: #EAF4DA; color: #1E9BE0; }
+.toc-item:hover { background: var(--color-secondary-bg); color: var(--color-brand-blue-dark); }
 .toc-icon { font-size: 12px; width: 18px; text-align: center; }
 .toc-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ─── 课程进度 ─── */
 .sc-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sc-progress-bar { flex: 1; height: 6px; background: #EAF4DA; border-radius: 3px; overflow: hidden; }
-.sc-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #FF9500, #FFB400); transition: width 0.5s; }
-.sc-progress-text { font-size: 13px; font-weight: 600; color: #FF9500; }
+.sc-progress-fill { height: 100%; border-radius: 3px; background: var(--gradient-green); transition: width 0.5s; }
+.sc-progress-text { font-size: 13px; font-weight: 600; color: var(--color-secondary-dark); }
 .sc-progress-detail { font-size: 11px; color: var(--color-text-secondary); margin: 0; }
 
 /* ─── 快速跳转 ─── */
 .sc-links { display: flex; flex-direction: column; gap: 4px; }
 .sc-link { width: 100%; text-align: left; padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--color-text-regular); background: #F3FAE9; transition: all 0.15s; }
-.sc-link:hover { background: #E8F5FD; color: #1E9BE0; }
+.sc-link:hover { background: var(--color-secondary-bg); color: var(--color-brand-blue-dark); }
 
 /* ─── 主内容卡片 ─── */
 .lesson-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }

@@ -11,6 +11,18 @@ export default defineConfig(context => {
     server: { host: '127.0.0.1', port: 5198, strictPort: true, open: false },
     plugins: [...base.plugins, {
       name: 'student-garden-local-preview',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/src/views/student/AiTeacher.vue')) return
+        // Reuse the existing welcome tile and sidebar in this local fixture only.
+        return code
+          .replace('<script setup lang="ts">', '<script setup lang="ts">\nimport VocabularyListPreview from "@/views/prototype/VocabularyListPreview.vue"')
+          .replace('v-if="$slots.vocabularyDemo" v-show="vocabularyPreviewOpen"', 'v-if="true" v-show="vocabularyPreviewOpen"')
+          .replace('<slot name="vocabularyDemo" />', '<slot name="vocabularyDemo"><VocabularyListPreview /></slot>')
+          .replace('卡片练习 · 前端体验', '跟着教材，一点点记住')
+          .replace('<router-link v-if="task.to" class="welcome-action-link" :to="task.to">', '<button v-if="task.to" type="button" class="welcome-action-link" @click="vocabularyPreviewOpen = true">')
+          .replace('</router-link>\n              <button v-else', '</button>\n              <button v-else')
+      },
       transformIndexHtml() {
         return [
           { tag: 'script', attrs: { type: 'module' }, children: "localStorage.setItem('xy-token', 'student-garden-local-preview'); localStorage.removeItem('xy-refresh-token');", injectTo: 'head-prepend' },

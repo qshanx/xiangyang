@@ -8,8 +8,8 @@
   .garden-course-list .card p { font-size:12px; margin:0; }
   .garden-course-list .card span { font-size:13px; }
   .garden-course-list .garden-subject-mark { display:grid; place-items:center; width:70px; height:70px; flex:none; background:#e7f0df; border-radius:10px; font-size:28px; color:var(--color-primary); }
-  .garden-course-list .card:nth-child(3n+2) .garden-subject-mark { background:#fff0d6; color:#aa791f; }
-  .garden-course-list .card:nth-child(3n) .garden-subject-mark { background:#e7edff; color:#4877cb; }
+  .garden-course-list .card:nth-child(3n+2) .garden-subject-mark { background:#fff3dd; color:#9a6c20; }
+  .garden-course-list .card:nth-child(3n) .garden-subject-mark { background:#e7f1ee; color:#417d67; }
   .garden-course-list progress { display:block; margin-top:12px; height:5px; width:min(260px, 100%); accent-color:var(--color-primary); }
   .garden-course-list .card button { min-height:40px; background:var(--color-primary); color:#fff; border:0; border-radius:7px; padding:8px 16px; }
   .analysis-page .stats-row { grid-template-columns:repeat(4, minmax(0, 1fr)); }
@@ -77,6 +77,18 @@
   .vocabulary-coach :is(.plan-note, .context-hint, .context-hint-text) { background:#edf4e9; color:var(--color-primary-dark); }
   .vocabulary-coach .progress i { background:var(--color-primary); }
   .vocabulary-coach :is(select, input, textarea) { border-color:#a9bba0; color:var(--color-text-primary); }
+  // Vocabulary coach was introduced with a slate/teal palette. Keep its states,
+  // but map every visible surface to the student garden tokens.
+  .vocabulary-coach :is(.back, .vocabulary-header p, .hint, .completion p, .pause, .audio-problem, .feedback-dialog button, .scope-label, .lesson-label, .feedback-dialog label, .plan-counts span, .state, .card-meta, .study-quota, .ipa, .reveal, .feedback-dialog p) { color:var(--color-text-secondary); }
+  .vocabulary-coach :is(.pause, .audio-problem, .feedback-dialog button, .scope-label select, .lesson-label select, .study-quota select, .feedback-dialog select, .feedback-dialog textarea, .answer-form input) { border-color:var(--color-control-border); }
+  .vocabulary-coach .vocabulary-card { background:var(--color-bg-card); box-shadow:var(--shadow-sm); }
+  .vocabulary-coach .plan-counts strong, .vocabulary-coach .card-meta span:first-child, .vocabulary-coach .speaker, .vocabulary-coach .completion-mark { color:var(--color-primary-dark); }
+  .vocabulary-coach :is(.plan-note, .speaker, .completion-mark) { background:var(--color-primary-bg); }
+  .vocabulary-coach .progress { background:var(--color-border-light); }
+  .vocabulary-coach .result.correct { background:var(--color-primary-bg); color:var(--color-primary-dark); }
+  .vocabulary-coach .result.uncertain { background:var(--el-color-info-light-9); color:var(--el-color-info-dark-2); }
+  .vocabulary-coach .result-actions button { background:var(--color-primary-dark); }
+  .vocabulary-coach .feedback-dialog { border-color:var(--color-border); }
   .wrong-coach { background:var(--color-bg); color:var(--color-text-primary); }
   .wrong-coach :is(.coach-topbar, .source-panel, .learning-panel) { background:#fff; border-color:var(--color-border); }
   .wrong-coach :is(.primary, .phase-steps button.active b) { background:var(--color-primary) !important; color:#fff !important; }

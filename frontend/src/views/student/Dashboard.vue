@@ -460,14 +460,14 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-main-card { background: var(--color-bg-card); border: 1px solid var(--color-secondary); border-radius: 16px; padding: 22px 26px; display: flex; gap: var(--space-md); align-items: center; transition: all var(--transition-normal); margin-bottom: 16px; box-shadow: 0 10px 26px rgba(124,181,24,.16); }
 .plan-main-card:hover { box-shadow: 0 16px 38px rgba(124,181,24,.2); transform: translateY(-2px); }
 .plan-main-card .plan-title { font-size: 16px; }
-.plan-retest-card { border-color: rgba(30,155,224,.48); }
+.plan-retest-card { border-color: rgb(93 128 99 / .48); }
 .plan-teacher-task-card { border-color: rgba(255,149,0,.48); box-shadow: 0 10px 26px rgba(255,149,0,.12); }
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .plan-card { min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; transition: all var(--transition-normal); }
 .plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
 .plan-icon { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 8px 20px rgba(124,181,24,.25); }
-.plan-icon-course { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); box-shadow: 0 8px 20px rgba(255,138,0,.3); }
-.plan-icon-review { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); box-shadow: 0 8px 20px rgba(30,155,224,.3); }
+.plan-icon-course { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); box-shadow: 0 8px 20px rgb(57 123 62 / .24); }
+.plan-icon-review { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); box-shadow: 0 8px 20px rgb(47 101 59 / .22); }
 .plan-icon-practice { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
 .plan-body { flex: 1; min-width: 0; }
 .plan-title { font-size: 15px; font-weight: 700; color: var(--color-brand-ink); white-space: normal; overflow-wrap: anywhere; }
@@ -492,7 +492,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .quick-icon-ai { background: linear-gradient(135deg, var(--color-primary-bg), var(--color-secondary-bg)); color: var(--color-primary); } .quick-icon-wrong { background: #FFF0F0; color: #F56C6C; }
 .quick-icon-report { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); } .quick-icon-profile { background: var(--color-bg-secondary); color: var(--color-text-regular); }
 .quick-label { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
-.quick-badge { font-size: 11px; color: var(--color-primary-dark); background: rgba(255,149,0,.12); padding: 1px 8px; border-radius: 999px; font-weight: 700; }
+.quick-badge { font-size: 11px; color: var(--color-primary-dark); background: var(--color-primary-bg); padding: 1px 8px; border-radius: 999px; font-weight: 700; }
 .quick-badge-warn { color: #F56C6C !important; background: #FFF0F0 !important; }
 .quick-badge-green { color: var(--color-secondary-dark) !important; background: var(--color-secondary-bg) !important; }
 

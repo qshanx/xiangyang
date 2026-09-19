@@ -874,7 +874,7 @@ onBeforeUnmount(() => releaseSourceBlob())
 .conversation-list { flex: 1; overflow-y: auto; padding: var(--space-xs) 0; }
 .conversation-item { display: flex; align-items: center; padding: 10px 16px; cursor: pointer; border-left: 3px solid transparent; transition: all 0.15s; gap: 8px; }
 .conversation-item:hover { background: var(--color-bg); }
-.conversation-item.active { background: #E8F5FD; border-left-color: var(--color-primary); }
+.conversation-item.active { background: var(--color-primary-bg); border-left-color: var(--color-primary); }
 .conv-main { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .conv-icon { font-size: 16px; flex-shrink: 0; }
 .conv-info { flex: 1; min-width: 0; }
@@ -902,11 +902,11 @@ onBeforeUnmount(() => releaseSourceBlob())
 .subject-selector { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--color-border-light); flex-shrink: 0; background: #F3FAE9; }
 .subj-label { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
 .subj-tag { padding: 4px 14px; border-radius: 14px; font-size: 12px; cursor: pointer; transition: all 0.2s; background: var(--color-bg); color: var(--color-text-secondary); user-select: none; }
-.subj-tag:hover { background: #E8F5FD; color: var(--color-primary); }
+.subj-tag:hover { background: var(--color-primary-bg); color: var(--color-primary); }
 .subj-tag.active { background: var(--color-primary); color: #fff; }
 
 /* ★ 知识库状态栏 */
-.kb-status-bar { padding: 4px 16px; border-bottom: 1px solid var(--color-border-light); background: #E8F5FD; flex-shrink: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.kb-status-bar { padding: 4px 16px; border-bottom: 1px solid var(--color-border-light); background: var(--color-primary-bg); flex-shrink: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .kb-selected { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #5E9A0E; }
 .kb-selected strong { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kb-mode-badge { padding: 1px 8px; border-radius: 10px; background: #FFE1A8; color: #9A6200; font-size: 10px; }
@@ -917,15 +917,15 @@ onBeforeUnmount(() => releaseSourceBlob())
 .kb-deselect-btn:hover { background: #fef0f0; }
 
 /* ★ 知识库选择面板 */
-.kb-selector-panel { border-bottom: 1px solid var(--color-border-light); padding: 8px 16px; background: #E8F5FD; flex-shrink: 0; max-height: 240px; overflow-y: auto; }
+.kb-selector-panel { border-bottom: 1px solid var(--color-border-light); padding: 8px 16px; background: var(--color-primary-bg); flex-shrink: 0; max-height: 240px; overflow-y: auto; }
 .kb-panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .kb-panel-header span { font-size: 12px; font-weight: 600; color: var(--color-text-primary); }
 .kb-close-btn { border: none; background: none; cursor: pointer; font-size: 14px; color: var(--color-text-secondary); }
 .kb-loading, .kb-empty { font-size: 12px; color: var(--color-text-secondary); padding: 8px 0; text-align: center; }
 .kb-list { display: flex; flex-direction: column; gap: 4px; }
 .kb-item { padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; border: 1px solid var(--color-border); transition: all 0.15s; }
-.kb-item:hover { border-color: var(--color-primary); background: #E8F5FD; }
-.kb-item-active { border-color: var(--color-primary); background: #E8F5FD; }
+.kb-item:hover { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.kb-item-active { border-color: var(--color-primary); background: var(--color-primary-bg); }
 .kb-item-name { font-size: 13px; color: var(--color-text-primary); font-weight: 500; }
 .kb-item-meta { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
 .kb-panel-footer { margin-top: 6px; text-align: right; }

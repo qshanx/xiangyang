@@ -461,8 +461,6 @@
         </div>
         
         <div v-if="!currentSessionId && !messages.length" class="welcome-message">
-          <div class="coach-welcome-art" aria-hidden="true"><img :src="coachMascot" alt="" /><span>让每一次学习<br>都向阳而生<i></i></span></div>
-          <span class="welcome-eyebrow">Seven 老师 · 你的学习教练</span>
           <h3>今天，我们一起弄懂什么？</h3>
           <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
@@ -674,7 +672,6 @@ import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import coachLogo from '@/assets/brand/logo-mark.png'
-import coachMascot from '@/assets/brand/garden-coach.svg'
 import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
@@ -2773,7 +2770,7 @@ onUnmounted(() => {
 
 <style scoped>
 .vocabulary-preview-surface { overflow: hidden; }
-.vocabulary-preview-entry { display:flex; align-items:center; gap:16px; margin:24px auto 0; padding:16px 20px; width:min(360px,100%); border:1px solid var(--coach-border,#cbd6dd); border-radius:12px; background:var(--coach-accent-soft,#eaf4fa); color:var(--coach-accent-strong,#195674); text-align:left; cursor:pointer; }
+.vocabulary-preview-entry { display:flex; align-items:center; gap:16px; margin:24px auto 0; padding:16px 20px; width:min(360px,100%); border:1px solid var(--coach-border,var(--color-border)); border-radius:12px; background:var(--coach-accent-soft,var(--color-primary-bg)); color:var(--coach-accent-strong,var(--color-primary-dark)); text-align:left; cursor:pointer; }
 .vocabulary-preview-entry strong { display:block; font-size:15px; }
 .vocabulary-preview-entry small { display:block; margin-top:6px; color:var(--coach-text,#63717b); font-size:12px; }
 .vocabulary-preview-entry>span:last-child { margin-left:auto; }
@@ -3012,7 +3009,7 @@ onUnmounted(() => {
 .msg-debug .debug-body { color: #aaa; font-size: 10px; line-height: 1.6; margin-top: 4px; }
 .msg-row-actions { display: flex; gap: 4px; margin-top: 4px; }
 .msg-action-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 4px; color: var(--color-text-secondary); transition: all 0.15s; }
-.msg-action-btn:hover { background: #F3FAE9; color: #1E9BE0; }
+.msg-action-btn:hover { background: var(--color-secondary-bg); color: var(--color-brand-blue-dark); }
 .editing-area { margin: 4px 0; }
 .edit-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .debug-error { color: #f56c6c; }
@@ -3147,13 +3144,13 @@ onUnmounted(() => {
 .clear-all-btn:hover:not(:disabled) { background: #fef0f0; }
 .clear-all-btn:disabled { border-color: var(--color-border); color: var(--color-text-placeholder); cursor: not-allowed; }
 
-/* 青苗绿野学习工作台：绿为学习状态，橙为行动，蓝为资料。 */
+/* 青苗绿野学习工作台：深绿为操作与资料，浅绿为学习状态，暖黄为提醒。 */
 .ai-teacher-page {
   --meadow-green: #7CB518;
   --meadow-green-deep: #5E9A0E;
   --meadow-green-ink: #3F6212;
-  --meadow-blue: #1E9BE0;
-  --meadow-blue-deep: #1778C7;
+  --meadow-blue: #5d8063;
+  --meadow-blue-deep: #2f653b;
   --meadow-sun: #FF9500;
   --meadow-sun-deep: #FF7A00;
   --meadow-sun-hover: #E86E00;
@@ -3643,35 +3640,35 @@ onUnmounted(() => {
 .teacher-picker-heading h2 { margin:0; font-size:var(--font-size-xl); font-weight:600; color:#28353d; }
 .teacher-picker-close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); color:#63717b; background:transparent; cursor:pointer; }
 .teacher-picker-close svg { width:18px; height:18px; }
-.teacher-picker-close:hover:not(:disabled) { background:#eaf4fa; }
-.teacher-picker-close:focus-visible { outline:2px solid #237ba9; }
+.teacher-picker-close:hover:not(:disabled) { background:var(--color-primary-bg); }
+.teacher-picker-close:focus-visible { outline:2px solid var(--color-primary); }
 .teacher-picker-description { margin:4px 0 0; font-size:var(--font-size-sm); line-height:1.6; color:#63717b; }
 .teacher-picker .model-panel { position:static; width:100%; margin:0; border:0; border-radius:0; box-shadow:none; background:transparent; display:flex; flex-direction:column; gap:4px; max-height:55dvh; overflow-y:auto; }
 .teacher-picker .model-item { min-height:68px; padding:12px 14px; border:0; border-radius:var(--radius-md); gap:var(--space-md); background:transparent; }
-.teacher-picker .model-item:hover:not(:disabled) { background:#eaf4fa; }
+.teacher-picker .model-item:hover:not(:disabled) { background:var(--color-primary-bg); }
 .teacher-picker .model-item.active { background:#f3f6f8; border:0; }
 .teacher-picker .model-item-copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .teacher-picker .model-item-name { font-size:var(--font-size-lg); font-weight:500; overflow-wrap:anywhere; }
 .teacher-picker .model-item-tag { font-size:var(--font-size-sm); line-height:1.5; color:#63717b; overflow-wrap:anywhere; }
-.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:#195674; }
-.teacher-picker .model-item:focus-visible { outline:2px solid #237ba9; outline-offset:-2px; }
+.teacher-picker .model-selected-check { width:20px; height:20px; flex:none; color:var(--color-primary-dark); }
+.teacher-picker .model-item:focus-visible { outline:2px solid var(--color-primary); outline-offset:-2px; }
 .teacher-picker-status { margin:8px 0 0; font-size:var(--font-size-sm); color:#63717b; }
 .instruction-settings-button { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:#63717b; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
 .instruction-settings-button svg { width:16px; height:16px; }
-.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:#eaf4fa; color:#237ba9; }
+.instruction-settings-button:hover:not(:disabled), .instruction-settings-button.active { background:var(--color-primary-bg); color:var(--color-primary-dark); }
 .instruction-settings-button.active { border-color:#e1e7eb; }
-.instruction-settings-button:focus-visible { outline:2px solid #237ba9; outline-offset:2px; }
+.instruction-settings-button:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
 .instruction-settings-button:disabled { cursor:not-allowed; opacity:.55; }
 .instruction-editor-label { display:block; margin:4px 0 8px; color:#28353d; font-size:var(--font-size-sm); font-weight:600; }
 .instruction-editor { display:block; box-sizing:border-box; width:100%; min-height:180px; resize:vertical; padding:12px; border:1px solid #e1e7eb; border-radius:var(--radius-md); background:var(--color-bg); color:#28353d; font:inherit; font-size:15px; line-height:1.65; }
-.instruction-editor:focus { border-color:#237ba9; outline:2px solid color-mix(in srgb, #237ba9 18%, transparent); outline-offset:1px; }
+.instruction-editor:focus { border-color:var(--color-primary); outline:2px solid color-mix(in srgb, var(--color-primary) 18%, transparent); outline-offset:1px; }
 .instruction-editor-meta { display:flex; justify-content:space-between; gap:var(--space-md); margin-top:8px; color:#63717b; font-size:12px; line-height:1.5; }
 .instruction-project-note { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:#f3f6f8; color:#63717b; font-size:13px; line-height:1.6; }
-.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:#237ba9; font:inherit; font-weight:600; cursor:pointer; }
+.instruction-project-note button { margin-left:6px; padding:0; border:0; background:transparent; color:var(--color-primary-dark); font:inherit; font-weight:600; cursor:pointer; }
 .instruction-dialog-actions { display:flex; justify-content:space-between; gap:10px; width:100%; }
 .instruction-clear, .instruction-save { min-height:36px; padding:7px 14px; border-radius:var(--radius-md); font:inherit; cursor:pointer; }
 .instruction-clear { border:1px solid #e1e7eb; background:var(--color-bg); color:#63717b; }
-.instruction-save { border:1px solid #237ba9; background:#237ba9; color:#fff; }
+.instruction-save { border:1px solid var(--color-primary); background:var(--color-primary); color:#fff; }
 .instruction-clear:disabled, .instruction-save:disabled { cursor:not-allowed; opacity:.6; }
 @media(max-width:768px) {
   .teacher-picker { padding:16px; }
