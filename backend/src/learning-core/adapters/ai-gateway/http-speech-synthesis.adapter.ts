@@ -10,14 +10,15 @@ type GatewayFetcher = (url: string, options?: ProxyFetchOptions) => Promise<Resp
 
 export class HttpSpeechSynthesisAdapter implements SpeechSynthesisPort {
   constructor(
-    private readonly config: { baseUrl?: string; accessSecret?: string; timeoutMs?: number },
+    private readonly config: { baseUrl?: string; accessSecret?: string; modelAlias?: string; timeoutMs?: number },
     private readonly fetcher: GatewayFetcher = proxyFetch,
   ) {}
 
   async synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthesisResult> {
     const baseUrl = String(this.config.baseUrl || '').trim().replace(/\/+$/, '')
     const accessSecret = String(this.config.accessSecret || '').trim()
-    if (!baseUrl || !accessSecret || !request.modelAlias) {
+    const modelAlias = String(this.config.modelAlias || '').trim()
+    if (!baseUrl || !accessSecret || !modelAlias) {
       throw new SpeechSynthesisError('speech_not_configured', '英文朗读服务尚未配置')
     }
 
@@ -27,9 +28,8 @@ export class HttpSpeechSynthesisAdapter implements SpeechSynthesisPort {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessSecret },
         body: JSON.stringify({
-          model: request.modelAlias,
+          model: modelAlias,
           input: request.text,
-          voice: request.voice,
           locale: request.locale,
           response_format: 'mp3',
         }),

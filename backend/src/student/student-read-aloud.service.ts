@@ -41,14 +41,11 @@ export class StudentReadAloudService {
     if (body.sourceType !== 'assistant_message') throw new BadRequestException('朗读内容无效')
     const message = await this.ownedMessage(userId, sessionId, body.sourceRef, body.contentVersion)
     const block = this.block(message.content, body.readableBlockRef)
-    const modelAlias = String(process.env.AI_GATEWAY_TTS_MODEL_ALIAS || '').trim()
     const cacheKey = createHash('sha256')
-      .update([String(userId), block.text, 'en-GB', 'bf_emma', modelAlias, PREPROCESSING_VERSION].join('\n'))
+      .update([String(userId), block.text, 'en-GB', PREPROCESSING_VERSION].join('\n'))
       .digest('hex')
     const result = await this.cachedSynthesis(cacheKey, {
-      modelAlias,
       text: block.text,
-      voice: 'bf_emma',
       locale: 'en-GB',
     })
     return {

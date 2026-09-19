@@ -6,12 +6,15 @@ const primaryPort = 32107
 const fallbackPort = 32109
 const embeddingPort = 32110
 const speechPort = 32111
+const dashscopeSpeechPort = 32112
+const dashscopeAudioPort = 32113
 const gatewayPort = 32108
 const gatewaySecret = 'prototype-gateway-secret'
 const primaryKey = 'prototype-primary-provider-key'
 const fallbackKey = 'prototype-fallback-provider-key'
 const embeddingKey = 'prototype-embedding-provider-key'
 const speechKey = 'prototype-speech-provider-key'
+const dashscopeSpeechKey = 'prototype-dashscope-speech-provider-key'
 const received = []
 
 function createUpstream(name, port) {
@@ -115,10 +118,37 @@ function createSpeechUpstream(port) {
   return server
 }
 
+function createDashscopeAudioUpstream(port) {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
+    response.end(Buffer.from([4, 5, 6]))
+  })
+  server.listen(port, '127.0.0.1')
+  return server
+}
+
+function createDashscopeSpeechUpstream(port, audioUrl) {
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    received.push({
+      name: 'dashscope-speech', kind: 'dashscope-speech', authorization: request.headers.authorization,
+      model: body.model, text: body.input?.text, voice: body.input?.voice, apiKey: body.apiKey, providerKey: body.providerKey,
+    })
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ output: { audio: { url: audioUrl } } }))
+  })
+  server.listen(port, '127.0.0.1')
+  return server
+}
+
 let primary
 let fallback
 let embedding
 let speech
+let dashscopeSpeech
+let dashscopeAudio
 let gateway
 
 async function gatewayRequest(body, authorization = `Bearer ${gatewaySecret}`) {
@@ -156,7 +186,9 @@ try {
   fallback = createUpstream('fallback', fallbackPort)
   embedding = createEmbeddingUpstream(embeddingPort)
   speech = createSpeechUpstream(speechPort)
-  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening'), once(speech, 'listening')])
+  dashscopeAudio = createDashscopeAudioUpstream(dashscopeAudioPort)
+  dashscopeSpeech = createDashscopeSpeechUpstream(dashscopeSpeechPort, `http://127.0.0.1:${dashscopeAudioPort}/audio.mp3`)
+  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening'), once(speech, 'listening'), once(dashscopeAudio, 'listening'), once(dashscopeSpeech, 'listening')])
 
   gateway = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('.', import.meta.url),
@@ -169,10 +201,12 @@ try {
       FALLBACK_PROVIDER_KEY: fallbackKey,
       EMBEDDING_PROVIDER_KEY: embeddingKey,
       SPEECH_PROVIDER_KEY: speechKey,
+      DASHSCOPE_TTS_API_KEY: dashscopeSpeechKey,
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
       SPEECH_URL: `http://127.0.0.1:${speechPort}/v1/audio/speech`,
+      DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
       AI_GATEWAY_TIMEOUT_MS: '250',
@@ -204,7 +238,7 @@ try {
       }),
       AI_GATEWAY_TTS_ROUTES: JSON.stringify({
         'english-speech': {
-          model: 'kokoro', endpointEnv: 'SPEECH_URL', apiKeyEnv: 'SPEECH_PROVIDER_KEY',
+          provider: 'openai-compatible', model: 'kokoro', voice: 'bf_emma', endpointEnv: 'SPEECH_URL', apiKeyEnv: 'SPEECH_PROVIDER_KEY',
         },
       }),
     },
@@ -220,7 +254,7 @@ try {
   const health = await fetch(`http://127.0.0.1:${gatewayPort}/health`)
   const healthBody = await health.json()
   if (health.status !== 200 || !healthBody.models.includes('teacher-primary')
-    || !healthBody.embeddingModels.includes('textbook-embedding') || !healthBody.speechModels.includes('english-speech')) {
+    || !healthBody.embeddingModels.includes('textbook-embedding') || !healthBody.speechModels.includes('english-speech') || !healthBody.speechModels.includes('student-en-gb')) {
     throw new Error('Health capability response failed')
   }
 
@@ -301,7 +335,7 @@ try {
   }
 
   const speechResponse = await gatewaySpeechRequest({
-    model: 'english-speech', input: 'My brother watches TV after dinner.', voice: 'bf_emma', locale: 'en-GB',
+    model: 'english-speech', input: 'My brother watches TV after dinner.', voice: 'client-selected-voice-must-not-pass-through', locale: 'en-GB',
     apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
   })
   const speechPayload = new Uint8Array(await speechResponse.arrayBuffer())
@@ -310,13 +344,29 @@ try {
     speechResponse.status !== 200 || speechResponse.headers.get('content-type') !== 'audio/mpeg'
     || JSON.stringify([...speechPayload]) !== JSON.stringify([1, 2, 3])
     || speechCall?.authorization !== `Bearer ${speechKey}` || speechCall?.model !== 'kokoro'
-    || speechCall?.input !== 'My brother watches TV after dinner.' || speechCall?.apiKey !== undefined || speechCall?.providerKey !== undefined
+    || speechCall?.input !== 'My brother watches TV after dinner.' || speechCall?.voice !== 'bf_emma' || speechCall?.apiKey !== undefined || speechCall?.providerKey !== undefined
   ) {
     throw new Error('Speech forwarding contract failed')
   }
 
+  const dashscopeSpeechResponse = await gatewaySpeechRequest({
+    model: 'student-en-gb', input: 'My brother watches TV after dinner.', locale: 'en-GB',
+    apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
+  })
+  const dashscopeSpeechPayload = new Uint8Array(await dashscopeSpeechResponse.arrayBuffer())
+  const dashscopeSpeechCall = received.find(item => item.kind === 'dashscope-speech')
+  if (
+    dashscopeSpeechResponse.status !== 200 || dashscopeSpeechResponse.headers.get('content-type') !== 'audio/mpeg'
+    || JSON.stringify([...dashscopeSpeechPayload]) !== JSON.stringify([4, 5, 6])
+    || dashscopeSpeechCall?.authorization !== `Bearer ${dashscopeSpeechKey}` || dashscopeSpeechCall?.model !== 'qwen3-tts-flash'
+    || dashscopeSpeechCall?.text !== 'My brother watches TV after dinner.' || dashscopeSpeechCall?.voice !== 'Cherry'
+    || dashscopeSpeechCall?.apiKey !== undefined || dashscopeSpeechCall?.providerKey !== undefined
+  ) {
+    throw new Error('DashScope speech contract failed')
+  }
+
   const unknownSpeech = await gatewaySpeechRequest({
-    model: 'unknown-speech', input: 'Hello world.', voice: 'bf_emma', locale: 'en-GB',
+    model: 'unknown-speech', input: 'Hello world.', locale: 'en-GB',
   })
   const unknownSpeechBody = await unknownSpeech.json()
   if (unknownSpeech.status !== 400 || unknownSpeechBody.error?.code !== 'model_not_available') {
@@ -408,6 +458,7 @@ try {
     multimodal: 'passed',
     embedding: 'passed',
     speech: 'passed',
+    dashscopeSpeech: 'passed',
     providerCredentialReplacement: 'passed',
   }))
 } finally {
@@ -416,4 +467,6 @@ try {
   fallback?.close()
   embedding?.close()
   speech?.close()
+  dashscopeSpeech?.close()
+  dashscopeAudio?.close()
 }

@@ -1,7 +1,5 @@
 export type SpeechSynthesisRequest = {
-  modelAlias: string
   text: string
-  voice: string
   locale: 'en-GB'
 }
 
