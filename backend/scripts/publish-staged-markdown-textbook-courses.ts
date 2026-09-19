@@ -136,7 +136,7 @@ async function main() {
         }
         const result = await publisher.run(
           knowledgeBase.id,
-          entry.knowledgeBaseName.replace(/^【教材】\s*/, ''),
+          entry.studentCourseName,
           -1000 + index,
           storageRoot,
           { allowUnstructuredFallback: true, sourceFileHash: expectedSourceHash, sourceDocumentId },

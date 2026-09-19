@@ -3,6 +3,7 @@ export type MarkdownCorpusKind = 'textbook' | 'outline' | 'exam'
 export type MarkdownCorpusEntry = {
   relativePath: string
   knowledgeBaseName: string
+  studentCourseName: string
   sourceFileName: string
   subjectName: string | null
   gradeName: string | null
@@ -35,12 +36,31 @@ export function buildMarkdownCorpusCatalog(relativePaths: string[]): MarkdownCor
         relativePath,
         sourceFileName,
         knowledgeBaseName: stem,
+        studentCourseName: inferStudentCourseName(stem, stageLabel, inferSubject(relativePath)),
         subjectName: inferSubject(relativePath),
         gradeName: inferGrade(relativePath) ?? (kind === 'textbook' && stageLabel === '高中' ? '高中' : null),
         stageLabel,
         kind,
       }
     })
+}
+
+/**
+ * High-school textbooks are catalogued as one stage instead of guessing a
+ * concrete year.  Their student-facing names therefore use the explicit
+ * compulsory/elective volume printed in the textbook title.
+ */
+function inferStudentCourseName(stem: string, stageLabel: MarkdownCorpusEntry['stageLabel'], subjectName: string | null): string {
+  const title = stem.replace(/^【教材】\s*/, '').replace(/\s+/g, ' ').trim()
+  if (stageLabel !== '高中' || !subjectName) return title
+
+  const sourceSubjectName = subjectName === '生物' && title.includes('生物学') ? '生物学' : subjectName
+  const subjectIndex = title.indexOf(sourceSubjectName)
+  if (subjectIndex < 0) return title
+  const publisher = title.slice(0, subjectIndex).replace(/[·\s]+$/g, '').trim()
+  const volume = title.slice(subjectIndex + sourceSubjectName.length).trim().replace(/^(必修|选择性必修|选修)\s+/, '$1')
+  if (!/^(?:必修|选择性必修|选修)/.test(volume)) return title
+  return `高中${subjectName}·${volume}${publisher ? `（${publisher}）` : ''}`
 }
 
 function inferSubject(relativePath: string): string | null {

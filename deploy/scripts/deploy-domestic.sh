@@ -232,7 +232,10 @@ fi
 # and refuses to call the batch complete when parsing/vector checks fail.
 markdown_corpus_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-all-md-v3-clean
 markdown_corpus_marker=/data/xiangyang-all-md-rag-ingest-20260918.done
-markdown_corpus_course_marker=/data/xiangyang-all-md-course-publish-20260918.done
+# v2 republishes existing cards with the explicit high-school 必修 / 选择性必修
+# volume names. The source-RAG marker stays unchanged, so no textbook is
+# re-imported or re-vectorized.
+markdown_corpus_course_marker=/data/xiangyang-all-md-course-publish-20260918-v2.done
 if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker" ]]; then
   markdown_corpus_report="$backend_dir/uploads/textbook_ingress/20260918-all-md-v3/import-report.json"
   (
