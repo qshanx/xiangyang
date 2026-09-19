@@ -1,0 +1,133 @@
+// Student-only secondary surfaces: learning, practice and communication.
+[data-student-garden].app-main-layout {
+  --meadow-bg:#f6f8f4; --meadow-panel:#fff; --meadow-top:#fcfdfb; --meadow-line:#dfe6dd;
+  --meadow-green-soft:#edf4e9; --meadow-green-wash:#f5f8f1; --meadow-green-line:#b4cbae; --meadow-avatar:#e7f0df;
+  .garden-course-list .card { display:flex; align-items:center; gap:24px; padding:22px; border:1px solid var(--color-border); border-radius:12px; box-shadow:var(--shadow-sm); }
+  .garden-course-list-copy { flex:1; min-width:0; }
+  .garden-course-list .card h2 { font-size:18px; margin:4px 0 10px; }
+  .garden-course-list .card p { font-size:12px; margin:0; }
+  .garden-course-list .card span { font-size:13px; }
+  .garden-course-list .garden-subject-mark { display:grid; place-items:center; width:70px; height:70px; flex:none; background:#e7f0df; border-radius:10px; font-size:28px; color:var(--color-primary); }
+  .garden-course-list .card:nth-child(3n+2) .garden-subject-mark { background:#fff0d6; color:#aa791f; }
+  .garden-course-list .card:nth-child(3n) .garden-subject-mark { background:#e7edff; color:#4877cb; }
+  .garden-course-list progress { display:block; margin-top:12px; height:5px; width:min(260px, 100%); accent-color:var(--color-primary); }
+  .garden-course-list .card button { min-height:40px; background:var(--color-primary); color:#fff; border:0; border-radius:7px; padding:8px 16px; }
+  .analysis-page .stats-row { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+  .analysis-page .section { margin-bottom:22px; padding:24px; }
+  .analysis-page .section-title { margin:0 0 20px; text-align:left; font-size:16px; }
+  .analysis-page .trend-card { padding:0; box-shadow:none; }
+  .detail-page .header-info { flex:1; min-width:0; }
+  .detail-page .header-progress { flex-wrap:wrap; }
+  .detail-page .header-progress .progress-bar { width:min(200px, 100%); flex-shrink:1; }
+  .detail-page .course-header { background:#f0f5e9 !important; border:1px solid var(--color-border); }
+  .detail-page .header-icon, .detail-page .ls-btn:not(.ls-btn-disabled) { background:var(--color-primary) !important; }
+  .content-body > :is(.page, .detail-page, .records-page, .analysis-page, .notifications-page, .reminder-page, .practice-page, .sync-practice-page, .smart-page, .special-page, .paper-upload-page, .paper-review-page) { width:100%; max-width:1100px; margin-inline:auto; }
+  :is(.records-page, .analysis-page, .notifications-page, .reminder-page, .practice-grid, .practice-page, .sync-practice-page, .smart-page, .special-page, .detail-page, .lesson-page, .paper-upload-page, .paper-review-page) {
+    color:var(--color-text-primary);
+    :is(.record-card, .summary-card, .stat-card, .chart-card, .course-card, .weak-card, .smart-card, .section, .state-card, .reminder-card, .panel, .upload-card, .review-card, .candidate-card, .today-overview, .lesson-card, .lesson-section-card, .question-card) { background:#fff; border:1px solid var(--color-border-light); border-radius:12px; box-shadow:var(--shadow-sm); }
+    :is(.filter-tag.active, .tabs button.active) { color:var(--color-primary-dark); background:var(--color-primary-bg); border-color:#b4cbae; }
+    :is(h1, h2, h3) { color:var(--color-text-primary); }
+    :is(.back-btn, .back-button) { min-height:40px; border-radius:7px; }
+  }
+  .garden-course-hero { display:flex; align-items:center; gap:24px; padding:30px; margin:6px 0 26px; border:1px solid #e1e9db; border-radius:12px; background:#fff url('../brand/garden-leaves.svg') no-repeat right bottom / 190px; }
+  .garden-course-hero .page-header { margin-bottom:8px; }
+  .garden-course-hero .page-header h1 { margin:0 0 6px; }
+  .garden-course-hero p { font-size:13px; color:var(--color-text-secondary); }
+  .garden-course-symbol { display:grid; place-items:center; width:84px; height:84px; border-radius:16px; background:#e7f0df; color:var(--color-primary); flex:none; }
+  .garden-course-symbol svg { width:40px; height:40px; }
+  .garden-course-hero progress { width:260px; max-width:100%; height:6px; accent-color:var(--color-primary); border:0; border-radius:6px; }
+  .garden-course-hero progress::-webkit-progress-bar { background:#e7ece3; border-radius:6px; }
+  .garden-course-hero progress::-webkit-progress-value { background:var(--color-primary); border-radius:6px; }
+  .garden-course-percent { margin-left:auto; margin-right:140px; font-size:36px; color:var(--color-primary-dark); font-variant-numeric:tabular-nums; }
+  .garden-course-percent small { font-size:16px; }
+  .garden-course-detail .unit { padding:24px; border-radius:12px; }
+  .garden-course-detail .unit h2 { font-size:16px; margin:0 0 20px; }
+  .garden-course-detail .lesson { align-items:center; gap:18px; padding:20px 8px; }
+  .garden-course-detail .lesson:hover:not(:disabled) { background:#f5f8f1; }
+  .garden-lesson-number { display:grid; place-items:center; width:36px; height:36px; border-radius:9px; background:#f0f5eb; color:#52734b; font-size:13px; flex:none; }
+  .garden-lesson-copy { flex:1; min-width:0; }
+  .garden-lesson-copy strong { display:block; font-size:15px; font-weight:600; }
+  .garden-lesson-copy small { display:block; margin-top:8px; }
+  .garden-lesson-action { display:flex; align-items:center; gap:8px; color:var(--color-primary); font-size:13px; }
+  .garden-lesson-action svg { width:14px; height:14px; }
+  .garden-lesson-reader { max-width:900px !important; }
+  .garden-lesson-reader .content { padding:32px 40px; font-size:16px; border-radius:12px; }
+  .five-step-page { max-width:1100px; margin-inline:auto; color:var(--color-text-primary); }
+  .five-step-page .fs-hero { padding:26px; background:#fff url('../brand/garden-leaves.svg') no-repeat right bottom / 150px; border:1px solid var(--color-border); border-radius:12px; }
+  .five-step-page :is(.fs-hero-sun, .fs-hero-field) { display:none; }
+  .five-step-page :is(.fs-title h2, .fs-message-name, .fs-thread-back) { color:var(--color-primary-dark); }
+  .five-step-page :is(.fs-panel, .fs-guided-head, .fs-coach-compose) { border-color:var(--color-border); background:#fff; }
+  .five-step-page .fs-panel { border-radius:12px; }
+  .five-step-page .fs-guided-panel { overflow:hidden; }
+  .five-step-page .fs-coach-thread { background:#f9fbf6; }
+  .five-step-page .fs-messages { min-height:340px; padding:28px; }
+  .five-step-page .fs-message-coach .fs-bubble { border-color:var(--color-border); background:#fff; border-radius:4px 14px 14px; }
+  .five-step-page .fs-message-student .fs-bubble { background:#eaf2e4; border-color:#dce7d4; color:var(--color-text-primary); }
+  .five-step-page .fs-coach-avatar { background:#e7f0df; color:var(--color-primary); border-radius:12px; }
+  .five-step-page :is(.fs-primary, .fs-step-chip.current .fs-step-no) { background:var(--color-primary) !important; color:#fff !important; box-shadow:none !important; }
+  .five-step-page :is(.fs-text-button, .fs-secondary, .fs-step-chip.current) { background:#edf4e9; border-color:#b4cbae; color:var(--color-primary-dark); }
+  .five-step-page :is(textarea, .fs-input-row) { border-color:#b4cbae; border-radius:10px; }
+  .vocabulary-coach { width:100%; max-width:820px; color:var(--color-text-primary); }
+  .vocabulary-coach .vocabulary-header { padding:20px 24px 26px; background:#fff url('../brand/garden-leaves.svg') no-repeat right bottom / 125px; border:1px solid var(--color-border); border-radius:12px; }
+  .vocabulary-coach .vocabulary-header h1 { font-size:26px; }
+  .vocabulary-coach .vocabulary-header p { max-width:80%; font-size:14px; line-height:1.7; }
+  .vocabulary-coach .vocabulary-card { border:1px solid var(--color-border); border-radius:12px; box-shadow:var(--shadow-sm); }
+  .vocabulary-coach .primary { background:var(--color-primary) !important; border-radius:7px; min-height:44px; }
+  .vocabulary-coach :is(.back, .plan-counts strong, .card-meta span:first-child) { color:var(--color-primary-dark); }
+  .vocabulary-coach :is(.plan-note, .context-hint, .context-hint-text) { background:#edf4e9; color:var(--color-primary-dark); }
+  .vocabulary-coach .progress i { background:var(--color-primary); }
+  .vocabulary-coach :is(select, input, textarea) { border-color:#a9bba0; color:var(--color-text-primary); }
+  .wrong-coach { background:var(--color-bg); color:var(--color-text-primary); }
+  .wrong-coach :is(.coach-topbar, .source-panel, .learning-panel) { background:#fff; border-color:var(--color-border); }
+  .wrong-coach :is(.primary, .phase-steps button.active b) { background:var(--color-primary) !important; color:#fff !important; }
+  .wrong-coach :is(.coach-avatar, .phase-steps button.active) { background:var(--color-primary-bg); color:var(--color-primary-dark); }
+  .wrong-coach .message.user { background:#eaf2e4; }
+  .ai-teacher-v2-page .conversation-sidebar { background:#fcfdfb; }
+  .ai-teacher-v2-page .conversation-item.active { background:#edf4e9; }
+  .ai-teacher-v2-page .ai-teacher-layout { border:1px solid var(--color-border); box-shadow:none; }
+  .ai-teacher-v2-page .chat-header { background:#fff; }
+  .ai-teacher-v2-page .input-area { background:#fff; border-color:var(--color-border); }
+  .ai-teacher-v2-page .v2-compatibility-notice { border-color:#c6d9c1; background:#f0f5ed; color:var(--color-primary-dark); }
+  :is(textarea, button, input, select, a):focus-visible { outline-color:var(--color-primary); }
+}
+@media(max-width:768px) {
+  [data-student-garden].app-main-layout {
+    .ai-teacher-v2-page { height:auto; }
+    .ai-teacher-v2-page .ai-teacher-layout { flex-direction:column; flex:none; }
+    .ai-teacher-v2-page .conversation-sidebar { width:100%; max-height:190px; border-right:0; border-bottom:1px solid var(--color-border); }
+    .ai-teacher-v2-page .conversation-sidebar .sidebar-header { height:auto; padding:12px; }
+    .ai-teacher-v2-page .conversation-list { min-height:45px; }
+    .ai-teacher-v2-page .sidebar-footer { display:none; }
+    .ai-teacher-v2-page .chat-main { min-height:620px; }
+    .ai-teacher-v2-page .chat-header { padding:16px; }
+    .ai-teacher-v2-page .header-badge { display:none; }
+    .ai-teacher-v2-page .subject-selector { flex-wrap:wrap; padding:12px; }
+    .ai-teacher-v2-page .subj-tag { white-space:nowrap; }
+    .ai-teacher-v2-page .model-selector-trigger { max-width:100%; }
+    .analysis-page .stats-row { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
+    .analysis-page .stat-card { padding:20px 12px; }
+    .analysis-page .section { padding:18px 12px; }
+    .analysis-page .course-card { padding:16px 12px; gap:12px; }
+    .analysis-page .course-btn { padding:8px 10px; }
+    .detail-page .course-header { padding:20px; gap:16px; }
+    .detail-page .header-progress { gap:8px; flex-direction:column; align-items:stretch; }
+    .detail-page .header-icon { width:48px; height:56px; }
+    .garden-course-list .card { padding:16px; gap:12px; flex-wrap:wrap; }
+    .garden-course-list .card button { margin-left:auto; }
+    .garden-course-list .garden-subject-mark { width:46px; height:54px; font-size:22px; }
+    .garden-course-hero { padding:20px; gap:14px; background-size:100px; }
+    .garden-course-symbol { width:48px; height:56px; border-radius:10px; }
+    .garden-course-symbol svg { width:26px; height:26px; }
+    .garden-course-hero progress { width:180px; }
+    .garden-course-percent { display:none; }
+    .garden-course-detail .unit { padding:16px; }
+    .garden-course-detail .lesson { gap:10px; padding:18px 0; flex-wrap:wrap; }
+    .garden-lesson-action { font-size:12px; }
+    .garden-lesson-copy strong { font-size:14px; }
+    .garden-lesson-reader .content { padding:22px 18px; }
+    .five-step-page .fs-messages { padding:20px 12px; min-height:300px; }
+    .vocabulary-coach { padding:20px 14px 50px; }
+    .vocabulary-coach .vocabulary-header { padding:18px; }
+    .vocabulary-coach .vocabulary-header h1 { font-size:24px; }
+  }
+}

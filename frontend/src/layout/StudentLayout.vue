@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'book-blue-coach': isAiTeacherRoute }">
+  <AppMainLayout data-student-meadow data-student-garden user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute">
     <template #topbar-leading>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
     </template>
@@ -109,9 +109,4 @@ function isActive(basePath: string): boolean {
 .compact-nav .nav-section-title { display: none; }
 .compact-nav .nav-item { justify-content: center; padding: 10px 0; min-height: 44px; }
 .compact-nav .nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-.book-blue-coach .nav-item { color: #63717b; }
-.book-blue-coach .nav-item.router-link-active { background: #edf1f4; border-color: transparent; color: #195674; }
-.book-blue-coach .nav-item:hover { background: #eaf4fa; color: #195674; }
-.book-blue-coach .nav-icon svg { width: 20px; height: 20px; display: block; }
-.book-blue-coach .nav-item:focus-visible { outline-color: #195674; }
 </style>

@@ -1,4 +1,5 @@
 // Representative fixtures for visual review only; all requests stay on localhost.
+import { learningPreviewResponse } from './student-learning-fixtures.mjs'
 const stamp = '2026-09-19T00:00:00.000Z'
 const version = 'a'.repeat(64)
 let account = {
@@ -35,6 +36,8 @@ function item(id, title) { return { itemRef: `plan-item:${id}`, candidateKey: `c
 export function previewResponse(url, method = 'GET', body = {}) {
   const path = decodeURIComponent(url.pathname)
   const ok = data => ({ status: 200, data })
+  const learning = learningPreviewResponse(url, method, body)
+  if (learning) return learning
   if (method === 'PATCH' && path === '/api/student/account') {
     if (!body.displayName?.trim()) return { status: 400, message: '请填写昵称' }
     account = { ...account, name: body.displayName.trim(), accountStateVersion: 'C'.repeat(43) }

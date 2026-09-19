@@ -3,18 +3,18 @@
   <div class="ai-teacher-layout">
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
+      <router-link class="garden-coach-brand" to="/student/dashboard"><img :src="coachLogo" alt="" /><span><strong>向阳学习</strong><small>让每一次学习，都向阳而生</small></span></router-link>
       <div class="sidebar-header">
         <button v-if="newChatInSidebar" type="button" class="new-chat-btn sidebar-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /><span>{{ isCreatingSession ? '正在创建…' : '新建对话' }}</span></button>
         <button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold /></button>
         <button
-          ref="historyToggle"
-          class="mobile-history-toggle"
+          ref="historyClose"
+          class="mobile-history-close"
           type="button"
-          :aria-expanded="mobileHistoryOpen"
-          aria-controls="mobile-conversation-drawer"
-          @click="mobileHistoryOpen = !mobileHistoryOpen"
+          aria-label="收起会话"
+          @click="mobileHistoryOpen = false"
         >
-          {{ mobileHistoryOpen ? '收起会话' : '会话' }}
+          <Close aria-hidden="true" />
         </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
@@ -40,13 +40,14 @@
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起普通对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">普通对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起最近对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" title="开始普通对话" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">最近对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
         <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
-        <div v-for="session in sessions.filter(s => !s.learningProjectId)" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
+        <p class="recent-history-caption">普通对话 · 项目对话在上方项目中查看</p>
+        <div v-for="session in recentOrdinarySessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
             <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isCreatingSession" @click="switchSession(session.id)">
-            <span class="conv-icon" aria-hidden="true">💬</span>
+            <span class="conv-icon" aria-hidden="true"><ChatDotRound /></span>
             <span class="conv-info">
               <span class="conv-title">{{ coachConversationTitle(session.title || '') }}</span>
               <span class="conv-time">{{ formatTime(session.updatedAt) }}</span>
@@ -59,6 +60,7 @@
         </div>
         </section>
       </div>
+      <router-link class="garden-coach-home" to="/student/dashboard"><House aria-hidden="true" />返回学习首页<ArrowRight aria-hidden="true" /></router-link>
     </div>
 
     <div v-if="$slots.vocabularyDemo" v-show="vocabularyPreviewOpen" class="chat-main vocabulary-preview-surface" :inert="mobileHistoryOpen">
@@ -68,13 +70,16 @@
     <div v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
+          <button ref="historyToggle" type="button" class="mobile-history-toggle" aria-label="查看最近对话" :aria-expanded="mobileHistoryOpen" aria-controls="mobile-conversation-drawer" @click="mobileHistoryOpen = true"><Expand aria-hidden="true" /></button>
           <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
           <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
-            <div class="chat-header-title">{{activeLearningProject?.name || '普通对话'}} · Seven老师</div>
+            <div class="chat-header-title">AI 学习教练 · Seven老师</div>
+            <div class="chat-header-sub">{{ activeLearningProject?.name || '你的学习伙伴，随时提问，一起进步' }}</div>
           </div>
         </div>
-        <router-link to="/student/dashboard" class="coach-desktop-return">返回桌面</router-link>
+        <router-link to="/student/dashboard" class="coach-desktop-return"><Back aria-hidden="true" /><span>返回今日学习</span></router-link>
+        <router-link to="/student/profile" class="coach-account-link" aria-label="打开个人中心"><span><Sunny aria-hidden="true" /></span>个人中心</router-link>
         <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
@@ -456,18 +461,18 @@
         </div>
         
         <div v-if="!currentSessionId && !messages.length" class="welcome-message">
-          <div class="welcome-icon" aria-hidden="true">AI</div>
+          <div class="coach-welcome-art" aria-hidden="true"><img :src="coachMascot" alt="" /><span>让每一次学习<br>都向阳而生<i></i></span></div>
           <span class="welcome-eyebrow">Seven 老师 · 你的学习教练</span>
           <h3>今天，我们一起弄懂什么？</h3>
-          <p>写下题目、卡住的步骤，或上传题目图片。</p>
+          <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
           <div class="welcome-actions" aria-label="选择学习任务">
             <template v-for="task in welcomeTasks" :key="task.title">
               <router-link v-if="task.to" class="welcome-action-link" :to="task.to">
-                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+                <span class="welcome-task-icon" aria-hidden="true"><component :is="task.icon" /></span><span class="welcome-task-copy"><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
               </router-link>
               <button v-else type="button" :disabled="Boolean(userInput.trim()) || isLoading || isUploading || isCreatingSession || kbSwitchPending || sessionHistoryState !== 'ready'" @click="fillConversationPrompt(task.prompt)">
-                <span><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
+                <span class="welcome-task-icon" aria-hidden="true"><component :is="task.icon" /></span><span class="welcome-task-copy"><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight aria-hidden="true" />
               </button>
             </template>
           </div>
@@ -667,7 +672,9 @@ import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
-import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen } from '@element-plus/icons-vue'
+import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
+import coachLogo from '@/assets/brand/logo-mark.png'
+import coachMascot from '@/assets/brand/garden-coach.svg'
 import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
 import LearningProjectEditor from './components/LearningProjectEditor.vue'
@@ -1454,13 +1461,15 @@ const desktopHistoryOpen = ref(true)
 const mobileHistoryOpen = ref(false)
 const historyPanel = ref<HTMLElement | null>(null)
 const historyToggle = ref<HTMLButtonElement | null>(null)
+const historyClose = ref<HTMLButtonElement | null>(null)
+const recentOrdinarySessions = computed(() => sessions.value.filter(session => !session.learningProjectId).slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
 const historyViewport = window.matchMedia('(max-width: 768px)')
 const isHistoryMobile = ref(historyViewport.matches)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
 function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
 onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
 onUnmounted(() => historyViewport.removeEventListener('change', resetHistoryOnResize))
-watch(mobileHistoryOpen, async () => { await nextTick(); if (historyToggle.value?.getClientRects().length) historyToggle.value.focus() })
+watch(mobileHistoryOpen, async open => { await nextTick(); const target = open ? historyClose.value : historyToggle.value; if (target?.getClientRects().length) target.focus() })
 function handleHistoryKeydown(event: KeyboardEvent) {
   if (!mobileHistoryOpen.value) return
   if (event.key === 'Escape') { event.preventDefault(); mobileHistoryOpen.value = false; return }
@@ -1495,10 +1504,10 @@ function quoteReply(index: number) {
   void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
 }
 const welcomeTasks = [
-  { title: '讲懂一道题', description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
-  { title: '词汇学习', description: '背教材单词，听英音复习', prompt: '', to: '/student/ai-teacher/vocabulary' },
-  { title: '修改作文', description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
-  { title: '练习英语', description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
+  { title: '讲懂一道题', icon: Document, description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
+  { title: '词汇学习', icon: Reading, description: '背教材单词，听英音复习', prompt: '', to: '/student/ai-teacher/vocabulary' },
+  { title: '修改作文', icon: EditPen, description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
+  { title: '练习英语', icon: ChatDotRound, description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
 ]
 function fillConversationPrompt(text: string) {
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
@@ -2074,7 +2083,9 @@ function formatFileSize(bytes: number): string {
 function formatTime(d: string) {
   if (!d) return ''
   const date = new Date(d); const now = new Date()
-  if (date.toDateString() === now.toDateString()) return `今天 ${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`
+  if (date.toDateString() === now.toDateString()) return `${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return '昨天'
   return `${date.getMonth()+1}/${date.getDate()}`
 }
 
