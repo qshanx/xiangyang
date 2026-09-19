@@ -213,7 +213,7 @@ onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewport
 watch(installPromptMethod, maybeShowInstallReminder)
 
 function maybeShowInstallReminder() {
-  if (hasRecordedInstallVisit.value || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
+  if (hasRecordedInstallVisit.value || route.path !== '/student/profile' || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
   hasRecordedInstallVisit.value = true
   showInstallReminder.value = installShortcut.recordStudentVisit()
 }

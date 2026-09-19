@@ -141,5 +141,6 @@ test('提醒弹窗让用户选择现在添加、稍后提醒或在当前设备�
   assert.match(prompt, /7 天后提醒/)
   assert.match(prompt, /此设备不再提醒/)
   assert.match(layout, /recordStudentVisit/)
+  assert.match(layout, /route\.path !== '\/student\/profile'/)
   assert.doesNotMatch(layout, /shouldPromptOnStudentLogout|markPromptSeen/)
 })
