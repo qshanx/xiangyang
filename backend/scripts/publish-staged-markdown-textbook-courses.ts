@@ -97,10 +97,19 @@ async function main() {
             status: { not: 2 },
             documents: { some: { fileHash: expectedSourceHash, totalChunks: { gt: 0 } } },
           },
-          select: { id: true },
+          select: {
+            id: true,
+            documents: {
+              where: { fileHash: expectedSourceHash, totalChunks: { gt: 0 } },
+              select: { id: true },
+              orderBy: { id: 'asc' },
+              take: 1,
+            },
+          },
           orderBy: { id: 'asc' },
         })
-        if (!knowledgeBase) {
+        const sourceDocumentId = knowledgeBase?.documents[0]?.id
+        if (!knowledgeBase || !sourceDocumentId) {
           report.failed.push({ relativePath: entry.relativePath, reason: 'RAG_KNOWLEDGE_BASE_NOT_READY' })
           continue
         }
@@ -109,7 +118,7 @@ async function main() {
           entry.knowledgeBaseName.replace(/^【教材】\s*/, ''),
           -1000 + index,
           storageRoot,
-          { allowUnstructuredFallback: true, sourceFileHash: expectedSourceHash },
+          { allowUnstructuredFallback: true, sourceFileHash: expectedSourceHash, sourceDocumentId },
         )
         const gate = await assertStudentCourseReady(prisma, knowledgeBase.id)
         report.published.push({ relativePath: entry.relativePath, knowledgeBaseId: knowledgeBase.id, ...result, ...gate })

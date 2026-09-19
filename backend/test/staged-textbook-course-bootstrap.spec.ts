@@ -67,6 +67,13 @@ test('publishes the exact staged source even when its accepted file uses a histo
   assert.equal(result.sourceDocumentId, 702)
 })
 
+test('uses the selected source document when legacy imports contain duplicate hashes', async () => {
+  const f = harness()
+  f.knowledgeBase.documents.push({ id: 704, filePath: '/data/xiangyang/backend/uploads/duplicate.md', fileHash: 'target', totalChunks: 80, currentReadyVersionId: null, outlines: [] } as any)
+  const result = await f.service.run(701, '七年级上册地理鲁教版（五·四学制）', -94, '/data/xiangyang/backend/uploads/textbook_ingress/20260918-grade7', { sourceDocumentId: 702 })
+  assert.equal(result.sourceDocumentId, 702)
+})
+
 test('rejects an empty directory instead of inventing a course', () => {
   assert.throws(() => stagedTextbookCoursePlans([]), /STAGED_TEXTBOOK_COURSE_SOURCE_SET_INVALID/)
 })

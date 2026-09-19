@@ -33,7 +33,7 @@ type LegacyKnowledgeBase = {
 
 type LessonPlan = { title: string; sortOrder: number; content: string }
 type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
-type BootstrapOptions = { allowUnstructuredFallback?: boolean; sourceFileHash?: string }
+type BootstrapOptions = { allowUnstructuredFallback?: boolean; sourceFileHash?: string; sourceDocumentId?: number }
 
 /**
  * Builds a student course from an already accepted textbook RAG source.
@@ -123,8 +123,10 @@ export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | 
     throw new Error('STAGED_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`
-  const sources = knowledgeBase.documents.filter(document => (options.sourceFileHash
-    ? document.fileHash === options.sourceFileHash
+  const sources = knowledgeBase.documents.filter(document => (options.sourceDocumentId
+    ? document.id === options.sourceDocumentId
+    : options.sourceFileHash
+      ? document.fileHash === options.sourceFileHash
     : document.filePath.startsWith(prefix))
     && document.totalChunks > 0
     && (document.outlines.length > 0 || options.allowUnstructuredFallback))
