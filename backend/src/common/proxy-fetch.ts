@@ -13,6 +13,15 @@ import * as http from 'http'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { HttpsProxyAgent } = require('https-proxy-agent') as any
 
+function upstreamHeaders(headers: http.IncomingHttpHeaders) {
+  const result = new Headers()
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === undefined) continue
+    result.set(name, Array.isArray(value) ? value.join(', ') : value)
+  }
+  return result
+}
+
 /** 获取代理 URL，优先 HTTPS_PROXY */
 function getProxyUrl(): string | undefined {
   // Also try to load from .env file if process.env is empty
@@ -137,6 +146,7 @@ export async function proxyFetch(
         resolve(new Response(body, {
           status: res.statusCode || 500,
           statusText: res.statusMessage || '',
+          headers: upstreamHeaders(res.headers),
         }))
         return
       }
@@ -146,6 +156,7 @@ export async function proxyFetch(
         resolve(new Response(Buffer.concat(chunks), {
           status: res.statusCode || 500,
           statusText: res.statusMessage || '',
+          headers: upstreamHeaders(res.headers),
         }))
       })
     })

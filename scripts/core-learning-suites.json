@@ -47,6 +47,7 @@
     "test/coach-session-list-mutations.spec.mjs"
   ],
   "browser": [
+    "test/ai-teacher-read-aloud.browser.integration.spec.mjs",
     "test/ai-coach-flow.browser.integration.spec.mjs",
     "test/ai-call-statistics.browser.integration.spec.mjs",
     "test/vocabulary-coach.browser.integration.spec.mjs",

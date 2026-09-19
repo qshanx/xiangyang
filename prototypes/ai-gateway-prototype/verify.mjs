@@ -5,11 +5,13 @@ import { createServer } from 'node:http'
 const primaryPort = 32107
 const fallbackPort = 32109
 const embeddingPort = 32110
+const speechPort = 32111
 const gatewayPort = 32108
 const gatewaySecret = 'prototype-gateway-secret'
 const primaryKey = 'prototype-primary-provider-key'
 const fallbackKey = 'prototype-fallback-provider-key'
 const embeddingKey = 'prototype-embedding-provider-key'
+const speechKey = 'prototype-speech-provider-key'
 const received = []
 
 function createUpstream(name, port) {
@@ -97,9 +99,26 @@ function createEmbeddingUpstream(port) {
   return server
 }
 
+function createSpeechUpstream(port) {
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    received.push({
+      name: 'speech', kind: 'speech', authorization: request.headers.authorization,
+      model: body.model, input: body.input, voice: body.voice, apiKey: body.apiKey, providerKey: body.providerKey,
+    })
+    response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
+    response.end(Buffer.from([1, 2, 3]))
+  })
+  server.listen(port, '127.0.0.1')
+  return server
+}
+
 let primary
 let fallback
 let embedding
+let speech
 let gateway
 
 async function gatewayRequest(body, authorization = `Bearer ${gatewaySecret}`) {
@@ -124,11 +143,20 @@ async function gatewayEmbeddingRequest(body, authorization = `Bearer ${gatewaySe
   })
 }
 
+async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecret}`) {
+  return fetch(`http://127.0.0.1:${gatewayPort}/v1/audio/speech`, {
+    method: 'POST',
+    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 try {
   primary = createUpstream('primary', primaryPort)
   fallback = createUpstream('fallback', fallbackPort)
   embedding = createEmbeddingUpstream(embeddingPort)
-  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening')])
+  speech = createSpeechUpstream(speechPort)
+  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening'), once(speech, 'listening')])
 
   gateway = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('.', import.meta.url),
@@ -140,9 +168,11 @@ try {
       PRIMARY_PROVIDER_KEY: primaryKey,
       FALLBACK_PROVIDER_KEY: fallbackKey,
       EMBEDDING_PROVIDER_KEY: embeddingKey,
+      SPEECH_PROVIDER_KEY: speechKey,
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
+      SPEECH_URL: `http://127.0.0.1:${speechPort}/v1/audio/speech`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
       AI_GATEWAY_TIMEOUT_MS: '250',
@@ -172,6 +202,11 @@ try {
           dimension: 2,
         },
       }),
+      AI_GATEWAY_TTS_ROUTES: JSON.stringify({
+        'english-speech': {
+          model: 'kokoro', endpointEnv: 'SPEECH_URL', apiKeyEnv: 'SPEECH_PROVIDER_KEY',
+        },
+      }),
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -185,7 +220,7 @@ try {
   const health = await fetch(`http://127.0.0.1:${gatewayPort}/health`)
   const healthBody = await health.json()
   if (health.status !== 200 || !healthBody.models.includes('teacher-primary')
-    || !healthBody.embeddingModels.includes('textbook-embedding')) {
+    || !healthBody.embeddingModels.includes('textbook-embedding') || !healthBody.speechModels.includes('english-speech')) {
     throw new Error('Health capability response failed')
   }
 
@@ -263,6 +298,29 @@ try {
   const unknownEmbeddingBody = await unknownEmbedding.json()
   if (unknownEmbedding.status !== 400 || unknownEmbeddingBody.error?.code !== 'model_not_available') {
     throw new Error('Embedding alias allowlist failed')
+  }
+
+  const speechResponse = await gatewaySpeechRequest({
+    model: 'english-speech', input: 'My brother watches TV after dinner.', voice: 'bf_emma', locale: 'en-GB',
+    apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
+  })
+  const speechPayload = new Uint8Array(await speechResponse.arrayBuffer())
+  const speechCall = received.find(item => item.kind === 'speech')
+  if (
+    speechResponse.status !== 200 || speechResponse.headers.get('content-type') !== 'audio/mpeg'
+    || JSON.stringify([...speechPayload]) !== JSON.stringify([1, 2, 3])
+    || speechCall?.authorization !== `Bearer ${speechKey}` || speechCall?.model !== 'kokoro'
+    || speechCall?.input !== 'My brother watches TV after dinner.' || speechCall?.apiKey !== undefined || speechCall?.providerKey !== undefined
+  ) {
+    throw new Error('Speech forwarding contract failed')
+  }
+
+  const unknownSpeech = await gatewaySpeechRequest({
+    model: 'unknown-speech', input: 'Hello world.', voice: 'bf_emma', locale: 'en-GB',
+  })
+  const unknownSpeechBody = await unknownSpeech.json()
+  if (unknownSpeech.status !== 400 || unknownSpeechBody.error?.code !== 'model_not_available') {
+    throw new Error('Speech model alias allowlist failed')
   }
 
   const defaultAlias = await gatewayRequest({
@@ -349,6 +407,7 @@ try {
     streaming: 'passed',
     multimodal: 'passed',
     embedding: 'passed',
+    speech: 'passed',
     providerCredentialReplacement: 'passed',
   }))
 } finally {
@@ -356,4 +415,5 @@ try {
   primary?.close()
   fallback?.close()
   embedding?.close()
+  speech?.close()
 }

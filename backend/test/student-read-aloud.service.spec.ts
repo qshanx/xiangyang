@@ -1,0 +1,118 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentReadAloudService } from '../src/student/student-read-aloud.service'
+
+test('student read-aloud resolves only the owned assistant English paragraph', async () => {
+  let query: any
+  let spoken: any
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async (input: any) => {
+        query = input
+        return {
+          content: '注意 watches 的结尾。\n\nMy brother watches TV after dinner.\n\n[AI_COACH_QUESTION]{"answer":"hidden"}',
+          createdAt: new Date('2026-09-19T08:00:00.000Z'),
+        }
+      },
+    },
+  }, {
+    synthesize: async (request: any) => {
+      spoken = request
+      return { audio: new Uint8Array([1, 2]), contentType: 'audio/mpeg' }
+    },
+  })
+
+  const result = await service.synthesize(7, 31, {
+    sourceType: 'assistant_message',
+    sourceRef: 'chat-message:81',
+    readableBlockRef: 'english-block:0',
+    contentVersion: '2026-09-19T08:00:00.000Z',
+  })
+
+  assert.deepEqual(query.where, { id: 81, sessionId: 31, role: 'assistant', session: { userId: 7 } })
+  assert.deepEqual(spoken, {
+    modelAlias: '',
+    text: 'My brother watches TV after dinner.',
+    voice: 'bf_emma',
+    locale: 'en-GB',
+  })
+  assert.deepEqual([...result.audio], [1, 2])
+  assert.match(result.etag, /^[a-f0-9]{64}$/)
+})
+
+test('student read-aloud rejects a stale content version before it calls speech', async () => {
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }),
+    },
+  }, {
+    synthesize: async () => { throw new Error('must not call speech') },
+  })
+
+  await assert.rejects(
+    () => service.synthesize(7, 31, {
+      sourceType: 'assistant_message',
+      sourceRef: 'chat-message:81',
+      readableBlockRef: 'english-block:0',
+      contentVersion: '2026-09-19T07:00:00.000Z',
+    }),
+    /朗读内容已更新/,
+  )
+})
+
+test('student read-aloud exposes visible English blocks without sending links, code, formulas, or hidden answers to speech', async () => {
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({
+        content: [
+          '这里使用一般现在时：\nShe goes to school every day.',
+          '',
+          '- He stays at home.',
+          '- Read [this lesson](https://example.com/lesson).',
+          '',
+          '`const answer = 42` and $x + y = 3$ must stay silent.',
+          '',
+          '[AI_COACH_ANSWER]Hidden answer.[/AI_COACH_ANSWER]',
+        ].join('\n'),
+        createdAt: new Date('2026-09-19T08:00:00.000Z'),
+      }),
+    },
+  }, { synthesize: async () => { throw new Error('must not synthesize') } })
+
+  const result = await service.readableBlocks(7, 31, 'chat-message:81', '2026-09-19T08:00:00.000Z')
+
+  assert.deepEqual(result.blocks, [
+    { id: 'english-block:0', displayText: '这里使用一般现在时： She goes to school every day.', text: 'She goes to school every day.' },
+    { id: 'english-block:1', displayText: 'He stays at home.', text: 'He stays at home.' },
+    { id: 'english-block:2', displayText: 'Read this lesson.', text: 'Read this lesson.' },
+  ])
+})
+
+test('student read-aloud reuses one authorized synthesis for sequential and concurrent requests', async () => {
+  let calls = 0
+  let release: (() => void) | undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }),
+    },
+  }, {
+    synthesize: async () => {
+      calls += 1
+      await waiting
+      return { audio: new Uint8Array([1, 2]), contentType: 'audio/mpeg' }
+    },
+  })
+  const request = {
+    sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z',
+  }
+
+  const first = service.synthesize(7, 31, request)
+  const second = service.synthesize(7, 31, request)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 1)
+  release!()
+  await Promise.all([first, second])
+  await service.synthesize(7, 31, request)
+  assert.equal(calls, 1)
+})

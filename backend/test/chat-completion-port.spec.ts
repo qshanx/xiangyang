@@ -7,6 +7,7 @@ import {
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 import { ChatGatewayRouting, wrongQuestionGatewayRoutingFromEnv } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { HttpSpeechSynthesisAdapter } from '../src/learning-core/adapters/ai-gateway/http-speech-synthesis.adapter'
 import { LlmService } from '../src/rag/llm.service'
 
 const request: ChatCompletionRequest = {
@@ -56,6 +57,41 @@ test('HTTP Chat Adapter sends only a business alias and generation inputs to AI 
   assert.equal('providerKey' in body, false)
   assert.equal('provider' in body, false)
   assert.equal('endpoint' in body, false)
+})
+
+test('HTTP Speech Adapter sends only a visible English block and a gateway model alias', async () => {
+  let capturedUrl = ''
+  let capturedOptions: RequestInit | undefined
+  const adapter = new HttpSpeechSynthesisAdapter({
+    baseUrl: 'https://gateway.example.com/ai-gateway/',
+    accessSecret: 'gateway-access-secret',
+  }, async (url, options) => {
+    capturedUrl = url
+    capturedOptions = options
+    return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+  })
+
+  const result = await adapter.synthesize({
+    modelAlias: 'student-en-gb',
+    text: 'My brother watches TV after dinner.',
+    voice: 'bf_emma',
+    locale: 'en-GB',
+  })
+
+  assert.equal(capturedUrl, 'https://gateway.example.com/ai-gateway/v1/audio/speech')
+  assert.deepEqual(capturedOptions?.headers, {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer gateway-access-secret',
+  })
+  assert.deepEqual(JSON.parse(String(capturedOptions?.body)), {
+    model: 'student-en-gb',
+    input: 'My brother watches TV after dinner.',
+    voice: 'bf_emma',
+    locale: 'en-GB',
+    response_format: 'mp3',
+  })
+  assert.deepEqual([...result.audio], [1, 2, 3])
+  assert.equal(result.contentType, 'audio/mpeg')
 })
 
 test('HTTP Chat Adapter maps Gateway timeout and model errors to stable codes', async () => {
