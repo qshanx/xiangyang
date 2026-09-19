@@ -6,68 +6,68 @@
 .el-drawer:has(.profile-drawer) {
   --color-primary: #f3b544;
   --color-primary-light: #f5bf5c;
-  --color-primary-dark: #e7a62e;
-  --color-primary-bg: #fff6e5;
-  --color-secondary: #4f6b3a;
-  --color-secondary-light: #617c4b;
-  --color-secondary-dark: #3f572e;
-  --color-secondary-bg: #edf3e7;
-  --color-brand-blue: #4e7083;
-  --color-brand-blue-dark: #466477;
-  --color-brand-blue-bg: #edf3f6;
-  --color-brand-ink: #4f6b3a;
-  --color-bg: #f8faf5;
-  --color-bg-secondary: #e8efdf;
+  --color-primary-dark: #e5a931;
+  --color-primary-bg: #fff5d9;
+  --color-secondary: #3f7a45;
+  --color-secondary-light: #4d8047;
+  --color-secondary-dark: #2e5e35;
+  --color-secondary-bg: #eaf4e3;
+  --color-brand-blue: #48799a;
+  --color-brand-blue-dark: #436b8b;
+  --color-brand-blue-bg: #eaf2f8;
+  --color-brand-ink: #252a27;
+  --color-bg: #fffdf7;
+  --color-bg-secondary: #eaf4e3;
   --color-bg-card: #ffffff;
-  --color-text-primary: #293226;
-  --color-text-regular: #45513e;
-  --color-text-secondary: #626e5c;
-  --color-text-placeholder: #626e5c;
+  --color-text-primary: #252a27;
+  --color-text-regular: #48534c;
+  --color-text-secondary: #626b65;
+  --color-text-placeholder: #626b65;
   --color-text-inverse: #ffffff;
-  --color-text-on-bright: #293226;
-  --color-border: #e2e7dd;
-  --color-border-light: #e2e7dd;
-  --color-divider: #e2e7dd;
-  --color-control-border: #78896b;
-  --color-focus-ring: #4f6b3a;
-  --color-success: #4f6b3a;
+  --color-text-on-bright: #252a27;
+  --color-border: #e0e8db;
+  --color-border-light: #e0e8db;
+  --color-divider: #e0e8db;
+  --color-control-border: #6d896b;
+  --color-focus-ring: #3f7a45;
+  --color-success: #3f7a45;
   --color-warning: #91621b;
-  --color-danger: #b54747;
-  --color-info: #626e5c;
-  --student-sidebar: #f1f5ec;
-  --student-selected: #e8efdf;
+  --color-danger: #b64f46;
+  --color-info: #626b65;
+  --student-sidebar: #eff6e8;
+  --student-selected: #dceecf;
   --student-sun-ink: #80531a;
   --student-sun-line: #e6cc97;
-  --student-disabled-bg: #e6e9e2;
-  --student-disabled-ink: #5f6b59;
-  --gradient-green: linear-gradient(135deg, #617c4b, #4f6b3a);
+  --student-disabled-bg: #e9ede3;
+  --student-disabled-ink: #626b65;
+  --gradient-green: linear-gradient(135deg, #4d8047, #3f7a45);
   --gradient-sun: linear-gradient(135deg, #f5bf5c, #f3b544);
-  --gradient-hero: linear-gradient(160deg, #fcf7e9 0%, #f3f6ed 45%, #e8efdf 100%);
-  --gradient-panel-hero: linear-gradient(160deg, #f4f7ef, #ffffff 60%);
-  --gradient-sun-deco: radial-gradient(circle at 40% 35%, #f6dda3, #f3b544 55%, #e7a62e);
-  --shadow-sm: 0 2px 8px rgba(41, 50, 38, 0.05);
-  --shadow-md: 0 4px 16px rgba(41, 50, 38, 0.07);
-  --shadow-lg: 0 8px 32px rgba(41, 50, 38, 0.10);
+  --gradient-hero: linear-gradient(160deg, #fff7df 0%, #fffbee 45%, #eaf4df 100%);
+  --gradient-panel-hero: linear-gradient(160deg, #f7faf3, #ffffff 60%);
+  --gradient-sun-deco: radial-gradient(circle at 40% 35%, #ffe7a3, #f3b544 55%, #e5a931);
+  --shadow-sm: 0 2px 8px rgba(37, 42, 39, 0.05);
+  --shadow-md: 0 4px 16px rgba(37, 42, 39, 0.07);
+  --shadow-lg: 0 8px 32px rgba(37, 42, 39, 0.10);
   --shadow-primary: 0 6px 18px rgba(243, 181, 68, 0.28);
-  --shadow-secondary: 0 6px 18px rgba(103, 128, 84, 0.26);
-  --shadow-card-hover: 0 8px 24px rgba(41, 50, 38, 0.12);
-  --el-color-primary: #4f6b3a;
-  --el-color-primary-light-3: #617c4b;
-  --el-color-primary-light-5: #acbb9e;
-  --el-color-primary-light-7: #d6e1cb;
-  --el-color-primary-light-8: #e2e9d9;
-  --el-color-primary-light-9: #edf3e7;
-  --el-color-primary-dark-2: #3f572e;
-  --el-color-success: #4f6b3a;
-  --el-color-success-light-3: #617c4b;
-  --el-color-success-light-5: #acbb9e;
-  --el-color-success-light-7: #d6e1cb;
-  --el-color-success-light-8: #e2e9d9;
-  --el-color-success-light-9: #edf3e7;
-  --el-color-success-dark-2: #3f572e;
+  --shadow-secondary: 0 6px 18px rgba(63, 122, 69, 0.26);
+  --shadow-card-hover: 0 8px 24px rgba(37, 42, 39, 0.12);
+  --el-color-primary: #3f7a45;
+  --el-color-primary-light-3: #4d8047;
+  --el-color-primary-light-5: #a7cb93;
+  --el-color-primary-light-7: #cde5bb;
+  --el-color-primary-light-8: #dceecf;
+  --el-color-primary-light-9: #eaf4e3;
+  --el-color-primary-dark-2: #2e5e35;
+  --el-color-success: #3f7a45;
+  --el-color-success-light-3: #4d8047;
+  --el-color-success-light-5: #a7cb93;
+  --el-color-success-light-7: #cde5bb;
+  --el-color-success-light-8: #dceecf;
+  --el-color-success-light-9: #eaf4e3;
+  --el-color-success-dark-2: #2e5e35;
   --el-color-warning: #91621b;
-  --el-color-danger: #b54747;
-  --el-color-info: #626e5c;
+  --el-color-danger: #b64f46;
+  --el-color-info: #626b65;
   --el-text-color-primary: var(--color-text-primary);
   --el-text-color-regular: var(--color-text-regular);
   --el-text-color-secondary: var(--color-text-secondary);
@@ -84,12 +84,12 @@
 .app-main-layout[data-student-meadow] .nav-item { color: var(--color-text-regular); }
 .app-main-layout[data-student-meadow] .nav-item.router-link-active {
   background-color: var(--student-selected);
-  border-color: #c6d5bb;
+  border-color: #c8dec0;
   color: var(--color-secondary-dark);
 }
 .app-main-layout[data-student-meadow] .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .app-main-layout[data-student-meadow].book-blue-coach .nav-item { color: var(--color-text-regular); }
-.app-main-layout[data-student-meadow].book-blue-coach .nav-item.router-link-active { background-color: var(--student-selected); border-color: #c6d5bb; color: var(--color-secondary-dark); }
+.app-main-layout[data-student-meadow].book-blue-coach .nav-item.router-link-active { background-color: var(--student-selected); border-color: #c8dec0; color: var(--color-secondary-dark); }
 .app-main-layout[data-student-meadow].book-blue-coach .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .app-main-layout[data-student-meadow].book-blue-coach .nav-item:focus-visible,
 .app-main-layout[data-student-meadow] .focus-nav-toggle:focus-visible { outline-color: var(--color-focus-ring); }
@@ -100,34 +100,34 @@
 /* 今日学习：沿用太阳、田野和渐变的位置/范围，不新增装饰。 */
 [data-student-meadow] .student-dashboard .hero { background: var(--gradient-hero); }
 [data-student-meadow] .student-dashboard .hero-sun { background: var(--gradient-sun-deco); }
-[data-student-meadow] .student-dashboard .hero-field { background: radial-gradient(60% 130% at 30% 130%, rgba(152, 174, 130, .35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(177, 195, 151, .4), transparent 70%); }
+[data-student-meadow] .student-dashboard .hero-field { background: radial-gradient(60% 130% at 30% 130%, rgba(138, 191, 109, .35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(167, 203, 147, .4), transparent 70%); }
 [data-student-meadow] .student-dashboard .hero-btn-primary { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
 [data-student-meadow] .student-dashboard .hero-btn-primary:hover:not(:disabled) { box-shadow: 0 10px 24px rgba(243, 181, 68, .4); }
 [data-student-meadow] .student-dashboard .hero-btn-primary:disabled { box-shadow: none; }
 [data-student-meadow] .student-dashboard :is(.tag-sun, .teachback-dot, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green)) { background-color: rgba(243, 181, 68, .12); }
 [data-student-meadow] .student-dashboard :is(.tag-sun, .plan-task-flow, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green), .quick-icon-course) { color: var(--student-sun-ink); }
 [data-student-meadow] .student-dashboard .quick-icon-ai { color: var(--color-secondary); }
-[data-student-meadow] .student-dashboard .plan-main-card { box-shadow: 0 10px 26px rgba(103, 128, 84, .16); }
-[data-student-meadow] .student-dashboard .plan-main-card:hover { box-shadow: 0 16px 38px rgba(103, 128, 84, .2); }
-[data-student-meadow] .student-dashboard .plan-retest-card { border-color: rgba(78, 112, 131, .48); }
+[data-student-meadow] .student-dashboard .plan-main-card { box-shadow: 0 10px 26px rgba(63, 122, 69, .16); }
+[data-student-meadow] .student-dashboard .plan-main-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
+[data-student-meadow] .student-dashboard .plan-retest-card { border-color: rgba(72, 121, 154, .48); }
 [data-student-meadow] .student-dashboard .plan-teacher-task-card { border-color: rgba(243, 181, 68, .48); box-shadow: 0 10px 26px rgba(243, 181, 68, .12); }
-[data-student-meadow] .student-dashboard .plan-main-card.plan-teacher-task-card:hover { box-shadow: 0 16px 38px rgba(103, 128, 84, .2); }
-[data-student-meadow] .student-dashboard :is(.stat-card, .plan-card, .quick-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(103, 128, 84, .14); }
-[data-student-meadow] .student-dashboard .plan-icon { box-shadow: 0 8px 20px rgba(103, 128, 84, .25); }
+[data-student-meadow] .student-dashboard .plan-main-card.plan-teacher-task-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
+[data-student-meadow] .student-dashboard :is(.stat-card, .plan-card, .quick-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(63, 122, 69, .14); }
+[data-student-meadow] .student-dashboard .plan-icon { box-shadow: 0 8px 20px rgba(63, 122, 69, .25); }
 [data-student-meadow] .student-dashboard .plan-icon-course { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
-[data-student-meadow] .student-dashboard .plan-icon-review { box-shadow: 0 8px 20px rgba(78, 112, 131, .3); }
-[data-student-meadow] .student-dashboard .plan-icon-practice { background: linear-gradient(135deg, #617c4b, var(--color-secondary-dark)); }
+[data-student-meadow] .student-dashboard .plan-icon-review { box-shadow: 0 8px 20px rgba(72, 121, 154, .3); }
+[data-student-meadow] .student-dashboard .plan-icon-practice { background: linear-gradient(135deg, #4d8047, var(--color-secondary-dark)); }
 [data-student-meadow] .student-dashboard :is(.coach-action-card, .teachback-card) { border-color: rgba(243, 181, 68, .35); }
 [data-student-meadow] .student-dashboard .coach-action-card { background-color: var(--color-primary-bg); }
 /* 统计条原本在模板内写色值；仅用颜色覆盖，保留动态 width 与 90deg 渐变。 */
 [data-student-meadow] .student-dashboard .stat-card:nth-child(1) .stat-bar i { background: linear-gradient(90deg, #f5bf5c, #f3b544) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(2) .stat-bar i { background: linear-gradient(90deg, #4e7083, #466477) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(3) .stat-bar i { background: linear-gradient(90deg, #617c4b, #4f6b3a) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(4) .stat-bar i { background: linear-gradient(90deg, #617c4b, #4f6b3a) !important; }
+[data-student-meadow] .student-dashboard .stat-card:nth-child(2) .stat-bar i { background: linear-gradient(90deg, #48799a, #436b8b) !important; }
+[data-student-meadow] .student-dashboard .stat-card:nth-child(3) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
+[data-student-meadow] .student-dashboard .stat-card:nth-child(4) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
 
 /* 我的课程：卡片仍保留原有学科色区分，改用低饱和色。 */
-[data-student-meadow] .self-directed-page .course-count { border-color: rgba(78, 112, 131, .32); }
-[data-student-meadow] .self-directed-page .course-card { border-color: rgba(41, 50, 38, .12) !important; box-shadow: 0 1px 2px rgba(41, 50, 38, .04) !important; }
+[data-student-meadow] .self-directed-page .course-count { border-color: rgba(72, 121, 154, .32); }
+[data-student-meadow] .self-directed-page .course-card { border-color: rgba(37, 42, 39, .12) !important; box-shadow: 0 1px 2px rgba(37, 42, 39, .04) !important; }
 [data-student-meadow] .self-directed-page .course-card:hover { border-color: var(--course-tone) !important; box-shadow: var(--shadow-card-hover) !important; }
 
 /* 错题本：选中/已订正为绿；待订正与错误仍保留各自语义。 */
@@ -136,7 +136,7 @@
 [data-student-meadow] .wrongbook-page .secondary { border-color: var(--color-border); color: var(--color-text-regular); }
 [data-student-meadow] .wrongbook-page :is(.quiet, .correction-summary, .subjects button, .statuses button, .list-heading span, .row-meta, .row-foot, .row-number, .detail-top, .question-heading-actions > span, .knowledge-context p, .answer-comparison dt, .question-context, .question-context dt, .page-message, .list-empty, .detail-placeholder, .answer-help) { color: var(--color-text-secondary); }
 [data-student-meadow] .wrongbook-page .correction-summary strong { color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .subjects button.active { background-color: var(--student-selected); color: var(--color-secondary-dark); border-color: #c6d5bb; }
+[data-student-meadow] .wrongbook-page .subjects button.active { background-color: var(--student-selected); color: var(--color-secondary-dark); border-color: #c8dec0; }
 [data-student-meadow] .wrongbook-page .statuses button.active { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
 [data-student-meadow] .wrongbook-page .search input { border-color: var(--color-control-border); color: var(--color-text-primary); }
 [data-student-meadow] .wrongbook-page :is(.book-toolbar, .question-list, .list-heading, .question-row, .question-detail, .detail-top, .answer-comparison, .answer-comparison > div + div, .practice-actions, .ai-analysis, .training-card, .question-context, .answer-option) { border-color: var(--color-border); }
@@ -146,11 +146,11 @@
 [data-student-meadow] .wrongbook-page .question-row.selected { background-color: var(--student-selected); border-left-color: var(--color-secondary); }
 [data-student-meadow] .wrongbook-page :is(.state-dot.resolved, .result-correct, .training-message.success) { color: var(--color-success); }
 [data-student-meadow] .wrongbook-page .status-pill.resolved { background-color: var(--color-secondary-bg); color: var(--color-success); }
-[data-student-meadow] .wrongbook-page :is(.knowledge-context:not(.status-pending):not(.status-missing), .uploaded-training) { background-color: var(--color-bg); border-color: #c6d5bb; }
+[data-student-meadow] .wrongbook-page :is(.knowledge-context:not(.status-pending):not(.status-missing), .uploaded-training) { background-color: var(--color-bg); border-color: #c8dec0; }
 [data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) { border-left-color: var(--color-secondary); }
 [data-student-meadow] .wrongbook-page .knowledge-context-heading { color: var(--color-text-regular); }
 [data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) .knowledge-context-heading strong { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending) .knowledge-chips span { border-color: #c6d5bb; color: var(--color-secondary-dark); }
+[data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending) .knowledge-chips span { border-color: #c8dec0; color: var(--color-secondary-dark); }
 [data-student-meadow] .wrongbook-page :is(.answer-comparison .correct-answer, .analysis-panel) { background-color: var(--color-secondary-bg); }
 [data-student-meadow] .wrongbook-page :is(.training-kicker, .training-card > strong, .option-letter) { color: var(--color-secondary-dark); }
 [data-student-meadow] .wrongbook-page .answer-option.chosen { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); }
@@ -167,9 +167,9 @@
 
 /* 仅个人资料抽屉；不把学生配色挂到 body 或其他角色的弹窗。 */
 .el-drawer:has(.profile-drawer) .profile-section :is(h2, label) { color: var(--color-secondary-dark); }
-.el-drawer:has(.profile-drawer) .current-avatar { border-color: #d6e1cb; background-color: var(--color-secondary-bg); }
+.el-drawer:has(.profile-drawer) .current-avatar { border-color: #cde5bb; background-color: var(--color-secondary-bg); }
 .el-drawer:has(.profile-drawer) .avatar-option { background-color: var(--color-secondary-bg); }
-.el-drawer:has(.profile-drawer) .avatar-option.selected { border-color: var(--color-secondary); box-shadow: 0 0 0 3px #d6e1cb; }
+.el-drawer:has(.profile-drawer) .avatar-option.selected { border-color: var(--color-secondary); box-shadow: 0 0 0 3px #cde5bb; }
 .el-drawer:has(.profile-drawer) :is(.profile-section input, .info-grid div, .institution) { background-color: var(--color-bg); }
 .el-drawer:has(.profile-drawer) .primary { border-color: var(--color-primary); background-color: var(--color-primary); color: var(--color-text-on-bright); }
 
@@ -187,10 +187,10 @@
   border-color: transparent;
   box-shadow: 0 8px 20px rgba(243, 181, 68, 0.34);
 }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:active { background: linear-gradient(135deg, #e7a62e, #dc9b25); }
+:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:active { background: linear-gradient(135deg, #e5a931, #dc9b25); }
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--default:is(:hover, :focus) { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success { background: linear-gradient(135deg, #617c4b, #4f6b3a); }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success:is(:hover, :focus) { background: linear-gradient(135deg, #617c4b, #3f572e); }
+:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success { background: linear-gradient(135deg, #4d8047, #3f7a45); }
+:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success:is(:hover, :focus) { background: linear-gradient(135deg, #4d8047, #2e5e35); }
 /* 与既有 important 行动皮肤匹配，只替换禁用色，不替换阴影几何或透明度。 */
 [data-student-meadow] :is(.hero-btn-primary, .plan-btn-primary, .primary-button, .wrongbook-page .primary):disabled,
 :is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:is(:disabled, .is-disabled),
