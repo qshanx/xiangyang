@@ -31,9 +31,7 @@ test('student read-aloud resolves only the owned assistant English paragraph', a
 
   assert.deepEqual(query.where, { id: 81, sessionId: 31, role: 'assistant', session: { userId: 7 } })
   assert.deepEqual(spoken, {
-    modelAlias: '',
     text: 'My brother watches TV after dinner.',
-    voice: 'bf_emma',
     locale: 'en-GB',
   })
   assert.deepEqual([...result.audio], [1, 2])

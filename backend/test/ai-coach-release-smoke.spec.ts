@@ -37,8 +37,17 @@ test('release smoke registers a student and verifies both streamed and normal co
         headers: { 'content-type': 'text/event-stream' },
       })
     }
-    if (url.pathname === '/api/student/chat-sessions/27/messages') {
-      return response({ content: '你好，我是Seven老师。' })
+    if (url.pathname === '/api/student/chat-sessions/27/messages' && method === 'POST') {
+      return response({ content: 'My brother watches TV after dinner.' })
+    }
+    if (url.pathname === '/api/student/chat-sessions/27/messages' && method === 'GET') {
+      return response({ items: [{ id: 29, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z' }] })
+    }
+    if (url.pathname === '/api/student/chat-sessions/27/read-aloud-blocks/29') {
+      return response({ blocks: [{ id: 'english-block:0' }] })
+    }
+    if (url.pathname === '/api/student/chat-sessions/27/read-aloud') {
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
     }
     return response({ message: 'unexpected request' }, { status: 404 })
   }
@@ -58,6 +67,7 @@ test('release smoke registers a student and verifies both streamed and normal co
       unscopedConversation: true,
       streamedGreeting: true,
       normalGreeting: true,
+      englishReadAloud: true,
     },
   })
   assert.deepEqual(requests.map(request => `${request.method} ${request.path}`), [
@@ -66,11 +76,20 @@ test('release smoke registers a student and verifies both streamed and normal co
     'POST /api/student/chat-sessions',
     'POST /api/student/chat-sessions/27/messages/stream',
     'POST /api/student/chat-sessions/27/messages',
+    'GET /api/student/chat-sessions/27/messages',
+    'GET /api/student/chat-sessions/27/read-aloud-blocks/29',
+    'POST /api/student/chat-sessions/27/read-aloud',
   ])
   assert.deepEqual(requests[2].body, { subject: '数学', grade: '八年级', kbIds: [] })
   assert.match(requests[2].idempotencyKey || '', /^coach-release-smoke-session-/)
   assert.equal((requests[3].body as any).content, '你好')
-  assert.equal((requests[4].body as any).content, '你好')
+  assert.equal((requests[4].body as any).content, '请只回复这一句英文，不要解释：My brother watches TV after dinner.')
+  assert.deepEqual(requests[7].body, {
+    sourceType: 'assistant_message',
+    sourceRef: 'chat-message:29',
+    readableBlockRef: 'english-block:0',
+    contentVersion: '2026-09-19T08:00:00.000Z',
+  })
 })
 
 test('release smoke rejects an SSE error instead of accepting the generic fallback symptom', async () => {
@@ -120,7 +139,14 @@ test('release smoke does not require a new student to have a textbook grant', as
         headers: { 'content-type': 'text/event-stream' },
       })
     }
-    if (path.endsWith('/messages')) return response({ content: '你好，我是Seven老师。' })
+    if (path.endsWith('/messages') && init?.method === 'POST') return response({ content: 'My brother watches TV after dinner.' })
+    if (path.endsWith('/messages') && (!init?.method || init.method === 'GET')) {
+      return response({ items: [{ id: 29, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z' }] })
+    }
+    if (path.endsWith('/read-aloud-blocks/29')) return response({ blocks: [{ id: 'english-block:0' }] })
+    if (path.endsWith('/read-aloud')) {
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+    }
     throw new Error(`unexpected request: ${path}`)
   }
 
