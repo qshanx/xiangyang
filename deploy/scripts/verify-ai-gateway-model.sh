@@ -97,3 +97,31 @@ if (typeof content !== 'string' || content.trim().length === 0) {
 NODE
 
 echo "✅ AI 网关模型探针通过"
+
+tts_alias="${AI_GATEWAY_TTS_MODEL_ALIAS:-student-en-gb}"
+
+audio_payload_file="$temp_dir/audio-payload.json"
+audio_response_file="$temp_dir/audio-response.bin"
+audio_header_file="$temp_dir/audio-headers"
+printf '{"model":"%s","input":"My brother watches TV after dinner.","locale":"en-GB"}\n' "$tts_alias" > "$audio_payload_file"
+audio_status="$(curl --silent --show-error \
+  --connect-timeout 5 \
+  --max-time "$probe_timeout" \
+  --dump-header "$audio_header_file" \
+  --output "$audio_response_file" \
+  --write-out '%{http_code}' \
+  --request POST \
+  --header 'Content-Type: application/json' \
+  --header "@$header_file" \
+  --data-binary "@$audio_payload_file" \
+  "http://127.0.0.1:$port/v1/audio/speech")" || {
+  echo "AI 网关英文朗读探针网络请求失败" >&2
+  exit 1
+}
+
+if [[ ! "$audio_status" =~ ^2[0-9][0-9]$ ]] || [[ ! -s "$audio_response_file" ]] || ! grep -qi '^content-type: audio/' "$audio_header_file"; then
+  echo "AI 网关英文朗读探针失败（HTTP $audio_status；响应已脱敏丢弃）" >&2
+  exit 1
+fi
+
+echo "✅ AI 网关英文朗读探针通过"

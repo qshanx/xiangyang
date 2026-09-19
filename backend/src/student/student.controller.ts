@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -9,6 +9,7 @@ import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
+import { SpeechSynthesisError } from '../learning-core/ports/speech-synthesis.port'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
@@ -448,7 +449,15 @@ export class StudentController {
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
-    const audio = await this.readAloudService.synthesize(req.user.id, id, body as any)
+    let audio
+    try {
+      audio = await this.readAloudService.synthesize(req.user.id, id, body as any)
+    } catch (error) {
+      if (error instanceof SpeechSynthesisError) {
+        throw new ServiceUnavailableException('英文朗读暂时不可用，请稍后重试')
+      }
+      throw error
+    }
     res.setHeader('Content-Type', audio.contentType)
     res.setHeader('Content-Length', String(audio.audio.byteLength))
     res.setHeader('Cache-Control', 'private, max-age=300')

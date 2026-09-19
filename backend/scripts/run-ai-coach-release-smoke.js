@@ -125,10 +125,39 @@ async function runAiCoachReleaseSmoke(input) {
       'x-request-id': `coach-release-smoke-normal-${marker}`,
       'x-correlation-id': `coach-release-smoke-${marker}`,
     },
-    body: JSON.stringify({ content: '你好', kbIds: [] }),
+    body: JSON.stringify({ content: '请只回复这一句英文，不要解释：My brother watches TV after dinner.', kbIds: [] }),
   })
   if (typeof normal?.content !== 'string' || !normal.content.trim() || normal.content.trim() === GENERIC_FAILURE) {
     throw new Error('NORMAL_EMPTY_REPLY: 普通教练问答未返回可用答复')
+  }
+
+  const history = await authorized(`/api/student/chat-sessions/${session.id}/messages?limit=10`)
+  const messages = Array.isArray(history) ? history : history?.items
+  const assistantMessage = Array.isArray(messages)
+    ? [...messages].reverse().find(message => message?.role === 'assistant' && Number.isInteger(message?.id) && typeof message?.createdAt === 'string')
+    : undefined
+  if (!assistantMessage) throw new Error('READ_ALOUD_MESSAGE_UNAVAILABLE: 未找到可朗读的助手消息')
+
+  const blocks = await authorized(`/api/student/chat-sessions/${session.id}/read-aloud-blocks/${assistantMessage.id}?contentVersion=${encodeURIComponent(assistantMessage.createdAt)}`)
+  const block = Array.isArray(blocks?.blocks) ? blocks.blocks[0] : undefined
+  if (typeof block?.id !== 'string') throw new Error('READ_ALOUD_BLOCK_UNAVAILABLE: 助手消息未产生英文朗读块')
+
+  const audioResponse = await fetchImpl(makeUrl(baseUrl, `/api/student/chat-sessions/${session.id}/read-aloud`), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${registered.accessToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: 'assistant_message',
+      sourceRef: `chat-message:${assistantMessage.id}`,
+      readableBlockRef: block.id,
+      contentVersion: assistantMessage.createdAt,
+    }),
+  })
+  const audio = new Uint8Array(await audioResponse.arrayBuffer())
+  if (!audioResponse.ok || !audioResponse.headers.get('content-type')?.startsWith('audio/') || audio.byteLength === 0) {
+    throw new Error(`READ_ALOUD_SYNTHESIS_FAILED: 英文朗读未返回有效音频（HTTP ${audioResponse.status}）`)
   }
 
   return {
@@ -139,6 +168,7 @@ async function runAiCoachReleaseSmoke(input) {
       unscopedConversation: true,
       streamedGreeting: true,
       normalGreeting: true,
+      englishReadAloud: true,
     },
   }
 }

@@ -65,6 +65,7 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   const adapter = new HttpSpeechSynthesisAdapter({
     baseUrl: 'https://gateway.example.com/ai-gateway/',
     accessSecret: 'gateway-access-secret',
+    modelAlias: 'student-en-gb',
   }, async (url, options) => {
     capturedUrl = url
     capturedOptions = options
@@ -72,9 +73,7 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   })
 
   const result = await adapter.synthesize({
-    modelAlias: 'student-en-gb',
     text: 'My brother watches TV after dinner.',
-    voice: 'bf_emma',
     locale: 'en-GB',
   })
 
@@ -86,7 +85,6 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   assert.deepEqual(JSON.parse(String(capturedOptions?.body)), {
     model: 'student-en-gb',
     input: 'My brother watches TV after dinner.',
-    voice: 'bf_emma',
     locale: 'en-GB',
     response_format: 'mp3',
   })

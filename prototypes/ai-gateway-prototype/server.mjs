@@ -226,34 +226,59 @@ function loadEmbeddingRoutes() {
 
 function loadSpeechRoutes() {
   const configured = process.env.AI_GATEWAY_TTS_ROUTES
-  if (!configured) return new Map()
-  let definitions
-  try {
-    definitions = JSON.parse(configured)
-  } catch {
-    throw new Error('AI_GATEWAY_TTS_ROUTES must be valid JSON')
-  }
-  if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
-    throw new Error('AI_GATEWAY_TTS_ROUTES must be an object keyed by model alias')
-  }
   const routes = new Map()
-  for (const [alias, definition] of Object.entries(definitions)) {
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || !definition || Array.isArray(definition) || typeof definition !== 'object') {
-      throw new Error('Each TTS route requires a valid alias and object definition')
+  if (configured) {
+    let definitions
+    try {
+      definitions = JSON.parse(configured)
+    } catch {
+      throw new Error('AI_GATEWAY_TTS_ROUTES must be valid JSON')
     }
-    if (typeof definition.model !== 'string' || !definition.model) throw new Error('TTS route ' + alias + ' requires a model')
-    const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
-    const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
-    const endpoint = process.env[endpointEnv]
-    const providerKey = process.env[apiKeyEnv]
-    if (!endpoint || !providerKey) throw new Error('TTS route ' + alias + ' is missing its endpoint or provider credential')
+    if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
+      throw new Error('AI_GATEWAY_TTS_ROUTES must be an object keyed by model alias')
+    }
+    for (const [alias, definition] of Object.entries(definitions)) {
+      if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || !definition || Array.isArray(definition) || typeof definition !== 'object') {
+        throw new Error('Each TTS route requires a valid alias and object definition')
+      }
+      if (typeof definition.model !== 'string' || !definition.model) throw new Error('TTS route ' + alias + ' requires a model')
+      const provider = definition.provider === undefined ? 'openai-compatible' : definition.provider
+      if (provider !== 'openai-compatible' && provider !== 'dashscope-qwen-tts') {
+        throw new Error('TTS route ' + alias + ' has an unsupported provider')
+      }
+      if (typeof definition.voice !== 'string' || !definition.voice.trim()) {
+        throw new Error('TTS route ' + alias + ' requires a voice')
+      }
+      const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
+      const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
+      const endpoint = process.env[endpointEnv]
+      const providerKey = process.env[apiKeyEnv]
+      if (!endpoint || !providerKey) throw new Error('TTS route ' + alias + ' is missing its endpoint or provider credential')
+      try {
+        const url = new URL(endpoint)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+      } catch {
+        throw new Error('TTS route ' + alias + ' has an invalid endpoint')
+      }
+      routes.set(alias, { alias, provider, model: definition.model, voice: definition.voice.trim(), endpoint, providerKey })
+    }
+  }
+  if (!routes.has('student-en-gb') && process.env.DASHSCOPE_TTS_API_KEY) {
+    const endpoint = process.env.DASHSCOPE_TTS_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
     try {
       const url = new URL(endpoint)
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
     } catch {
-      throw new Error('TTS route ' + alias + ' has an invalid endpoint')
+      throw new Error('DASHSCOPE_TTS_ENDPOINT must be a valid HTTP(S) URL')
     }
-    routes.set(alias, { alias, model: definition.model, endpoint, providerKey })
+    routes.set('student-en-gb', {
+      alias: 'student-en-gb',
+      provider: 'dashscope-qwen-tts',
+      model: process.env.DASHSCOPE_TTS_MODEL || 'qwen3-tts-flash',
+      voice: process.env.DASHSCOPE_TTS_VOICE || 'Cherry',
+      endpoint,
+      providerKey: process.env.DASHSCOPE_TTS_API_KEY,
+    })
   }
   return routes
 }
@@ -412,17 +437,65 @@ async function requestEmbeddingUpstream(route, body, signal) {
   throw new GatewayError('upstream_unavailable', 502, 'No usable embedding route is available')
 }
 
+function readSpeechInput(body) {
+  if (typeof body.input !== 'string' || !body.input.trim() || body.input.length > 6000 || body.locale !== 'en-GB') {
+    throw new GatewayError('invalid_request', 400, 'Speech request requires a visible English input and en-GB locale')
+  }
+  return body.input.trim()
+}
+
+async function requestDashscopeSpeechUpstream(route, input, signal) {
+  let synthesis
+  try {
+    synthesis = await fetch(route.endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: route.model, input: { text: input, voice: route.voice } }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
+  }
+  if (!synthesis.ok) {
+    await discardResponseBody(synthesis)
+    throw new GatewayError(synthesis.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream speech service rejected the request')
+  }
+
+  let payload
+  try {
+    payload = await synthesis.json()
+  } catch {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned invalid JSON')
+  }
+  const audioUrl = payload?.output?.audio?.url
+  if (typeof audioUrl !== 'string' || !audioUrl) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned no audio')
+  }
+  try { new URL(audioUrl) } catch {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned an invalid audio URL')
+  }
+  try {
+    const audio = await fetch(audioUrl, { signal })
+    if (audio.ok) return audio
+    await discardResponseBody(audio)
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+  }
+  throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+}
+
 async function requestSpeechUpstream(route, body, signal) {
-  if (typeof body.input !== 'string' || !body.input.trim() || body.input.length > 6000
-    || typeof body.voice !== 'string' || !body.voice || body.locale !== 'en-GB') {
-    throw new GatewayError('invalid_request', 400, 'Speech request requires a visible English input, voice, and en-GB locale')
+  const input = readSpeechInput(body)
+  if (route.provider === 'dashscope-qwen-tts') {
+    return requestDashscopeSpeechUpstream(route, input, signal)
   }
   let upstream
   try {
     upstream = await fetch(route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: route.model, input: body.input, voice: body.voice, response_format: body.response_format || 'mp3' }),
+      body: JSON.stringify({ model: route.model, input, voice: route.voice, response_format: 'mp3' }),
       signal,
     })
   } catch (error) {

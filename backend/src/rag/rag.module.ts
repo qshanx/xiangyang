@@ -48,6 +48,7 @@ import {
       useFactory: () => new HttpSpeechSynthesisAdapter({
         baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
         accessSecret: process.env.AI_GATEWAY_SECRET,
+        modelAlias: process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb',
         timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
       }),
     },
