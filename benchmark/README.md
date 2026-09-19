@@ -6,6 +6,9 @@
 - [执行步骤](RUNBOOK.md)
 - [独立复核](ai-review/README.md)
 - [现状评审与优化清单](REVIEW.md)
+- [编码与线上交付验收流程](DELIVERY.md)
+- [Agent 执行约定](AGENTS.md)
+- [机器可读交付合同模板](contracts/delivery.example.json)
 - [单册用例模板](cases/CASE_TEMPLATE.md)
 - [结果模板](results/RESULT_TEMPLATE.md)
 

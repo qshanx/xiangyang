@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "task": "指定教材的 RAG 课程可见并可进入学习",
+  "target": {
+    "baseUrl": "https://school.example.invalid",
+    "releaseSha": "REPLACE_WITH_40_CHARACTER_COMMIT_SHA",
+    "role": "student",
+    "bookId": "REPLACE_WITH_STABLE_BOOK_ID",
+    "sourceSha256": "REPLACE_WITH_ORIGINAL_FILE_SHA256",
+    "courseName": "REPLACE_WITH_EXACT_COURSE_NAME",
+    "entryPath": "/student/learn"
+  },
+  "expectations": {
+    "course-visible": "学生列表出现目标版本的课程卡，年级、学科、册次正确",
+    "course-open": "点击课程卡进入对应课程，目标教材内容可见",
+    "lesson-open": "打开课时正常；暂缺已验收目录时明确显示教材导学",
+    "rag-answer": "提出固定问题，回答符合独立原教材证据，检索绑定目标文件",
+    "source-open": "点击来源后，打开支持该回答的正确原文件及位置"
+  }
+}

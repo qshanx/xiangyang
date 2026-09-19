@@ -25,6 +25,12 @@ benchmark/**
 !benchmark/TEST_PLAN.md
 !benchmark/RUNBOOK.md
 !benchmark/REVIEW.md
+!benchmark/AGENTS.md
+!benchmark/DELIVERY.md
+!benchmark/contracts/
+!benchmark/contracts/delivery.example.json
+!benchmark/tests/
+!benchmark/tests/*.test.mjs
 !benchmark/scripts/
 !benchmark/scripts/*.mjs
 !benchmark/ai-review/
