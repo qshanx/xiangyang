@@ -30,7 +30,7 @@
       </div>
 
       <div class="sidebar-footer" v-show="!isCollapsed">
-        <span class="sidebar-version">v1.0</span>
+        <slot name="sidebar-footer"><span class="sidebar-version">v1.0</span></slot>
       </div>
     </aside>
 
@@ -54,10 +54,10 @@
         >
           <span class="collapse-icon">{{ isCollapsed ? '☰' : '✕' }}</span>
         </button>
-        <div class="topbar-title">
+        <slot name="topbar-leading"><div class="topbar-title">
           <h2 class="topbar-page">{{ pageTitle }}</h2>
           <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
-        </div>
+        </div></slot>
         <div class="topbar-right">
           <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
             <span>当前身份</span>
@@ -74,6 +74,7 @@
             </select>
             <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
           </label>
+          <slot name="topbar-actions" />
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
@@ -524,11 +525,11 @@ async function handleRoleSwitch(event: Event) {
   box-sizing: border-box;
 }
 
-.focus-nav-toggle { display: grid; place-items: center; flex-shrink: 0; width: calc(100% - 24px); min-height: 40px; margin: 12px; border: 1px solid #e1e7eb; border-radius: 9px; background: #fff; color: #63717b; cursor: pointer; }
+.focus-nav-toggle { display: grid; place-items: center; flex-shrink: 0; width: calc(100% - 24px); min-height: 40px; margin: 12px; border: 1px solid #dfe6dd; border-radius: 9px; background: #fff; color: #63736a; cursor: pointer; }
 .focus-nav-toggle svg { width: 20px; height: 20px; }
-.focus-nav-toggle:focus-visible { outline: 3px solid #195674; outline-offset: 2px; }
+.focus-nav-toggle:focus-visible { outline: 3px solid #285b31; outline-offset: 2px; }
 .focus-mode.focus-nav-expanded .sidebar { width: 208px; }
-.focus-mode { --color-bg: #f8fafb; --color-border-light: #e1e7eb; --color-primary: #237ba9; --color-primary-bg: #eaf4fa; --color-primary-dark: #195674; --color-brand-ink: #28353d; --color-focus-ring: #195674; }
+.focus-mode { --color-bg: #f6f8f4; --color-border-light: #dfe6dd; --color-primary: #397b3e; --color-primary-bg: #eff5ec; --color-primary-dark: #285b31; --color-brand-ink: #203c2d; --color-focus-ring: #285b31; }
 
 /* 对话/答题类工作台需要将空间还给核心任务，但仍保留可识别的主导航。 */
 .focus-nav-compact .sidebar {

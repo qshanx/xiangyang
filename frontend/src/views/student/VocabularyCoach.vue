@@ -52,3 +52,117 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 .vocabulary-coach{max-width:760px;margin:0 auto;padding:32px 20px 60px;color:#1e293b}.vocabulary-header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.back{color:#64748b;text-decoration:none}.vocabulary-header h1{font-size:28px;margin:12px 0 4px}.vocabulary-header p,.hint,.plan-note,.completion p{margin:0;color:#64748b}.pause,.audio-problem,.feedback-dialog button{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:9px 12px}.vocabulary-card{margin-top:24px;padding:28px;border:1px solid #dbe5f0;border-radius:20px;background:#fff;box-shadow:0 8px 32px #dbeafe55}.preparation h2,.completion h2{margin:0 0 8px}.scope-label,.lesson-label,.feedback-dialog label{display:grid;gap:8px;color:#475569;font-size:14px}.lesson-label{margin-top:16px}.scope-label select,.lesson-label select,.study-quota select,.feedback-dialog select,.feedback-dialog textarea{padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}.plan-counts{display:flex;gap:34px;margin:24px 0}.plan-counts div{display:grid;gap:3px}.plan-counts strong{color:#0f766e;font-size:30px}.plan-counts span{color:#64748b;font-size:13px}.plan-note{padding:14px;background:#f0fdfa;border-radius:12px;font-size:14px;line-height:1.65}.primary{border:0!important;background:#0f766e!important;color:#fff!important;font-weight:700}.wide{width:100%;margin-top:20px}.state{text-align:center;color:#64748b;padding:30px}.compact{padding:12px}.card-meta{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;color:#64748b;font-size:14px}.card-meta span:first-child{color:#0f766e;font-weight:700}.study-quota{display:flex;align-items:center;gap:6px;margin-left:auto;color:#475569}.study-quota select{padding:5px 8px;font-size:14px}.progress{height:5px;background:#e2e8f0;border-radius:10px;overflow:hidden}.progress i{display:block;height:100%;background:#0f766e;transition:width .22s ease}.word-area{text-align:center;padding:28px 18px 14px}.word-area strong{font-size:40px;letter-spacing:.02em}.speaker{display:inline-grid;place-items:center;vertical-align:middle;margin-left:12px;width:42px;height:42px;border:0;border-radius:50%;background:#ecfdf5;color:#0f766e;font-size:19px}.speaker.playing{animation:pulse 1s infinite}.speaker.failed{background:#fff7ed;color:#c2410c}.ipa{display:block;margin:8px;color:#64748b}.audio-problem{display:block;margin:8px auto 0;border:0;background:transparent;color:#64748b;font-size:12px}.answer-form{display:grid;gap:10px;margin-top:16px}.answer-form input{font-size:17px;padding:13px;border:1px solid #94a3b8;border-radius:10px}.answer-form button,.result button{border:0;border-radius:10px;padding:12px 18px;font-weight:700}.reveal{background:transparent;color:#64748b;font-size:13px}.result{margin-top:20px;padding:16px;border-radius:12px}.result span{display:block;margin-top:8px;font-weight:700}.result p{font-size:14px;margin:10px 0 0}.result.correct{background:#ecfdf5;color:#047857}.result.partial,.result.incorrect,.result.revealed{background:#fff7ed;color:#9a3412}.result.uncertain{background:#eff6ff;color:#1d4ed8}.result-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}.result-actions button{background:#334155;color:#fff}.paused-state{text-align:center;padding:42px 0}.completion{text-align:center}.completion-mark{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ecfdf5;color:#047857;font-size:25px}.completion .plan-counts{justify-content:center;text-align:left}.feedback-dialog{width:min(440px,calc(100vw - 32px));border:1px solid #dbe5f0;border-radius:18px;padding:24px}.feedback-dialog::backdrop{background:#0f172a55}.feedback-dialog h2{margin:0}.feedback-dialog p{color:#64748b;font-size:14px}.feedback-dialog label{margin-top:16px}.feedback-dialog textarea{resize:vertical}.feedback-dialog>div:last-child{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}.feedback-message{color:#047857!important}@keyframes pulse{50%{transform:scale(1.08)}}@media (prefers-reduced-motion:reduce){.progress i,.speaker{animation:none;transition:none}}@media(max-width:600px){.vocabulary-header{display:block}.pause{margin-top:16px}.vocabulary-card{padding:20px}.word-area strong{font-size:34px}.card-meta{align-items:flex-start;flex-direction:column}.study-quota{margin-left:0}.plan-counts{gap:22px}.result-actions{justify-content:stretch}.result-actions button{flex:1}}
 .inline-notice{margin:0;color:#b45309;font-size:14px}.revealed-word{margin-top:12px}.revealed-word strong{font-size:24px}.context-label{margin:0 0 12px;color:#64748b;font-weight:700}.word-area .context-prompt{display:block;font-size:29px;line-height:1.45;letter-spacing:0}.context-hint{margin-top:18px;border:0;border-radius:10px;padding:9px 13px;background:#eff6ff;color:#1d4e7a;font-weight:700}.context-hint-text{margin:14px auto 0;max-width:560px;padding:12px 14px;border-radius:10px;background:#f0fdfa;color:#115e59;text-align:left;line-height:1.6}@media(max-width:600px){.word-area .context-prompt{font-size:23px}}
 </style>
+
+<style scoped>
+/* 词汇学习独立于学生主布局：在组件内复用学生端花园色系。 */
+.vocabulary-coach {
+  --vocab-ink: #23382a;
+  --vocab-muted: #69786e;
+  --vocab-primary: #376d3c;
+  --vocab-primary-dark: #285b31;
+  --vocab-surface: #edf4e9;
+  --vocab-surface-muted: #f4f7f2;
+  --vocab-border: #d7e2d5;
+  --vocab-warning: #8e5c17;
+  color: var(--vocab-ink);
+}
+
+.vocabulary-coach .back,
+.vocabulary-coach :is(.vocabulary-header p, .hint, .plan-note, .completion p, .state, .card-meta, .ipa, .audio-problem, .reveal, .context-label, .feedback-dialog p) {
+  color: var(--vocab-muted);
+}
+
+.vocabulary-coach :is(.pause, .audio-problem, .feedback-dialog button) {
+  border-color: var(--vocab-border);
+  color: var(--vocab-ink);
+}
+
+.vocabulary-coach .vocabulary-card,
+.vocabulary-coach .feedback-dialog {
+  border-color: var(--vocab-border);
+  box-shadow: 0 8px 32px rgb(55 109 60 / 9%);
+}
+
+.vocabulary-coach :is(.scope-label, .lesson-label, .feedback-dialog label, .study-quota) {
+  color: #4e6254;
+}
+
+.vocabulary-coach :is(.scope-label select, .lesson-label select, .study-quota select, .feedback-dialog select, .feedback-dialog textarea) {
+  border-color: var(--vocab-border);
+}
+
+.vocabulary-coach .plan-counts strong,
+.vocabulary-coach .card-meta span:first-child,
+.vocabulary-coach .speaker,
+.vocabulary-coach .progress i {
+  color: var(--vocab-primary);
+}
+
+.vocabulary-coach .plan-note,
+.vocabulary-coach .speaker,
+.vocabulary-coach .completion-mark,
+.vocabulary-coach .result.correct {
+  background: var(--vocab-surface);
+}
+
+.vocabulary-coach .primary {
+  background: var(--vocab-primary) !important;
+}
+
+.vocabulary-coach .primary:hover {
+  background: var(--vocab-primary-dark) !important;
+}
+
+.vocabulary-coach .progress {
+  background: #e1e9df;
+}
+
+.vocabulary-coach .progress i {
+  background: var(--vocab-primary);
+}
+
+.vocabulary-coach .speaker.failed,
+.vocabulary-coach .result.partial,
+.vocabulary-coach .result.incorrect,
+.vocabulary-coach .result.revealed {
+  background: #fff7e9;
+  color: var(--vocab-warning);
+}
+
+.vocabulary-coach .answer-form input {
+  border-color: #a9c1a8;
+}
+
+.vocabulary-coach .result.correct,
+.vocabulary-coach .completion-mark,
+.vocabulary-coach .feedback-message {
+  color: var(--vocab-primary) !important;
+}
+
+.vocabulary-coach .result.uncertain {
+  background: var(--vocab-surface-muted);
+  color: #526357;
+}
+
+.vocabulary-coach .result-actions button {
+  background: var(--vocab-primary-dark);
+}
+
+.vocabulary-coach .feedback-dialog::backdrop {
+  background: rgb(35 56 42 / 38%);
+}
+
+.vocabulary-coach .inline-notice {
+  color: var(--vocab-warning);
+}
+
+.vocabulary-coach .context-hint {
+  background: var(--vocab-surface);
+  color: var(--vocab-primary-dark);
+}
+
+.vocabulary-coach .context-hint-text {
+  background: #eff5eb;
+  color: #426147;
+}
+</style>

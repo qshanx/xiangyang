@@ -1,9 +1,7 @@
 <template>
 <div class="analysis-page">
-    
-    <div v-if="loading" class="loading">
-<StudentPageHeader title="学习分析" description="深入分析学习数据" />
-加载中...</div>
+    <StudentPageHeader title="学习分析" description="看看最近的进步，找到下一步方向" />
+    <div v-if="loading" class="loading">加载中...</div>
 
     <template v-else>
       <div class="stats-row">

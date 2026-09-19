@@ -88,7 +88,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { getStudentAccount, getStudentCourses } from '@/api/student'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
@@ -102,6 +102,7 @@ import {
 } from '@/modules/course-shelf'
 
 const router = useRouter()
+const route = useRoute()
 const pageRoot = ref<HTMLElement>()
 const catalogue = ref<HTMLElement>()
 const state = ref<'loading' | 'loaded' | 'failed' | 'unavailable'>('loading')
@@ -154,6 +155,7 @@ async function loadCourses() {
     if (entryResult.entry?.courseBrowser === 'unavailable') { state.value = 'unavailable'; return }
     preferenceKey = key
     view.value = reconcileShelfView(loaded, recallShelfView(epoch) ?? readShelfPreference(storage(), key) ?? defaultShelfView())
+    if (typeof route.query.q === 'string') view.value = { ...defaultShelfView(), query: route.query.q.slice(0, 50) }
     searchInput.value = view.value.query
     courses.value = loaded
     resume.value = entryResult.entry?.continuation ?? null

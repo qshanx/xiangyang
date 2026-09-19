@@ -1,5 +1,5 @@
 // 学生端 Meadow 主题层：只挂在 StudentLayout，避免影响家长、教师和管理端。
-// 语义固定：橙色行动、绿色成长、蓝色信息、红色错误。
+// 语义固定：深绿行动与资料、浅绿成长、暖黄提醒、红色错误。
 [data-student-meadow] {
   --student-sun-bg: var(--color-primary-bg);
   --student-growth-bg: var(--color-secondary-bg);
@@ -36,7 +36,7 @@
   box-shadow: var(--shadow-card-hover) !important;
 }
 
-/* 直接推动学习进入下一步的按钮统一为朝阳橙。 */
+/* 直接推动学习进入下一步的按钮统一为主叶绿。 */
 [data-student-meadow] :is(
   .primary-button, .submit-btn, .next-btn, .practice-btn, .paper-btn,
   .feedback-submit, .kb-save-btn, .round-button, .empty-btn, .action-btn,
@@ -84,7 +84,7 @@
   color: var(--color-secondary-dark);
 }
 
-/* 资料、知识库、复测和报告属于信息类，统一使用书本蓝。 */
+/* 资料、知识库、复测和报告属于信息类，统一使用信息叶绿。 */
 [data-student-meadow] :is(
   .tag-blue, .source-card, .source-label, .source-heading, .source-preview-panel,
   .kb-tag, .kb-doc-badge, .kb-mode-badge, .conv-kb-name, .footer-kb,
@@ -108,8 +108,8 @@
 }
 
 [data-student-meadow] :is(.rate-warn, .bb-remain, .ts-item.pending, .status-not-started) {
-  color: var(--color-primary-dark);
-  background-color: var(--student-sun-bg);
+  color: var(--color-warning);
+  background-color: var(--el-color-warning-light-9);
 }
 
 [data-student-meadow] :is(.page-header, .course-header, .lesson-header, .practice-topbar) {

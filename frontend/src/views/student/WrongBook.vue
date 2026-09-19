@@ -1,5 +1,7 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
+    <header class="garden-page-heading"><div><h1>错题本</h1><p>把每一次错题，变成下一次进步。</p></div></header>
+    <div v-if="loadState === 'ready'" class="garden-wrong-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
         <div class="correction-summary"><span v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }}</span><span v-else>错题</span><strong>{{ loadState === 'ready' ? filteredList.length : '—' }}</strong><span>题</span></div>

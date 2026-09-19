@@ -1,7 +1,9 @@
 <template>
   <div class="report-page">
     <div v-if="isOffline" class="offline-banner" role="status">当前网络已断开，部分数据可能无法显示。</div>
-    <PageHeader title="成长档案" description="查看当前学习画像和已生成的周期总结" />
+    <PageHeader title="我的成长档案" description="记录每一次进步，看见更好的自己。" />
+    <nav class="garden-report-nav" aria-label="成长档案导航"><span aria-current="page">学习概况</span><router-link to="/student/study-analysis">能力与趋势</router-link><router-link to="/student/study-records">学习记录</router-link></nav>
+    <StudentLearningOverview />
     <section v-if="periodicNotificationState.status === 'loading'" class="notification-card" aria-busy="true">正在检查新的周期报告。</section>
     <section v-else-if="periodicNotificationState.status === 'failed'" class="notification-card notification-error" role="status"><span>周期报告提醒暂时无法加载。</span><button type="button" class="text-button" @click="periodicNotifications.refresh">重新加载</button></section>
     <section v-else-if="latestPeriodicNotification" class="notification-card" :aria-busy="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef"><div><h2>有新的{{ latestPeriodicNotification.type === 'week' ? '周' : '月' }}报</h2><p>{{ formatPeriod(latestPeriodicNotification.localStart, latestPeriodicNotification.localEnd) }}</p><p v-if="periodicNotificationState.actionError" class="action-error" role="status">确认未完成，请重试。</p></div><button type="button" class="primary-button" :disabled="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef" @click="periodicNotifications.markLatestRead">{{ periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef ? '处理中' : '确认已读' }}</button></section>
@@ -13,6 +15,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
+import StudentLearningOverview from '@/components/StudentLearningOverview.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { getPeriodicSummaryNotifications, markPeriodicSummaryNotificationRead } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
@@ -611,7 +614,7 @@ onUnmounted(() => {
 
 .sg-positive { border-left-color: #5E9A0E; }
 .sg-reminder { border-left-color: #FFB400; }
-.sg-info { border-left-color: #1E9BE0; }
+.sg-info { border-left-color: var(--color-brand-blue); }
 
 .sg-header {
   display: flex;

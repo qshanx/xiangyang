@@ -306,7 +306,7 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .conversation > .thinking { padding:0 0 0 40px; margin-block:0; }
 .composer > .stage-continue { margin:0 auto 8px; }
 .composer > .quick-actions { margin:0 auto 6px; }
-.composer > .input-row { margin:0 auto; border-color:#cbd6dd; padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
+.composer > .input-row { margin:0 auto; border-color:var(--color-control-border); padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
 .input-row textarea { min-height:46px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.55; }
 .question-card { box-sizing:border-box; min-width:0; max-width:100%; }
 @media(max-width:899px) {

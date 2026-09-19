@@ -1,23 +1,23 @@
 /* Workspace presentation; conversation state and teaching behavior stay in AiTeacher. */
-.coach-desktop-return { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #b7d6e8; border-radius: 8px; background: #eaf4fa; color: #195674; font-size: 14px; font-weight: 650; text-decoration: none; white-space: nowrap; grid-column: 2; }
-.coach-desktop-return:hover { color: #12435d; background: #dceefa; border-color: #83b8d5; }
+.coach-desktop-return { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-tint); color: var(--workspace-green); font-size: 14px; font-weight: 650; text-decoration: none; white-space: nowrap; grid-column: 2; }
+.coach-desktop-return:hover { color: var(--color-primary-dark); background: var(--workspace-tint); border-color: var(--workspace-green); }
 .coach-desktop-return:focus-visible { outline: 2px solid var(--workspace-green); outline-offset: -3px; }
 .ai-teacher-page {
-  --workspace-content-width: 1080px;
-  --workspace-canvas: #f8fafb;
-  --color-text-primary: #28353d;
-  --color-text-regular: #28353d;
-  --color-text-secondary: #63717b;
-  --color-brand-ink: #28353d;
-  --color-border: #e1e7eb;
-  --color-border-light: #e1e7eb;
+  --workspace-content-width: 960px;
+  --workspace-canvas: #f6f8f4;
+  --color-text-primary: #20352a;
+  --color-text-regular: #405449;
+  --color-text-secondary: #64736a;
+  --color-brand-ink: #203c2d;
+  --color-border: #dfe6dd;
+  --color-border-light: #e9eee7;
   --workspace-panel: #fff;
-  --workspace-sidebar: #f3f6f8;
-  --workspace-ink: #28353d;
-  --workspace-muted: #63717b;
-  --workspace-line: #e1e7eb;
-  --workspace-tint: #eaf4fa;
-  --workspace-green: #195674;
+  --workspace-sidebar: #f4f7ee;
+  --workspace-ink: #20352a;
+  --workspace-muted: #64736a;
+  --workspace-line: #dfe6dd;
+  --workspace-tint: #edf4e9;
+  --workspace-green: #397b3e;
   color: var(--workspace-ink);
 }
 .conversation-sidebar { background: var(--workspace-sidebar); border-color: var(--workspace-line); width: 244px; }
@@ -37,7 +37,7 @@
 .learning-project-item .project-row.active .folder-icon { color: var(--workspace-green); }
 .project-children { margin: 4px 0 0 28px; padding: 0; border: 0; }
 .project-session-row { margin: 2px 0; }
-.project-session-row.active { background: #fff; box-shadow: inset 3px 0 #2786b7; }
+.project-session-row.active { background: #fff; box-shadow: inset 3px 0 var(--workspace-green); }
 .project-session-count { flex: none; white-space: nowrap; color: var(--workspace-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .learning-project-item .project-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .learning-project-item .project-row .row-menu { margin-left: 0; }
@@ -162,7 +162,7 @@
 .input-area > :deep(.conversation-help .prompts button:hover:not(:disabled)) { color: var(--workspace-green); border-color: var(--workspace-green); background: var(--workspace-tint); }
 .input-area > :deep(.conversation-help .waiting) { padding: 6px 2px; }
 .composer-shell { border: 1px solid var(--workspace-line); background: var(--workspace-panel); border-radius: 18px; padding: 0; box-shadow: 0 4px 18px rgb(40 53 61 / 5%); }
-.composer-shell:focus-within { border-color: var(--workspace-green); box-shadow: 0 0 0 3px rgb(35 123 169 / 9%); }
+.composer-shell:focus-within { border-color: var(--workspace-green); box-shadow: 0 0 0 3px rgb(57 123 62 / 12%); }
 .composer-shell .input-row { padding: 8px 8px 0; }
 .composer-shell .chat-input { min-height: 48px; padding: 9px 10px; font-size: 16px; color: var(--workspace-ink); }
 .composer-shell .composer-toolbar { padding: 0 12px 12px; gap: 8px; min-height: 44px; background: transparent; border: 0; border-radius: 0 0 18px 18px; }
@@ -178,8 +178,8 @@
 .composer-toolbar .upload-btn:hover:not(:disabled), .composer-toolbar .material-tool:hover:not(:disabled), .composer-toolbar .model-selector:hover:not(:disabled) { background: var(--workspace-tint); color: var(--workspace-green); }
 .composer-toolbar .model-chevron { width: 12px; height: 12px; flex: none; transform: rotate(90deg); }
 .composer-toolbar .model-chevron.expanded { transform: rotate(-90deg); }
-.composer-toolbar .send-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; width: auto; min-width: 76px; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; transform: none; background: #237ba9; color: #fff; min-height: 44px; }
-.composer-toolbar .send-btn:hover:not(:disabled) { filter: brightness(.92); transform: none; background: #206e97; }
+.composer-toolbar .send-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; width: auto; min-width: 76px; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; transform: none; background: var(--workspace-green); color: #fff; min-height: 44px; }
+.composer-toolbar .send-btn:hover:not(:disabled) { filter: brightness(.92); transform: none; background: var(--color-primary-dark); }
 .composer-toolbar .send-btn:disabled { background: #e1e9ee; color: #526572; opacity: 1; }
 .upload-label { white-space: nowrap; font-size: 12px; }
 .create-project-button, .composer-toolbar .model-name, .composer-toolbar .model-arrow { color: var(--workspace-green); }
@@ -218,7 +218,7 @@
 }
 .ordinary-history .conversation-item.active {
   background: #fff;
-  box-shadow: inset 3px 0 #2786b7;
+  box-shadow: inset 3px 0 var(--workspace-green);
 }
 .messages-area:has(.message-row)::before {
   content: '';
@@ -242,8 +242,8 @@
 .welcome-actions button:disabled { opacity:.55; cursor:default; }
 @media(max-width:768px) { .welcome-message { padding:20px 0; } .welcome-actions { gap:8px; margin-top:20px; } .welcome-actions button, .welcome-action-link { padding:12px; min-height:100px; gap:4px; } .welcome-actions strong { font-size:15px; } .welcome-actions small { font-size:12px; } }
 
-.conversation-sidebar .sidebar-header .sidebar-new-chat { display:flex; align-items:center; justify-content:center; gap:8px; flex:1; min-width:0; min-height:44px; padding:10px 8px; border:1px solid #237ba9; border-radius:10px; background:#237ba9; color:#fff; font-size:14px; font-weight:650; }
-.conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#195674; border-color:#195674; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat { display:flex; align-items:center; justify-content:center; gap:8px; flex:1; min-width:0; min-height:44px; padding:10px 8px; border:1px solid var(--workspace-green); border-radius:10px; background:var(--workspace-green); color:#fff; font-size:14px; font-weight:650; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:var(--color-primary-dark); border-color:var(--color-primary-dark); }
 .sidebar-new-chat svg { width:18px; height:18px; flex:none; }
 .sidebar-new-chat:focus-visible { outline:2px solid var(--workspace-green); outline-offset:3px; }
 
@@ -252,3 +252,155 @@
 .composer-toolbar .instruction-settings-button { min-height:36px; padding:0 10px; }
 .composer-toolbar .instruction-settings-button:hover:not(:disabled), .composer-toolbar .instruction-settings-button.active { background:var(--workspace-tint); color:var(--workspace-green); }
 @media(max-width:768px), (pointer:coarse) { .composer-toolbar .instruction-settings-button { min-height:44px; } }
+
+/* Garden workspace: the same visual language as the learning home. */
+.ai-teacher-page { --coach-accent: #397b3e; --coach-accent-strong: #285b31; --coach-accent-soft: #edf4e9; --coach-text: #20352a; --coach-muted: #64736a; }
+.garden-coach-brand { display:flex; align-items:center; gap:10px; padding:25px 18px 18px; color:var(--workspace-ink); text-decoration:none; }
+.garden-coach-brand strong { display:block; font-size:18px; letter-spacing:.04em; }
+.garden-coach-brand small { display:block; font-size:10px; margin-top:5px; color:var(--workspace-muted); }
+.garden-coach-mark { display:grid; place-items:center; width:36px; height:40px; color:#da991f; }
+.garden-coach-mark svg { width:32px; height:32px; }
+.garden-coach-home { display:flex; align-items:center; gap:10px; padding:18px; margin-top:auto; border-top:1px solid var(--workspace-line); font-size:13px; color:var(--workspace-green); text-decoration:none; }
+.garden-coach-home svg { width:17px; height:17px; }
+.garden-coach-home svg:last-child { margin-left:auto; width:13px; }
+.learning-project-item .project-row { display:grid; grid-template-columns:minmax(0, 1fr) 28px 24px; column-gap:4px; padding-block:6px; }
+.learning-project-item .project-row .project-title { grid-column:1; grid-row:1; min-height:32px; }
+.learning-project-item .project-row .project-session-count { grid-column:1; grid-row:2; padding-left:24px; margin:0; }
+.learning-project-item .project-row .row-menu { grid-column:2; grid-row:1; }
+.learning-project-item .project-row .project-expand { grid-column:3; grid-row:1; }
+.conversation-sidebar .sidebar-header { border:0; min-height:60px; padding:8px 12px 16px; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat { background:var(--workspace-green); border-color:var(--workspace-green); border-radius:8px; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#285b31; border-color:#285b31; }
+.ordinary-history .conversation-item.active, .project-session-row.active { background:var(--workspace-tint); box-shadow:inset 3px 0 var(--workspace-green); }
+.coach-desktop-return { background:var(--workspace-tint); border-color:var(--workspace-line); color:var(--workspace-green); border-radius:7px; }
+.coach-desktop-return:hover { background:#e3eedc; color:#285b31; border-color:#9ab793; }
+.chat-header { min-height:68px; }
+.chat-header-icon { border-radius:9px; }
+.welcome-message { width:100%; max-width:740px; padding:30px 0; margin:auto; background:transparent; border:0; box-shadow:none; }
+.welcome-icon { width:56px; height:56px; border-radius:16px; margin:0 auto 20px; background:#e7f0df; }
+.welcome-icon svg { width:28px; height:28px; }
+.welcome-eyebrow { color:var(--workspace-muted); font-size:13px; letter-spacing:.08em; }
+.welcome-message h3 { margin:16px 0 12px; font-size:clamp(24px, 2.6vw, 34px); font-weight:650; color:var(--workspace-ink); }
+.welcome-message p { font-size:14px; color:var(--workspace-muted); }
+.welcome-actions { margin-top:30px; }
+.welcome-actions button, .welcome-action-link { min-height:96px; padding:20px; border-radius:10px; box-shadow:0 3px 14px #23402606; }
+.welcome-actions strong { font-size:15px; }
+.input-area { background:var(--workspace-canvas); }
+.composer-shell { border:1px solid #b1c4a8; border-radius:14px; background:#fff; box-shadow:0 5px 24px #23402608; }
+.composer-shell:focus-within { border-color:var(--workspace-green); box-shadow:0 0 0 3px #397b3e12; }
+.composer-shell .chat-input { color:var(--workspace-ink); font-size:16px; }
+.composer-toolbar .send-btn { background:var(--workspace-green); }
+.composer-toolbar .send-btn:hover:not(:disabled) { background:#285b31; }
+.composer-toolbar .send-btn:disabled { background:#e7ede3; color:#778570; }
+.composer-toolbar .model-selector { background:var(--workspace-tint); color:var(--workspace-green); }
+.message-row.user .msg-bubble { background:#eaf2e4; border-color:#dce7d4; }
+.messages-area:has(.message-row)::before { display:none; }
+.msg-text, .message-row.user .msg-text { font-size:16px; line-height:1.85; }
+.instruction-save { border-color:var(--workspace-green); background:var(--workspace-green); }
+.instruction-editor:focus, .teacher-picker-close:focus-visible, .teacher-picker .model-item:focus-visible { outline-color:var(--workspace-green); border-color:var(--workspace-green); }
+.instruction-project-note button { color:var(--workspace-green); }
+@media(max-width:768px) {
+  .garden-coach-brand, .garden-coach-home { display:none; }
+  .conversation-sidebar.mobile-open .garden-coach-brand, .conversation-sidebar.mobile-open .garden-coach-home { display:flex; }
+  .conversation-sidebar .sidebar-header { min-height:56px; padding:6px 12px; }
+  .chat-header { padding:10px 14px; min-height:60px; }
+  .welcome-message { padding:18px 0; }
+  .welcome-icon { width:44px; height:44px; margin-bottom:14px; }
+  .welcome-actions { margin-top:22px; gap:10px; }
+  .welcome-actions button, .welcome-action-link { padding:14px; min-height:98px; }
+  .welcome-actions small { font-size:12px; }
+  .composer-toolbar .model-name { max-width:106px; }
+}
+
+/* Reference-led coach: a quiet garden, a reading companion, and warm actions. */
+.conversation-sidebar { width:286px; background:linear-gradient(140deg, #f7f9f2, #f0f5e9); }
+.garden-coach-brand { gap:11px; padding:26px 22px 23px; }
+.garden-coach-brand img { width:43px; height:48px; object-fit:contain; }
+.garden-coach-brand strong { font-size:20px; }
+.garden-coach-brand small { font-size:10px; letter-spacing:.02em; }
+.conversation-sidebar .sidebar-header { padding:8px 18px 22px; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat { background:#4c6f35; border-color:#4c6f35; min-height:46px; font-size:15px; }
+.conversation-sidebar .conversation-list { padding:8px 14px; }
+.project-list-heading { color:#62725b; font-size:14px; margin:8px 0 14px; }
+.project-list-heading > .create-project-button { color:#4f6f3c; }
+.learning-project-item .project-row .project-title { font-size:14px; }
+.learning-project-item .project-row.active { background:#e7efdb; border-radius:8px; }
+.ordinary-history { margin-top:22px; padding-top:16px; border-color:#e0e8d7; }
+.recent-history-caption { margin:0 6px 12px; font-size:10px; line-height:1.5; color:#71806b; }
+.ordinary-history .conv-icon { display:grid; place-items:center; width:20px; flex:none; color:#69815d; }
+.ordinary-history .conv-icon svg { width:19px; height:19px; }
+.ordinary-history .conversation-item { min-height:44px; margin:4px 0; border-radius:8px; padding:0 7px; }
+.ordinary-history .conv-select { min-height:44px; gap:10px; padding:6px 0; }
+.ordinary-history .conv-title { font-size:13px; }
+.ordinary-history .conv-select .conv-time { font-size:11px; color:#6e7e67; }
+.ordinary-history .conversation-item.active { background:#e3edd6; box-shadow:none; }
+.ordinary-history .conversation-item.active .conv-title { color:#385829; font-weight:650; }
+.chat-main { position:relative; background:radial-gradient(circle at 104% 6%, #fff3ce 0, #fff7df 130px, transparent 131px), #f8faf5; }
+.chat-main::before { content:''; position:absolute; width:310px; height:340px; right:-88px; bottom:110px; background:url('../../assets/brand/garden-leaves.svg') no-repeat center / contain; opacity:.3; pointer-events:none; }
+.chat-header { position:relative; z-index:2; grid-template-columns:minmax(0, 1fr) auto auto auto; min-height:64px; gap:12px; padding:8px 24px; background:var(--workspace-canvas); border-color:var(--workspace-line); }
+.chat-header-icon { width:36px; height:36px; border-radius:10px; font-size:16px; color:var(--workspace-green); background:var(--workspace-tint); }
+.chat-header-title { font-size:16px; }
+/* 对话标题已经说明上下文，副标题会无必要地拉高顶部工具栏。 */
+.chat-header-sub { display:none; }
+.coach-desktop-return { display:flex; gap:6px; min-height:40px; padding:0 12px; border:1px solid var(--workspace-green); border-radius:8px; background:var(--workspace-panel); color:var(--workspace-green); font-size:13px; }
+.coach-desktop-return svg { width:16px; height:16px; }
+.coach-account-link { display:flex; align-items:center; gap:7px; color:var(--workspace-ink); font-size:12px; white-space:nowrap; text-decoration:none; }
+.coach-account-link > span { display:grid; place-items:center; width:32px; height:32px; border:4px solid #fff0c9; border-radius:50%; background:#ffdc76; color:#ad7100; }
+.coach-account-link svg { width:19px; height:19px; }
+.chat-header > .new-chat-btn { grid-column:auto; margin:0; }
+.mobile-history-close { display:none; }
+.messages-area { background:transparent; position:relative; }
+.messages-area:has(.welcome-message) { padding-block:24px; }
+.welcome-message { max-width:850px; padding:0; flex-shrink:0; margin:auto; }
+.welcome-message h3 { font-size:clamp(24px, 2.2vw, 30px); margin:0 0 12px; }
+.welcome-message p { font-size:14px; line-height:1.7; }
+.welcome-actions { gap:14px; margin-top:26px; }
+.welcome-actions button, .welcome-action-link { min-height:94px; padding:20px; gap:16px; border-radius:14px; border-color:#e8ecdf; background:#ffffffec; box-shadow:0 3px 12px #3e542707; }
+.welcome-task-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:15px; flex:none; background:#f0f4ea; }
+.welcome-actions .welcome-task-icon svg { width:26px; height:26px; color:#4c7136; }
+.welcome-task-copy { flex:1; min-width:0; }
+.welcome-actions strong { font-size:16px; }
+.welcome-actions small { font-size:12px; line-height:1.6; }
+.input-area { background:transparent; box-shadow:none; padding-bottom:20px; }
+.composer-shell { border:1px solid #b5caa2; border-radius:17px; box-shadow:0 4px 22px #46603208; }
+.composer-toolbar .send-btn { background:#ffbd38; color:#513600; border-radius:10px; }
+.composer-toolbar .send-btn:hover:not(:disabled) { background:#f0ab22; color:#402c00; }
+.composer-toolbar .send-btn:disabled { background:#f7eacb; color:#8a754d; }
+.composer-toolbar .stop-btn { background:#edf4e9; color:#397b3e; }
+.composer-toolbar .upload-btn, .composer-toolbar .material-tool, .composer-toolbar .model-selector { background:#f4f7ef; border-radius:9px; }
+@media(max-width:1100px) and (min-width:769px) {
+  .conversation-sidebar { width:252px; }
+  .chat-header { gap:12px; padding-inline:20px; }
+  .coach-account-link { display:none; }
+  .welcome-task-icon { width:38px; height:42px; }
+  .welcome-actions button, .welcome-action-link { padding:16px; gap:10px; }
+}
+@media(max-width:768px) {
+  .conversation-sidebar { display:none; }
+  .conversation-sidebar.mobile-open { display:flex; position:absolute; inset:0 auto 0 0; width:min(320px, calc(100% - 32px)); height:100%; max-height:none; border-radius:0 14px 14px 0; z-index:30; }
+  .mobile-history-backdrop { inset:0; z-index:25; }
+  .conversation-sidebar.mobile-open .sidebar-header { display:flex; gap:10px; padding:8px 16px 16px; }
+  .mobile-history-close { display:grid; place-items:center; width:44px; height:44px; border:1px solid var(--workspace-line); border-radius:9px; background:#fff; color:var(--workspace-green); flex:none; }
+  .mobile-history-close svg { width:20px; height:20px; }
+  .chat-header { display:flex; min-height:64px; padding:10px 12px; gap:8px; }
+  .chat-header-left { flex:1; min-width:0; gap:8px; }
+  .chat-header-title { font-size:13px; }
+  .chat-header-sub, .coach-account-link, .chat-header > .new-chat-btn { display:none; }
+  .chat-header .mobile-history-toggle { display:grid; place-items:center; width:40px; min-height:44px; padding:0; flex:none; }
+  .mobile-history-toggle svg { width:20px; height:20px; }
+  .coach-desktop-return { min-height:44px; padding:0 10px; font-size:12px; gap:4px; }
+  .coach-desktop-return svg { width:14px; }
+  .chat-main::before { width:220px; height:230px; right:-100px; opacity:.18; }
+  .messages-area:has(.welcome-message) { padding-block:16px; }
+  .welcome-message { padding:0; }
+  .welcome-message h3 { font-size:22px; margin:0 0 10px; }
+  .welcome-message p { font-size:12px; padding-inline:12px; }
+  .welcome-actions { gap:10px; margin-top:20px; }
+  .welcome-actions button, .welcome-action-link { min-height:104px; padding:14px 10px; gap:8px; }
+  .welcome-task-icon { width:28px; height:36px; border-radius:9px; }
+  .welcome-actions .welcome-task-icon svg { width:19px; height:19px; }
+  .welcome-actions strong { font-size:14px; }
+  .welcome-actions small { font-size:12px; }
+  .welcome-actions > :is(button, a) > svg { width:12px; }
+  .input-area { padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+}

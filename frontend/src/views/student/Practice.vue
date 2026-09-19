@@ -165,8 +165,8 @@ const todayStats = ref({
 
 const records = ref<any[]>([])
 const subjectColors: Record<string, string> = {
-  '数学':'#FF9500', '英语':'#7CB518', '语文':'#1E9BE0',
-  '物理':'#FFB400', '化学':'#F56C6C', '生物':'#7CB518', '地理':'var(--color-text-secondary)',
+  '数学':'#9a6c20', '英语':'#397B3E', '语文':'#4f7863',
+  '物理':'#b8751e', '化学':'#B4423B', '生物':'#397B3E', '地理':'var(--color-text-secondary)',
 }
 
 const smartInfo = ref({
@@ -279,13 +279,13 @@ onMounted(() => { loadData() })
 .to-ring { flex-shrink: 0; position: relative; }
 
 /* ═══ 主入口卡片（智能练习） ═══ */
-.mode-primary { display: flex; width: 100%; align-items: center; gap: 20px; font: inherit; text-align: left; background: linear-gradient(135deg, #E8F5FD, #E8F5FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
-.mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: #1E9BE0; }
-.mp-icon { width: 64px; height: 64px; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(64,158,255,0.3); }
+.mode-primary { display: flex; width: 100%; align-items: center; gap: 20px; font: inherit; text-align: left; background: var(--color-primary-bg); border: 2px solid var(--color-secondary-light); border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
+.mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: var(--color-primary); }
+.mp-icon { width: 64px; height: 64px; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; flex-shrink: 0; box-shadow: 0 4px 12px rgb(57 123 62 / .22); }
 .mp-body { flex: 1; }
 .mp-body h3 { font-size: 18px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 6px; }
 .mp-body p { font-size: 13px; color: var(--color-text-secondary); margin: 0 0 6px; }
-.mp-reason { font-size: 12px; color: #1E9BE0; display: block; }
+.mp-reason { font-size: 12px; color: var(--color-brand-blue-dark); display: block; }
 .mp-arrow { font-size: 15px; font-weight: 600; color: var(--color-primary); white-space: nowrap; }
 
 /* ═══ 次要入口 ═══ */

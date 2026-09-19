@@ -23,17 +23,17 @@ test('desktop return remains visible with history collapsed and restores student
       await page.waitForSelector('.coach-desktop-return', { visible: true })
       assert.equal(await page.$('[aria-label="学生导航"]'), null)
       assert.equal(await page.$eval('.coach-desktop-return', el => el.getAttribute('href')), '/student/dashboard')
-      assert.equal(await page.$eval('.coach-desktop-return', el => el.textContent.trim()), '返回桌面')
-      const checkCentered = async () => assert.ok(await page.$eval('.coach-desktop-return', el => {
+      assert.equal(await page.$eval('.coach-desktop-return', el => el.textContent.trim()), '返回今日学习')
+      const checkHeaderPlacement = async () => assert.ok(await page.$eval('.coach-desktop-return', el => {
         const box = el.getBoundingClientRect()
         const header = el.closest('.chat-header').getBoundingClientRect()
-        return Math.abs(box.left + box.width / 2 - header.left - header.width / 2) < 2 && box.left >= header.left && box.right <= header.right
-      }), 'return button stays centered within the existing header')
-      await checkCentered()
+        return box.width > 0 && box.left >= header.left && box.right <= header.right && box.top >= header.top && box.bottom <= header.bottom
+      }), 'return button stays within the compact header')
+      await checkHeaderPlacement()
       if (width > 768) await page.click('.history-collapse')
       else {
         await page.click('.mobile-history-toggle')
-        await page.click('.mobile-history-toggle')
+        await page.click('.mobile-history-close')
       }
       assert.ok(await page.$eval('.coach-desktop-return', el => {
         const box = el.getBoundingClientRect()
@@ -41,7 +41,7 @@ test('desktop return remains visible with history collapsed and restores student
         const workspace = document.querySelector('.ai-teacher-page').getBoundingClientRect()
         return header && box.width > 0 && box.top >= header.top && box.bottom <= header.bottom && Math.abs(header.top - document.querySelector('.chat-main').getBoundingClientRect().top) < 1 && Math.abs(document.querySelector('.ai-teacher-layout').getBoundingClientRect().top - workspace.top) < 1
       }))
-      await checkCentered()
+      await checkHeaderPlacement()
       await page.click('.coach-desktop-return')
       await page.waitForFunction(() => location.pathname === '/student/dashboard')
       await page.waitForSelector('[aria-label="学生导航"]')
@@ -87,6 +87,7 @@ test('one new-chat action creates in the selected folder and folder links open t
       assert.equal(await page.$('.project-new-chat'), null)
       assert.equal(await page.$$eval('.new-chat-btn', es => es.length), 1)
       assert.ok(await page.$(width > 768 ? '.sidebar-header .new-chat-btn' : '.chat-header .new-chat-btn'))
+      if (width < 769) assert.equal(await page.$eval('.chat-header .new-chat-btn', el => getComputedStyle(el).display), 'none')
       if (width > 768) {
         await page.click('.history-collapse')
         await page.waitForSelector('.chat-header .new-chat-btn')
@@ -94,7 +95,14 @@ test('one new-chat action creates in the selected folder and folder links open t
         await page.click('.history-expand')
         await page.waitForSelector('.sidebar-header .new-chat-btn')
       }
-      await page.click('.new-chat-btn')
+      const startNewChat = async () => {
+        if (width > 768) return page.click('.new-chat-btn')
+        await page.click('.mobile-history-toggle')
+        await page.waitForSelector('.sidebar-new-chat', { visible: true })
+        await page.click('.sidebar-new-chat')
+        await page.waitForSelector('.conversation-sidebar.mobile-open', { hidden: true })
+      }
+      await startNewChat()
       assert.equal(creations.length, 0, 'opening drafts must not create empty sessions')
       const send = async text => {
         await page.type('.chat-input', text)
@@ -120,14 +128,14 @@ test('one new-chat action creates in the selected folder and folder links open t
       assert.equal(new URL(page.url()).searchParams.has('project'), false)
       await page.reload()
       await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('六年级'))
-      await page.click('.new-chat-btn')
+      await startNewChat()
       await send('六年级第二题')
       assert.equal(creations[1].learningProjectId, 2, 'new from a project conversation retains its folder')
       const openDirectory = async () => { if (width < 769) await page.click('.mobile-history-toggle') }
       await openDirectory()
       await page.click('.ordinary-scope-button')
       await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('普通对话'))
-      await page.click('.new-chat-btn')
+      await startNewChat()
       await send('普通提问')
       assert.equal(creations[2].learningProjectId, undefined)
       await openDirectory()
@@ -135,7 +143,7 @@ test('one new-chat action creates in the selected folder and folder links open t
       await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('七年级数学'))
       assert.equal(new URL(page.url()).searchParams.get('project'), '3')
       assert.equal(await page.$eval('.chat-input', el => el.value), '')
-      await page.click('.new-chat-btn')
+      await startNewChat()
       await send('七年级第一题')
       assert.equal(creations[3].learningProjectId, 3)
       assert.equal(creations[3].learningProjectVersion, 4)
@@ -280,7 +288,7 @@ test('projects remain visible above long history and composer stays compact', { 
         assert.ok(await page.$eval('.learning-project-item', el => el.getBoundingClientRect().top < 400))
         assert.ok(await page.$eval('.project-expand', el => el.getBoundingClientRect().width >= 44))
         if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-project-sidebar-mobile.png` })
-        await page.click('.mobile-history-toggle')
+        await page.click('.mobile-history-close')
       }
       if (width === 390) {
         await page.click('.model-selector')

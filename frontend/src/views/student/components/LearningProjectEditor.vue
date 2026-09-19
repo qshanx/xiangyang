@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="true" :title="focus === 'instruction' ? '整个项目的指令' : project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="focusEditor" @close="$emit('close')">
+  <el-dialog class="student-garden-drawer" :model-value="true" :title="focus === 'instruction' ? '整个项目的指令' : project ? '项目设置' : '创建学习项目'" width="min(560px, 92vw)" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" @opened="focusEditor" @close="$emit('close')">
     <template #header="{ titleId }"><div class="editor-heading"><h2 :id="titleId">{{focus === 'instruction' ? '整个项目的指令' : project ? '项目设置' : '创建学习项目'}}</h2><button type="button" :aria-label="focus === 'instruction' ? '关闭项目指令' : project ? '关闭项目设置' : '关闭创建项目'" :disabled="saving" @click="$emit('close')">×</button></div></template>
     <form @submit.prevent="save">
       <label v-if="focus !== 'instruction'">项目名称<input ref="nameInput" v-model="name" maxlength="80" required placeholder="例如：期末复习" :disabled="saving" /></label>
@@ -45,6 +45,15 @@ async function save(){
 }
 </script>
 <style scoped>
-.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.editor-heading h2{margin:0;font-size:18px}.editor-heading button{min-width:40px;min-height:40px;padding:4px;background:transparent;color:#195674;font-size:24px;border:0}
-label{display:block;margin:12px 0;color:#28353d}input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #e1e7eb;border-radius:8px;padding:10px;font:inherit}input[type=checkbox]{margin-right:10px;accent-color:#237ba9}.books{max-height:220px;overflow:auto}.books label{padding:10px;border:1px solid #e1e7eb;border-radius:8px}.hint{color:#63717b;font-size:13px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}button{padding:10px 18px;border:1px solid #e1e7eb;border-radius:8px;cursor:pointer}button[type=submit]{background:#237ba9;color:white}button:disabled{opacity:.6;cursor:default}
+.editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.editor-heading h2{margin:0;font-size:18px}.editor-heading button{min-width:40px;min-height:40px;padding:4px;background:transparent;color:var(--color-primary-dark);font-size:24px;border:0}
+label{display:block;margin:12px 0;color:var(--color-text-primary)}input:not([type=checkbox]),textarea,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid var(--color-border);border-radius:8px;padding:10px;font:inherit}input[type=checkbox]{margin-right:10px;accent-color:var(--color-primary)}.books{max-height:220px;overflow:auto}.books label{padding:10px;border:1px solid var(--color-border);border-radius:8px}.hint{color:var(--color-text-secondary);font-size:13px}footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}button{padding:10px 18px;border:1px solid var(--color-border);border-radius:8px;cursor:pointer}button[type=submit]{background:var(--color-primary);color:white}button:disabled{opacity:.6;cursor:default}
+</style>
+<style scoped>
+.editor-heading button { color:var(--color-primary-dark); }
+label { color:var(--color-text-primary); }
+input[type=checkbox] { accent-color:var(--color-primary); }
+input:not([type=checkbox]), textarea, select, .books label, button { border-color:var(--color-border); }
+.hint { color:var(--color-text-secondary); }
+button[type=submit] { background:var(--color-primary); }
+:is(button, input, textarea, select):focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
 </style>
