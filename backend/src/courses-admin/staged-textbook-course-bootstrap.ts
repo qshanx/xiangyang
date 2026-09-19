@@ -35,9 +35,9 @@ type UnitPlan = { title: string; sortOrder: number; lessons: LessonPlan[] }
 type BootstrapOptions = { allowUnstructuredFallback?: boolean }
 
 /**
- * Builds a student course from an already accepted legacy RAG outline.
- * It deliberately does not infer missing headings: a missing directory is a
- * release failure, not an excuse to publish an invented learning path.
+ * Builds a student course from an already accepted textbook RAG source.
+ * It deliberately does not infer missing headings.  An explicitly permitted
+ * fallback exposes the RAG as 教材导学 rather than inventing a directory.
  */
 export class StagedTextbookCourseBootstrap {
   constructor(private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> }) {}
@@ -117,7 +117,7 @@ export class StagedTextbookCourseBootstrap {
 }
 
 export function stagedTextbookLegacySource(knowledgeBase: LegacyKnowledgeBase | null, sourcePathPrefix: string, options: BootstrapOptions = {}): LegacyDocument {
-  if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || knowledgeBase.grade?.name !== '七年级') {
+  if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId) {
     throw new Error('STAGED_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
   const prefix = sourcePathPrefix.endsWith('/') ? sourcePathPrefix : `${sourcePathPrefix}/`

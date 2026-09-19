@@ -229,6 +229,7 @@ fi
 # and refuses to call the batch complete when parsing/vector checks fail.
 markdown_corpus_ingress_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20260918-all-md-v3-clean
 markdown_corpus_marker=/data/xiangyang-all-md-rag-ingest-20260918.done
+markdown_corpus_course_marker=/data/xiangyang-all-md-course-publish-20260918.done
 if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker" ]]; then
   markdown_corpus_report="$backend_dir/uploads/textbook_ingress/20260918-all-md-v3/import-report.json"
   (
@@ -241,6 +242,23 @@ if [[ -d "$markdown_corpus_ingress_root/source" && ! -f "$markdown_corpus_marker
   )
   install -m 600 /dev/null "$markdown_corpus_marker"
   echo "✅ Markdown 教材 RAG 入库完成，验收报告: $markdown_corpus_report"
+fi
+
+# The all-Markdown pipeline has already made the textbooks searchable.  Publish
+# student-facing cards only for mapped textbook sources.  If an accepted
+# DocumentOutline is unavailable, the card exposes a single 教材导学 RAG entry;
+# it never fabricates a chapter hierarchy.
+if [[ -f "$markdown_corpus_marker" && ! -f "$markdown_corpus_course_marker" ]]; then
+  markdown_corpus_course_report="$backend_dir/uploads/textbook_ingress/20260918-all-md-v3/course-report.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/publish-staged-markdown-textbook-courses.ts \
+      --source-root "$markdown_corpus_ingress_root/source" \
+      --storage-root "$backend_dir/uploads/textbook_ingress/20260918-all-md-v3" \
+      --report "$markdown_corpus_course_report"
+  )
+  install -m 600 /dev/null "$markdown_corpus_course_marker"
+  echo "✅ Markdown 教材学生课程卡发布完成，验收报告: $markdown_corpus_course_report"
 fi
 
 (
