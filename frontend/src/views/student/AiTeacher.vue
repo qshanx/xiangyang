@@ -359,7 +359,7 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
-                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), enabled: currentSubject === '英语' && msg.role === 'assistant' && !msg.streaming }"
+                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), enabled: msg.role === 'assistant' && !msg.streaming }"
                 class="msg-text"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -1632,7 +1632,7 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
     })
     if (!response.ok) throw new Error('read_aloud_unavailable')
     const blob = await response.blob()
-    if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId || currentSubject.value !== '英语') return
+    if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId) return
     activeReadUrl = URL.createObjectURL(blob)
     const audio = new Audio(activeReadUrl)
     activeReadAudio = audio
@@ -1678,7 +1678,6 @@ async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId =
 
 watch(() => [currentSessionId.value, currentSubject.value], () => stopReadAloud())
 watch(() => messages.value.map(message => [message.id, message.createdAt, message.role, message.streaming]), () => {
-  if (currentSubject.value !== '英语') return
   for (const message of messages.value) {
     if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
   }

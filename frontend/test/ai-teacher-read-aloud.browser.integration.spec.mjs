@@ -89,7 +89,7 @@ async function mockApi(request, requests) {
   if (path === '/api/student/available-ai-models') return json([{ id: 1, label: '教师模型', usageTag: '通用' }])
   if (path === '/api/student/subjects') return json([{ name: '英语', isActive: true }])
   if (path === '/api/student/knowledge-bases') return json([])
-  if (path === '/api/student/chat-sessions' && method === 'GET') return json([{ id: 31, title: '英语朗读', subject: '英语', updatedAt: '2026-09-19T08:00:00.000Z', selectedKbIds: '[]', selectedModel: { id: 1 } }])
+  if (path === '/api/student/chat-sessions' && method === 'GET') return json([{ id: 31, title: '普通对话', subject: '', updatedAt: '2026-09-19T08:00:00.000Z', selectedKbIds: '[]', selectedModel: { id: 1 } }])
   if (path === '/api/student/chat-sessions/31/messages') return json([{
     id: 81, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z',
     content: 'She goes to school every day.\n\nHe stays at home.',
