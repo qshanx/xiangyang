@@ -359,7 +359,7 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
-                v-read-aloud="{ message: msg, markdown: splitAiCoachMessage(msg.content).markdown, enabled: currentSubject === '英语' && msg.role === 'assistant' }"
+                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), enabled: currentSubject === '英语' && msg.role === 'assistant' && !msg.streaming }"
                 class="msg-text"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -1490,13 +1490,24 @@ const chatInput = ref<HTMLTextAreaElement | null>(null)
 
 type ReadAloudDirectiveValue = {
   message: { id?: unknown; createdAt?: unknown }
-  markdown: string
+  blocks: ReadAloudBlock[]
   enabled: boolean
 }
 
+type ReadAloudBlock = {
+  id: string
+  displayText: string
+  text: string
+}
+
 let activeReadAudio: HTMLAudioElement | undefined
-let activeReadButton: HTMLButtonElement | undefined
 let activeReadUrl: string | undefined
+let readAloudController: AbortController | undefined
+let readAloudRequestId = 0
+let readAloudMounted = true
+const readAloudState = reactive<{ key: string; status: 'idle' | 'loading' | 'playing' | 'paused' | 'error' }>({ key: '', status: 'idle' })
+const readAloudBlocks = reactive(new Map<string, ReadAloudBlock[]>())
+const readAloudBlockLoads = new Map<string, Promise<void>>()
 
 const vReadAloud = {
   mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
@@ -1509,31 +1520,36 @@ function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirec
   const contentVersion = readAloudContentVersion(value.message?.createdAt)
   if (!value.enabled || !Number.isSafeInteger(messageId) || messageId <= 0 || !contentVersion) return
 
-  const paragraphs = englishReadAloudParagraphs(value.markdown)
-  const rendered = [...element.querySelectorAll('p')]
-  for (const [index, text] of paragraphs.entries()) {
-    const paragraph = rendered.find(item => normalizeReadAloudText(item.textContent || '') === normalizeReadAloudText(text))
+  const rendered = [...element.querySelectorAll<HTMLElement>('p, li')]
+  const claimed = new Set<number>()
+  for (const block of value.blocks) {
+    const paragraphIndex = rendered.findIndex((item, index) => !claimed.has(index) && normalizeReadAloudText(item.textContent || '') === normalizeReadAloudText(block.displayText))
+    if (paragraphIndex < 0) continue
+    claimed.add(paragraphIndex)
+    const paragraph = rendered[paragraphIndex]
     if (!paragraph) continue
+    const key = readAloudKey(messageId, block.id, contentVersion)
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'inline-read-aloud'
-    button.setAttribute('aria-label', '朗读这一句')
+    button.dataset.readAloudKey = key
     button.title = '朗读这一句'
     button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>'
-    button.addEventListener('click', () => void playReadAloud(messageId, index, contentVersion, button))
+    syncReadAloudButton(button, key)
+    button.addEventListener('click', () => void playReadAloud({ key, sessionId: currentSessionId.value, messageId, blockRef: block.id, contentVersion }))
     paragraph.append(button)
   }
 }
 
-function englishReadAloudParagraphs(markdown: string) {
-  return markdown
-    .split(/\n\s*\n/)
-    .map(paragraph => paragraph.replace(/^\s{0,3}(?:#{1,6}|[-*+] |\d+\. )\s*/gm, '').replace(/[*_\`>#]/g, '').replace(/\s+/g, ' ').trim())
-    .filter(paragraph => /[A-Za-z]{2,}/.test(paragraph) && !/[\u3400-\u9fff]/.test(paragraph))
+function readAloudBlocksFor(message: Record<string, unknown>) {
+  const messageId = Number(message.id)
+  const contentVersion = readAloudContentVersion(message.createdAt)
+  if (!Number.isSafeInteger(messageId) || !contentVersion) return []
+  return readAloudBlocks.get(readAloudBlockCacheKey(messageId, contentVersion)) || []
 }
 
 function normalizeReadAloudText(value: string) {
-  return value.replace(/\s+/g, ' ').trim().replace(/[.。!?！？]+$/, '')
+  return value.replace(/\s+/g, '').trim()
 }
 
 function readAloudContentVersion(value: unknown) {
@@ -1542,64 +1558,132 @@ function readAloudContentVersion(value: unknown) {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
 }
 
-async function playReadAloud(messageId: number, paragraphIndex: number, contentVersion: string, button: HTMLButtonElement) {
-  if (activeReadButton === button && activeReadAudio) {
+function readAloudBlockCacheKey(messageId: number, contentVersion: string) {
+  return String(messageId) + ':' + contentVersion
+}
+
+function readAloudKey(messageId: number, blockRef: string, contentVersion: string) {
+  return readAloudBlockCacheKey(messageId, contentVersion) + ':' + blockRef
+}
+
+function syncReadAloudButton(button: HTMLButtonElement, key: string) {
+  const status = readAloudState.key === key ? readAloudState.status : 'idle'
+  button.classList.toggle('is-loading', status === 'loading')
+  button.classList.toggle('is-playing', status === 'playing')
+  button.classList.toggle('is-paused', status === 'paused')
+  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : '朗读这一句')
+}
+
+function syncReadAloudButtons() {
+  document.querySelectorAll<HTMLButtonElement>('.inline-read-aloud').forEach(button => syncReadAloudButton(button, button.dataset.readAloudKey || ''))
+}
+
+function setReadAloudState(key = '', status: typeof readAloudState.status = 'idle') {
+  readAloudState.key = key
+  readAloudState.status = status
+  syncReadAloudButtons()
+}
+
+function releaseReadAloudAudio() {
+  activeReadAudio = undefined
+  if (activeReadUrl) URL.revokeObjectURL(activeReadUrl)
+  activeReadUrl = undefined
+}
+
+function stopReadAloud() {
+  readAloudRequestId += 1
+  readAloudController?.abort()
+  readAloudController = undefined
+  const audio = activeReadAudio
+  releaseReadAloudAudio()
+  audio?.pause()
+  setReadAloudState()
+}
+
+async function playReadAloud(input: { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }) {
+  if (!input.sessionId) return
+  if (readAloudState.key === input.key && activeReadAudio) {
     if (activeReadAudio.paused) await activeReadAudio.play()
     else activeReadAudio.pause()
     return
   }
+  if (readAloudState.key === input.key && readAloudState.status === 'loading') return
   stopReadAloud()
-  button.classList.add('is-loading')
-  button.setAttribute('aria-label', '正在准备朗读')
+  const requestId = ++readAloudRequestId
+  const controller = new AbortController()
+  readAloudController = controller
+  setReadAloudState(input.key, 'loading')
   try {
     const token = localStorage.getItem('xy-token')
     const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(currentSessionId.value) + '/read-aloud', {
+    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(input.sessionId) + '/read-aloud', {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
       },
       body: JSON.stringify({
         sourceType: 'assistant_message',
-        sourceRef: 'chat-message:' + String(messageId),
-        readableBlockRef: 'english-paragraph:' + String(paragraphIndex),
-        contentVersion,
+        sourceRef: 'chat-message:' + String(input.messageId),
+        readableBlockRef: input.blockRef,
+        contentVersion: input.contentVersion,
       }),
     })
     if (!response.ok) throw new Error('read_aloud_unavailable')
     const blob = await response.blob()
+    if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId || currentSubject.value !== '英语') return
     activeReadUrl = URL.createObjectURL(blob)
-    activeReadAudio = new Audio(activeReadUrl)
-    activeReadButton = button
-    activeReadAudio.addEventListener('play', () => {
-      button.classList.remove('is-loading')
-      button.classList.add('is-playing')
-      button.setAttribute('aria-label', '暂停朗读这一句')
+    const audio = new Audio(activeReadUrl)
+    activeReadAudio = audio
+    audio.addEventListener('play', () => {
+      if (requestId === readAloudRequestId && activeReadAudio === audio) setReadAloudState(input.key, 'playing')
     })
-    activeReadAudio.addEventListener('pause', () => {
-      button.classList.remove('is-playing')
-      button.setAttribute('aria-label', '继续朗读这一句')
+    audio.addEventListener('pause', () => {
+      if (requestId === readAloudRequestId && activeReadAudio === audio && !audio.ended) setReadAloudState(input.key, 'paused')
     })
-    activeReadAudio.addEventListener('ended', stopReadAloud, { once: true })
-    await activeReadAudio.play()
-  } catch {
-    button.classList.remove('is-loading')
-    button.setAttribute('aria-label', '朗读这一句')
+    audio.addEventListener('ended', () => {
+      if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
+      releaseReadAloudAudio()
+      setReadAloudState()
+    }, { once: true })
+    await audio.play()
+  } catch (error) {
+    if (requestId !== readAloudRequestId || controller.signal.aborted) return
+    releaseReadAloudAudio()
+    setReadAloudState(input.key, 'error')
     ElMessage.warning('英文朗读暂时不可用，请稍后重试')
   }
 }
 
-function stopReadAloud() {
-  activeReadAudio?.pause()
-  activeReadAudio = undefined
-  activeReadButton?.classList.remove('is-loading', 'is-playing')
-  activeReadButton?.setAttribute('aria-label', '朗读这一句')
-  activeReadButton = undefined
-  if (activeReadUrl) URL.revokeObjectURL(activeReadUrl)
-  activeReadUrl = undefined
+async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = currentSessionId.value) {
+  const messageId = Number(message.id)
+  const contentVersion = readAloudContentVersion(message.createdAt)
+  if (!sessionId || !Number.isSafeInteger(messageId) || !contentVersion) return
+  const key = readAloudBlockCacheKey(messageId, contentVersion)
+  if (readAloudBlocks.has(key) || readAloudBlockLoads.has(key)) return readAloudBlockLoads.get(key)
+  const load = request.get('/student/chat-sessions/' + String(sessionId) + '/read-aloud-blocks/' + String(messageId), {
+    params: { contentVersion },
+  }).then((response: any) => {
+    if (!readAloudMounted || currentSessionId.value !== sessionId) return
+    const blocks = Array.isArray(response.data?.blocks) ? response.data.blocks : []
+    readAloudBlocks.set(key, blocks.filter((block: unknown): block is ReadAloudBlock => {
+      const value = block as ReadAloudBlock
+      return typeof value?.id === 'string' && typeof value?.displayText === 'string' && typeof value?.text === 'string'
+    }))
+  }).catch(() => undefined).finally(() => { readAloudBlockLoads.delete(key) })
+  readAloudBlockLoads.set(key, load)
+  return load
 }
-onUnmounted(stopReadAloud)
+
+watch(() => [currentSessionId.value, currentSubject.value], () => stopReadAloud())
+watch(() => messages.value.map(message => [message.id, message.createdAt, message.role, message.streaming]), () => {
+  if (currentSubject.value !== '英语') return
+  for (const message of messages.value) {
+    if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
+  }
+}, { deep: true, flush: 'post' })
+onUnmounted(() => { readAloudMounted = false; stopReadAloud() })
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()
@@ -3632,10 +3716,11 @@ onUnmounted(() => {
 .msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
 .msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
 .msg-text :deep(p:last-child) { margin-bottom: 0; }
-.inline-read-aloud { float: right; display: grid; width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0; place-items: center; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
-.inline-read-aloud:hover { background: #eef7e9; }
-.inline-read-aloud.is-loading, .inline-read-aloud.is-playing { border-color: var(--coach-accent); color: #fff; background: var(--coach-accent); }
-.inline-read-aloud svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg-text :deep(.inline-read-aloud) { float: right; display: grid; width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0; place-items: center; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
+.msg-text :deep(.inline-read-aloud:hover) { background: #eef7e9; }
+.msg-text :deep(.inline-read-aloud:focus-visible) { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.msg-text :deep(.inline-read-aloud.is-loading), .msg-text :deep(.inline-read-aloud.is-playing) { border-color: var(--coach-accent); color: #fff; background: var(--coach-accent); }
+.msg-text :deep(.inline-read-aloud svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .msg-text :deep(ul),
 .msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
 .msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
@@ -3661,7 +3746,7 @@ onUnmounted(() => {
   .msg-bubble,
   .message-row.assistant .msg-bubble { padding: 1rem; }
   .msg-text { font-size: 1rem; line-height: 1.78; }
-  .inline-read-aloud { width: 44px; height: 44px; }
+  .msg-text :deep(.inline-read-aloud) { width: 44px; height: 44px; }
   .msg-text :deep(h1) { font-size: 1.375rem; }
   .msg-text :deep(h2) { font-size: 1.1875rem; }
   .msg-text :deep(h3) { font-size: 1.0625rem; }

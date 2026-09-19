@@ -55,6 +55,7 @@ test('知识点深链在学科列表为空时仍只创建一次对应会话', { 
     assert.equal(requests.filter(item => item.method === 'POST' && item.path === '/api/student/chat-sessions').length, 1)
     assert.equal(requests.filter(item => item.path === '/api/student/knowledge-bases/11/learning-scope').length > 0, true)
     assert.equal(requests.find(item => item.path.endsWith('/messages/stream'))?.body.includes('我想学习知识点「提公因式法」'), true)
+    await page.waitForFunction(() => !/lessonRef|subject/.test(new URL(location.href).search))
     assert.doesNotMatch(new URL(page.url()).search, /lessonRef|subject/)
   })
 })

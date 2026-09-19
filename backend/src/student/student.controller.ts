@@ -434,6 +434,17 @@ export class StudentController {
     })
   }
 
+  @Get('chat-sessions/:id/read-aloud-blocks/:messageId')
+  async getReadAloudBlocks(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('messageId', ParseIntPipe) messageId: number,
+    @Query('contentVersion') contentVersion: string | undefined,
+    @Req() req: any,
+  ) {
+    if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.readAloudService.readableBlocks(req.user.id, id, 'chat-message:' + String(messageId), contentVersion)
+  }
+
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')

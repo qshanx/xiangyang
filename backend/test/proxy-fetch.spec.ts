@@ -92,6 +92,30 @@ test('proxyFetch keeps the timeout active while reading a non-streaming body', a
   }
 })
 
+test('proxyFetch preserves binary response headers through an HTTP proxy', async () => {
+  const proxy = createServer()
+  proxy.on('connect', (_request, socket) => {
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+    socket.once('data', () => {
+      socket.end('HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nX-Upstream-Trace: audio-proxy\r\nContent-Length: 3\r\n\r\n\x01\x02\x03')
+    })
+  })
+  await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = proxy.address()
+    assert.ok(address && typeof address !== 'string')
+    const response = await proxyFetch('http://speech-provider.invalid/v1/audio/speech', {
+      proxyUrl: `http://127.0.0.1:${address.port}`,
+    })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'audio/mpeg')
+    assert.equal(response.headers.get('x-upstream-trace'), 'audio-proxy')
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3])
+  } finally {
+    await new Promise<void>((resolve, reject) => proxy.close(error => error ? reject(error) : resolve()))
+  }
+})
+
 test('stream timeout survives headers and external cancellation reaches upstream', async () => {
  const server=createServer((_req,res)=>{res.writeHead(200);res.write('first')})
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
