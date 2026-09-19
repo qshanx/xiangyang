@@ -103,7 +103,7 @@ test('引导学习在桌面和手机上保留长对话、讲解顺序与输入�
       assert.match(await page.$eval('.fs-conversation', element => element.innerText), /历史回答 0/, '旧消息保留在可滚动的页面流中')
     }
 
-    await page.click('.fs-current-task .fs-text-button')
+    await page.click('.fs-guided-prompt .fs-text-button')
     await page.waitForFunction(() => document.body.innerText.includes('讲解标记一'))
     assert.equal(await page.$$eval('.fs-guided-explanation', items => items.length), 1, '重复操作不得插入重复讲解')
     await page.$eval('#guided-answer', (element, value) => { element.value = value; element.dispatchEvent(new Event('input', { bubbles: true })) }, '暂存草稿标记')
@@ -133,6 +133,24 @@ test('引导学习请求失败时保留输入草稿', { skip, timeout: 20_000 },
     await page.click('.fs-input-row .fs-primary')
     await page.waitForFunction(() => document.body.innerText.includes('模拟失败'))
     assert.equal(await page.$eval('#guided-answer', element => element.value), '失败后保留的草稿')
+  })
+})
+
+test('引导学习首题、讲解和提示都作为连续对话消息出现', { skip, timeout: 20_000 }, async () => {
+  await withFiveStepPage({}, async ({ page }) => {
+    await page.waitForSelector('.fs-coach-compose')
+    assert.equal(await page.$$eval('.fs-current-task', items => items.length), 0, '首题不能再渲染成独立的任务卡')
+    assert.match(await page.$eval('.fs-conversation', element => element.innerText), /请说明两个三角形相似的判定条件/)
+
+    await page.click('.fs-conversation .fs-text-button')
+    await page.waitForFunction(() => document.body.innerText.includes('讲解标记一'))
+    assert.equal(await page.$$eval('.fs-current-task', items => items.length), 0, '查看讲解后也不能回退为任务卡')
+
+    await page.click('.fs-quick-actions .fs-text-button')
+    await page.waitForFunction(() => document.body.innerText.includes('提示反馈标记'))
+    const messages = await page.$$eval('.fs-conversation .fs-message', items => items.map(item => item.innerText))
+    assert.ok(messages.some(message => message.includes('我还不懂，请给我一点提示。')), '提示请求应作为学生消息保留在对话中')
+    assert.ok(messages.some(message => message.includes('提示反馈标记')), '提示应作为 AI 后续消息保留在对话中')
   })
 })
 
