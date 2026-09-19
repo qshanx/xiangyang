@@ -43,3 +43,11 @@ test('catalog removes OCR suffix from the display name without losing the source
   assert.equal(entry.sourceFileName, '【教材】八年级上册数学鲁教版（五·四学制）(OCR).md')
   assert.equal(entry.knowledgeBaseName, '【教材】八年级上册数学鲁教版（五·四学制）')
 })
+
+test('catalog maps the combined high-school folder to 高中 without guessing a concrete grade', () => {
+  const [entry] = buildMarkdownCorpusCatalog([
+    '高中_高一、二、三年级/数学/【教材】人教A版数学选择性必修 第一册.md',
+  ])
+  assert.equal(entry.stageLabel, '高中')
+  assert.equal(entry.gradeName, '高中')
+})

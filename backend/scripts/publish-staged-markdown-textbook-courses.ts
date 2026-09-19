@@ -54,6 +54,23 @@ async function sourceHash(sourceRoot: string, relativePath: string): Promise<str
   return createHash('sha256').update(await readFile(join(sourceRoot, relativePath))).digest('hex')
 }
 
+const GRADE_DEFINITIONS: Record<string, { code: string; sortOrder: number }> = {
+  '一年级': { code: 'grade_1', sortOrder: 1 },
+  '二年级': { code: 'grade_2', sortOrder: 2 },
+  高中: { code: 'high_school', sortOrder: 20 },
+}
+
+async function resolveActiveGrade(prisma: PrismaClient, name: string) {
+  const existing = await prisma.grade.findFirst({ where: { name, isActive: 1 }, select: { id: true } })
+  if (existing) return existing
+  const definition = GRADE_DEFINITIONS[name]
+  if (!definition) return null
+  const byCode = await prisma.grade.findUnique({ where: { code: definition.code }, select: { id: true, name: true } })
+  if (byCode && byCode.name !== name) throw new Error(`STUDENT_GRADE_CODE_CONFLICT:${definition.code}`)
+  if (byCode) return prisma.grade.update({ where: { id: byCode.id }, data: { isActive: 1, sortOrder: definition.sortOrder }, select: { id: true } })
+  return prisma.grade.create({ data: { code: definition.code, name, isActive: 1, sortOrder: definition.sortOrder }, select: { id: true } })
+}
+
 async function writeReport(reportPath: string | undefined, report: Report) {
   if (!reportPath) return
   const output = resolve(reportPath)
@@ -81,7 +98,7 @@ async function main() {
       }
       try {
         const [grade, subject] = await Promise.all([
-          prisma.grade.findFirst({ where: { name: entry.gradeName, isActive: 1 }, select: { id: true } }),
+          resolveActiveGrade(prisma, entry.gradeName),
           prisma.subject.findFirst({ where: { name: entry.subjectName, isActive: 1 }, select: { id: true } }),
         ])
         if (!grade || !subject) {
@@ -92,13 +109,14 @@ async function main() {
         const knowledgeBase = await prisma.knowledgeBase.findFirst({
           where: {
             name: entry.knowledgeBaseName,
-            gradeId: grade.id,
             subjectId: subject.id,
+            gradeId: { in: [grade.id, null] },
             status: { not: 2 },
             documents: { some: { fileHash: expectedSourceHash, totalChunks: { gt: 0 } } },
           },
           select: {
             id: true,
+            gradeId: true,
             documents: {
               where: { fileHash: expectedSourceHash, totalChunks: { gt: 0 } },
               select: { id: true },
@@ -112,6 +130,9 @@ async function main() {
         if (!knowledgeBase || !sourceDocumentId) {
           report.failed.push({ relativePath: entry.relativePath, reason: 'RAG_KNOWLEDGE_BASE_NOT_READY' })
           continue
+        }
+        if (knowledgeBase.gradeId !== grade.id) {
+          await prisma.knowledgeBase.update({ where: { id: knowledgeBase.id }, data: { gradeId: grade.id } })
         }
         const result = await publisher.run(
           knowledgeBase.id,

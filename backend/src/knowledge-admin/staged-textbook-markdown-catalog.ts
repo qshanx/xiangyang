@@ -14,9 +14,8 @@ const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '�
 
 /**
  * Derives only metadata that is explicit in the source path/name.  In
- * particular, the combined high-school folder intentionally has no guessed
- * 高一/高二/高三 mapping: those books remain searchable but are reported as
- * needing a student-facing grade mapping before a course card can be built.
+ * particular, the combined high-school folder is mapped only to the explicit
+ * 高中学段. It never guesses 高一/高二/高三 from a textbook module.
  */
 export function buildMarkdownCorpusCatalog(relativePaths: string[]): MarkdownCorpusEntry[] {
   return relativePaths
@@ -31,13 +30,14 @@ export function buildMarkdownCorpusCatalog(relativePaths: string[]): MarkdownCor
         : stem.includes('【真题】')
           ? 'exam'
           : 'textbook'
+      const stageLabel = inferStage(relativePath)
       return {
         relativePath,
         sourceFileName,
         knowledgeBaseName: stem,
         subjectName: inferSubject(relativePath),
-        gradeName: inferGrade(relativePath),
-        stageLabel: inferStage(relativePath),
+        gradeName: inferGrade(relativePath) ?? (kind === 'textbook' && stageLabel === '高中' ? '高中' : null),
+        stageLabel,
         kind,
       }
     })
