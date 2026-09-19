@@ -33,12 +33,13 @@
 
   <section class="fs-panel fs-guided-panel" v-else-if="progress.currentStep === 2">
     <header class="fs-guided-head"><button class="fs-thread-back" type="button" @click="goBack">← 返回课程</button><span>{{ progress.lessonTitle }}<template v-if="currentGuidedRelation"> · {{ currentGuidedRelation.name }}</template></span><small v-if="guidedProgress.length">{{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></header>
-    <div v-if="!guidedRelations.length" class="fs-coach-empty" role="status">
-      <div class="fs-coach-avatar" aria-hidden="true">AI</div>
-      <div><strong>AI 学习教练</strong><p>{{ busy ? '正在准备第一个问题……' : '这节课的引导问题还没有准备好。' }}</p></div>
-    </div>
-    <button v-if="!guidedRelations.length && !busy" class="fs-secondary fs-retry" @click="guard(loadGuidedRelations)">重新准备问题</button>
-    <template v-if="guidedRelations.length">
+    <section v-if="!guidedRelations.length" class="fs-coach-thread fs-coach-pending" aria-label="与 AI 学习教练的对话">
+      <div class="fs-messages fs-conversation" role="log" aria-label="学习对话">
+        <article class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><p>{{ busy ? '正在准备第一个问题……' : '这节课的引导问题还没有准备好。' }}</p></div></article>
+      </div>
+      <div v-if="!busy" class="fs-coach-compose"><button class="fs-text-button fs-retry" type="button" @click="guard(loadGuidedRelations)">重新准备问题</button></div>
+    </section>
+    <template v-else>
       <template v-if="currentGuidedRelation">
           <section class="fs-coach-thread" aria-label="与 AI 学习教练的对话">
             <div class="fs-messages fs-conversation" role="log" aria-label="学习对话">
@@ -48,11 +49,11 @@
                 <article class="fs-message fs-message-coach"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(item.turn.feedback)" /></div></article>
               </template>
               <template v-else>
-                <article class="fs-message fs-message-coach fs-current-task fs-explained-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.prompt)" /></div></article>
+                <article class="fs-message fs-message-coach fs-guided-prompt"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.prompt)" /></div></article>
                 <article class="fs-message fs-message-coach fs-guided-explanation"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><p class="fs-coach-lead">我们先把这一步想清楚。</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.teaching)" /><div class="fs-example"><p class="fs-example-label">例子</p><div class="fs-rich" v-html="renderRichMarkdown(item.explanation.example)" /></div></div></article>
               </template>
             </template>
-            <article v-if="!currentGuidedExplanation" class="fs-message fs-message-coach fs-current-task"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedPrompt)" /><button class="fs-text-button" type="button" :disabled="busy" @click="showGuidedExplanation">看讲解</button></div></article>
+            <article v-if="!currentGuidedExplanation" class="fs-message fs-message-coach fs-guided-prompt"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><div class="fs-rich" v-html="renderRichMarkdown(currentGuidedPrompt)" /><button class="fs-text-button" type="button" :disabled="busy" @click="showGuidedExplanation">看讲解</button></div></article>
             <article v-if="busy" class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble fs-typing">AI 教练正在阅读你的回答……</div></article>
             <div ref="conversationEnd" aria-hidden="true"></div>
             </div>
@@ -274,8 +275,9 @@ onMounted(refresh)
 .fs-title h2 { font-size: 20px; }
 .fs-progress { padding: 3px 8px; border-radius: 10px; }
 .fs-guided-panel { overflow: hidden; padding: 0; border-color: var(--color-border); border-radius: 12px; background: #fff; box-shadow: none; }
-.fs-coach-empty { margin: 16px 18px; padding: 13px 14px; border-color: #dbe8d1; border-radius: 10px; background: #f7faf3; }
-.fs-retry { margin: 0 18px 18px; color: #557448; border-color: #d3e2c6; background: #fff; }
+.fs-coach-pending .fs-messages { min-height: 116px; }
+.fs-coach-pending .fs-coach-compose { padding: 10px 18px; }
+.fs-retry { margin: 0; color: #557448; border-color: #d3e2c6; background: #fff; }
 .fs-coach-thread { display: block; height: auto; min-height: 0; padding: 0; }
 .fs-guided-head { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; padding: 0 18px; border-bottom: 1px solid #e5ecdf; }
 .fs-thread-back { flex: 0 0 auto; min-height: 44px; padding: 0; color: #58784a; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -294,7 +296,7 @@ onMounted(refresh)
 .fs-coach-lead { margin: 0 0 8px; color: #5b6f51; }
 .fs-message-student { width: auto; max-width: min(88%, 640px); margin-left: auto; padding: 0; border-radius: 12px 12px 2px 12px; background: #f1f5e8; }
 .fs-message-student .fs-bubble { max-width: none; padding: 11px 14px; border: 0; border-radius: inherit; background: transparent; }
-.fs-current-task .fs-bubble { border-color: #d9e8cb; background: #fbfef8; }
+.fs-guided-prompt .fs-bubble { border-color: #d9e8cb; background: #fbfef8; }
 .fs-typing { color: #68775c; }
 .fs-coach-compose { display: block; margin: 0; padding: 10px 18px; border: 0; border-top: 1px solid #e5ecdf; border-radius: 0; background: #fcfdf9; box-shadow: none; }
 .fs-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
