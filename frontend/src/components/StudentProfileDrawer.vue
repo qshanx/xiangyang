@@ -1,5 +1,5 @@
 <template>
-  <el-drawer class="student-garden-drawer" :model-value="modelValue" title="个人资料" direction="rtl" size="min(440px, 100%)" :with-header="true" @close="$emit('update:modelValue', false)">
+  <el-drawer :class="['student-garden-drawer', `student-style-${studentStyleTheme}`]" :model-value="modelValue" title="个人资料" direction="rtl" size="min(440px, 100%)" :with-header="true" @close="$emit('update:modelValue', false)">
     <div class="profile-drawer">
       <el-skeleton v-if="state.status === 'loading'" :rows="8" animated />
       <section v-else-if="state.status === 'failed'" class="drawer-state" role="status"><p>{{ state.message }}</p><button type="button" @click="resource.refresh">重新加载</button></section>
@@ -32,9 +32,11 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { getStudentAccount, updateStudentAvatarPreset, updateStudentDisplayName } from '@/api/student'
 import { createStudentAccountResource, type StudentAvatarPreset } from '@/modules/student-account'
+import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+const { studentStyleTheme } = useStudentStyleTheme()
 const resource = createStudentAccountResource({ read: getStudentAccount, updateDisplayName: updateStudentDisplayName, changePassword: async () => undefined })
 const state = computed(() => resource.state.value)
 const displayName = ref('')

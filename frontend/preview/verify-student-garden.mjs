@@ -30,6 +30,23 @@ try {
   }
   await page.setViewport({ width: 1440, height: 1000 })
   await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
+  await page.waitForSelector('[data-theme-option="smart-blue"]', { visible: true })
+  await page.click('[data-theme-option="smart-blue"]')
+  await page.waitForFunction(() => {
+    const layout = document.querySelector('[data-student-garden]')
+    return layout?.getAttribute('data-student-style') === 'smart-blue'
+      && getComputedStyle(layout).getPropertyValue('--color-primary').trim() === '#1565c0'
+  })
+  await page.reload({ waitUntil: 'networkidle0' })
+  await page.waitForFunction(() => document.querySelector('[data-student-garden]')?.getAttribute('data-student-style') === 'smart-blue')
+  await page.screenshot({ path: `${output}/profile-smart-blue-1440.png` })
+  await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'networkidle0' })
+  await page.waitForSelector('.ai-teacher-page', { timeout: 10000 })
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ai-teacher-page')).getPropertyValue('--workspace-green').trim() === '#1565c0')
+  console.log('PASS smart blue: global token update, AI coach color, and refresh persistence')
+  await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
+  await page.click('[data-theme-option="garden"]')
+  await page.waitForFunction(() => document.querySelector('[data-student-garden]')?.getAttribute('data-student-style') === 'garden')
   await page.click('.edit-profile-button')
   await page.waitForSelector('.student-garden-drawer #drawer-name', { visible: true })
   await page.waitForFunction(() => Math.abs(document.querySelector('.student-garden-drawer').getBoundingClientRect().right - innerWidth) < 1)
