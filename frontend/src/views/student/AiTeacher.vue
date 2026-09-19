@@ -357,7 +357,14 @@
             </div>
             <template v-else>
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-              <div class="msg-text" v-else @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"></div>
+              <div
+                v-else
+                v-read-aloud="{ message: msg, markdown: splitAiCoachMessage(msg.content).markdown, enabled: currentSubject === '英语' && msg.role === 'assistant' }"
+                class="msg-text"
+                @mouseup="captureReplySelection($event, i)"
+                @keyup="captureReplySelection($event, i)"
+                v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"
+              ></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
@@ -1480,6 +1487,119 @@ const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+
+type ReadAloudDirectiveValue = {
+  message: { id?: unknown; createdAt?: unknown }
+  markdown: string
+  enabled: boolean
+}
+
+let activeReadAudio: HTMLAudioElement | undefined
+let activeReadButton: HTMLButtonElement | undefined
+let activeReadUrl: string | undefined
+
+const vReadAloud = {
+  mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
+  updated(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
+}
+
+function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirectiveValue) {
+  element.querySelectorAll('.inline-read-aloud').forEach(button => button.remove())
+  const messageId = Number(value.message?.id)
+  const contentVersion = readAloudContentVersion(value.message?.createdAt)
+  if (!value.enabled || !Number.isSafeInteger(messageId) || messageId <= 0 || !contentVersion) return
+
+  const paragraphs = englishReadAloudParagraphs(value.markdown)
+  const rendered = [...element.querySelectorAll('p')]
+  for (const [index, text] of paragraphs.entries()) {
+    const paragraph = rendered.find(item => normalizeReadAloudText(item.textContent || '') === normalizeReadAloudText(text))
+    if (!paragraph) continue
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'inline-read-aloud'
+    button.setAttribute('aria-label', '朗读这一句')
+    button.title = '朗读这一句'
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>'
+    button.addEventListener('click', () => void playReadAloud(messageId, index, contentVersion, button))
+    paragraph.append(button)
+  }
+}
+
+function englishReadAloudParagraphs(markdown: string) {
+  return markdown
+    .split(/\n\s*\n/)
+    .map(paragraph => paragraph.replace(/^\s{0,3}(?:#{1,6}|[-*+] |\d+\. )\s*/gm, '').replace(/[*_\`>#]/g, '').replace(/\s+/g, ' ').trim())
+    .filter(paragraph => /[A-Za-z]{2,}/.test(paragraph) && !/[\u3400-\u9fff]/.test(paragraph))
+}
+
+function normalizeReadAloudText(value: string) {
+  return value.replace(/\s+/g, ' ').trim().replace(/[.。!?！？]+$/, '')
+}
+
+function readAloudContentVersion(value: unknown) {
+  if (typeof value !== 'string' && !(value instanceof Date)) return undefined
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
+}
+
+async function playReadAloud(messageId: number, paragraphIndex: number, contentVersion: string, button: HTMLButtonElement) {
+  if (activeReadButton === button && activeReadAudio) {
+    if (activeReadAudio.paused) await activeReadAudio.play()
+    else activeReadAudio.pause()
+    return
+  }
+  stopReadAloud()
+  button.classList.add('is-loading')
+  button.setAttribute('aria-label', '正在准备朗读')
+  try {
+    const token = localStorage.getItem('xy-token')
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
+    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(currentSessionId.value) + '/read-aloud', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
+      body: JSON.stringify({
+        sourceType: 'assistant_message',
+        sourceRef: 'chat-message:' + String(messageId),
+        readableBlockRef: 'english-paragraph:' + String(paragraphIndex),
+        contentVersion,
+      }),
+    })
+    if (!response.ok) throw new Error('read_aloud_unavailable')
+    const blob = await response.blob()
+    activeReadUrl = URL.createObjectURL(blob)
+    activeReadAudio = new Audio(activeReadUrl)
+    activeReadButton = button
+    activeReadAudio.addEventListener('play', () => {
+      button.classList.remove('is-loading')
+      button.classList.add('is-playing')
+      button.setAttribute('aria-label', '暂停朗读这一句')
+    })
+    activeReadAudio.addEventListener('pause', () => {
+      button.classList.remove('is-playing')
+      button.setAttribute('aria-label', '继续朗读这一句')
+    })
+    activeReadAudio.addEventListener('ended', stopReadAloud, { once: true })
+    await activeReadAudio.play()
+  } catch {
+    button.classList.remove('is-loading')
+    button.setAttribute('aria-label', '朗读这一句')
+    ElMessage.warning('英文朗读暂时不可用，请稍后重试')
+  }
+}
+
+function stopReadAloud() {
+  activeReadAudio?.pause()
+  activeReadAudio = undefined
+  activeReadButton?.classList.remove('is-loading', 'is-playing')
+  activeReadButton?.setAttribute('aria-label', '朗读这一句')
+  activeReadButton = undefined
+  if (activeReadUrl) URL.revokeObjectURL(activeReadUrl)
+  activeReadUrl = undefined
+}
+onUnmounted(stopReadAloud)
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()
@@ -2636,6 +2756,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     if (!streamCompleted) throw new Error('SSE ended without completion')
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
+    await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, fullContent)
   } catch (err) {
     if (streamTimedOut) return
     if (!isActiveOperation()) return
@@ -2675,6 +2796,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
         ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
         : null
       if (suggestion) assistantMessage.goalSuggestion = suggestion
+      await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, String(assistantMessage.content || ''))
       scrollToBottom(false);
     } catch (e2) {
       if (!isActiveOperation()) return
@@ -2732,6 +2854,19 @@ async function confirmDraftLeave(): Promise<boolean> {
 onBeforeRouteLeave(confirmDraftLeave)
 onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
+
+async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string) {
+  try {
+    const response = await getChatMessages(sessionId)
+    const latest = Array.isArray(response.data) ? response.data.at(-1) : undefined
+    if (latest?.role === 'assistant' && latest.content === content && Number.isSafeInteger(latest.id) && latest.createdAt) {
+      message.id = latest.id
+      message.createdAt = latest.createdAt
+    }
+  } catch {
+    // The already-visible reply remains usable; a later session reload supplies its immutable identity.
+  }
+}
 
 onMounted(async () => {
   if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
@@ -3497,6 +3632,10 @@ onUnmounted(() => {
 .msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
 .msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
 .msg-text :deep(p:last-child) { margin-bottom: 0; }
+.inline-read-aloud { float: right; display: grid; width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0; place-items: center; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
+.inline-read-aloud:hover { background: #eef7e9; }
+.inline-read-aloud.is-loading, .inline-read-aloud.is-playing { border-color: var(--coach-accent); color: #fff; background: var(--coach-accent); }
+.inline-read-aloud svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .msg-text :deep(ul),
 .msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
 .msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
@@ -3522,6 +3661,7 @@ onUnmounted(() => {
   .msg-bubble,
   .message-row.assistant .msg-bubble { padding: 1rem; }
   .msg-text { font-size: 1rem; line-height: 1.78; }
+  .inline-read-aloud { width: 44px; height: 44px; }
   .msg-text :deep(h1) { font-size: 1.375rem; }
   .msg-text :deep(h2) { font-size: 1.1875rem; }
   .msg-text :deep(h3) { font-size: 1.0625rem; }

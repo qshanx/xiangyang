@@ -10,6 +10,7 @@ const maxBodyBytes = 14 * 1024 * 1024
 const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()
+const speechRoutes = loadSpeechRoutes()
 
 if (!gatewaySecret) {
   throw new Error('GATEWAY_SECRET is required')
@@ -223,6 +224,40 @@ function loadEmbeddingRoutes() {
   return { defaultAlias, routes }
 }
 
+function loadSpeechRoutes() {
+  const configured = process.env.AI_GATEWAY_TTS_ROUTES
+  if (!configured) return new Map()
+  let definitions
+  try {
+    definitions = JSON.parse(configured)
+  } catch {
+    throw new Error('AI_GATEWAY_TTS_ROUTES must be valid JSON')
+  }
+  if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
+    throw new Error('AI_GATEWAY_TTS_ROUTES must be an object keyed by model alias')
+  }
+  const routes = new Map()
+  for (const [alias, definition] of Object.entries(definitions)) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || !definition || Array.isArray(definition) || typeof definition !== 'object') {
+      throw new Error('Each TTS route requires a valid alias and object definition')
+    }
+    if (typeof definition.model !== 'string' || !definition.model) throw new Error('TTS route ' + alias + ' requires a model')
+    const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
+    const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
+    const endpoint = process.env[endpointEnv]
+    const providerKey = process.env[apiKeyEnv]
+    if (!endpoint || !providerKey) throw new Error('TTS route ' + alias + ' is missing its endpoint or provider credential')
+    try {
+      const url = new URL(endpoint)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+    } catch {
+      throw new Error('TTS route ' + alias + ' has an invalid endpoint')
+    }
+    routes.set(alias, { alias, model: definition.model, endpoint, providerKey })
+  }
+  return routes
+}
+
 function resolveRoute(body) {
   if (modelRoutes.isLegacySingleRoute) {
     return modelRoutes.routes.get(modelRoutes.defaultAlias)
@@ -240,6 +275,13 @@ function resolveEmbeddingRoute(body) {
     throw new GatewayError('model_not_available', 400, 'The requested embedding model alias is not available')
   }
   return embeddingRoutes.routes.get(alias)
+}
+
+function resolveSpeechRoute(body) {
+  if (typeof body.model !== 'string' || !speechRoutes.has(body.model)) {
+    throw new GatewayError('model_not_available', 400, 'The requested speech model alias is not available')
+  }
+  return speechRoutes.get(body.model)
 }
 
 function sanitizeRequestBody(body, route) {
@@ -370,6 +412,28 @@ async function requestEmbeddingUpstream(route, body, signal) {
   throw new GatewayError('upstream_unavailable', 502, 'No usable embedding route is available')
 }
 
+async function requestSpeechUpstream(route, body, signal) {
+  if (typeof body.input !== 'string' || !body.input.trim() || body.input.length > 6000
+    || typeof body.voice !== 'string' || !body.voice || body.locale !== 'en-GB') {
+    throw new GatewayError('invalid_request', 400, 'Speech request requires a visible English input, voice, and en-GB locale')
+  }
+  let upstream
+  try {
+    upstream = await fetch(route.endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: route.model, input: body.input, voice: body.voice, response_format: body.response_format || 'mp3' }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
+  }
+  if (upstream.ok) return upstream
+  await discardResponseBody(upstream)
+  throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream speech service rejected the request')
+}
+
 async function normalizeEmbeddingResponse(upstream, route) {
   let payload
   try {
@@ -421,13 +485,15 @@ const server = createServer(async (request, response) => {
       service: 'ai-gateway-prototype',
       models: [...modelRoutes.routes.keys()],
       embeddingModels: [...embeddingRoutes.routes.keys()],
+      speechModels: [...speechRoutes.keys()],
     })
     return
   }
 
   const isChatCompletion = request.url === '/v1/chat/completions'
   const isEmbedding = request.url === '/v1/embeddings'
-  if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding)) {
+  const isSpeech = request.url === '/v1/audio/speech'
+  if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding && !isSpeech)) {
     status = 404
     sendError(response, status, 'not_found', 'Not found')
     return
@@ -460,6 +526,22 @@ const server = createServer(async (request, response) => {
       const { upstream, route: resolvedRoute } = await requestEmbeddingUpstream(route, body, controller.signal)
       status = upstream.status
       sendJson(response, status, await normalizeEmbeddingResponse(upstream, resolvedRoute))
+      return
+    }
+
+    if (isSpeech) {
+      const route = resolveSpeechRoute(body)
+      const upstream = await requestSpeechUpstream(route, body, controller.signal)
+      status = upstream.status
+      response.writeHead(status, {
+        'Content-Type': upstream.headers.get('content-type') || 'audio/mpeg',
+        'Cache-Control': 'no-store',
+      })
+      if (!upstream.body) { response.end(); return }
+      for await (const chunk of upstream.body) {
+        if (!response.write(chunk)) await new Promise(resolve => response.once('drain', resolve))
+      }
+      response.end()
       return
     }
 

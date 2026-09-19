@@ -23,6 +23,7 @@ import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-
 import { StudentUploadedWrongQuestionController } from './student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 import { StudentChatSessionService } from './student-chat-session.service'
+import { StudentReadAloudService } from './student-read-aloud.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
@@ -75,6 +76,7 @@ import {
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
     StudentChatSessionService,
+    StudentReadAloudService,
     StudentWrongQuestionAiAnalysisService,
     StudentUploadedWrongQuestionService,
     SourceFileTicketService,
