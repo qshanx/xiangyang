@@ -26,7 +26,7 @@ databaseTest('PostgreSQL #107 migration exposes same-root and immutable-version 
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   try {
     const constraints = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
-      `SELECT conname FROM pg_constraint WHERE conname IN (
+      `SELECT conname FROM pg_constraint WHERE connamespace = 'rag'::regnamespace AND conname IN (
         'knowledge_documents_ready_pointer_same_root_ck',
         'knowledge_documents_ready_pointer_fkey',
         'knowledge_document_versions_document_generation_key',
@@ -44,11 +44,11 @@ databaseTest('PostgreSQL #107 migration exposes same-root and immutable-version 
     )
     assert.deepEqual(triggers.map(row => row.tgname), ['document_embedding_vector_immutable_guard', 'document_version_immutable_guard', 'document_version_retrieval_pointer_guard', 'knowledge_document_ready_pointer_guard'])
     const cleanupForeignKeys = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
-      `SELECT conname FROM pg_constraint WHERE conrelid = 'document_version_cleanup_audits'::regclass AND contype = 'f'`,
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'rag.document_version_cleanup_audits'::regclass AND contype = 'f'`,
     )
     assert.deepEqual(cleanupForeignKeys, [])
     const projectionColumn = await prisma.$queryRawUnsafe<Array<{ column_name: string }>>(
-      `SELECT column_name FROM information_schema.columns WHERE table_name = 'knowledge_document_versions' AND column_name = 'root_compatibility_projection'`,
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'rag' AND table_name = 'knowledge_document_versions' AND column_name = 'root_compatibility_projection'`,
     )
     assert.deepEqual(projectionColumn, [{ column_name: 'root_compatibility_projection' }])
   } finally {
