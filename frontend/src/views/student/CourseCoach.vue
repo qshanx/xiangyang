@@ -2,7 +2,7 @@
   <section class="course-coach">
     <header class="coach-header"><button @click="back">‹ 返回课程</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
     <nav v-if="session" class="coach-modes" aria-label="教学模式">
-      <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
+      <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy || openingFailed" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
     </nav>
     <div ref="conversation" class="coach-conversation" role="log" aria-label="课程对话" aria-live="polite">
       <p v-if="loading" class="muted">正在准备本课学习地图与对话…</p>
@@ -15,10 +15,10 @@
       </article>
     </div>
     <footer>
-      <p v-if="error" role="alert" class="error">{{ error }} <button v-if="!session && !loading" @click="load">重试</button></p>
+      <p v-if="error" role="alert" class="error">{{ error }} <button v-if="!session && !loading" @click="load">重试</button><button v-else-if="openingFailed && !busy" @click="retryOpening">重试学习地图</button></p>
       <form v-if="session" @submit.prevent="send">
         <div class="composer-label">当前：{{ courseCoachModes[mode] }}<span>{{ busy ? '正在处理…' : '对话自动保存' }}</span></div>
-        <div class="composer"><textarea v-model="draft" aria-label="给学习教练的消息" placeholder="说说你的想法，或者直接提问……" rows="2" :readonly="busy" @keydown="onKeydown"></textarea><button type="submit" :disabled="busy || !draft.trim()">{{ busy ? '请稍候' : '发送 ↑' }}</button></div>
+        <div class="composer"><textarea v-model="draft" aria-label="给学习教练的消息" placeholder="说说你的想法，或者直接提问……" rows="2" :readonly="busy" @keydown="onKeydown"></textarea><button type="submit" :disabled="busy || openingFailed || !draft.trim()">{{ busy ? '请稍候' : '发送 ↑' }}</button></div>
         <small class="muted">Enter 发送 · Shift + Enter 换行</small>
       </form>
     </footer>
@@ -34,7 +34,7 @@ import { courseCoachOpening, courseCoachKbIds, courseCoachInstruction, courseCoa
 const route = useRoute(), router = useRouter()
 const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
 const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
-const draft = ref(''), mode = ref(0), busy = ref(false), loading = ref(false), error = ref('')
+const draft = ref(''), mode = ref(0), busy = ref(false), loading = ref(false), error = ref(''), openingFailed = ref(false)
 const conversation = ref<HTMLElement | null>(null)
 let generation = 0, coach: ReturnType<typeof createCourseCoachSession> | null = null
 const api: CoachTransport = async <T,>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> => {
@@ -46,7 +46,7 @@ function message(error: any) { return error?.response?.data?.message || error?.m
 async function load() {
   const run = ++generation, epoch = captureSessionEpoch()
   const current = () => run === generation && isSessionEpochCurrent(epoch)
-  loading.value = true; busy.value = true; error.value = ''; session.value = null; coach = null; messages.value = []; draft.value = ''; lesson.value = null
+  openingFailed.value = false; loading.value = true; busy.value = true; error.value = ''; session.value = null; coach = null; messages.value = []; draft.value = ''; lesson.value = null
   try {
     const lessonRef = `lesson:${route.params.id}`
     if (!/^lesson:[1-9]\d*$/.test(lessonRef)) throw new Error('课时不存在')
@@ -68,12 +68,24 @@ async function load() {
     if (!current()) return
     mode.value = readCourseCoachMode(found.learningRequirements, lessonRef) ?? 0
     coach = createCourseCoachSession(api, scope, found, mode.value)
+    session.value = found; messages.value = history.filter(m => ['user','assistant'].includes(m.role))
     const opening = await coach.resume(history)
     if (!current()) return
     if (opening) history.push(opening.userMessage, opening.assistantMessage)
     session.value = found; messages.value = history.filter(m => ['user','assistant'].includes(m.role)); await scroll()
-  } catch (e) { if (current()) error.value = message(e) }
+  } catch (e) { if (current()) { error.value = message(e); openingFailed.value = !!session.value && !messages.value.length } }
   finally { if (current()) {loading.value = false; busy.value = false} }
+}
+async function retryOpening() {
+  if (!coach || busy.value) return
+  const run = generation, epoch = captureSessionEpoch(); busy.value = true; error.value = ''
+  try {
+    const result = await coach.resume(messages.value)
+    if (run !== generation || !isSessionEpochCurrent(epoch)) return
+    if (result) messages.value.push(result.userMessage, result.assistantMessage)
+    openingFailed.value = false; await scroll()
+  } catch (e) { if (run === generation && isSessionEpochCurrent(epoch)) error.value = message(e) }
+  finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
 }
 async function switchMode(next: number) {
   if (!coach || busy.value) return
@@ -83,7 +95,7 @@ async function switchMode(next: number) {
   finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
 }
 async function send() {
-  if (!coach || busy.value || !draft.value.trim()) return
+  if (!coach || busy.value || openingFailed.value || !draft.value.trim()) return
   const run = generation, epoch = captureSessionEpoch(); busy.value = true; error.value = ''
   try { const result = await coach.send(draft.value.trim()); if (run !== generation || !isSessionEpochCurrent(epoch)) return; messages.value.push(result.userMessage,result.assistantMessage); draft.value = ''; await scroll() }
   catch (e) { if (run === generation && isSessionEpochCurrent(epoch)) error.value = message(e) }

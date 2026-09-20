@@ -57,10 +57,18 @@ export function createCourseCoachSession(api: CoachTransport, scope: CourseCoach
       retry ||= { content, key }
       pending = true
       try {
-        const result = await api<{ userMessage: CoachMessage; assistantMessage: CoachMessage }>(`/student/chat-sessions/${session.id}/messages`, 'POST', { content, kbIds: courseCoachKbIds(session.selectedKbIds) }, retry.key)
-        if (!result.userMessage || !result.assistantMessage) throw new Error('回复未完成，请重试原消息')
-        retry = null
-        return result
+        const result = await api<{ role: string; content: string }>(`/student/chat-sessions/${session.id}/messages`, 'POST', { content, kbIds: courseCoachKbIds(session.selectedKbIds) }, retry.key)
+        if (result.role !== 'assistant' || !result.content?.trim()) throw new Error('回复未完成，请重试原消息')
+        // Public POST responses contain assistant text; message identities come from history.
+        const history = await api<CoachMessage[]>(`/student/chat-sessions/${session.id}/messages`)
+        for (let i = history.length - 1; i > 0; i--) {
+          const userMessage = history[i - 1], assistantMessage = history[i]
+          if (userMessage.role === 'user' && userMessage.content === content && assistantMessage.role === 'assistant' && assistantMessage.content === result.content) {
+            retry = null
+            return { userMessage, assistantMessage }
+          }
+        }
+        throw new Error('回复已生成，暂未读到保存记录，请重试原消息')
       } finally { pending = false }
     },
   }
