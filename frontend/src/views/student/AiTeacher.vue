@@ -2496,13 +2496,14 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
         }
       }
     }
-    if (!resolved && lessonRef) {
+    if (!resolved && lessonRef && route.query.lessonCoach === 'five-step') {
       const entered = await enterLessonContextConversation(lessonRef)
       if (entered) {
         const query = { ...route.query }
         delete query.contentRef
         delete query.knowledgePointRef
         delete query.lessonRef
+        delete query.lessonCoach
         delete query.subject
         await router.replace({ query })
         routedCoachEntryState.value = 'idle'
@@ -3783,7 +3784,7 @@ onUnmounted(() => {
 .upload-btn-label { line-height: 1; }
 .chat-input-hint { color: var(--color-text-secondary); font-size: .8125rem; }
 .send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
-@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
+@media (max-width: 768px) {
   .messages-area { gap: 1.25rem; padding-top: 1.375rem; }
   .message-row { gap: .625rem; }
   .msg-bubble,

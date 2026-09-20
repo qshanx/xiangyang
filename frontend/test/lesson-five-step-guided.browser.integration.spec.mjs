@@ -220,6 +220,8 @@ test('没有结构化知识点的课时自动进入带课文上下文的 AI 教�
   }, async ({ page }) => {
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
     await page.waitForFunction(() => document.body.innerText.includes('我们先从自然条件怎样影响农业开始。'))
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
+    assert.equal(new URL(page.url()).searchParams.has('lessonCoach'), false, '完成五步学习入口识别后不保留内部跳转标记')
     for (const viewport of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
       await page.setViewport(viewport)
       const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth)

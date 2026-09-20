@@ -180,7 +180,7 @@ async function loadGuidedRelations() {
   if (!progress.value || progress.value.currentStep !== 2) return
   const result = await lessonFiveStepApi.guidedRelations(lessonRef.value)
   if (result.knowledgePoints.length === 0) {
-    await router.replace({ name: 'StudentAiTeacher', query: { lessonRef: lessonRef.value } })
+    await router.replace({ name: 'StudentAiTeacher', query: { lessonRef: lessonRef.value, lessonCoach: 'five-step' } })
     return
   }
   guidedHistory.value = result.history || []; guidedRelations.value = result.knowledgePoints; guidedProgress.value = result.progress; progress.value = { ...progress.value, revision: result.revision }
