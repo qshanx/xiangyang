@@ -12,3 +12,20 @@ test('speech diagnostics never echo arbitrary provider messages or codes', () =>
   assert.equal(classifySpeechProbeFailure('secret-token'), 'non_json_response')
   assert.equal(classifySpeechProbeFailure('null'), 'unknown_error')
 })
+
+test('speech diagnostics run when the immutable release is invoked through current symlink', async () => {
+  const { mkdtempSync, writeFileSync, symlinkSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join, resolve } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const root = mkdtempSync(join(tmpdir(), 'speech-probe-cli-'))
+  try {
+    symlinkSync(resolve('deploy/scripts'), join(root, 'current'))
+    const body = join(root, 'response.json')
+    writeFileSync(body, JSON.stringify({ error: { code: 'invalid_gateway_response', message: 'Upstream speech WAV is truncated or malformed' } }))
+    const result = spawnSync(process.execPath, [join(root, 'current/speech-probe-failure.mjs'), body], { encoding: 'utf8' })
+    assert.equal(result.status, 0)
+    assert.equal(result.stdout, '')
+    assert.equal(result.stderr.trim(), 'speech_probe_failure=invalid_gateway_response:wav_length_or_chunk_mismatch')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
