@@ -65,8 +65,17 @@ start_gateway() {
 
 verify_gateway() {
   local cwd="$1"
-  curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
-    "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  local retry_all_errors=false
+  if curl --help all 2>/dev/null | grep -Fq -- '--retry-all-errors'; then
+    retry_all_errors=true
+  fi
+  if [[ "$retry_all_errors" == true ]]; then
+    curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+      "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  else
+    curl --fail --silent --show-error --retry 5 --retry-delay 2 \
+      "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  fi
   bash "$cwd/deploy/scripts/verify-ai-gateway-model.sh" \
     --env-file "$shared_env" \
     --runtime-env "$cwd/runtime.env" \

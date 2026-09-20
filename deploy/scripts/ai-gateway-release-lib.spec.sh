@@ -57,6 +57,7 @@ start_gateway "$previous_release"
 verify_gateway "$previous_release"
 grep -F "docker $previous_release|compose" "$calls" >/dev/null
 ! grep -F -- '--profile litellm' "$calls" >/dev/null
+! grep -F -- '--retry-all-errors' "$calls" >/dev/null
 grep -F "model-probe $previous_release/deploy/scripts/verify-ai-gateway-model.sh --env-file $shared_env --runtime-env $previous_release/runtime.env --port $APP_PORT" "$calls" >/dev/null
 
 ln -s "$release_dir" "$DEPLOY_PATH/current"
