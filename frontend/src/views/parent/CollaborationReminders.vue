@@ -1,13 +1,11 @@
 <template>
   <main class="reminder-page">
-    <PageHeader title="学习协作提醒" description="选择已授权孩子和当前学习任务，发出提醒后可在同一时间线查看学生回执。" />
+    <PageHeader title="学习协作提醒" />
 
     <section class="reminder-composer">
       <div class="section-intro">
-        <span class="eyebrow">FAMILY · 协作提醒</span>
         <div>
-          <h2>给孩子一个清晰的下一步</h2>
-          <p>提醒只会发送给已授权孩子，并与当前学习任务关联。</p>
+          <h2>发送提醒</h2>
         </div>
       </div>
       <el-form label-position="top" @submit.prevent="send">
@@ -34,7 +32,6 @@
     <section v-if="items.length" class="timeline" aria-label="协作提醒回执">
       <div class="section-heading">
         <div>
-          <span class="eyebrow">RECEIPTS · 回执时间线</span>
           <h2>孩子的回应</h2>
         </div>
         <span class="timeline-count">{{ items.length }} 条</span>
@@ -61,8 +58,6 @@ import{computed,ref}from'vue';import PageHeader from '@/components/PageHeader.vu
 .section-intro, .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .section-intro { margin-bottom: 20px; }
 .section-intro h2, .section-heading h2 { margin: 5px 0 0; color: #456c20; font-size: 21px; }
-.section-intro p { margin: 7px 0 0; color: var(--color-text-secondary); line-height: 1.65; }
-.eyebrow { color: #75a043; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .reminder-composer :deep(.el-input-number) { width: 100%; }
 .reminder-composer :deep(.el-textarea__inner) { min-height: 102px; border-color: #d6e8bd; background: rgba(255, 255, 255, .86); }
@@ -81,5 +76,5 @@ import{computed,ref}from'vue';import PageHeader from '@/components/PageHeader.vu
 .timeline-copy time { margin-top: 7px; }
 .status-pill { padding: 6px 9px; background: #eff8df; color: #639425; }
 .status-pill.is-pending { background: #fff4df; color: #c47712; }
-@media (max-width: 600px) { .reminder-composer, .timeline { padding: 20px; border-radius: 14px; }.form-grid { grid-template-columns: 1fr; gap: 0; }.section-intro { display: block; }.section-intro > .eyebrow { display: inline-block; margin-bottom: 8px; }.composer-actions { display: grid; grid-template-columns: 1fr; }.timeline { padding-bottom: 4px; }.timeline-card { gap: 10px; padding-left: 0; }.status-pill { margin-left: 6px; white-space: nowrap; } }
+@media (max-width: 600px) { .reminder-composer, .timeline { padding: 20px; border-radius: 14px; }.form-grid { grid-template-columns: 1fr; gap: 0; }.section-intro { display: block; }.composer-actions { display: grid; grid-template-columns: 1fr; }.timeline { padding-bottom: 4px; }.timeline-card { gap: 10px; padding-left: 0; }.status-pill { margin-left: 6px; white-space: nowrap; } }
 </style>
