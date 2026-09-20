@@ -1,0 +1,90 @@
+// One heavy local CI at a time per user, including separate worktrees.
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn, execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}.lock`)
+let child
+let ownsLock = false
+let stopping = false
+let childReaped = false
+const alive = pid => {
+  try { process.kill(pid, 0); return true } catch (error) {
+    if (error.code === 'ESRCH') return false
+    // macOS can deny probing an already-reaped process group. Confirm absence
+    // from the process table; a real permission failure must still fail closed.
+    if (error.code === 'EPERM' && pid < 0) {
+      return execFileSync('ps', ['-axo', 'pgid='], { encoding: 'utf8' })
+        .trim().split(/\s+/).some(value => Number(value) === -pid)
+    }
+    throw error
+  }
+}
+const signalGroup = signal => {
+  if (!child?.pid) return
+  try { process.kill(-child.pid, signal) } catch (error) {
+    if (error.code !== 'ESRCH' && !(error.code === 'EPERM' && !alive(-child.pid))) throw error
+  }
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
+  stopping = true
+  process.exitCode = signal === 'SIGINT' ? 130 : 143
+  signalGroup('SIGTERM')
+})
+try {
+  let lastNotice = 0
+  while (!stopping) {
+    try {
+      mkdirSync(lock, { mode: 0o700 })
+      ownsLock = true
+      writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, cwd: process.cwd() }))
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      let owner
+      try { owner = JSON.parse(readFileSync(join(lock, 'owner.json'), 'utf8')) } catch {}
+      if (owner && !alive(owner.pid)) throw Error(`CI 锁拥有者已退出；请先检查残留测试进程再清理 ${lock}`)
+      if (Date.now() - lastNotice > 15000) {
+        console.log(`等待本机其他 CI 结束：${owner?.cwd || lock}`)
+        lastNotice = Date.now()
+      }
+      await delay(250)
+    }
+  }
+  if (!stopping) {
+    child = spawn(process.argv[2], process.argv.slice(3), {
+      stdio: 'inherit', detached: true,
+      env: { ...process.env, LOCAL_CI_SERIALIZED: String(process.pid) },
+    })
+    const result = new Promise((resolve, reject) => {
+      child.once('error', reject)
+      child.once('exit', (code, signal) => resolve(code ?? (signal === 'SIGINT' ? 130 : 143)))
+    })
+    // Cancel the whole process group, including npm, test workers and browsers.
+    const monitor = setInterval(() => { if (stopping) signalGroup('SIGKILL') }, 2000)
+    try { process.exitCode = await result } finally { clearInterval(monitor) }
+    signalGroup('SIGTERM')
+    for (let i = 0; i < 20 && alive(-child.pid); i++) await delay(100)
+    if (alive(-child.pid)) signalGroup('SIGKILL')
+    for (let i = 0; i < 30 && alive(-child.pid); i++) await delay(100)
+    if (alive(-child.pid)) {
+      ownsLock = false // Fail closed: never admit another CI over live descendants.
+      throw Error(`CI 子进程未退出，保留锁 ${lock}`)
+    }
+    childReaped = true
+    if (stopping && process.exitCode === 0) process.exitCode = 143
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+      execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
+    }
+  }
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+} finally {
+  if (process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+    rmSync('.runtime/local-ci/success', { force: true })
+  }
+  if (ownsLock && (!child?.pid || childReaped)) rmSync(lock, { recursive: true, force: true })
+}

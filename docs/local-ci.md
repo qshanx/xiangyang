@@ -17,13 +17,30 @@ bash scripts/setup-local-ci.sh
 
 安装器按 package-lock 安装 backend/frontend/ocr-service 依赖，在当前 worktree 设置钩子，并串联原先的 pre-commit/pre-push 保护。现有主分支集成规则继续生效。新建 worktree 后需要单独运行安装器。
 
+## 修复与开发时的快速检查
+
+修复过程中先复现失败用例，再执行受影响组件检查；不要每改一处就强制全量。组件诊断失败立即停止，不签发或覆盖发布成功证明，也不能替代推送门禁。可在未提交工作区运行，且不需要联网查找 CI 基准。
+
+```bash
+bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
+bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
+bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
+bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
+```
+
+还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
+
 ## 日常使用
 
 ```bash
 bash scripts/local-ci.sh
 ```
 
-默认根据已通过 `local-ci` 的祖先提交选择检查范围，覆盖基准之后的所有改动。最多回查 10 个主线祖先；网络不可用、没有可信基准或无法分类时执行全量。
+默认先复用同仓库各 worktree 已完成的本地成功证明，保存到共享 Git 目录的 `local-ci-proofs/`。证明记录提交 SHA、代码树、Node、系统及主机信息；仅执行到一半的日志和 `--check` 结果不能成为基线。工作区删除或尚未推送远端不会丢失已保存的证明。
+
+按完整代码树差异（含暂存、未暂存和未跟踪文件）选择范围，因此 rebase/合并只改变 SHA、代码未变时也能复用。相同 SHA 的失败或取消会撤销其证明，并要求覆盖上次失败范围；运行器退出、进程清理和最终检查完成后才能保存新证明。
+
+没有适用本地证明时，再最多回查 10 个主线祖先的远端成功状态；存在共享核心、跨组件或未知改动时执行全量；已判定为局部修改但本地、远端都无可信基准时，正式门禁明确阻断，不静默升级全量。可先 `--check` 诊断，恢复证明后再发布。
 
 - 文档：仓库安全及格式检查。
 - CI 配置：脚本契约、部署门禁、YAML 和 Shell 语法检查。
@@ -33,7 +50,7 @@ bash scripts/local-ci.sh
 
 ```bash
 bash scripts/local-ci.sh --plan # 查看范围，不执行测试
-bash scripts/local-ci.sh --full # 强制完整回归，忽略已有通过记录
+bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例外；原因写入报告
 ```
 
 同一干净提交与 Node 版本已有通过记录时直接复用。依赖安装按锁文件、package.json、Node/npm 版本和操作系统缓存；依赖目录缺失或安装锁变化会重新安装。GitHub 状态描述记录实际检查范围，不把组件检查标成全量。
@@ -57,7 +74,9 @@ bash scripts/publish-local-ci.sh
 
 ## 维护
 
-并发运行被 `.runtime/local-ci/lock` 阻止。强制杀死进程后如有残留，先确认没有测试/临时数据库进程，再移除空 lock 目录重试。
+同一用户、同一临时目录下的新版 CI 通过 `xiangyang-ci-<uid>.lock` 跨 worktree 排队，每 15 秒报告等待。取消时回收测试进程组后才释放锁；锁拥有者异常退出或子进程未清理时保留锁并报错，先确认没有测试/临时数据库进程，再清理锁。工作区自身仍保留 `.runtime/local-ci/lock`。
+
+已启动的旧版 CI 和绕过入口直接执行的命令不会自动加入队列。升级脚本后应等旧任务退出，再使用新入口，不要主动杀掉其他任务。
 
 卸载只恢复当前 worktree 原来的钩子路径（先检查记录的路径）：
 
@@ -66,3 +85,10 @@ git config --get xiangyang.previousHooksPath
 # 项目已启用 extensions.worktreeConfig：
 git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooksPath)"
 ```
+
+## 强制执行规范
+
+- 默认入口与 pre-push 自动按规划运行：文档→docs，CI 配置→config，独立前端→frontend，独立后端→backend，OCR→ocr，网关→gateway。
+- 数据库、依赖、公共核心、跨组件及未知路径保留 full；分类白名单由 `local-ci-plan.mjs` 和行为测试维护，不能仅凭聊天判断缩小范围。
+- 禁止无理由强制全量：`--full` 必须同时传 `--reason`，原因写入该次 plan.json。正常小改动不使用该例外。
+- 缺少可信基线时：已知局部范围阻断正式签发，不自动退回 full；诊断仍可运行。没有证明就没有发布成功状态。

@@ -5,6 +5,7 @@
 set -Eeuo pipefail
 
 env_file=""
+runtime_env=""
 port=""
 
 while (($#)); do
@@ -13,12 +14,16 @@ while (($#)); do
       env_file="${2:?--env-file requires a value}"
       shift 2
       ;;
+    --runtime-env)
+      runtime_env="${2:?--runtime-env requires a value}"
+      shift 2
+      ;;
     --port)
       port="${2:?--port requires a value}"
       shift 2
       ;;
     *)
-      echo "用法：$0 --env-file /secure/gateway.env --port 3107" >&2
+      echo "用法：$0 --env-file /secure/gateway.env --runtime-env /release/runtime.env --port 3107" >&2
       exit 2
       ;;
   esac
@@ -26,6 +31,10 @@ done
 
 [[ -n "$env_file" && -r "$env_file" ]] || {
   echo "模型探针缺少可读的网关环境文件" >&2
+  exit 2
+}
+[[ -n "$runtime_env" && -r "$runtime_env" ]] || {
+  echo "模型探针缺少当前发布的运行配置" >&2
   exit 2
 }
 [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || {
@@ -36,6 +45,7 @@ done
 set -a
 # shellcheck disable=SC1090
 source "$env_file"
+source "$runtime_env"
 set +a
 
 [[ -n "${GATEWAY_SECRET:-}" ]] || {
@@ -49,6 +59,19 @@ probe_timeout="${AI_GATEWAY_MODEL_PROBE_TIMEOUT_SECONDS:-25}"
   exit 2
 }
 
+retry_all_errors=false
+if curl --help all 2>/dev/null | grep -Fq -- '--retry-all-errors'; then
+  retry_all_errors=true
+fi
+
+curl_with_retries() {
+  if [[ "$retry_all_errors" == true ]]; then
+    curl --retry 5 --retry-all-errors --retry-delay 2 "$@"
+  else
+    curl --retry 5 --retry-delay 2 "$@"
+  fi
+}
+
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "$temp_dir"' EXIT
 header_file="$temp_dir/header"
@@ -59,7 +82,7 @@ umask 077
 printf 'Authorization: Bearer %s\n' "$GATEWAY_SECRET" > "$header_file"
 printf '%s\n' '{"messages":[{"role":"user","content":"Reply with exactly OK."}],"max_tokens":4,"temperature":0,"stream":false}' > "$payload_file"
 
-status="$(curl --silent --show-error \
+status="$(curl_with_retries --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
   --output "$response_file" \
@@ -104,7 +127,7 @@ audio_payload_file="$temp_dir/audio-payload.json"
 audio_response_file="$temp_dir/audio-response.bin"
 audio_header_file="$temp_dir/audio-headers"
 printf '{"model":"%s","input":"My brother watches TV after dinner.","locale":"en-GB"}\n' "$tts_alias" > "$audio_payload_file"
-audio_status="$(curl --silent --show-error \
+audio_status="$(curl_with_retries --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
   --dump-header "$audio_header_file" \

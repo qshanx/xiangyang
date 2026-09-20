@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import { localProofs, revokedScope } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh',
+  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
 ])
@@ -32,7 +34,25 @@ export function classify(files) {
   return scopes.size > 1 ? 'full' : [...scopes][0] || 'docs'
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+function changes(base, source) {
+  // Compare complete trees (including dirty and untracked files), not just HEAD~1.
+  // A tested worktree/rebased commit need not have the same history to be a baseline.
+  const paths = git('diff', '--name-only', '--no-renames', '-z', base).split('\0').filter(Boolean)
+  paths.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean))
+  return { scope: classify(paths), base, source, files: [...new Set(paths)] }
+}
 export function plan() {
+  // A failed/aborted run cannot be bypassed using another equal-tree receipt.
+  const failedScope = revokedScope()
+  const requireFailedScope = candidate => !failedScope || candidate.scope === failedScope || failedScope === 'docs'
+    ? candidate : { ...candidate, scope: candidate.scope === 'docs' ? failedScope : 'full' }
+  let local
+  try {
+    const candidates = localProofs().map(proof => requireFailedScope(changes(proof.sha, 'local')))
+    candidates.sort((a, b) => Number(a.scope === 'full') - Number(b.scope === 'full') || a.files.length - b.files.length)
+    local = candidates[0]
+    if (local && local.scope !== 'full') return local
+  } catch { /* Unavailable local evidence must never narrow the gate. */ }
   const sha = git('rev-parse', 'HEAD')
   let base
   try {
@@ -47,10 +67,18 @@ export function plan() {
       return status.statuses.find(s => s.context === 'local-ci')?.state === 'success'
     })
     if (!base) throw Error('base has no successful local CI')
-  } catch { return { scope: 'full', base: null, reason: '未找到可验证的基准提交，执行全量检查' } }
-  // Include all commits since the verified base, both sides of renames, and untracked files.
-  const paths = git('diff', '--name-only', '--no-renames', '-z', base).split('\0').filter(Boolean)
-  paths.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean))
-  return { scope: classify(paths), base, files: [...new Set(paths)] }
+  } catch {
+    if (local) return local
+    // A missing status is not evidence of cross-component impact. Do not silently
+    // turn a known component-only edit into a long, unrequested full run.
+    try {
+      let reference = git('merge-base', 'HEAD', 'origin/main')
+      if (reference === sha) reference = git('rev-parse', 'HEAD^')
+      const candidate = requireFailedScope(changes(reference, 'unverified'))
+      if (candidate.scope !== 'full') return { ...candidate, blocked: true, reason: '改动属于局部范围，但缺少可信 CI 基线；先恢复成功证明，或使用 --check 诊断。建立新基线须显式 --full --reason 说明原因。' }
+    } catch { /* Unknown impact still requires a full baseline. */ }
+    return { scope: 'full', base: null, reason: '无可信基线且无法证明为局部影响，执行全量检查' }
+  }
+  return requireFailedScope(changes(base, 'remote'))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(plan()))

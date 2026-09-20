@@ -2,19 +2,22 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 
-const primaryPort = 32107
-const fallbackPort = 32109
-const embeddingPort = 32110
-const speechPort = 32111
-const dashscopeSpeechPort = 32112
-const dashscopeAudioPort = 32113
-const gatewayPort = 32108
+let primaryPort
+let fallbackPort
+let embeddingPort
+let speechPort
+let dashscopeSpeechPort
+let dashscopeAudioPort
+let litellmPort
+let gatewayPort
+let unifiedGatewayPort
 const gatewaySecret = 'prototype-gateway-secret'
 const primaryKey = 'prototype-primary-provider-key'
 const fallbackKey = 'prototype-fallback-provider-key'
 const embeddingKey = 'prototype-embedding-provider-key'
 const speechKey = 'prototype-speech-provider-key'
 const dashscopeSpeechKey = 'prototype-dashscope-speech-provider-key'
+const litellmServiceKey = 'prototype-litellm-service-key'
 const received = []
 let dashscopeClip = 0
 
@@ -47,7 +50,7 @@ function wavData(bytes) {
   return [...buffer.subarray(44)]
 }
 
-function createUpstream(name, port) {
+function createUpstream(name) {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -66,7 +69,7 @@ function createUpstream(name, port) {
     if (body.model === 'timeout-model') {
       setTimeout(() => {
         if (!response.destroyed) response.end()
-      }, 500)
+      }, 1_500)
       return
     }
 
@@ -99,11 +102,10 @@ function createUpstream(name, port) {
       choices: [{ message: { content: `${name} 连接成功` } }],
     }))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createEmbeddingUpstream(port) {
+function createEmbeddingUpstream() {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -128,11 +130,10 @@ function createEmbeddingUpstream(port) {
       },
     }))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createSpeechUpstream(port) {
+function createSpeechUpstream() {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -144,21 +145,19 @@ function createSpeechUpstream(port) {
     response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
     response.end(Buffer.from([1, 2, 3]))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createDashscopeAudioUpstream(port) {
+function createDashscopeAudioUpstream() {
   const server = createServer((request, response) => {
-    const clip = Number(new URL(request.url, `http://127.0.0.1:${port}`).searchParams.get('clip'))
+    const clip = Number(new URL(request.url, 'http://127.0.0.1').searchParams.get('clip'))
     response.writeHead(200, { 'Content-Type': 'audio/wav' })
     response.end(wav([clip, 0]))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createDashscopeSpeechUpstream(port, audioUrl) {
+function createDashscopeSpeechUpstream(audioUrl) {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -176,8 +175,64 @@ function createDashscopeSpeechUpstream(port, audioUrl) {
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}` } } }))
   })
-  server.listen(port, '127.0.0.1')
   return server
+}
+
+function createLiteLlmUpstream() {
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const isEmbedding = request.url === '/v1/embeddings'
+    received.push({
+      name: 'litellm',
+      kind: isEmbedding ? 'litellm-embedding' : 'litellm-chat',
+      authorization: request.headers.authorization,
+      model: body.model,
+      input: body.input,
+      dimensions: body.dimensions,
+      messages: body.messages,
+      apiKey: body.apiKey,
+      providerKey: body.providerKey,
+    })
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    if (isEmbedding) {
+      response.end(JSON.stringify({
+        data: body.input.map((_, index) => ({ index, embedding: index === 0 ? [1, 0] : [0, 1] })),
+      }))
+      return
+    }
+    response.end(JSON.stringify({
+      model: body.model,
+      choices: [{ message: { content: '统一网关连接成功' } }],
+    }))
+  })
+  return server
+}
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server.address().port
+}
+
+async function closeServer(server) {
+  if (!server?.listening) return
+  await new Promise(resolve => server.close(resolve))
+}
+
+async function freePort() {
+  const server = createServer()
+  const port = await listen(server)
+  await closeServer(server)
+  return port
+}
+
+async function stopProcess(process) {
+  if (!process || process.exitCode !== null) return
+  const exited = once(process, 'exit')
+  process.kill('SIGTERM')
+  await exited
 }
 
 let primary
@@ -186,7 +241,9 @@ let embedding
 let speech
 let dashscopeSpeech
 let dashscopeAudio
+let litellm
 let gateway
+let unifiedGateway
 
 async function gatewayRequest(body, authorization = `Bearer ${gatewaySecret}`) {
   return fetch(`http://127.0.0.1:${gatewayPort}/v1/chat/completions`, {
@@ -218,14 +275,28 @@ async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecre
   })
 }
 
+async function unifiedGatewayRequest(path, body, authorization = `Bearer ${gatewaySecret}`) {
+  return fetch(`http://127.0.0.1:${unifiedGatewayPort}${path}`, {
+    method: 'POST',
+    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 try {
-  primary = createUpstream('primary', primaryPort)
-  fallback = createUpstream('fallback', fallbackPort)
-  embedding = createEmbeddingUpstream(embeddingPort)
-  speech = createSpeechUpstream(speechPort)
-  dashscopeAudio = createDashscopeAudioUpstream(dashscopeAudioPort)
-  dashscopeSpeech = createDashscopeSpeechUpstream(dashscopeSpeechPort, `http://127.0.0.1:${dashscopeAudioPort}/audio.mp3`)
-  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening'), once(speech, 'listening'), once(dashscopeAudio, 'listening'), once(dashscopeSpeech, 'listening')])
+  primary = createUpstream('primary')
+  fallback = createUpstream('fallback')
+  embedding = createEmbeddingUpstream()
+  speech = createSpeechUpstream()
+  dashscopeAudio = createDashscopeAudioUpstream()
+  litellm = createLiteLlmUpstream()
+  ;[primaryPort, fallbackPort, embeddingPort, speechPort, dashscopeAudioPort, litellmPort] = await Promise.all([
+    listen(primary), listen(fallback), listen(embedding), listen(speech), listen(dashscopeAudio), listen(litellm),
+  ])
+  dashscopeSpeech = createDashscopeSpeechUpstream(`http://127.0.0.1:${dashscopeAudioPort}/audio.mp3`)
+  dashscopeSpeechPort = await listen(dashscopeSpeech)
+  gatewayPort = await freePort()
+  unifiedGatewayPort = await freePort()
 
   gateway = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('.', import.meta.url),
@@ -238,7 +309,10 @@ try {
       FALLBACK_PROVIDER_KEY: fallbackKey,
       EMBEDDING_PROVIDER_KEY: embeddingKey,
       SPEECH_PROVIDER_KEY: speechKey,
-      DASHSCOPE_TTS_API_KEY: dashscopeSpeechKey,
+      // The domestic release has one DashScope credential for chat and TTS.
+      // This verifies that the stable public speech alias remains available
+      // without an extra TTS-only credential.
+      DASHSCOPE_API_KEY: dashscopeSpeechKey,
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
@@ -246,7 +320,7 @@ try {
       DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
-      AI_GATEWAY_TIMEOUT_MS: '250',
+      AI_GATEWAY_TIMEOUT_MS: '1000',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify({
         'teacher-primary': {
           model: 'primary-model',
@@ -508,6 +582,95 @@ try {
     throw new Error('Credential replacement failed')
   }
 
+  unifiedGateway = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('.', import.meta.url),
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(unifiedGatewayPort),
+      GATEWAY_SECRET: gatewaySecret,
+      LITELLM_GATEWAY_URL: `http://127.0.0.1:${litellmPort}`,
+      LITELLM_SERVICE_KEY: litellmServiceKey,
+      AI_GATEWAY_CHAT_BACKEND: 'litellm',
+      AI_GATEWAY_LITELLM_CHAT_ALIASES: JSON.stringify(['coach-main']),
+      AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'coach-main',
+      EMBEDDING_PROVIDER_KEY: embeddingKey,
+      EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
+      AI_GATEWAY_EMBEDDING_ROUTES: JSON.stringify({
+        'textbook-embedding': {
+          model: 'text-embedding-v4', endpointEnv: 'EMBEDDING_URL', apiKeyEnv: 'EMBEDDING_PROVIDER_KEY', dimension: 2,
+        },
+      }),
+      DASHSCOPE_TTS_API_KEY: dashscopeSpeechKey,
+      DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  await Promise.race([
+    once(unifiedGateway.stdout, 'data'),
+    once(unifiedGateway, 'exit').then(([code]) => {
+      throw new Error(`Unified gateway exited before ready (code=${code})`)
+    }),
+  ])
+
+  const unifiedHealth = await fetch(`http://127.0.0.1:${unifiedGatewayPort}/health`)
+  const unifiedHealthBody = await unifiedHealth.json()
+  if (
+    unifiedHealth.status !== 200
+    || unifiedHealthBody.chatBackend !== 'litellm'
+    || JSON.stringify(unifiedHealthBody.models) !== JSON.stringify(['coach-main'])
+    || JSON.stringify(unifiedHealthBody.embeddingModels) !== JSON.stringify(['textbook-embedding'])
+    || !unifiedHealthBody.speechModels.includes('student-en-gb')
+  ) {
+    throw new Error('Unified gateway capability health failed')
+  }
+
+  const unifiedChat = await unifiedGatewayRequest('/v1/chat/completions', {
+    model: 'coach-main',
+    messages: [{ role: 'user', content: '请讲解这道题' }],
+    apiKey: 'client-key-must-not-pass-through',
+  })
+  const unifiedChatBody = await unifiedChat.json()
+  const unifiedChatCall = received.findLast(item => item.kind === 'litellm-chat')
+  if (
+    unifiedChat.status !== 200
+    || unifiedChatBody.choices?.[0]?.message?.content !== '统一网关连接成功'
+    || unifiedChatCall?.authorization !== `Bearer ${litellmServiceKey}`
+    || unifiedChatCall?.model !== 'coach-main'
+    || unifiedChatCall?.apiKey !== undefined
+  ) {
+    throw new Error('Unified chat gateway contract failed')
+  }
+
+  const unifiedEmbedding = await unifiedGatewayRequest('/v1/embeddings', {
+    model: 'textbook-embedding',
+    input: ['教材第一段', '教材第二段'],
+    dimension: 2,
+    text_type: 'document',
+  })
+  const unifiedEmbeddingBody = await unifiedEmbedding.json()
+  const unifiedEmbeddingCall = received.findLast(item => item.kind === 'embedding')
+  if (
+    unifiedEmbedding.status !== 200
+    || JSON.stringify(unifiedEmbeddingBody.data) !== JSON.stringify([
+      { index: 0, embedding: [1, 0] },
+      { index: 1, embedding: [0, 1] },
+    ])
+    || unifiedEmbeddingCall?.authorization !== `Bearer ${embeddingKey}`
+    || unifiedEmbeddingCall?.model !== 'text-embedding-v4'
+    || JSON.stringify(unifiedEmbeddingCall?.input) !== JSON.stringify({ texts: ['教材第一段', '教材第二段'] })
+  ) {
+    throw new Error('Unified embedding gateway contract failed')
+  }
+
+  const unifiedSpeech = await unifiedGatewayRequest('/v1/audio/speech', {
+    model: 'student-en-gb', input: 'My brother watches TV after dinner.', locale: 'en-GB',
+  })
+  const unifiedSpeechPayload = new Uint8Array(await unifiedSpeech.arrayBuffer())
+  if (unifiedSpeech.status !== 200 || unifiedSpeech.headers.get('content-type') !== 'audio/wav' || wavData(unifiedSpeechPayload).length !== 2) {
+    throw new Error('Unified gateway must retain native TTS adapter contract')
+  }
+
   console.log(JSON.stringify({
     health: 'passed',
     authentication: 'passed',
@@ -522,14 +685,19 @@ try {
     speech: 'passed',
     dashscopeSpeech: 'passed',
     dashscopeLongText: 'passed',
+    unifiedGateway: 'passed',
     providerCredentialReplacement: 'passed',
   }))
 } finally {
-  gateway?.kill('SIGTERM')
-  primary?.close()
-  fallback?.close()
-  embedding?.close()
-  speech?.close()
-  dashscopeSpeech?.close()
-  dashscopeAudio?.close()
+  await Promise.all([
+    stopProcess(unifiedGateway),
+    stopProcess(gateway),
+    closeServer(primary),
+    closeServer(fallback),
+    closeServer(embedding),
+    closeServer(speech),
+    closeServer(dashscopeSpeech),
+    closeServer(dashscopeAudio),
+    closeServer(litellm),
+  ])
 }

@@ -32,6 +32,7 @@ test('生产发布必须要求目标 SHA 具有成功的 CI 记录', () => {
     '.github/workflows/deploy-production.yml',
     '.github/workflows/deploy-domestic-production.yml',
     '.github/workflows/deploy-domestic-frontend.yml',
+    '.github/workflows/deploy-domestic-ai-gateway.yml',
   ]) {
     const workflow = read(workflowPath)
     assert.match(workflow, /statuses: read/)

@@ -19,6 +19,9 @@ import {
   TEACHBACK_CHAT_GATEWAY_ROUTING,
   wrongQuestionGatewayRoutingFromEnv,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { gatewayRuntimeConfig } from '../learning-core/adapters/ai-gateway/gateway-runtime-config'
+
+const gatewayConfig = () => gatewayRuntimeConfig(process.env)
 
 @Module({
   imports: [AdapterRegistryModule, OutlineModule],
@@ -29,27 +32,17 @@ import {
     SourceCitationService,
     {
       provide: CHAT_COMPLETION_PORT,
-      useFactory: () => new HttpChatCompletionAdapter({
-        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
-        accessSecret: process.env.AI_GATEWAY_SECRET,
-        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
-      }),
+      useFactory: () => new HttpChatCompletionAdapter(gatewayConfig()),
     },
     {
       provide: EMBEDDING_PORT,
-      useFactory: () => new HttpEmbeddingAdapter({
-        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
-        accessSecret: process.env.AI_GATEWAY_SECRET,
-        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
-      }),
+      useFactory: () => new HttpEmbeddingAdapter(gatewayConfig()),
     },
     {
       provide: SPEECH_SYNTHESIS_PORT,
       useFactory: () => new HttpSpeechSynthesisAdapter({
-        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
-        accessSecret: process.env.AI_GATEWAY_SECRET,
+        ...gatewayConfig(),
         modelAlias: process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb',
-        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
       }),
     },
     {

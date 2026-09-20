@@ -16,6 +16,9 @@ case "$TARGET" in
   ai-gateway)
     exec bash "$SCRIPT_DIR/deploy-ai-gateway.sh" "$DEPLOY_SHA"
     ;;
+  domestic-ai-gateway)
+    exec bash "$SCRIPT_DIR/deploy-domestic-ai-gateway.sh" "$DEPLOY_SHA"
+    ;;
   *)
     echo "不支持的发布目标: $TARGET" >&2
     exit 2

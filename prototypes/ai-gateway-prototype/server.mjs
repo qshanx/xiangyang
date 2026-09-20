@@ -8,6 +8,7 @@ const gatewaySecret = process.env.GATEWAY_SECRET || ''
 // The existing chat endpoint carries both text and multimodal requests.
 const maxBodyBytes = 14 * 1024 * 1024
 const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
+const chatBackend = readChatBackend()
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()
 const speechRoutes = loadSpeechRoutes()
@@ -31,6 +32,64 @@ function readTimeout(value) {
     throw new Error('AI_GATEWAY_TIMEOUT_MS must be an integer between 10 and 120000')
   }
   return timeout
+}
+
+function readChatBackend() {
+  const value = String(process.env.AI_GATEWAY_CHAT_BACKEND || 'direct').trim().toLowerCase()
+  if (value !== 'direct' && value !== 'litellm') {
+    throw new Error('AI_GATEWAY_CHAT_BACKEND must be direct or litellm')
+  }
+  return value
+}
+
+function readHttpBaseUrl(value, field) {
+  const normalized = String(value || '').trim().replace(/\/+$/, '')
+  if (!normalized) throw new Error(field + ' is required')
+  try {
+    const url = new URL(normalized)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+  } catch {
+    throw new Error(field + ' must be a valid HTTP(S) URL')
+  }
+  return normalized
+}
+
+function readLiteLlmChatAliases() {
+  let aliases
+  try {
+    aliases = JSON.parse(process.env.AI_GATEWAY_LITELLM_CHAT_ALIASES || '')
+  } catch {
+    throw new Error('AI_GATEWAY_LITELLM_CHAT_ALIASES must be a JSON array')
+  }
+  if (!Array.isArray(aliases) || aliases.length === 0 || aliases.some(alias => typeof alias !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(alias))) {
+    throw new Error('AI_GATEWAY_LITELLM_CHAT_ALIASES must contain valid model aliases')
+  }
+  if (new Set(aliases).size !== aliases.length) {
+    throw new Error('AI_GATEWAY_LITELLM_CHAT_ALIASES must not contain duplicates')
+  }
+  return aliases
+}
+
+function liteLlmEndpoint(baseUrl, endpoint) {
+  return `${baseUrl.endsWith('/v1') ? baseUrl.slice(0, -3) : baseUrl}${endpoint}`
+}
+
+function loadLiteLlmChatRoutes() {
+  const baseUrl = readHttpBaseUrl(process.env.LITELLM_GATEWAY_URL, 'LITELLM_GATEWAY_URL')
+  const providerKey = String(process.env.LITELLM_SERVICE_KEY || '').trim()
+  if (!providerKey) throw new Error('LITELLM_SERVICE_KEY is required when AI_GATEWAY_CHAT_BACKEND=litellm')
+  const aliases = readLiteLlmChatAliases()
+  const routes = new Map(aliases.map(alias => [alias, {
+    alias,
+    model: alias,
+    endpoint: liteLlmEndpoint(baseUrl, '/v1/chat/completions'),
+    providerKey,
+  }]))
+  const defaultAlias = process.env.AI_GATEWAY_DEFAULT_MODEL_ALIAS || aliases[0]
+  if (!routes.has(defaultAlias)) {
+    throw new Error('AI_GATEWAY_DEFAULT_MODEL_ALIAS must reference a configured LiteLLM chat alias')
+  }
+  return { isLegacySingleRoute: false, defaultAlias, routes }
 }
 
 function secretsMatch(actual, expected) {
@@ -81,6 +140,7 @@ function readEnvironmentName(value, field, alias) {
 }
 
 function loadModelRoutes() {
+  if (chatBackend === 'litellm') return loadLiteLlmChatRoutes()
   const configured = process.env.AI_GATEWAY_MODEL_ROUTES
   if (!configured) {
     const providerKey = process.env.DEEPSEEK_API_KEY || ''
@@ -263,7 +323,11 @@ function loadSpeechRoutes() {
       routes.set(alias, { alias, provider, model: definition.model, voice: definition.voice.trim(), endpoint, providerKey })
     }
   }
-  if (!routes.has('student-en-gb') && process.env.DASHSCOPE_TTS_API_KEY) {
+  // A DashScope key covers both Qwen chat and Qwen TTS. Keep the optional
+  // dedicated key for future billing isolation, but make the one-key domestic
+  // setup work without teaching callers about provider credentials.
+  const dashscopeTtsKey = process.env.DASHSCOPE_TTS_API_KEY || process.env.DASHSCOPE_API_KEY
+  if (!routes.has('student-en-gb') && dashscopeTtsKey) {
     const endpoint = process.env.DASHSCOPE_TTS_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
     try {
       const url = new URL(endpoint)
@@ -277,7 +341,7 @@ function loadSpeechRoutes() {
       model: process.env.DASHSCOPE_TTS_MODEL || 'qwen3-tts-flash',
       voice: process.env.DASHSCOPE_TTS_VOICE || 'Cherry',
       endpoint,
-      providerKey: process.env.DASHSCOPE_TTS_API_KEY,
+      providerKey: dashscopeTtsKey,
     })
   }
   return routes
@@ -647,6 +711,7 @@ const server = createServer(async (request, response) => {
     sendJson(response, status, {
       status: 'ok',
       service: 'ai-gateway-prototype',
+      chatBackend,
       models: [...modelRoutes.routes.keys()],
       embeddingModels: [...embeddingRoutes.routes.keys()],
       speechModels: [...speechRoutes.keys()],
