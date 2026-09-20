@@ -1,7 +1,7 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
-    <div v-if="loadState === 'ready'" class="garden-wrong-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
     <section class="book-toolbar" aria-label="筛选错题">
+      <div v-if="loadState === 'ready'" class="book-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
       <div class="command-bar">
         <div class="correction-summary"><span v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }}</span><span v-else>错题</span><strong>{{ loadState === 'ready' ? filteredList.length : '—' }}</strong><span>题</span></div>
         <div class="header-actions">
@@ -367,6 +367,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
 .book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
+.book-stats { display: flex; align-items: center; gap: 24px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border-light, #edf0e8); }
+.book-stats > div { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.book-stats span { color: var(--color-text-secondary); font-size: 13px; }
+.book-stats strong { font-size: 20px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.book-stats > div:nth-child(2) strong { color: #ab623a; }
+.book-stats > div:nth-child(3) strong { color: var(--accent, #397b3e); }
 .command-bar, .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
 .correction-summary { display: flex; align-items: baseline; gap: 6px; color: #657458; font-size: 14px; white-space: nowrap; }
 .correction-summary strong { color: #a65d08; font-size: 22px; line-height: 1; }
@@ -473,6 +479,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
+  .book-stats { justify-content: space-between; gap: 8px; }
+  .book-stats > div { gap: 4px; }
+  .book-stats span { font-size: 12px; }
+  .book-stats strong { font-size: 18px; }
   .command-bar { align-items: flex-start; gap: 10px; }
   .correction-summary { padding-top: 8px; }
   .header-actions { flex: 1; flex-wrap: wrap; }
