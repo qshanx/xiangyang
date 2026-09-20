@@ -26,6 +26,7 @@ frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
 backend_env_mutated=0
+rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
 
 backup_path() {
   local source="$1"
@@ -59,6 +60,11 @@ stage_frontend_dist() {
 rollback() {
   local exit_code=$?
   trap - ERR
+  if [[ -f "$rag_maintenance_marker" ]]; then
+    echo "RAG 切换维护中：禁止回退旧应用，保持停服并向前修复。恢复点: $backup_dir" >&2
+    pm2 stop "$BACKEND_PM2_NAME" || true
+    exit "$exit_code"
+  fi
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
@@ -181,6 +187,9 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
+    "$release_dir/backend" "$backup_dir/database.dump" \
+    "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
   VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
 )
@@ -386,6 +395,7 @@ acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
     --report "$backup_dir/ai-coach-release-smoke-report.json"
 )
 
+rm -f "$rag_maintenance_marker"
 trap - ERR
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
