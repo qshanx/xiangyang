@@ -651,6 +651,7 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
   }
   if (!synthesis.ok) {
+    telemetry.failedStage = 'speech_generate'
     await discardResponseBody(synthesis)
     if (synthesis.status === 429) {
       throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {
@@ -669,9 +670,11 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
   }
   const audioUrl = payload?.output?.audio?.url
   if (typeof audioUrl !== 'string' || !audioUrl) {
+    telemetry.failedStage = 'speech_generate_body'
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned no audio')
   }
   try { new URL(audioUrl) } catch {
+    telemetry.failedStage = 'speech_generate_body'
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned an invalid audio URL')
   }
   let audio
@@ -682,6 +685,7 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
   }
   if (!audio.ok || !/^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) {
+    telemetry.failedStage = 'speech_download'
     await discardResponseBody(audio)
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
   }
@@ -727,6 +731,7 @@ async function requestSpeechUpstream(route, body, signal, telemetry) {
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
   }
   if (upstream.ok) return upstream
+  telemetry.failedStage = 'speech_generate'
   await discardResponseBody(upstream)
   if (upstream.status === 429) {
     throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {

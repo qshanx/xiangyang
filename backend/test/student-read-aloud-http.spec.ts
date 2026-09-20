@@ -34,6 +34,23 @@ test('student read-aloud HTTP contract preserves stable timeout, rate-limit, con
   }
 })
 
+test('student read-aloud replaces an invalid request correlation id', async () => {
+  let options: any
+  const response = new TestResponse()
+  const request = Object.assign(new EventEmitter(), { user: { id: 7 }, headers: { 'x-request-id': 'invalid id with spaces' } })
+  const controller = createController({
+    synthesize: async (...args: any[]) => {
+      options = args[3]
+      return { audio: new Uint8Array([1, 2]), contentType: 'audio/wav', etag: 'audio-etag' }
+    },
+  })
+
+  await controller.readAloud(31, {}, request, response as any)
+
+  assert.match(response.headers['x-request-id'], /^[a-f0-9-]{36}$/)
+  assert.equal(options.requestId, response.headers['x-request-id'])
+})
+
 function createController(readAloudService: { synthesize(...args: any[]): Promise<any> }) {
   return new StudentController(
     {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,

@@ -568,6 +568,9 @@ try {
   if (!recordedGatewayLogs.includes('"failedStage":"speech_download_body"')) {
     throw new Error('Gateway timeout logs must preserve the audio download-body stage')
   }
+  if (!recordedGatewayLogs.includes('"failedStage":"speech_generate"')) {
+    throw new Error('Gateway rejection logs must preserve the speech generation stage')
+  }
   if (
     recordedGatewayLogs.includes('[SLOW_BODY] Please read this.')
     || recordedGatewayLogs.includes('[SLOW_AUDIO] Please read this.')

@@ -471,7 +471,7 @@ export class StudentController {
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
-    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const requestId = this.readAloudRequestId(req)
     const waiter = new AbortController()
     const onAborted = () => waiter.abort()
     const onClosed = () => { if (!res.writableEnded) waiter.abort() }
@@ -587,6 +587,11 @@ export class StudentController {
   private readLearningHeader(req: any, name: string): string | undefined {
     const value = req?.headers?.[name]
     return Array.isArray(value) ? value[0] : value
+  }
+
+  private readAloudRequestId(req: any) {
+    const value = this.readLearningHeader(req, 'x-request-id')
+    return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : randomUUID()
   }
 
   private writeStreamError(res: Response, error: unknown) {

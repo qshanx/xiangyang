@@ -1613,7 +1613,7 @@ function setReadAloudState(key = '', status: ReadAloudStatus = 'idle') {
 function setReadAloudCooldown(key: string, retryAfterSeconds = 3) {
   if (readAloudRetryTimer !== undefined) window.clearTimeout(readAloudRetryTimer)
   setReadAloudState(key, 'cooldown')
-  const delay = Math.min(Math.max(retryAfterSeconds, 1), 60) * 1000
+  const delay = Math.min(Math.max(retryAfterSeconds, 1), 3600) * 1000
   readAloudRetryTimer = window.setTimeout(() => {
     readAloudRetryTimer = undefined
     if (readAloudState.key === key && readAloudState.status === 'cooldown') setReadAloudState(key, 'error')
