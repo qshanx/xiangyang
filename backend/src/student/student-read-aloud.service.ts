@@ -66,12 +66,30 @@ export class StudentReadAloudService {
       taskId: task.taskId,
       cacheStatus,
     }))
-    const result = await waitForResult(task.result, options.signal)
-    return {
-      audio: new Uint8Array(result.audio),
-      contentType: result.contentType,
-      etag: cacheKey,
+    const startedAt = Date.now()
+    try {
+      const result = await waitForResult(task.result, options.signal)
+      this.logWaitFinished(options.requestId, task.taskId, cacheStatus, 'success', startedAt)
+      return {
+        audio: new Uint8Array(result.audio),
+        contentType: result.contentType,
+        etag: cacheKey,
+      }
+    } catch (error) {
+      this.logWaitFinished(options.requestId, task.taskId, cacheStatus, error instanceof Error && error.name === 'AbortError' ? 'cancelled' : 'failed', startedAt)
+      throw error
     }
+  }
+
+  private logWaitFinished(requestId: string | undefined, taskId: string, cacheStatus: 'miss' | 'shared_wait' | 'hit', outcome: 'success' | 'failed' | 'cancelled', startedAt: number) {
+    this.logger.log(JSON.stringify({
+      event: 'read_aloud_wait_finished',
+      ...(safeRequestId(requestId) ? { requestId } : {}),
+      taskId,
+      cacheStatus,
+      outcome,
+      durationMs: Date.now() - startedAt,
+    }))
   }
 
   async readableBlocks(userId: number, sessionId: number, sourceRef: unknown, contentVersion: unknown) {

@@ -21,8 +21,10 @@ test('AI coach keeps one stable English read-aloud control across async response
       Object.defineProperty(HTMLMediaElement.prototype, 'paused', { configurable: true, get() { return this.__readAloudPaused ?? true } })
       HTMLMediaElement.prototype.play = function () {
         if (window.__failNextReadAloudPlay) {
+          const errorName = window.__failNextReadAloudPlay
           window.__failNextReadAloudPlay = false
-          return Promise.reject(new DOMException('Playback blocked', 'NotAllowedError'))
+          window.__readAloudPlayFailures = (window.__readAloudPlayFailures || 0) + 1
+          return Promise.reject(new DOMException('Playback failed', errorName))
         }
         this.__readAloudPaused = false
         this.dispatchEvent(new Event('play'))
@@ -78,15 +80,39 @@ test('AI coach keeps one stable English read-aloud control across async response
     assert.equal(countAudioRequests(requests), beforeTimeout + 1)
     assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '重试')
 
+    controls.audio = 'rate-limit'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
+      return button?.textContent?.trim() === '稍后重试' && button.hasAttribute('disabled')
+    })
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent?.trim() === '重试', { timeout: 2_000 })
+
     controls.audio = 'success'
     await clickReadAloud(page, 0)
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
     const beforePlaybackRetry = countAudioRequests(requests)
     await clickReadAloud(page, 0)
-    await page.evaluate(() => { window.__failNextReadAloudPlay = true })
+    await page.evaluate(() => { window.__failNextReadAloudPlay = 'NotAllowedError' })
     await clickReadAloud(page, 0)
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.getAttribute('aria-label') === '重试朗读这一句')
     assert.equal(countAudioRequests(requests), beforePlaybackRetry, 'a blocked playback retries the retained audio without synthesizing again')
+
+    await page.evaluate(() => { window.__failNextReadAloudPlay = 'NotSupportedError' })
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => window.__readAloudPlayFailures === 2)
+    const beforeCorruptRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    assert.equal(countAudioRequests(requests), beforeCorruptRetry + 1, 'an unsupported media error discards audio and synthesizes again')
+
+    controls.audio = 'not-configured'
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => {
+      const button = document.querySelectorAll('.inline-read-aloud')[1]
+      return button?.textContent?.trim() === '暂不可用' && button.hasAttribute('disabled')
+    })
+    controls.audio = 'success'
 
     await page.setViewport({ width: 390, height: 844 })
     const mobileSize = await page.waitForFunction(() => {
@@ -105,6 +131,11 @@ test('AI coach keeps one stable English read-aloud control across async response
     controls.blocks = 'success'
     await page.click('.inline-read-aloud-retry')
     await page.waitForSelector('.inline-read-aloud')
+
+    controls.blocks = 'stale-once'
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.inline-read-aloud')
+    assert.equal(await page.$$eval('.inline-read-aloud-retry', buttons => buttons.length), 0, 'stale block discovery refreshes instead of entering a failed retry loop')
   } finally {
     await browser.close()
   }
@@ -145,6 +176,10 @@ async function mockApi(request, requests, controls) {
   }])
   if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') {
     if (controls.blocks === 'failed') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unavailable' }) })
+    if (controls.blocks === 'stale-once') {
+      controls.blocks = 'success'
+      return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_content_stale' }) })
+    }
     return json({
     contentVersion: '2026-09-19T08:00:00.000Z',
     blocks: [
@@ -155,6 +190,8 @@ async function mockApi(request, requests, controls) {
   }
   if (path === '/api/student/chat-sessions/31/read-aloud' && method === 'POST') {
     if (controls.audio === 'timeout') return new Promise(() => {})
+    if (controls.audio === 'rate-limit') return request.respond({ status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_rate_limited', retryable: true, retryAfterSeconds: 1 }) })
+    if (controls.audio === 'not-configured') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_not_configured', retryable: false }) })
     const body = JSON.parse(request.postData() || '{}')
     if (body.readableBlockRef === 'english-block:0') {
       await new Promise(resolve => setTimeout(resolve, 120))

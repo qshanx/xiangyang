@@ -137,6 +137,11 @@ test('student read-aloud lets one waiter cancel without cancelling the shared sy
   const request = {
     sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z',
   }
+  const terminalLogs: any[] = []
+  ;(service as any).logger.log = (value: string) => {
+    const entry = JSON.parse(value)
+    if (entry.event === 'read_aloud_wait_finished') terminalLogs.push(entry)
+  }
   const firstWaiter = new AbortController()
 
   const first = service.synthesize(7, 31, request, { signal: firstWaiter.signal, requestId: 'waiter-one' })
@@ -148,6 +153,11 @@ test('student read-aloud lets one waiter cancel without cancelling the shared sy
   release!()
   assert.deepEqual([...(await second).audio], [1, 2])
   assert.equal(calls, 1)
+  assert.deepEqual(terminalLogs.map(entry => ({ requestId: entry.requestId, outcome: entry.outcome, cacheStatus: entry.cacheStatus })), [
+    { requestId: 'waiter-one', outcome: 'cancelled', cacheStatus: 'miss' },
+    { requestId: 'waiter-two', outcome: 'success', cacheStatus: 'shared_wait' },
+  ])
+  assert.equal(terminalLogs.some(entry => JSON.stringify(entry).includes('She goes to school')), false)
 })
 
 test('student read-aloud removes failed shared tasks so a retry starts a fresh synthesis', async () => {

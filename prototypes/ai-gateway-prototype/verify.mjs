@@ -151,9 +151,16 @@ function createSpeechUpstream() {
 
 function createDashscopeAudioUpstream() {
   const server = createServer((request, response) => {
-    const clip = Number(new URL(request.url, 'http://127.0.0.1').searchParams.get('clip'))
+    const url = new URL(request.url, 'http://127.0.0.1')
+    const clip = Number(url.searchParams.get('clip'))
+    const audio = wav([clip, 0])
     response.writeHead(200, { 'Content-Type': 'audio/wav' })
-    response.end(wav([clip, 0]))
+    if (url.searchParams.get('slow') === '1') {
+      response.write(audio.subarray(0, 24))
+      setTimeout(() => response.end(audio.subarray(24)), 400)
+      return
+    }
+    response.end(audio)
   })
   return server
 }
@@ -185,7 +192,8 @@ function createDashscopeSpeechUpstream(audioUrl) {
     }
     dashscopeClip += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}` } } }))
+    const slowAudio = body.input?.text?.includes('[SLOW_AUDIO]') ? '&slow=1' : ''
+    response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}${slowAudio}` } } }))
   })
   return server
 }
@@ -544,13 +552,25 @@ try {
   ) {
     throw new Error('The TTS-only total budget must include provider response-body reads')
   }
+
+  const audioBodyTimedOutSpeech = await gatewaySpeechRequest({
+    model: 'student-en-gb', input: '[SLOW_AUDIO] Please read this.', locale: 'en-GB',
+  })
+  const audioBodyTimedOutPayload = await audioBodyTimedOutSpeech.json()
+  if (audioBodyTimedOutSpeech.status !== 504 || audioBodyTimedOutPayload.error?.code !== 'upstream_timeout') {
+    throw new Error('The TTS-only total budget must include audio response-body downloads')
+  }
   await new Promise(resolve => setTimeout(resolve, 20))
   const recordedGatewayLogs = gatewayLogs.join('')
   if (!recordedGatewayLogs.includes('"outcome":"timeout"')) {
     throw new Error('Gateway terminal logs must distinguish timeout from generic failures')
   }
+  if (!recordedGatewayLogs.includes('"failedStage":"speech_download_body"')) {
+    throw new Error('Gateway timeout logs must preserve the audio download-body stage')
+  }
   if (
     recordedGatewayLogs.includes('[SLOW_BODY] Please read this.')
+    || recordedGatewayLogs.includes('[SLOW_AUDIO] Please read this.')
     || recordedGatewayLogs.includes(gatewaySecret)
     || recordedGatewayLogs.includes(dashscopeSpeechKey)
   ) {

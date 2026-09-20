@@ -137,6 +137,23 @@ async function measured(telemetry, stage, operation) {
   }
 }
 
+function waitForDrain(response, signal) {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      response.off('drain', onDrain)
+      response.off('close', onClose)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onDrain = () => { cleanup(); resolve() }
+    const onClose = () => { cleanup(); reject(new Error('Client connection closed')) }
+    const onAbort = () => { cleanup(); reject(signal.reason) }
+    response.once('drain', onDrain)
+    response.once('close', onClose)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 async function readJson(request) {
   const chunks = []
   let size = 0
@@ -588,7 +605,8 @@ function readWav(buffer) {
   return { format, data }
 }
 
-function mergeWavAudio(buffers) {
+async function mergeWavAudio(buffers, signal) {
+  signal.throwIfAborted()
   const waves = buffers.map(readWav)
   const format = waves[0].format
   if (waves.some(wave => wave.format.length !== format.length || wave.format.some((value, index) => value !== format[index]))) {
@@ -610,9 +628,12 @@ function mergeWavAudio(buffers) {
   view.setUint32(dataOffset + 4, dataLength, true)
   let writeOffset = dataOffset + 8
   for (const chunk of data) {
+    signal.throwIfAborted()
     output.set(chunk, writeOffset)
     writeOffset += chunk.length
+    await new Promise(resolve => setImmediate(resolve))
   }
+  signal.throwIfAborted()
   return output
 }
 
@@ -677,10 +698,15 @@ async function requestDashscopeSpeechUpstream(route, input, signal, telemetry) {
   telemetry.speechChunks = chunks.length
   const audio = []
   for (const chunk of chunks) audio.push(await requestDashscopeSpeechSegment(route, chunk, signal, telemetry))
-  if (audio.length === 1) return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
-  return new Response(await measured(telemetry, 'speech_merge', async () => mergeWavAudio(audio)), {
-    headers: { 'Content-Type': 'audio/wav' },
-  })
+  try {
+    signal.throwIfAborted()
+    if (audio.length === 1) return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
+    const merged = await measured(telemetry, 'speech_merge', () => mergeWavAudio(audio, signal))
+    return new Response(merged, { headers: { 'Content-Type': 'audio/wav' } })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw error
+  }
 }
 
 async function requestSpeechUpstream(route, body, signal, telemetry) {
@@ -844,11 +870,17 @@ const server = createServer(async (request, response) => {
         'Cache-Control': 'no-store',
       })
       if (!upstream.body) { response.end(); return }
-      await measured(telemetry, 'speech_response_body', async () => {
-        for await (const chunk of upstream.body) {
-          if (!response.write(chunk)) await new Promise(resolve => response.once('drain', resolve))
-        }
-      })
+      try {
+        await measured(telemetry, 'speech_response_body', async () => {
+          for await (const chunk of upstream.body) {
+            if (!response.write(chunk)) await waitForDrain(response, controller.signal)
+          }
+          controller.signal.throwIfAborted()
+        })
+      } catch (error) {
+        if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+        throw error
+      }
       response.end()
       return
     }
