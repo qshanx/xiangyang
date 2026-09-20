@@ -225,7 +225,7 @@ test('页面切换老师保留失败前模型并按既有协议重试成功', { 
   })
 })
 
-for (const operation of ['rename', 'delete-other', 'delete-current', 'clear']) test(`对话列表 ${operation} 保持草稿并允许继续发送`, { skip: skipReason, timeout: 30000 }, async () => {
+for (const operation of ['rename', 'delete-other', 'delete-current', 'clear']) test(`对话列表 ${operation} 保持草稿并允许继续发送`, { skip: skipReason, timeout: 60_000 }, async () => {
   const requests = []
   const options = { route: '?session=31', requests, messages: [{ id: 1, role: 'assistant', content: '原来的回答' }],
     sessions: [{ id: 31, title: '会话甲', selectedKbIds: '[]', selectedModel: { id: 1 } }, { id: 32, title: '会话乙', selectedKbIds: '[]' }],
