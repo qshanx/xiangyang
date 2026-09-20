@@ -45,6 +45,7 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
   const isIos = ref(isIosBrowser(browser))
   const isMacSafari = ref(isMacSafariBrowser(browser))
   const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
+  const installedListeners = new Set<() => void>()
   const installMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => {
     if (isStandalone.value) return null
     if (nativePrompt.value) return 'native'
@@ -62,6 +63,7 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
   const onInstalled: EventListener = () => {
     nativePrompt.value = null
     isStandalone.value = true
+    installedListeners.forEach(listener => listener())
   }
 
   browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
@@ -110,9 +112,15 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
     }
   }
 
+  function subscribeInstalled(listener: () => void): () => void {
+    installedListeners.add(listener)
+    return () => installedListeners.delete(listener)
+  }
+
   function dispose() {
     browser.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
     browser.removeEventListener('appinstalled', onInstalled)
+    installedListeners.clear()
   }
 
   return {
@@ -122,6 +130,7 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
     shouldPromptOnStudentLogout,
     markPromptSeen,
     requestNativeInstall,
+    subscribeInstalled,
     dispose,
   }
 }

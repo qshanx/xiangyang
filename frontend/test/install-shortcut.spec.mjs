@@ -119,6 +119,23 @@ test('浏览器报告已安装后隐藏所有快捷入口', () => {
   assert.equal(controller.canOfferManualEntry.value, false)
 })
 
+test('只有浏览器确认安装才发布安装完成事件', async () => {
+  const browser = createBrowser()
+  const controller = createInstallShortcutController(browser)
+  let installed = 0
+  const unsubscribe = controller.subscribeInstalled(() => { installed += 1 })
+
+  browser.emit('beforeinstallprompt', { preventDefault: () => {}, prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'accepted' }) })
+  await controller.requestNativeInstall()
+  assert.equal(installed, 0)
+
+  browser.emit('appinstalled')
+  assert.equal(installed, 1)
+  unsubscribe()
+  browser.emit('appinstalled')
+  assert.equal(installed, 1)
+})
+
 test('安装后的启动入口会进入受保护的学生首页，并保留登录回跳', () => {
   const manifest = JSON.parse(read('../public/manifest.webmanifest'))
   const guard = read('../src/router/guard.ts')
