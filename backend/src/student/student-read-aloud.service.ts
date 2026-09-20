@@ -40,7 +40,7 @@ type ReadAloudWaitOptions = {
 const CACHE_TTL_MS = 5 * 60_000
 const CACHE_LIMIT = 64
 const SYNTHESIS_DEADLINE_MS = 28_000
-const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1' // Bump when the gateway model or voice changes.
+const PREPROCESSING_VERSION = 'visible-english-v1:emily-gb-v2' // Bump when the gateway model or voice changes.
 
 @Injectable()
 export class StudentReadAloudService {
