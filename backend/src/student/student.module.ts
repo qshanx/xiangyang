@@ -1,3 +1,4 @@
+import { StudentCourseCoachController } from './student-course-coach.controller'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
 import { Module } from '@nestjs/common'
@@ -48,6 +49,7 @@ import {
 
 @Module({
   controllers: [
+    StudentCourseCoachController,
     StudentLearningProjectsController,
     StudentController,
     StudentLearningProjectionController,
