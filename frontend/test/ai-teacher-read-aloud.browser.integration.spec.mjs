@@ -55,6 +55,10 @@ test('AI coach keeps one stable English read-aloud control across async response
     assert.equal(countAudioRequests(requests), beforePause, 'the recreated button pauses instead of re-synthesizing')
 
     await page.setViewport({ width: 390, height: 844 })
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
+      return window.matchMedia('(max-width: 768px)').matches && button && getComputedStyle(button).width === '44px'
+    })
     assert.deepEqual(await page.$eval('.inline-read-aloud', button => ({ width: getComputedStyle(button).width, height: getComputedStyle(button).height })), { width: '44px', height: '44px' })
   } finally {
     await browser.close()
