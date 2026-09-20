@@ -43,7 +43,10 @@ if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
 fi
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
-if [[ "$diagnostic" == false ]]; then rm -f "$state/success" "$state/scope"; fi
+if [[ "$diagnostic" == false ]]; then
+  node scripts/local-ci-proof.mjs revoke
+  rm -f "$state/success" "$state/scope"
+fi
 was_clean=false
 clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"

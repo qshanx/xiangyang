@@ -16,6 +16,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
     for (const path of ['scripts', 'backend/scripts', 'frontend', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    put('scripts/local-ci-proof.mjs', readFileSync(new URL('./local-ci-proof.mjs', import.meta.url)))
     put('scripts/local-ci-serial.mjs', readFileSync(new URL('./local-ci-serial.mjs', import.meta.url)))
     put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
     put('.githooks/pre-push', readFileSync(new URL('../.githooks/pre-push', import.meta.url)))

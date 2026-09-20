@@ -74,6 +74,10 @@ try {
       throw Error(`CI 子进程未退出，保留锁 ${lock}`)
     }
     childReaped = true
+    if (stopping && process.exitCode === 0) process.exitCode = 143
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+      execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
+    }
   }
 } catch (error) {
   console.error(error.message)
