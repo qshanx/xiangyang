@@ -1,9 +1,9 @@
-/* 向阳学生端配色层：只声明颜色；控件、布局、尺寸、动画仍由原组件负责。
- * 不覆盖 :root。个人资料抽屉可能 Teleport 到 body，用其既有内容类限定作用域。
+/* 向阳学生端晴日绿配色层：只作用于默认 garden 主题并只声明颜色；
+ * 控件、布局、尺寸、动画仍由现有组件负责，smart-blue 主题保持独立。
  */
-.app-main-layout[data-student-meadow],
-.app-main-layout[data-student-meadow].focus-mode,
-.el-drawer:has(.profile-drawer) {
+.app-main-layout[data-student-garden][data-student-style="garden"],
+.app-main-layout[data-student-garden][data-student-style="garden"].focus-mode,
+.student-garden-drawer.student-style-garden {
   --color-primary: #f3b544;
   --color-primary-light: #f5bf5c;
   --color-primary-dark: #e5a931;
@@ -79,122 +79,152 @@
   color: var(--color-text-primary);
 }
 
+/* AI 工作区保留主线的语义变量和布局，只在默认 garden 主题替换颜色。 */
+.app-main-layout[data-student-garden][data-student-style="garden"] .ai-teacher-page {
+  --workspace-canvas: #fffdf7;
+  --color-text-primary: #252a27;
+  --color-text-regular: #252a27;
+  --color-text-secondary: #626b65;
+  --color-brand-ink: #252a27;
+  --color-border: #e0e8db;
+  --color-border-light: #e0e8db;
+  --workspace-sidebar: #eff6e8;
+  --workspace-ink: #252a27;
+  --workspace-muted: #626b65;
+  --workspace-line: #e0e8db;
+  --workspace-tint: #eaf4e3;
+  --workspace-green: #3f7a45;
+}
+.app-main-layout[data-student-garden][data-student-style="garden"] .project-session-row.active,
+.app-main-layout[data-student-garden][data-student-style="garden"] .ordinary-history .conversation-item.active {
+  background-color: #dceecf;
+  box-shadow: inset 3px 0 #3f7a45;
+}
+.app-main-layout[data-student-garden][data-student-style="garden"] .message-row.user .msg-bubble { background-color: #eaf4e3; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .composer-shell { box-shadow: 0 4px 18px rgba(37, 42, 39, .05); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .composer-shell:focus-within { box-shadow: 0 0 0 3px rgba(63, 122, 69, .12); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn { background-color: #f3b544; color: #252a27; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn:hover:not(:disabled) { background-color: #e5a931; color: #252a27; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .composer-toolbar .send-btn:disabled { background-color: #e9ede3; color: #626b65; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat { background-color: #3f7a45; border-color: #3f7a45; }
+.app-main-layout[data-student-garden][data-student-style="garden"] .conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background-color: #2e5e35; border-color: #2e5e35; }
+
 /* 导航保留原选中边框及全部交互，只替换其颜色。 */
-.app-main-layout[data-student-meadow] > .sidebar { background-color: var(--student-sidebar); }
-.app-main-layout[data-student-meadow] .nav-item { color: var(--color-text-regular); }
-.app-main-layout[data-student-meadow] .nav-item.router-link-active {
+.app-main-layout[data-student-garden][data-student-style="garden"] > .sidebar { background-color: var(--student-sidebar); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .nav-item { color: var(--color-text-regular); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .nav-item.router-link-active {
   background-color: var(--student-selected);
   border-color: #c8dec0;
   color: var(--color-secondary-dark);
 }
-.app-main-layout[data-student-meadow] .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.app-main-layout[data-student-meadow].book-blue-coach .nav-item { color: var(--color-text-regular); }
-.app-main-layout[data-student-meadow].book-blue-coach .nav-item.router-link-active { background-color: var(--student-selected); border-color: #c8dec0; color: var(--color-secondary-dark); }
-.app-main-layout[data-student-meadow].book-blue-coach .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.app-main-layout[data-student-meadow].book-blue-coach .nav-item:focus-visible,
-.app-main-layout[data-student-meadow] .focus-nav-toggle:focus-visible { outline-color: var(--color-focus-ring); }
-.app-main-layout[data-student-meadow] .focus-nav-toggle { color: var(--color-text-secondary); border-color: var(--color-border); }
-.app-main-layout[data-student-meadow] .collapse-btn:hover { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
-.app-main-layout[data-student-meadow] .sidebar-logo { box-shadow: 0 4px 12px rgba(243, 181, 68, 0.25); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.app-main-layout[data-student-garden][data-student-style="garden"].book-blue-coach .nav-item { color: var(--color-text-regular); }
+.app-main-layout[data-student-garden][data-student-style="garden"].book-blue-coach .nav-item.router-link-active { background-color: var(--student-selected); border-color: #c8dec0; color: var(--color-secondary-dark); }
+.app-main-layout[data-student-garden][data-student-style="garden"].book-blue-coach .nav-item:hover { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.app-main-layout[data-student-garden][data-student-style="garden"].book-blue-coach .nav-item:focus-visible,
+.app-main-layout[data-student-garden][data-student-style="garden"] .focus-nav-toggle:focus-visible { outline-color: var(--color-focus-ring); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .focus-nav-toggle { color: var(--color-text-secondary); border-color: var(--color-border); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .collapse-btn:hover { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
+.app-main-layout[data-student-garden][data-student-style="garden"] .sidebar-logo { box-shadow: 0 4px 12px rgba(243, 181, 68, 0.25); }
 
 /* 今日学习：沿用太阳、田野和渐变的位置/范围，不新增装饰。 */
-[data-student-meadow] .student-dashboard .hero { background: var(--gradient-hero); }
-[data-student-meadow] .student-dashboard .hero-sun { background: var(--gradient-sun-deco); }
-[data-student-meadow] .student-dashboard .hero-field { background: radial-gradient(60% 130% at 30% 130%, rgba(138, 191, 109, .35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(167, 203, 147, .4), transparent 70%); }
-[data-student-meadow] .student-dashboard .hero-btn-primary { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
-[data-student-meadow] .student-dashboard .hero-btn-primary:hover:not(:disabled) { box-shadow: 0 10px 24px rgba(243, 181, 68, .4); }
-[data-student-meadow] .student-dashboard .hero-btn-primary:disabled { box-shadow: none; }
-[data-student-meadow] .student-dashboard :is(.tag-sun, .teachback-dot, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green)) { background-color: rgba(243, 181, 68, .12); }
-[data-student-meadow] .student-dashboard :is(.tag-sun, .plan-task-flow, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green), .quick-icon-course) { color: var(--student-sun-ink); }
-[data-student-meadow] .student-dashboard .quick-icon-ai { color: var(--color-secondary); }
-[data-student-meadow] .student-dashboard .plan-main-card { box-shadow: 0 10px 26px rgba(63, 122, 69, .16); }
-[data-student-meadow] .student-dashboard .plan-main-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
-[data-student-meadow] .student-dashboard .plan-retest-card { border-color: rgba(72, 121, 154, .48); }
-[data-student-meadow] .student-dashboard .plan-teacher-task-card { border-color: rgba(243, 181, 68, .48); box-shadow: 0 10px 26px rgba(243, 181, 68, .12); }
-[data-student-meadow] .student-dashboard .plan-main-card.plan-teacher-task-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
-[data-student-meadow] .student-dashboard :is(.stat-card, .plan-card, .quick-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(63, 122, 69, .14); }
-[data-student-meadow] .student-dashboard .plan-icon { box-shadow: 0 8px 20px rgba(63, 122, 69, .25); }
-[data-student-meadow] .student-dashboard .plan-icon-course { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
-[data-student-meadow] .student-dashboard .plan-icon-review { box-shadow: 0 8px 20px rgba(72, 121, 154, .3); }
-[data-student-meadow] .student-dashboard .plan-icon-practice { background: linear-gradient(135deg, #4d8047, var(--color-secondary-dark)); }
-[data-student-meadow] .student-dashboard :is(.coach-action-card, .teachback-card) { border-color: rgba(243, 181, 68, .35); }
-[data-student-meadow] .student-dashboard .coach-action-card { background-color: var(--color-primary-bg); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero { background: var(--gradient-hero); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero-sun { background: var(--gradient-sun-deco); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero-field { background: radial-gradient(60% 130% at 30% 130%, rgba(138, 191, 109, .35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(167, 203, 147, .4), transparent 70%); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero-btn-primary { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero-btn-primary:hover:not(:disabled) { box-shadow: 0 10px 24px rgba(243, 181, 68, .4); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .hero-btn-primary:disabled { box-shadow: none; }
+[data-student-garden][data-student-style="garden"] .student-dashboard :is(.tag-sun, .teachback-dot, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green)) { background-color: rgba(243, 181, 68, .12); }
+[data-student-garden][data-student-style="garden"] .student-dashboard :is(.tag-sun, .plan-task-flow, .quick-badge:not(.quick-badge-warn):not(.quick-badge-green), .quick-icon-course) { color: var(--student-sun-ink); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .quick-icon-ai { color: var(--color-secondary); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-main-card { box-shadow: 0 10px 26px rgba(63, 122, 69, .16); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-main-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-retest-card { border-color: rgba(72, 121, 154, .48); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-teacher-task-card { border-color: rgba(243, 181, 68, .48); box-shadow: 0 10px 26px rgba(243, 181, 68, .12); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-main-card.plan-teacher-task-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
+[data-student-garden][data-student-style="garden"] .student-dashboard :is(.stat-card, .plan-card, .quick-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(63, 122, 69, .14); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon { box-shadow: 0 8px 20px rgba(63, 122, 69, .25); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-course { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-review { box-shadow: 0 8px 20px rgba(72, 121, 154, .3); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-practice { background: linear-gradient(135deg, #4d8047, var(--color-secondary-dark)); }
+[data-student-garden][data-student-style="garden"] .student-dashboard :is(.coach-action-card, .teachback-card) { border-color: rgba(243, 181, 68, .35); }
+[data-student-garden][data-student-style="garden"] .student-dashboard .coach-action-card { background-color: var(--color-primary-bg); }
 /* 统计条原本在模板内写色值；仅用颜色覆盖，保留动态 width 与 90deg 渐变。 */
-[data-student-meadow] .student-dashboard .stat-card:nth-child(1) .stat-bar i { background: linear-gradient(90deg, #f5bf5c, #f3b544) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(2) .stat-bar i { background: linear-gradient(90deg, #48799a, #436b8b) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(3) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
-[data-student-meadow] .student-dashboard .stat-card:nth-child(4) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
+[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(1) .stat-bar i { background: linear-gradient(90deg, #f5bf5c, #f3b544) !important; }
+[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(2) .stat-bar i { background: linear-gradient(90deg, #48799a, #436b8b) !important; }
+[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(3) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
+[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(4) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
 
 /* 我的课程：卡片仍保留原有学科色区分，改用低饱和色。 */
-[data-student-meadow] .self-directed-page .course-count { border-color: rgba(72, 121, 154, .32); }
-[data-student-meadow] .self-directed-page .course-card { border-color: rgba(37, 42, 39, .12) !important; box-shadow: 0 1px 2px rgba(37, 42, 39, .04) !important; }
-[data-student-meadow] .self-directed-page .course-card:hover { border-color: var(--course-tone) !important; box-shadow: var(--shadow-card-hover) !important; }
+[data-student-garden][data-student-style="garden"] .self-directed-page .course-count { border-color: rgba(72, 121, 154, .32); }
+[data-student-garden][data-student-style="garden"] .self-directed-page .course-card { border-color: rgba(37, 42, 39, .12) !important; box-shadow: 0 1px 2px rgba(37, 42, 39, .04) !important; }
+[data-student-garden][data-student-style="garden"] .self-directed-page .course-card:hover { border-color: var(--course-tone) !important; box-shadow: var(--shadow-card-hover) !important; }
 
 /* 错题本：选中/已订正为绿；待订正与错误仍保留各自语义。 */
-[data-student-meadow] .wrongbook-page .primary { background-color: var(--color-primary); color: var(--color-text-on-bright); }
-[data-student-meadow] .wrongbook-page .primary:hover:not(:disabled) { background-color: var(--color-primary-dark); }
-[data-student-meadow] .wrongbook-page .secondary { border-color: var(--color-border); color: var(--color-text-regular); }
-[data-student-meadow] .wrongbook-page :is(.quiet, .correction-summary, .subjects button, .statuses button, .list-heading span, .row-meta, .row-foot, .row-number, .detail-top, .question-heading-actions > span, .knowledge-context p, .answer-comparison dt, .question-context, .question-context dt, .page-message, .list-empty, .detail-placeholder, .answer-help) { color: var(--color-text-secondary); }
-[data-student-meadow] .wrongbook-page .correction-summary strong { color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .subjects button.active { background-color: var(--student-selected); color: var(--color-secondary-dark); border-color: #c8dec0; }
-[data-student-meadow] .wrongbook-page .statuses button.active { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .search input { border-color: var(--color-control-border); color: var(--color-text-primary); }
-[data-student-meadow] .wrongbook-page :is(.book-toolbar, .question-list, .list-heading, .question-row, .question-detail, .detail-top, .answer-comparison, .answer-comparison > div + div, .practice-actions, .ai-analysis, .training-card, .question-context, .answer-option) { border-color: var(--color-border); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .primary { background-color: var(--color-primary); color: var(--color-text-on-bright); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .primary:hover:not(:disabled) { background-color: var(--color-primary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .secondary { border-color: var(--color-border); color: var(--color-text-regular); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.quiet, .correction-summary, .subjects button, .statuses button, .list-heading span, .row-meta, .row-foot, .row-number, .detail-top, .question-heading-actions > span, .knowledge-context p, .answer-comparison dt, .question-context, .question-context dt, .page-message, .list-empty, .detail-placeholder, .answer-help) { color: var(--color-text-secondary); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .correction-summary strong { color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .subjects button.active { background-color: var(--student-selected); color: var(--color-secondary-dark); border-color: #c8dec0; }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .statuses button.active { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .search input { border-color: var(--color-control-border); color: var(--color-text-primary); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.book-toolbar, .question-list, .list-heading, .question-row, .question-detail, .detail-top, .answer-comparison, .answer-comparison > div + div, .practice-actions, .ai-analysis, .training-card, .question-context, .answer-option) { border-color: var(--color-border); }
 /* 非选中条目左侧原本透明，不能被通用 border-color 染成选中标记。 */
-[data-student-meadow] .wrongbook-page .question-row:not(.selected) { border-left-color: transparent; }
-[data-student-meadow] .wrongbook-page .question-row:hover:not(:disabled) { background-color: var(--color-bg); }
-[data-student-meadow] .wrongbook-page .question-row.selected { background-color: var(--student-selected); border-left-color: var(--color-secondary); }
-[data-student-meadow] .wrongbook-page :is(.state-dot.resolved, .result-correct, .training-message.success) { color: var(--color-success); }
-[data-student-meadow] .wrongbook-page .status-pill.resolved { background-color: var(--color-secondary-bg); color: var(--color-success); }
-[data-student-meadow] .wrongbook-page :is(.knowledge-context:not(.status-pending):not(.status-missing), .uploaded-training) { background-color: var(--color-bg); border-color: #c8dec0; }
-[data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) { border-left-color: var(--color-secondary); }
-[data-student-meadow] .wrongbook-page .knowledge-context-heading { color: var(--color-text-regular); }
-[data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) .knowledge-context-heading strong { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .knowledge-context:not(.status-pending) .knowledge-chips span { border-color: #c8dec0; color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page :is(.answer-comparison .correct-answer, .analysis-panel) { background-color: var(--color-secondary-bg); }
-[data-student-meadow] .wrongbook-page :is(.training-kicker, .training-card > strong, .option-letter) { color: var(--color-secondary-dark); }
-[data-student-meadow] .wrongbook-page .answer-option.chosen { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); }
-[data-student-meadow] .wrongbook-page :is(button, input, textarea):focus-visible { outline-color: var(--color-focus-ring); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .question-row:not(.selected) { border-left-color: transparent; }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .question-row:hover:not(:disabled) { background-color: var(--color-bg); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .question-row.selected { background-color: var(--student-selected); border-left-color: var(--color-secondary); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.state-dot.resolved, .result-correct, .training-message.success) { color: var(--color-success); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .status-pill.resolved { background-color: var(--color-secondary-bg); color: var(--color-success); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.knowledge-context:not(.status-pending):not(.status-missing), .uploaded-training) { background-color: var(--color-bg); border-color: #c8dec0; }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) { border-left-color: var(--color-secondary); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .knowledge-context-heading { color: var(--color-text-regular); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .knowledge-context:not(.status-pending):not(.status-missing) .knowledge-context-heading strong { background-color: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .knowledge-context:not(.status-pending) .knowledge-chips span { border-color: #c8dec0; color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.answer-comparison .correct-answer, .analysis-panel) { background-color: var(--color-secondary-bg); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(.training-kicker, .training-card > strong, .option-letter) { color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page .answer-option.chosen { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); }
+[data-student-garden][data-student-style="garden"] .wrongbook-page :is(button, input, textarea):focus-visible { outline-color: var(--color-focus-ring); }
 
 /* 成长档案与个人中心：白卡、灰绿选中态，橙色仅用于提交。 */
-[data-student-meadow] .report-page .notification-card { background-color: var(--color-primary-bg); border-color: var(--student-sun-line); }
-[data-student-meadow] .report-page .offline-banner { background-color: var(--color-primary-bg); border-left-color: var(--color-warning); }
-[data-student-meadow] .report-page .text-button { color: var(--color-secondary-dark); }
-[data-student-meadow] .report-page .summary-tab.active { border-color: var(--color-secondary); background-color: var(--student-selected); color: var(--color-secondary-dark); }
-[data-student-meadow] .report-page :is(.primary-button, .text-button, .summary-tab):focus-visible { outline-color: var(--color-focus-ring); }
-[data-student-meadow] .profile-page :is(.learning-entry a, .install-entry-action) { color: var(--color-secondary-dark); }
-[data-student-meadow] .profile-page :is(.learning-entry a:hover, .learning-entry a:focus-visible) { background-color: var(--color-secondary-bg); }
+[data-student-garden][data-student-style="garden"] .report-page .notification-card { background-color: var(--color-primary-bg); border-color: var(--student-sun-line); }
+[data-student-garden][data-student-style="garden"] .report-page .offline-banner { background-color: var(--color-primary-bg); border-left-color: var(--color-warning); }
+[data-student-garden][data-student-style="garden"] .report-page .text-button { color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .report-page .summary-tab.active { border-color: var(--color-secondary); background-color: var(--student-selected); color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .report-page :is(.primary-button, .text-button, .summary-tab):focus-visible { outline-color: var(--color-focus-ring); }
+[data-student-garden][data-student-style="garden"] .profile-page :is(.learning-entry a, .install-entry-action) { color: var(--color-secondary-dark); }
+[data-student-garden][data-student-style="garden"] .profile-page :is(.learning-entry a:hover, .learning-entry a:focus-visible) { background-color: var(--color-secondary-bg); }
 
 /* 仅个人资料抽屉；不把学生配色挂到 body 或其他角色的弹窗。 */
-.el-drawer:has(.profile-drawer) .profile-section :is(h2, label) { color: var(--color-secondary-dark); }
-.el-drawer:has(.profile-drawer) .current-avatar { border-color: #cde5bb; background-color: var(--color-secondary-bg); }
-.el-drawer:has(.profile-drawer) .avatar-option { background-color: var(--color-secondary-bg); }
-.el-drawer:has(.profile-drawer) .avatar-option.selected { border-color: var(--color-secondary); box-shadow: 0 0 0 3px #cde5bb; }
-.el-drawer:has(.profile-drawer) :is(.profile-section input, .info-grid div, .institution) { background-color: var(--color-bg); }
-.el-drawer:has(.profile-drawer) .primary { border-color: var(--color-primary); background-color: var(--color-primary); color: var(--color-text-on-bright); }
+.student-garden-drawer.student-style-garden .profile-section :is(h2, label) { color: var(--color-secondary-dark); }
+.student-garden-drawer.student-style-garden .current-avatar { border-color: #cde5bb; background-color: var(--color-secondary-bg); }
+.student-garden-drawer.student-style-garden .avatar-option { background-color: var(--color-secondary-bg); }
+.student-garden-drawer.student-style-garden .avatar-option.selected { border-color: var(--color-secondary); box-shadow: 0 0 0 3px #cde5bb; }
+.student-garden-drawer.student-style-garden :is(.profile-section input, .info-grid div, .institution) { background-color: var(--color-bg); }
+.student-garden-drawer.student-style-garden .primary { border-color: var(--color-primary); background-color: var(--color-primary); color: var(--color-text-on-bright); }
 
 /* Element Plus 主按钮原有渐变写死在全局样式中，这里只改色值。
  * 保留原阴影与 hover/active 动画，也不改变禁用条件。
  */
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary {
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--primary {
   background: linear-gradient(135deg, #f5bf5c, #f3b544);
   border-color: transparent;
   box-shadow: 0 6px 16px rgba(243, 181, 68, 0.26);
   color: var(--color-text-on-bright);
 }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:is(:hover, :focus) {
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--primary:is(:hover, :focus) {
   background: linear-gradient(135deg, #f6c770, #f3ba52);
   border-color: transparent;
   box-shadow: 0 8px 20px rgba(243, 181, 68, 0.34);
 }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:active { background: linear-gradient(135deg, #e5a931, #dc9b25); }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--default:is(:hover, :focus) { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success { background: linear-gradient(135deg, #4d8047, #3f7a45); }
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--success:is(:hover, :focus) { background: linear-gradient(135deg, #4d8047, #2e5e35); }
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--primary:active { background: linear-gradient(135deg, #e5a931, #dc9b25); }
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--default:is(:hover, :focus) { background-color: var(--color-secondary-bg); border-color: var(--color-secondary); color: var(--color-secondary-dark); }
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--success { background: linear-gradient(135deg, #4d8047, #3f7a45); }
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--success:is(:hover, :focus) { background: linear-gradient(135deg, #4d8047, #2e5e35); }
 /* 与既有 important 行动皮肤匹配，只替换禁用色，不替换阴影几何或透明度。 */
-[data-student-meadow] :is(.hero-btn-primary, .plan-btn-primary, .primary-button, .wrongbook-page .primary):disabled,
-:is([data-student-meadow], .el-drawer:has(.profile-drawer)) .el-button--primary:is(:disabled, .is-disabled),
-.el-drawer:has(.profile-drawer) .primary:disabled {
+[data-student-garden][data-student-style="garden"] :is(.hero-btn-primary, .plan-btn-primary, .primary-button, .wrongbook-page .primary):disabled,
+:is([data-student-garden][data-student-style="garden"], .student-garden-drawer.student-style-garden) .el-button--primary:is(:disabled, .is-disabled),
+.student-garden-drawer.student-style-garden .primary:disabled {
   background: var(--student-disabled-bg) !important;
   border-color: var(--student-disabled-bg) !important;
   color: var(--student-disabled-ink) !important;
