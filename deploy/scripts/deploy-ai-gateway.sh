@@ -17,6 +17,12 @@ shared_env="$DEPLOY_PATH/shared/.env"
 compose_file="$PROJECT_DIR/deploy/templates/ai-gateway-docker-compose.yml"
 previous_release=""
 switched=0
+compose_profile=()
+
+read_shared_env_value() {
+  local name="$1"
+  sed -n -E "s/^[[:space:]]*${name}[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\\1/p" "$shared_env" | tail -n 1
+}
 
 start_gateway() {
   local cwd="$1"
@@ -27,6 +33,7 @@ start_gateway() {
   AI_GATEWAY_IMAGE_TAG="$release_sha" \
   AI_GATEWAY_PORT="$APP_PORT" \
     docker compose \
+      "${compose_profile[@]}" \
       --project-name "$COMPOSE_PROJECT_NAME" \
       --file "$compose_file" \
       up --detach --build --remove-orphans
@@ -68,6 +75,13 @@ fi
 if [[ ! -f "$shared_env" ]]; then
   echo "缺少网关密钥文件: $shared_env" >&2
   exit 1
+fi
+if [[ "$(read_shared_env_value AI_GATEWAY_CHAT_BACKEND)" == "litellm" ]]; then
+  [[ -n "$(read_shared_env_value LITELLM_SERVICE_KEY)" ]] || {
+    echo "AI_GATEWAY_CHAT_BACKEND=litellm 时必须配置 LITELLM_SERVICE_KEY" >&2
+    exit 1
+  }
+  compose_profile=(--profile litellm)
 fi
 ln -s "$shared_env" "$release_dir/.env"
 

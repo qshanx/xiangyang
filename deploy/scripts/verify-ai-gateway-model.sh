@@ -62,6 +62,9 @@ printf '%s\n' '{"messages":[{"role":"user","content":"Reply with exactly OK."}],
 status="$(curl --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
+  --retry 5 \
+  --retry-all-errors \
+  --retry-delay 2 \
   --output "$response_file" \
   --write-out '%{http_code}' \
   --request POST \
@@ -107,6 +110,9 @@ printf '{"model":"%s","input":"My brother watches TV after dinner.","locale":"en
 audio_status="$(curl --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
+  --retry 5 \
+  --retry-all-errors \
+  --retry-delay 2 \
   --dump-header "$audio_header_file" \
   --output "$audio_response_file" \
   --write-out '%{http_code}' \
