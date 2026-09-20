@@ -20,7 +20,9 @@ test('错题本把概览、搜索和订正动作收拢到工具栏，并保留�
   const toolbar = findByClass(descriptor.template.ast, 'book-toolbar')
 
   assert.ok(toolbar)
-  assert.ok(findByClass(toolbar, 'book-stats'))
+  const command = findByClass(toolbar, 'command-bar')
+  assert.ok(findByClass(command, 'book-stats'))
+  assert.equal(findByClass(toolbar, 'correction-summary'), undefined)
   assert.equal(findByClass(descriptor.template.ast, 'garden-wrong-stats'), undefined)
   assert.doesNotMatch(source, /<StudentPageHeader|title="错题本"/)
   assert.doesNotMatch(source, /class="review-summary"/)
@@ -35,7 +37,7 @@ test('错题本把概览、搜索和订正动作收拢到工具栏，并保留�
   const output = await renderToString(createSSRApp({
     render,
     data: () => ({
-      filterSubject: '', filterStatus: 'pending', currentStatusLabel: '待订正', filteredList: [{ id: 1 }],
+      filterSubject: '', filterStatus: 'pending', filteredList: [{ id: 1 }],
       wrongList: [{ id: 1, isResolved: false }, { id: 2, isResolved: false }, { id: 3, isResolved: true }],
       loadState: 'ready', submitting: false, search: '', uploadOpen: false,
       subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }],
@@ -45,7 +47,6 @@ test('错题本把概览、搜索和订正动作收拢到工具栏，并保留�
   assert.match(output, /收录总数<\/span><strong>3<\/strong>/)
   assert.match(output, /待订正<\/span><strong>2<\/strong>/)
   assert.match(output, /已订正<\/span><strong>1<\/strong>/)
-  assert.match(output, /全部学科.*待订正.*1.*题/)
   assert.match(output, /placeholder="搜索题目、知识点或来源"/)
   assert.match(output, />刷新</)
   assert.match(output, />上传错题</)

@@ -1,9 +1,8 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
     <section class="book-toolbar" aria-label="筛选错题">
-      <div v-if="loadState === 'ready'" class="book-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
       <div class="command-bar">
-        <div class="correction-summary"><span v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }}</span><span v-else>错题</span><strong>{{ loadState === 'ready' ? filteredList.length : '—' }}</strong><span>题</span></div>
+        <div v-if="loadState === 'ready'" class="book-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
         <div class="header-actions">
         <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点或来源" :disabled="submitting" /></label>
         <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button><button type="button" class="primary upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
@@ -124,7 +123,6 @@ const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subje
 const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || q.subject === filterSubject.value))
 const matchingQuestions = computed(() => subjectQuestions.value.filter(q => [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
-const currentStatusLabel = computed(() => statuses.find(status => status.value === filterStatus.value)!.label)
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
 const nextInFilter = computed(() => {
   const index = wrongList.value.findIndex(q => q.id === selectedId.value)
@@ -367,15 +365,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
 .book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
-.book-stats { display: flex; align-items: center; gap: 24px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border-light, #edf0e8); }
+.book-stats { display: flex; align-items: center; gap: 20px; flex-shrink: 0; }
 .book-stats > div { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .book-stats span { color: var(--color-text-secondary); font-size: 13px; }
 .book-stats strong { font-size: 20px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .book-stats > div:nth-child(2) strong { color: #ab623a; }
 .book-stats > div:nth-child(3) strong { color: var(--accent, #397b3e); }
 .command-bar, .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
-.correction-summary { display: flex; align-items: baseline; gap: 6px; color: #657458; font-size: 14px; white-space: nowrap; }
-.correction-summary strong { color: #a65d08; font-size: 22px; line-height: 1; }
 .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .header-actions .primary, .header-actions .quiet { white-space: nowrap; }
 .start-correction { padding: 9px 14px; }
@@ -483,8 +479,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .book-stats > div { gap: 4px; }
   .book-stats span { font-size: 12px; }
   .book-stats strong { font-size: 18px; }
-  .command-bar { align-items: flex-start; gap: 10px; }
-  .correction-summary { padding-top: 8px; }
+  .command-bar { align-items: stretch; flex-direction: column; gap: 12px; }
   .header-actions { flex: 1; flex-wrap: wrap; }
   .subjects { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .subjects button { white-space: nowrap; padding: 7px 10px; }
