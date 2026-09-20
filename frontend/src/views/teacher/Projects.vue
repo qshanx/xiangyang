@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="教学项目" description="管理教学项目和课程发布进度" />
 
     <!-- ─── List View ─── -->
     <template v-if="!detailProject">
@@ -343,7 +342,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

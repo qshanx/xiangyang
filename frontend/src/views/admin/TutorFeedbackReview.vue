@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page">
-    <PageHeader title="AI 回答质量复核" description="仅复核学生标记为有问题的 AI 回答；不会改写教材、模型或学习状态。" />
     <el-alert type="info" :closable="false" title="复核结论只关闭当前反馈版本；如需修订内容，请另行创建内容或模型质量工单。" />
     <el-card v-loading="loading" style="margin-top:16px">
       <el-empty v-if="!loading && items.length === 0" description="暂无待复核反馈" />
@@ -24,7 +23,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
 
 type Feedback = { feedbackRef: string; revisionRef: string; category: string; detail: string | null; correction: string | null; questionSnapshot: string; answerSnapshot: string; hasAttachment: boolean; submittedAt: string; stateVersion: number }

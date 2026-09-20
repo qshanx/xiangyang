@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="指令库管理" description="统一维护教学指令，AI 教练按孩子的学习需求选择使用" />
 
     <el-card class="search-bar">
       <el-form :inline="true">
@@ -97,7 +96,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'

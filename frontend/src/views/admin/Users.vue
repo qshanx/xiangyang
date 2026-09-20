@@ -1,19 +1,18 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="用户管理" description="管理系统用户、角色与权限" />
 
-    <el-card class="search-bar">
-      <el-form :inline="true">
-        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="用户名/姓名/手机号" clearable @keyup.enter="fetchData" /></el-form-item>
-        <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
+    <el-card class="search-bar" :body-style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }">
+      <el-form :inline="true" class="user-search" @submit.prevent="fetchData">
+        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="用户名/姓名/手机号" clearable /></el-form-item>
+        <el-form-item><el-button type="primary" native-type="submit">查询</el-button></el-form-item>
       </el-form>
+      <el-button type="primary" @click="openCreate">新增用户</el-button>
     </el-card>
-    <div class="action-bar"><el-button type="primary" @click="openCreate">+ 新增用户</el-button></div>
     <el-card>
       <el-table :data="list" v-loading="loading" border stripe style="width:100%">
         <el-table-column prop="id" label="ID" width="60" align="center" />
-        <el-table-column prop="username" label="用户名" width="120" />
-        <el-table-column prop="name" label="姓名" width="120" />
+        <el-table-column prop="username" label="用户名" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="name" label="姓名" min-width="120" show-overflow-tooltip />
         <el-table-column prop="phone" label="手机号" width="130" />
         <el-table-column label="角色" width="180">
           <template #default="{row}">
@@ -23,7 +22,7 @@
         <el-table-column label="状态" width="80" align="center">
           <template #default="{row}"><el-tag :type="row.status === 1 ? 'success' : row.status === 0 ? 'warning' : 'info'" size="small">{{ row.status === 1 ? '启用' : row.status === 0 ? '禁用' : '已删除' }}</el-tag></template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="170" />
+        <el-table-column label="创建时间" width="170"><template #default="{ row }">{{ formatCreatedAt(row.createdAt) }}</template></el-table-column>
         <el-table-column label="操作" width="280" align="center">
           <template #default="{row}">
             <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
@@ -76,7 +75,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
@@ -100,6 +98,13 @@ const rolesUserName = ref('')
 const isCurrentStudent = ref(false)
 const classList = ref<any[]>([])
 const showPasswordReset = ref(false)
+
+function formatCreatedAt(value: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+}
 
 async function loadClasses() {
   try { const r = await request.get('/classes', { params: { pageSize: 200 } }); classList.value = (r.data?.list || []).map((c: any) => ({ id: c.id, name: c.name, gradeName: c.gradeName || '' })) } catch { classList.value = [] }
@@ -190,5 +195,6 @@ async function saveRoles() {
 <style scoped>
 .users-page {  }
 .search-bar { margin-bottom: 16px; }
-.action-bar { margin-bottom: 16px; }
+.user-search { display: flex; flex-wrap: wrap; gap: 12px; }
+.user-search :deep(.el-form-item) { margin: 0; }
 </style>

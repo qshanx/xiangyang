@@ -1,5 +1,4 @@
 <template>
-<PageHeader title="班级管理" description="创建和管理班级" />
   <div class="classes-page">
     <!-- ─── List View ─── -->
     <template v-if="!detailClass">
@@ -152,7 +151,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'

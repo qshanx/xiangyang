@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page ai-statistics">
-    <PageHeader title="AI 调用统计" description="查看真实模型调用耗时，定位识图、问答和重试的等待时间" />
     <div class="filters">
       <label>时间范围<select v-model="days" @change="load"><option :value="1">最近 24 小时</option><option :value="7">最近 7 天</option><option :value="30">最近 30 天</option></select></label>
       <label>用途<select v-model="operation" @change="load"><option value="">全部用途</option><option v-for="item in operations" :key="item" :value="item">{{ operationLabel(item) }}</option></select></label>
@@ -33,7 +32,6 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
 interface Group { provider: string; operation: string; modelCode: string; route: string; streaming: boolean; count: number; succeeded: number; failed: number; cancelled: number; averageMs: number; p95Ms: number; firstContentMs: number | null; firstContentSamples: number; firstContentP95Ms: number | null }
 interface Recent { details?: Record<string, unknown> | null; id: number; operation: string; modelCode: string; outcome: string; elapsedMs: number; firstContentMs: number | null; createdAt: string }

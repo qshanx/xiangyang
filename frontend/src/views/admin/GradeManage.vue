@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="年级管理" description="管理年级信息和学生年级归属" />
 
     <div class="left-panel">
       <div class="panel-header">
@@ -103,7 +102,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
