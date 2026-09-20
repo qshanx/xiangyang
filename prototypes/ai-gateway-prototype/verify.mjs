@@ -2,15 +2,15 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 
-const primaryPort = 32107
-const fallbackPort = 32109
-const embeddingPort = 32110
-const speechPort = 32111
-const dashscopeSpeechPort = 32112
-const dashscopeAudioPort = 32113
-const litellmPort = 32114
-const gatewayPort = 32108
-const unifiedGatewayPort = 32115
+let primaryPort
+let fallbackPort
+let embeddingPort
+let speechPort
+let dashscopeSpeechPort
+let dashscopeAudioPort
+let litellmPort
+let gatewayPort
+let unifiedGatewayPort
 const gatewaySecret = 'prototype-gateway-secret'
 const primaryKey = 'prototype-primary-provider-key'
 const fallbackKey = 'prototype-fallback-provider-key'
@@ -50,7 +50,7 @@ function wavData(bytes) {
   return [...buffer.subarray(44)]
 }
 
-function createUpstream(name, port) {
+function createUpstream(name) {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -69,7 +69,7 @@ function createUpstream(name, port) {
     if (body.model === 'timeout-model') {
       setTimeout(() => {
         if (!response.destroyed) response.end()
-      }, 500)
+      }, 1_500)
       return
     }
 
@@ -102,11 +102,10 @@ function createUpstream(name, port) {
       choices: [{ message: { content: `${name} 连接成功` } }],
     }))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createEmbeddingUpstream(port) {
+function createEmbeddingUpstream() {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -131,11 +130,10 @@ function createEmbeddingUpstream(port) {
       },
     }))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createSpeechUpstream(port) {
+function createSpeechUpstream() {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -147,21 +145,19 @@ function createSpeechUpstream(port) {
     response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
     response.end(Buffer.from([1, 2, 3]))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createDashscopeAudioUpstream(port) {
+function createDashscopeAudioUpstream() {
   const server = createServer((request, response) => {
-    const clip = Number(new URL(request.url, `http://127.0.0.1:${port}`).searchParams.get('clip'))
+    const clip = Number(new URL(request.url, 'http://127.0.0.1').searchParams.get('clip'))
     response.writeHead(200, { 'Content-Type': 'audio/wav' })
     response.end(wav([clip, 0]))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createDashscopeSpeechUpstream(port, audioUrl) {
+function createDashscopeSpeechUpstream(audioUrl) {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -179,11 +175,10 @@ function createDashscopeSpeechUpstream(port, audioUrl) {
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}` } } }))
   })
-  server.listen(port, '127.0.0.1')
   return server
 }
 
-function createLiteLlmUpstream(port) {
+function createLiteLlmUpstream() {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -212,8 +207,32 @@ function createLiteLlmUpstream(port) {
       choices: [{ message: { content: '统一网关连接成功' } }],
     }))
   })
-  server.listen(port, '127.0.0.1')
   return server
+}
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server.address().port
+}
+
+async function closeServer(server) {
+  if (!server?.listening) return
+  await new Promise(resolve => server.close(resolve))
+}
+
+async function freePort() {
+  const server = createServer()
+  const port = await listen(server)
+  await closeServer(server)
+  return port
+}
+
+async function stopProcess(process) {
+  if (!process || process.exitCode !== null) return
+  const exited = once(process, 'exit')
+  process.kill('SIGTERM')
+  await exited
 }
 
 let primary
@@ -265,14 +284,19 @@ async function unifiedGatewayRequest(path, body, authorization = `Bearer ${gatew
 }
 
 try {
-  primary = createUpstream('primary', primaryPort)
-  fallback = createUpstream('fallback', fallbackPort)
-  embedding = createEmbeddingUpstream(embeddingPort)
-  speech = createSpeechUpstream(speechPort)
-  dashscopeAudio = createDashscopeAudioUpstream(dashscopeAudioPort)
-  dashscopeSpeech = createDashscopeSpeechUpstream(dashscopeSpeechPort, `http://127.0.0.1:${dashscopeAudioPort}/audio.mp3`)
-  litellm = createLiteLlmUpstream(litellmPort)
-  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening'), once(speech, 'listening'), once(dashscopeAudio, 'listening'), once(dashscopeSpeech, 'listening'), once(litellm, 'listening')])
+  primary = createUpstream('primary')
+  fallback = createUpstream('fallback')
+  embedding = createEmbeddingUpstream()
+  speech = createSpeechUpstream()
+  dashscopeAudio = createDashscopeAudioUpstream()
+  litellm = createLiteLlmUpstream()
+  ;[primaryPort, fallbackPort, embeddingPort, speechPort, dashscopeAudioPort, litellmPort] = await Promise.all([
+    listen(primary), listen(fallback), listen(embedding), listen(speech), listen(dashscopeAudio), listen(litellm),
+  ])
+  dashscopeSpeech = createDashscopeSpeechUpstream(`http://127.0.0.1:${dashscopeAudioPort}/audio.mp3`)
+  dashscopeSpeechPort = await listen(dashscopeSpeech)
+  gatewayPort = await freePort()
+  unifiedGatewayPort = await freePort()
 
   gateway = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('.', import.meta.url),
@@ -293,7 +317,7 @@ try {
       DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
-      AI_GATEWAY_TIMEOUT_MS: '250',
+      AI_GATEWAY_TIMEOUT_MS: '1000',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify({
         'teacher-primary': {
           model: 'primary-model',
@@ -662,13 +686,15 @@ try {
     providerCredentialReplacement: 'passed',
   }))
 } finally {
-  unifiedGateway?.kill('SIGTERM')
-  gateway?.kill('SIGTERM')
-  primary?.close()
-  fallback?.close()
-  embedding?.close()
-  speech?.close()
-  dashscopeSpeech?.close()
-  dashscopeAudio?.close()
-  litellm?.close()
+  await Promise.all([
+    stopProcess(unifiedGateway),
+    stopProcess(gateway),
+    closeServer(primary),
+    closeServer(fallback),
+    closeServer(embedding),
+    closeServer(speech),
+    closeServer(dashscopeSpeech),
+    closeServer(dashscopeAudio),
+    closeServer(litellm),
+  ])
 }

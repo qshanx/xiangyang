@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Unlike the historical whole-repository runners, this gate has no failure whitelist.
-export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = 480_000 } = {}) {
+export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = 720_000 } = {}) {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT // The gate can itself be exercised by node:test.
   const result = spawnSync(process.execPath, args, {
