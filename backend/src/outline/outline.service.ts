@@ -1214,13 +1214,23 @@ export class OutlineService {
           && !matchedBinding?.sectionCode.startsWith(`${displayChapterNo}-`)
           ? undefined
           : matchedBinding
+        const chapterCode = displayChapterNo || o.chapterNo
+        const isThematicSection = /跨学科主题学习|学习与探究/.test(`${s.sectionNo} ${s.sectionTitle}`)
+        const thematicIndex = isThematicSection
+          ? o.sections.slice(0, sectionIndex + 1).filter(section =>
+            /跨学科主题学习|学习与探究/.test(`${section.sectionNo} ${section.sectionTitle}`),
+          ).length
+          : 0
+        const fallbackSectionCode = !String(o.chapterLabel || '').includes('/') && chapterCode > 0
+          ? (isThematicSection
+            ? `${chapterCode}-X${thematicIndex}`
+            : `${chapterCode}-${sectionIndex + 1}`)
+          : undefined
         return {
           sectionNo: s.sectionNo,
           sectionTitle: s.sectionTitle,
-          sectionCode: binding?.sectionCode
-            || (!String(o.chapterLabel || '').includes('/') && (displayChapterNo || o.chapterNo) > 0
-              ? `${displayChapterNo || o.chapterNo}-${sectionIndex + 1}`
-              : undefined),
+          // 专题节点常与前一节落在同一跨页 chunk；此时不能按普通位置序号伪造为 "9-3"。
+          sectionCode: isThematicSection ? fallbackSectionCode : (binding?.sectionCode || fallbackSectionCode),
           pageNumber: s.pageNumber || undefined,
         }
       }),

@@ -112,6 +112,42 @@ test('getOutline 为无正文绑定的单层已验收目录生成稳定位置编
   assert.deepEqual(result[0].sections.map(section => section.sectionCode), ['4-1', '4-2'])
 })
 
+test('getOutline 为跨页分块未覆盖的跨学科主题恢复 X 编号，不误作普通小节', async () => {
+  const prisma: any = {
+    documentOutline: {
+      findMany: async () => [{
+        chapterNo: 9,
+        chapterLabel: '第九章',
+        chapterTitle: '西北地区',
+        pageStart: 86,
+        pageEnd: 98,
+        sourceText: '',
+        confidence: 'high',
+        sections: [
+          { sectionNo: '第一节', sectionTitle: '自然特征与农业', pageNumber: 87 },
+          { sectionNo: '第二节', sectionTitle: '干旱的宝地——塔里木盆地', pageNumber: 91 },
+          { sectionNo: '【跨学科主题学习】', sectionTitle: '认识地名的由来和演变', pageNumber: 96 },
+        ],
+      }],
+    },
+    knowledgeChunk: {
+      findMany: async () => [{
+        metadata: {
+          chapterPath: '第九章 西北地区',
+          sectionPath: '第九章 西北地区 / 第二节 干旱的宝地——塔里木盆地',
+          sectionCode: '9-2',
+          pageStart: 95,
+        },
+      }],
+    },
+  }
+  const service = new OutlineService(prisma)
+
+  const result = await service.getOutline(458)
+
+  assert.deepEqual(result[0].sections.map(section => section.sectionCode), ['9-1', '9-2', '9-X1'])
+})
+
 test('getOutline 不采信串入其他章节编号的正文绑定', async () => {
   const prisma: any = {
     documentOutline: {

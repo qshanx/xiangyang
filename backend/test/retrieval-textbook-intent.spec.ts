@@ -129,6 +129,43 @@ test('英文检索改写附带的错误 UNIT 不能覆盖用户未指定的正�
   assert.deepEqual(results.map(result => result.chunkId), [1])
 })
 
+test('BRIDGING UNIT 正文提问必须锁定 B 编号小节，不能误落入正式 UNIT', async () => {
+  const service = new RetrievalService({
+    knowledgeDocument: {
+      findMany: async () => [{ id: 453, fileName: '【教材】六年级上册英语.pdf', knowledgeBaseId: 72 }],
+    },
+    knowledgeChunk: {
+      findMany: async () => [
+        {
+          id: 1, documentId: 453, chunkIndex: 6,
+          content: 'Hi, Yaming! Good morning, Ella and Emma! Greet your classmates.',
+          metadata: { chapterPath: 'BRIDGING UNIT 1 Hello!', sectionPath: 'BRIDGING UNIT 1 Hello! / A Section A', sectionCode: 'B1-A' },
+          document: { fileName: '【教材】六年级上册英语.pdf', knowledgeBaseId: 72 },
+        },
+        {
+          id: 2, documentId: 453, chunkIndex: 31,
+          content: 'Get to know more classmates. Try to remember their names. Good morning!',
+          metadata: { chapterPath: 'UNIT 1 You and Me', sectionPath: 'UNIT 1 You and Me / A Section A', sectionCode: '1-A' },
+          document: { fileName: '【教材】六年级上册英语.pdf', knowledgeBaseId: 72 },
+        },
+      ],
+    },
+  } as any, { isLexicalMode: () => true } as any, {
+    getOutline: async () => [{
+      chapterLabel: 'BRIDGING UNIT 1', chapterTitle: 'Hello!',
+      sections: [{ sectionNo: 'A', sectionCode: 'B1-A', sectionTitle: 'Section A', pageNumber: 10 }],
+    }],
+  } as any)
+
+  const results = await service.retrieve(
+    'BRIDGING UNIT 1 Hello! / A Section A 中的 Hi、Hello、Good morning 分别怎样使用？',
+    [72], 5, [453],
+  )
+
+  assert.deepEqual(results.map(result => result.chunkId), [1])
+  assert.equal(results[0].sectionCode, 'B1-A')
+})
+
 test('目录展示同时保留统一章节码与活动单元原始任务层级', async () => {
   const service = new RetrievalService({
     knowledgeDocument: { findUnique: async () => ({ fileName: '【教材】七年级下册语文.pdf' }) },

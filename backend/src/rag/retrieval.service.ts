@@ -274,8 +274,11 @@ export class RetrievalService {
       return [missingDocumentResult]
     }
 
-    const requestedChapter = structureQuestion.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/iu)?.[0]
-      .replace(/\s+/g, '')
+    const requestedBridgingUnit = structureQuestion.match(/\bbridging\s+unit\s*(\d{1,2})\b/iu)?.[1]
+    const requestedChapter = requestedBridgingUnit
+      ? `BRIDGING UNIT ${requestedBridgingUnit}`
+      : structureQuestion.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/iu)?.[0]
+        ?.replace(/\s+/g, '')
     // 具体 sectionCode 的正文提问（如“第五单元 5-2 爬天都峰”）必须先走正文定位；
     // 不能因为它同时提到父单元而被误当作“查询不存在的单元”。
     const hasExplicitSectionCode = /\b\d+(?:-\d+){1,3}\b/.test(structureQuestion)
@@ -532,16 +535,17 @@ export class RetrievalService {
 
     // 英语教材问题明确限定 UNIT N 时，不能让书末的通用 Grammar、词汇附录等
     // 因关键词相近抢占正文结果；优先保留同一 UNIT 绑定的目录/正文小节。
-    const requestedUnit = structureQuestion.match(/\bunit\s*(\d{1,2})\b/i)?.[1]
+    const requestedUnit = requestedBridgingUnit || structureQuestion.match(/\bunit\s*(\d{1,2})\b/i)?.[1]
     if (requestedUnit) {
       const unitResults = ranked.filter(item => {
         const sectionCode = String(item.result.sectionCode || '').trim()
-        return sectionCode === requestedUnit || sectionCode.startsWith(`${requestedUnit}-`)
+        const unitPrefix = requestedBridgingUnit ? `B${requestedUnit}` : requestedUnit
+        return sectionCode === unitPrefix || sectionCode.startsWith(`${unitPrefix}-`)
       })
       if (unitResults.length > 0) {
         ranked = unitResults
         this.logger.log(
-          `[RAG_UNIT_FOCUS] unit=${requestedUnit} scopedResults=${ranked.length}`,
+          `[RAG_UNIT_FOCUS] unit=${requestedBridgingUnit ? `BRIDGING-${requestedUnit}` : requestedUnit} scopedResults=${ranked.length}`,
         )
       }
     }
