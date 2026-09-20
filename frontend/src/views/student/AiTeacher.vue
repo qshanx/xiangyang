@@ -698,7 +698,7 @@ import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
+import { decodeLearningCourse, decodeLearningCourseBrowsePage, decodeLearningLesson, type LearningCourseBrowseItem, type LearningCourseDetail, type LearningLesson } from '@/modules/learner-course-journey'
 import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
@@ -1467,7 +1467,7 @@ const historyPanel = ref<HTMLElement | null>(null)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
 const recentOrdinarySessions = computed(() => sessions.value.filter(session => !session.learningProjectId).slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
-const historyViewport = window.matchMedia('(max-width: 768px)')
+const historyViewport = window.matchMedia('(max-width: 768px), (max-width: 900px) and (max-height: 500px)')
 const isHistoryMobile = ref(historyViewport.matches)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
 function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
@@ -2433,6 +2433,35 @@ async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledg
   return true
 }
 
+function lessonCoachInstruction(lesson: LearningLesson) {
+  const content = lesson.content.trim()
+  const excerpt = content.length > 1600 ? `${content.slice(0, 1600)}\n\n（课文较长，以上为前半部分。）` : content
+  return `本次对话围绕课时「${lesson.title}」。请作为学习教练，先用一个简短问题带学生进入学习；后续根据学生回答循序讲解，不要把普通对话当作测评完成。\n\n课文内容：\n${excerpt || '本课正文暂未提供，请先询问学生想从哪里开始学习。'}`
+}
+
+function lessonCoachOpening(lesson: LearningLesson) {
+  return `我想学习课时「${lesson.title}」，请从一个简短问题开始带我学习。`
+}
+
+async function enterLessonContextConversation(lessonRef: string): Promise<boolean> {
+  const lesson = decodeLearningLesson(await learnerCourseJourneyApi.lesson(lessonRef))
+  const session = await coachSession.create(`lesson:${lessonRef}`, {
+    title: `学习：${lesson.title}`,
+    subject: routeCoachSubject.value || lesson.courseName || currentSubject.value || '课程学习',
+    grade: currentGrade.value || '未设置年级',
+    learningRequirements: lessonCoachInstruction(lesson),
+    ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+  })
+  if (!session) return false
+  isNewSessionDraft.value = false
+  selectedKBs.value = []
+  showKbSelector.value = false
+  userInput.value = lessonCoachOpening(lesson)
+  await nextTick()
+  await sendMessage()
+  return true
+}
+
 async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const contentRef = routeCoachContentRef.value
   const knowledgePointRef = routeCoachKnowledgePointRef.value
@@ -2466,6 +2495,21 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
           break
         }
       }
+    }
+    if (!resolved && lessonRef) {
+      const entered = await enterLessonContextConversation(lessonRef)
+      if (entered) {
+        const query = { ...route.query }
+        delete query.contentRef
+        delete query.knowledgePointRef
+        delete query.lessonRef
+        delete query.subject
+        await router.replace({ query })
+        routedCoachEntryState.value = 'idle'
+      } else {
+        routedCoachEntryState.value = 'failed'
+      }
+      return entered
     }
     if (!resolved) {
       routedCoachEntryState.value = 'unavailable'
@@ -3260,7 +3304,7 @@ onUnmounted(() => {
 /* 过宽表格在当前消息气泡内横向滚动 */
 .msg-text { overflow-x: auto; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-page { height: 100%; min-height: 0; overflow: hidden; }
   .ai-teacher-layout { height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
   .conversation-sidebar { width: 100%; max-height: 160px; flex: 0 0 auto; }
@@ -3606,7 +3650,7 @@ onUnmounted(() => {
 .mobile-history-toggle,
 .mobile-history-backdrop { display: none; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-layout { position: relative; }
   .conversation-sidebar {
     width: 100%;
@@ -3739,7 +3783,7 @@ onUnmounted(() => {
 .upload-btn-label { line-height: 1; }
 .chat-input-hint { color: var(--color-text-secondary); font-size: .8125rem; }
 .send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .messages-area { gap: 1.25rem; padding-top: 1.375rem; }
   .message-row { gap: .625rem; }
   .msg-bubble,
@@ -3984,7 +4028,7 @@ onUnmounted(() => {
   .conversation-sidebar .conversation-list { padding-top: 16px; }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .conversation-sidebar { width: 100%; }
   .conversation-sidebar .sidebar-header { padding: 8px 12px; }
   .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }
