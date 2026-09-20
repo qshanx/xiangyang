@@ -28,10 +28,9 @@ test('学生侧栏保留成长入口，个人资料可从侧栏底部抽屉打�
   assert.doesNotMatch(layout, /label: '协作提醒'/)
 })
 
-test('今日学习保留花园主视觉与暖色提醒，不回退旧蓝色渐变', () => {
-  assert.match(dashboard, /class="garden-botanical"/)
-  assert.match(dashboard, /garden-leaves\.svg/)
-  assert.match(dashboard, /class="greeting-sun"/)
+test('今日学习直接展示学习入口并保留暖色提醒', () => {
+  assert.match(dashboard, /<TodayLearningSection/)
+  assert.doesNotMatch(dashboard, /class="hero"|class="garden-botanical"/)
   assert.match(dashboard, /plan-btn-primary \{[^}]*background: var\(--gradient-sun\)/)
   assert.match(dashboard, /plan-btn-primary \{[^}]*color: var\(--color-text-on-bright\)/)
   assert.doesNotMatch(dashboard, /background: 'linear-gradient\(90deg,#1E9BE0,#1778C7\)'/)
