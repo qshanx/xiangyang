@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+
+// Only fixed categories may reach Actions logs. Never echo provider text.
+export function classifySpeechProbeFailure(body) {
+  let error
+  try { error = JSON.parse(body)?.error } catch { return 'non_json_response' }
+  const codes = new Set(['invalid_gateway_response', 'unsupported_audio_format', 'upstream_unavailable', 'upstream_rejected', 'upstream_timeout', 'speech_not_configured', 'upstream_rate_limited', 'unauthorized'])
+  if (!codes.has(error?.code)) return 'unknown_error'
+  const details = new Map([
+    ['Upstream speech audio is not WAV', 'not_wav'],
+    ['Upstream speech WAV is truncated or malformed', 'wav_length_or_chunk_mismatch'],
+    ['Upstream speech audio has no WAV format or data chunk', 'wav_missing_chunks'],
+    ['Upstream speech service returned invalid JSON', 'invalid_provider_json'],
+    ['Upstream speech service returned no audio', 'missing_audio_url'],
+    ['Upstream speech service returned an invalid audio URL', 'invalid_audio_url'],
+    ['Upstream speech audio is unavailable', 'audio_download_failed'],
+    ['Upstream speech service is unavailable', 'speech_request_failed'],
+  ])
+  return error.code + (details.has(error.message) ? ':' + details.get(error.message) : '')
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { console.error('speech_probe_failure=' + classifySpeechProbeFailure(readFileSync(process.argv[2], 'utf8'))) }
+  catch { console.error('speech_probe_failure=unreadable_response') }
+}

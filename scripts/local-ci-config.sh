@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs
 node --test deploy/scripts/read-ai-gateway-env.spec.mjs
+node --test deploy/scripts/speech-probe-failure.spec.mjs
 node --test deploy/scripts/ensure-domestic-ai-gateway-env.spec.mjs
 bash deploy/scripts/ai-gateway-release-lib.spec.sh
 bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts'
