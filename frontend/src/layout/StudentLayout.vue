@@ -59,6 +59,7 @@ const navigationGroups = [
     { path: '/student/learn', label: '我的课程', icon: '📚' },
     { path: '/student/ai-teacher', label: 'AI 学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
+    { path: '/student/test-center', label: '测试中心', icon: '📝' },
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
   ] },
   { title: '成长 · GROWTH', items: [
