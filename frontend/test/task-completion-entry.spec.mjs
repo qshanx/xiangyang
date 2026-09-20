@@ -16,7 +16,10 @@ test('today-learning plan items enter only their displayed stable identity, neve
   const source = readFileSync(new URL('../src/views/student/Dashboard.vue', import.meta.url), 'utf8')
 
   // 单一「今日学习」区：CTA 只处理领域动作，不从日任务列表猜测任务或消费后端路由。
-  assert.match(source, /startPlanItem\(item\)/)
+  assert.match(source, /@start="startPlanItem"/)
+  const section = readFileSync(new URL('../src/components/TodayLearningSection.vue', import.meta.url), 'utf8')
+  assert.match(section, /\$emit\('start', item\)/)
+  assert.match(section, /\$emit\('start', plan\.mainItem\)/)
   assert.match(source, /item\.action\.kind === 'enter_task'/)
   assert.doesNotMatch(source, /resolvePlanItemStart/)
   assert.doesNotMatch(source, /completeDailyTask|teacherTasks|todayPlan\.items/)
@@ -29,7 +32,7 @@ test('today-learning maps each domain target to its existing student flow, not o
   assert.match(source, /target\.kind === 'spaced_retest'/)
   assert.match(source, /target\.kind === 'course_lesson'/)
   assert.match(source, /target\.kind === 'reinforcement_practice'/)
-  assert.match(source, /path: '\/student\/ai-teacher', query: \{ taskRef: target\.taskRef \}/)
+  assert.match(source, /path: '\/student\/ai-teacher', query: \{ taskRef: target\.taskRef, from: 'today' \}/)
   assert.match(source, /path: `\/student\/answer-workspace\/targeted_practice\/\$\{planTaskRef\}`/)
   assert.match(source, /path: `\/student\/lesson\/\$\{lessonId\}`/)
   assert.match(source, /planTaskRef/)
@@ -40,7 +43,7 @@ test('spaced retest keeps its task identity while the existing workspace remains
   const practice = readFileSync(new URL('../src/views/student/LessonPractice.vue', import.meta.url), 'utf8')
 
   assert.match(dashboard, /target\.kind === 'spaced_retest'/)
-  assert.match(dashboard, /query: \{ taskRef: target\.taskRef \}/)
+  assert.match(dashboard, /query: \{ taskRef: target\.taskRef, from: 'today' \}/)
   assert.match(practice, /workspaceEndpointKind/)
   assert.match(practice, /kind === 'spaced_retest' \? 'spaced-retest'/)
   assert.match(practice, /decodeLearningAnswerWorkspace/)

@@ -38,7 +38,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const name = process.argv[2]
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
   const backend = name === 'backend' || name === 'postgres'
-  const args = ['--test', '--test-reporter=tap', '--test-concurrency=2', ...(backend ? ['--require', 'ts-node/register'] : ['--experimental-strip-types']), ...suites[name]]
+  const args = ['--test', '--test-reporter=tap', `--test-concurrency=${name.startsWith('browser') ? 1 : 2}`, ...(backend ? ['--require', 'ts-node/register'] : ['--experimental-strip-types']), ...suites[name]]
   const result = runTests(args, {
     cwd: resolve(root, backend ? 'backend' : 'frontend'), name,
     logDirectory: process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'),
