@@ -71,7 +71,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
    if(path==='/api/student/knowledge-bases/7/learning-scope')data=[]
    if(path==='/api/student/learning-lessons/lesson%3A407/coach-context')data={lessonRef:'lesson:407',materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
    if(path==='/api/student/chat-sessions'){
-    if(req.method()==='POST')session={id:42,selectedKbIds:JSON.stringify(body.kbIds),learningRequirements:body.learningRequirements}
+    if(req.method()==='POST')session={id:42,title:body.title,selectedKbIds:JSON.stringify(body.kbIds),learningRequirements:body.learningRequirements}
     data=req.method()==='GET'?(session?[session]:[]):session
    }
    if(path==='/api/student/chat-sessions/42'&&req.method()==='PATCH'){
@@ -93,11 +93,14 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
   assert.equal((await page.$$('.coach-modes button')).length,4)
   await page.waitForSelector('.composer textarea');await page.type('.composer textarea','载体像信封')
   await page.click('.error button');await page.waitForSelector('.message.assistant')
+  assert.equal(session.title,'基因工程')
+  assert.equal((await page.$$('.message.user')).length,0)
+  assert.match(writes.find(w=>w.path.endsWith('/messages')).body.content,/生物.*基因工程/)
   assert.equal(history.length,2);assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,2)
   assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封')
   await page.click('.coach-modes button:nth-child(2)')
   await page.waitForFunction(()=>document.querySelector('.coach-modes button:nth-child(2)')?.getAttribute('aria-current')==='step')
-  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal((await page.$$('.message')).length,2)
+  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal((await page.$$('.message')).length,1)
   await page.click('.composer button');await page.waitForFunction(()=>document.querySelectorAll('.message.assistant').length===2)
   assert.equal(history.length,4);assert.deepEqual(writes.find(w=>w.path.endsWith('/messages')).body.kbIds,[7])
   failSwitch=true;await page.click('.coach-modes button:nth-child(3)');await page.waitForSelector('[role="alert"]')
@@ -105,6 +108,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('.message.assistant')
   assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2分段讲述')
   assert.equal(history.length,4)
+  assert.equal((await page.$$('.message.user')).length,1)
   assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,3)
   failSwitch=false
   await page.type('.composer textarea','保留草稿')
