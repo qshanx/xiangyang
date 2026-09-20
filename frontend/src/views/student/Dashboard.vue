@@ -6,23 +6,6 @@
   </div>
 
   <template v-else-if="data">
-    <!-- ═══ 晨光田野 HERO：问候 + 学习指数（对齐 style-meadow 原型） ═══ -->
-    <div class="hero">
-      <div class="garden-botanical" aria-hidden="true"><span>让每一次学习<br />都向阳而生</span><img src="@/assets/brand/garden-leaves.svg" alt="" /></div>
-      <div class="hero-text">
-        <p class="hero-date">{{ todayText }}</p>
-        <h2 class="greeting">{{ data.profile.greeting }}，{{ data.profile.name }}！<span class="greeting-sun" aria-hidden="true">☀</span></h2>
-        <p class="greeting-sub">
-          新的一天，从专注学习开始。{{ data.profile.learningGoal || '' }}
-        </p>
-        <div class="hero-cta">
-          <button type="button" class="hero-btn-primary" :disabled="heroPrimaryDisabled" @click="startHeroAction">{{ heroPrimaryLabel }}</button>
-          <router-link to="/student/learn" class="hero-btn-ghost">去自主学习</router-link>
-        </div>
-      </div>
-
-    </div>
-
     <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
 
     <section class="garden-dashboard-summary" aria-label="学习数据">
@@ -183,33 +166,12 @@ const {
 const todayPlan = computed(() => (
   todayPlanState.value.status === 'loaded' ? todayPlanState.value.plan : null
 ))
-const heroPrimaryDisabled = computed(() => todayPlanState.value.status === 'loading' || startingItemRef.value !== null)
-const heroPrimaryLabel = computed(() => {
-  if (todayPlanState.value.status === 'loading') return '正在加载今日学习…'
-  if (todayPlanState.value.status === 'failed') return '重试加载今日学习'
-  if (!todayPlan.value?.mainItem) return '去自主学习'
-  if (startingItemRef.value) return '进入学习中…'
-  return todayPlan.value.mainItem.action.kind === 'commit_plan_item' ? '开始今日学习' : '继续今日学习'
-})
-
 /** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
 const teachbackCount = computed(() => {
   const state = insightState.value
   if (state.status !== 'loaded') return 0
   return state.summary.groups.find(group => group.stage === 'awaiting_teachback')?.count ?? 0
 })
-
-function startHeroAction() {
-  if (todayPlanState.value.status === 'failed') {
-    refreshTodayPlan()
-    return
-  }
-  if (todayPlan.value?.mainItem) {
-    void startPlanItem(todayPlan.value.mainItem)
-    return
-  }
-  if (todayPlanState.value.status === 'loaded') void router.push('/student/learn')
-}
 
 async function loadDashboard() {
   loading.value = true
@@ -289,15 +251,6 @@ function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?
   }
   throw new Error('today_plan_unknown_target')
 }
-
-/** 今日日期文案：8月26日 · 星期三 · 上午好 */
-const todayText = computed(() => {
-  const now = new Date()
-  const week = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()]
-  const h = now.getHours()
-  const period = h < 6 ? '凌晨好' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
-  return `${now.getMonth() + 1}月${now.getDate()}日 · 星期${week} · ${period}`
-})
 
 // 只消费服务端练习事实，不把无记录时的兼容默认分数呈现为评价。
 const hasLearningIndex = computed(() => {

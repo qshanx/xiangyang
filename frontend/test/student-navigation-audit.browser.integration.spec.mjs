@@ -32,7 +32,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
   async function load(width = 1440) {
     await page.setViewport({ width, height: width < 769 ? 844 : 1000 })
     await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'networkidle0' })
-    await page.waitForSelector('.student-dashboard .hero')
+    await page.waitForSelector('.student-dashboard .today-learning')
   }
   async function capture(name) {
     if (!screenshots) return
@@ -82,7 +82,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       await load(390)
       assert.equal(await page.$('.score-ring'), null)
       assert.match(await page.$eval('.score-empty', e => e.textContent), /待生成/)
-      assert.doesNotMatch(await page.$eval('.hero', e => e.textContent), /需要加强学习/)
+      assert.doesNotMatch(await page.$eval('.student-dashboard', e => e.textContent), /需要加强学习/)
       const layout = await page.evaluate(() => {
         const plan = document.querySelector('.current-item')
         const stats = document.querySelector('.stats-row')
@@ -145,9 +145,9 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
     await t.test('计划失败仍显示重试，重试恢复且不写学习事实', async () => {
       planFailed = true
       await load(390)
-      assert.match(await page.$eval('.hero-btn-primary', e => e.textContent), /重试/)
+      assert.match(await page.$eval('.today-learning .state .quiet', e => e.textContent), /重试/)
       planFailed = false
-      await page.click('.hero-btn-primary')
+      await page.click('.today-learning .state .quiet')
       await page.waitForSelector('.current-item')
       assert.deepEqual(writes, [])
       assert.deepEqual(pageErrors, [])
