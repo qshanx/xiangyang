@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page">
-  <PageHeader title="知识库管理" description="维护AI知识库与教学资料" />
 
     <!-- List view -->
     <template v-if="view === 'list'">
@@ -485,7 +484,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
