@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS'].includes(key)))
 test('reuse full local evidence across worktrees and equal trees without remote status', () => {
   const temp = mkdtempSync(join(tmpdir(), 'ci-proof-test-'))
   const root = join(temp, 'repo'), sibling = join(temp, 'tested'), bin = join(temp, 'bin')

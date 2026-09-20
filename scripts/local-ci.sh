@@ -31,9 +31,9 @@ if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success"
   exit 0
 fi
 if [[ "$diagnostic" == true ]]; then
-  plan="{\"scope\":\"$2\",\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
+  plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --full ]]; then
-  plan=$(node -e 'console.log(JSON.stringify({scope:"full",base:null,reason:process.argv[1]}))' "$3")
+  plan=$(node -e 'console.log(JSON.stringify({scope:"full",components:["full"],base:null,reason:process.argv[1]}))' "$3")
 else
   plan=$(node scripts/local-ci-plan.mjs)
 fi
@@ -42,6 +42,7 @@ if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);pr
   exit 2
 fi
 export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
+export LOCAL_CI_COMPONENTS=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log((p.components || [p.scope]).join(","))})')
 source scripts/local-ci-env.sh
 if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
   exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh "$@"
@@ -136,6 +137,25 @@ case "$LOCAL_CI_SCOPE" in
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+  partial)
+    IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
+    for component in "${components[@]}"; do
+      case "$component" in
+        config) install_package backend; step configuration bash scripts/local-ci-config.sh || true ;;
+        frontend) if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi ;;
+        coach-prompts)
+          install_package backend
+          step prisma npm --prefix backend run prisma:generate || exit 1
+          step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
+          step backend-build npm --prefix backend run build || true
+          ;;
+        backend) backend_checks ;;
+        ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
+        gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
+        *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
+      esac
+    done
+    ;;
   full)
     backend_checks
     step configuration bash scripts/local-ci-config.sh || true

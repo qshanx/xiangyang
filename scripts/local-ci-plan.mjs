@@ -31,7 +31,15 @@ export function classify(files) {
     else if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) scopes.add('gateway')
     else return 'full'
   }
-  return scopes.size > 1 ? 'full' : [...scopes][0] || 'docs'
+  return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
+}
+function components(files) {
+  const scopes = new Set()
+  for (const file of files) {
+    const scope = classify([file])
+    if (scope !== 'docs') scopes.add(scope)
+  }
+  return [...scopes].sort()
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 function changes(base, source) {
@@ -39,13 +47,22 @@ function changes(base, source) {
   // A tested worktree/rebased commit need not have the same history to be a baseline.
   const paths = git('diff', '--name-only', '--no-renames', '-z', base).split('\0').filter(Boolean)
   paths.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean))
-  return { scope: classify(paths), base, source, files: [...new Set(paths)] }
+  const files = [...new Set(paths)]
+  const scope = classify(files)
+  return { scope, components: scope === 'partial' ? components(files) : [scope], base, source, files }
 }
 export function plan() {
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
   const failedScope = revokedScope()
-  const requireFailedScope = candidate => !failedScope || candidate.scope === failedScope || failedScope === 'docs'
-    ? candidate : { ...candidate, scope: candidate.scope === 'docs' ? failedScope : 'full' }
+  const requireFailedScope = candidate => {
+    if (!failedScope || candidate.scope === failedScope || failedScope === 'docs') return candidate
+    if (failedScope === 'full') return { ...candidate, scope: 'full', components: ['full'] }
+    const required = new Set(candidate.components)
+    required.delete('docs')
+    required.add(failedScope)
+    const scopes = [...required].sort()
+    return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
+  }
   let local
   try {
     const candidates = localProofs().map(proof => requireFailedScope(changes(proof.sha, 'local')))
