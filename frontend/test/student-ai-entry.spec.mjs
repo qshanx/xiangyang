@@ -35,7 +35,7 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(router, /path: 'ai-teacher-v2', name: 'StudentAiTeacherV2'/)
   assert.doesNotMatch(router, /ai-teacher-v3/)
 
-  assert.match(dashboard, /query: \{ taskRef: target\.taskRef \}/)
+  assert.match(dashboard, /query: \{ taskRef: target\.taskRef, from: 'today' \}/)
   assert.match(lesson, /query: \{ lessonRef: lesson\.value\.lessonRef \}/)
   assert.match(courseDetail, /name: 'StudentLessonFiveStep', params: \{ lessonRef \}/)
   assert.match(coach, /const routeCoachLessonRef = computed/)

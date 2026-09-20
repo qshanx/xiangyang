@@ -55,7 +55,8 @@
     "test/lesson-five-step-guided.browser.integration.spec.mjs",
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",
-    "test/wrong-question-stream.browser.integration.spec.mjs"
+    "test/wrong-question-stream.browser.integration.spec.mjs",
+    "test/today-learning.browser.integration.spec.mjs"
   ],
   "postgres": [
     "test/student-learning-projects.postgres.integration.spec.ts",

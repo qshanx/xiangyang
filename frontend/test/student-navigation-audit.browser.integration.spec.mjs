@@ -84,7 +84,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       assert.match(await page.$eval('.score-empty', e => e.textContent), /待生成/)
       assert.doesNotMatch(await page.$eval('.hero', e => e.textContent), /需要加强学习/)
       const layout = await page.evaluate(() => {
-        const plan = document.querySelector('.plan-main-card')
+        const plan = document.querySelector('.current-item')
         const stats = document.querySelector('.stats-row')
         return { buttonBottom: plan.querySelector('button').getBoundingClientRect().bottom, beforeStats: !!(plan.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING), overflow: document.documentElement.scrollWidth > innerWidth }
       })
@@ -101,7 +101,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       await page.keyboard.down('Shift')
       await page.keyboard.press('Tab')
       await page.keyboard.up('Shift')
-      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '个人中心')
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains('student-account-link')), true)
       await page.keyboard.press('Tab')
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '关闭导航')
       for (let i = 0; i < 20; i++) {
@@ -148,7 +148,7 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
       assert.match(await page.$eval('.hero-btn-primary', e => e.textContent), /重试/)
       planFailed = false
       await page.click('.hero-btn-primary')
-      await page.waitForSelector('.plan-main-card')
+      await page.waitForSelector('.current-item')
       assert.deepEqual(writes, [])
       assert.deepEqual(pageErrors, [])
     })

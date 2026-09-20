@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'learning-from-today': route.query.from === 'today' }">
     <template #topbar-leading>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
     </template>
@@ -22,6 +22,7 @@
         </div>
       </nav>
     </template>
+    <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
     <router-view :key="studentPageKey" />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
@@ -99,6 +100,14 @@ function isActive(basePath: string): boolean {
 </script>
 
 <style scoped>
+.learning-from-today.focus-mode :deep(.content-body) { display:flex; flex-direction:column; }
+.learning-from-today.focus-mode :deep(.ai-teacher-page) { flex:1; min-height:0; height:auto; }
+.today-return { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 16px; margin-bottom:16px; border:1px solid #dce7d5; border-radius:8px; background:#f5f8f0; color:#6b7a66; font-size:13px; flex-shrink:0; }
+.today-return a { color:#426c46; text-decoration:none; white-space:nowrap; min-height:32px; display:inline-flex; align-items:center; }
+.today-return a:focus-visible { outline:3px solid #80a77c; outline-offset:3px; }
+@media(max-width:600px) { .today-return { padding:8px 12px; font-size:12px; }.today-return > span { display:none; } }
+
+
 .nav-section { padding: 4px 12px; }
 .nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary); margin: 20px 8px 8px; padding: 0; }
 .nav-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--color-text-regular); border: 1px solid transparent; border-radius: var(--radius-button); margin-bottom: 2px; transition: background-color var(--transition-fast), border-color var(--transition-fast); text-align: left; text-decoration: none; background: transparent; cursor: pointer; }
