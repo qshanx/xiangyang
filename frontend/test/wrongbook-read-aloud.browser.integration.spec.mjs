@@ -1,0 +1,94 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const baseUrl = process.env.TEST_BASE_URL
+const chrome = process.env.CHROME_EXECUTABLE_PATH
+const skip = !baseUrl || !chrome ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
+
+test('错题本学习地图和教练英文一键朗读，中文/未完成回复无按钮，切阶段停止', { skip, timeout: 25000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const calls = []
+  const spoken = []
+  const content = '完整句子：She **goes** to school every day.\n\n这是中文解释。'
+  const snapshot = { wrongQuestionId: 12, question: { title: 'She ___ to school every day.', subject: '英语', userAnswer: 'go', options: [] }, messages: [], learningMap: { content }, conversation: {
+    sessionId: 'wrong-question:12', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [
+      { id: 'reply-1', role: 'assistant', status: 'complete', stage: 'guide', content: 'He goes home.' },
+      { id: 'user-1', role: 'user', status: 'complete', stage: 'guide', content: 'Do not read me.' },
+      { id: 'failed-1', role: 'assistant', status: 'failed', stage: 'guide', content: 'Incomplete reply.' },
+    ],
+  } }
+  // Optional local cross-layer run: the page's requests execute the built service,
+  // with only storage and the paid speech provider replaced by synthetic fixtures.
+  const service = process.env.READ_ALOUD_REAL_SERVICE === '1'
+    ? new (await import('../../backend/dist/student/student-read-aloud.service.js')).StudentReadAloudService({
+      wrongQuestion: { findFirst: async ({ where }) => where.id === 12 && where.userId === 7 ? { coachingState: { learningMap: snapshot.learningMap, conversation: snapshot.conversation } } : null },
+    }, { synthesize: async input => { spoken.push(input.text); return { audio: silentWav(), contentType: 'audio/wav' } } }) : undefined
+  let version = 'version-1'
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'wrongbook-read-aloud-test')
+      Object.defineProperty(HTMLMediaElement.prototype, 'paused', { configurable: true, get() { return this.__paused ?? true } })
+      HTMLMediaElement.prototype.play = function () { this.__paused = false; this.dispatchEvent(new Event('play')); return Promise.resolve() }
+      HTMLMediaElement.prototype.pause = function () { this.__paused = true; window.__pauses = (window.__pauses || 0) + 1; this.dispatchEvent(new Event('pause')) }
+    })
+    await page.setRequestInterception(true)
+    page.on('request', async request => {
+      const url = new URL(request.url()), path = url.pathname
+      if (!path.startsWith('/api/')) return request.continue()
+      let data = []
+      if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+      else if (path.endsWith('/coaching')) data = snapshot
+      else if (path.endsWith('/read-aloud-blocks')) {
+        const ref = url.searchParams.get('sourceRef')
+        assert.ok(['learning-map', 'message:reply-1'].includes(ref), 'only visible complete sources are requested')
+        data = service ? await service.wrongQuestionBlocks(7, 12, ref) : { contentVersion: 'version-1', blocks: [{ id: 'english-block:0', displayText: ref === 'learning-map' ? '完整句子：She goes to school every day.' : 'He goes home.', text: ref === 'learning-map' ? 'She goes to school every day.' : 'He goes home.' }] }
+        if (ref === 'learning-map') version = data.contentVersion
+      } else if (path.endsWith('/read-aloud')) {
+        calls.push(JSON.parse(request.postData()))
+        const result = service ? await service.synthesizeWrongQuestion(7, 12, calls.at(-1)) : { audio: silentWav(), contentType: 'audio/wav' }
+        return request.respond({ status: 200, contentType: result.contentType, body: Buffer.from(result.audio) })
+      } else if (path.endsWith('/control')) {
+        snapshot.conversation.stage = 'explain'; snapshot.conversation.revision++; data = snapshot
+      }
+      return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.learning-map .inline-read-aloud')
+    assert.equal((await page.$$('.inline-read-aloud')).length, 2)
+    if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT, fullPage: true })
+    await page.click('.learning-map .inline-read-aloud')
+    await page.waitForSelector('.learning-map .inline-read-aloud.is-playing')
+    assert.notEqual(await page.$eval('.learning-map .inline-read-aloud', button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)', 'playing icon retains a contrasting background outside ordinary chat')
+    assert.deepEqual(calls[0], { sourceType: 'wrong_question', sourceRef: 'learning-map', readableBlockRef: 'english-block:0', contentVersion: version })
+    assert.doesNotMatch(await page.$eval('.inline-read-aloud', button => button.dataset.readAloudKey), /She|goes|完整句子/)
+    await page.click('.learning-map .inline-read-aloud')
+    await page.waitForSelector('.learning-map .inline-read-aloud.is-paused')
+    await page.click('.learning-map .inline-read-aloud')
+    assert.equal(calls.length, 1, 'resume must not synthesize again')
+    await page.click('[data-message-id="reply-1"] .inline-read-aloud')
+    await page.waitForSelector('[data-message-id="reply-1"] .inline-read-aloud.is-playing')
+    assert.equal(calls[1].sourceRef, 'message:reply-1')
+    if (service) assert.deepEqual(spoken, ['She goes to school every day.', 'He goes home.'])
+    for (const width of [390, 1440]) {
+      await page.setViewport({ width, height: 1000 })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      assert.ok(await page.$eval('.inline-read-aloud', e => e.getBoundingClientRect().width >= 40))
+    }
+    await page.click('.phase-steps button:nth-child(2)')
+    await page.waitForFunction(() => !document.querySelector('.inline-read-aloud.is-playing'))
+    assert.ok(await page.evaluate(() => window.__pauses > 0))
+  } finally { await browser.close() }
+})
+
+function silentWav() {
+  const output = Buffer.alloc(46)
+  output.write('RIFF', 0); output.writeUInt32LE(38, 4); output.write('WAVEfmt ', 8)
+  output.writeUInt32LE(16, 16); output.writeUInt16LE(1, 20); output.writeUInt16LE(1, 22)
+  output.writeUInt32LE(8000, 24); output.writeUInt32LE(16000, 28)
+  output.writeUInt16LE(2, 32); output.writeUInt16LE(16, 34); output.write('data', 36); output.writeUInt32LE(2, 40)
+  return output
+}
