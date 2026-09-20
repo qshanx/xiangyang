@@ -2,16 +2,13 @@
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
-        <div v-if="loadState === 'ready'" class="book-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
+        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
-        <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点或来源" :disabled="submitting" /></label>
-        <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button><button type="button" class="primary upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
+          <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
+          <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
+          <button type="button" class="quiet upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
           <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
-      </div>
-      <div class="filter-row">
-        <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
-        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
       </div>
     </section>
 
@@ -214,6 +211,7 @@ function revealQuestion() {
 function returnToList() { selectQuestion(null) }
 function syncSelection() { selectQuestion(filteredList.value[0]?.id ?? null) }
 function changeSubject(subject: string) { filterSubject.value = subject; syncSelection() }
+function onSubjectChange(event: Event) { changeSubject((event.target as HTMLSelectElement).value) }
 function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
 watch(search, syncSelection, { flush: 'sync' })
 
@@ -355,39 +353,37 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 <style scoped>
 .wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #4f7d26; outline-offset: 3px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid #4f7d26; outline-offset: 3px; }
 .primary, .secondary, .quiet { border-radius: 10px; padding: 10px 17px; font-weight: 600; font-size: 14px; border: 1px solid transparent; }
 .primary { background: #ee8500; color: #fff; }
 .primary:hover:not(:disabled) { background: #cf7100; }
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
 .book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
-.book-stats { display: flex; align-items: center; gap: 20px; flex-shrink: 0; }
-.book-stats > div { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.book-stats span { color: var(--color-text-secondary); font-size: 13px; }
-.book-stats strong { font-size: 20px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.book-stats > div:nth-child(2) strong { color: #ab623a; }
-.book-stats > div:nth-child(3) strong { color: var(--accent, #397b3e); }
-.command-bar, .filter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.command-bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0; }
 .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .header-actions .primary, .header-actions .quiet { white-space: nowrap; }
 .start-correction { padding: 9px 14px; }
 .start-correction span { margin-left: 10px; }
-.subjects { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 6px 12px; color: #657458; font-size: 14px; }
-.subjects button.active { background: #e9f0dc; color: #38541e; border-color: #cbdcb5; font-weight: 600; }
-.statuses { display: flex; gap: 4px; flex-shrink: 0; padding: 4px; border: 1px solid #dfe5d8; border-radius: 12px; background: #f1f4ef; }
+.statuses { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .statuses button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 12px; white-space: nowrap; color: #63715b; background: transparent; border: 1px solid transparent; border-radius: 8px; font-size: 14px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
 .statuses button:hover:not(:disabled) { background: #e1e9d7; color: #38541e; }
-.statuses button.active { background: #fff; border-color: #cbdcb5; color: #38541e; font-weight: 600; box-shadow: 0 1px 3px #34432e14; }
+.statuses button.active { background: #fff; border-color: #cbdcb5; color: #38541e; font-weight: 600; box-shadow: none; }
 .statuses button:active:not(:disabled) { transform: scale(.97); }
-.statuses span { min-width: 18px; padding: 2px 5px; border-radius: 5px; background: #34432e0a; color: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.statuses span { color: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .statuses button { transition: none; }.statuses button:active:not(:disabled) { transform: none; } }
-.search input { width: 240px; box-sizing: border-box; padding: 9px 12px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
-.refresh { padding: 7px; font-size: 13px; }
+.subject-filter, .search { position: relative; min-width: 0; }
+.subject-filter select { appearance: none; width: 120px; min-height: 40px; padding: 8px 30px 8px 12px; border: 1px solid #dce4d2; border-radius: 9px; color: #526740; background: #fff; cursor: pointer; font-size: 14px; }
+.subject-filter select:disabled { cursor: default; opacity: .55; }
+.subject-filter svg, .search svg { position: absolute; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; color: #68765d; pointer-events: none; }
+.subject-filter svg { right: 10px; }
+.search svg { left: 11px; width: 18px; height: 18px; }
+.search input { width: 200px; min-height: 40px; box-sizing: border-box; padding: 9px 12px 9px 36px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
+.header-actions .upload { color: var(--accent, #397b3e); padding: 10px 8px; }
+.header-actions .upload:hover:not(:disabled) { background: #f1f5ed; }
 .book-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .question-list { min-width: 0; background: #fff; border: 1px solid #e0e8d8; border-radius: 14px; overflow: hidden; }
 .list-heading { display: flex; justify-content: space-between; padding: 16px 18px; font-size: 12px; border-bottom: 1px solid #edf0e8; }
@@ -475,20 +471,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
-  .book-stats { justify-content: space-between; gap: 8px; }
-  .book-stats > div { gap: 4px; }
-  .book-stats span { font-size: 12px; }
-  .book-stats strong { font-size: 18px; }
   .command-bar { align-items: stretch; flex-direction: column; gap: 12px; }
-  .header-actions { flex: 1; flex-wrap: wrap; }
-  .subjects { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
-  .subjects button { white-space: nowrap; padding: 7px 10px; }
-  .filter-row { display: block; }
-  .subjects { margin-bottom: 8px; }
-  .statuses { width: 100%; box-sizing: border-box; }
+  .header-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
+  .statuses { width: 100%; }
   .statuses button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 6px; }
-  .search { flex-basis: 100%; order: 3; }
-  .search input { width: 100%; }
+  .subject-filter select, .search input { width: 100%; min-height: 44px; }
+  .header-actions button { min-height: 44px; }
   .detail-open .book-toolbar { display: none; }
   .book-workspace { display: block; }
   .question-detail { display: none; position: static; }
