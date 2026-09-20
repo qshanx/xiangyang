@@ -147,7 +147,7 @@ export class LessonFiveStepProgressHandler {
       if (input.step === 1) this.requireStep1Evidence(evidence)
       if (input.step === 2) await this.requireStep2Evidence(tx, input, context)
       if (input.step === 4) await this.requireStep4Evidence(tx, input, evidence)
-      if (input.step === 5) await this.requireStep5Evidence(tx, input)
+      if (input.step === 5) await this.requireStep5Evidence(tx, input, learning.id)
 
       const finished = input.step === 5
       const revision = learning.revision + 1
@@ -300,8 +300,8 @@ export class LessonFiveStepProgressHandler {
     }
   }
 
-  private async requireStep5Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }) {
-    const saved = await tx.hasLessonReflection({ learnerId: input.learnerId, lessonId: input.lessonId })
+  private async requireStep5Evidence(tx: LessonFiveStepTransaction, input: { learnerId: number; lessonId: number }, learningId: number) {
+    const saved = await tx.hasLessonReflection({ learnerId: input.learnerId, lessonId: input.lessonId, learningId })
     if (!saved) throw new LearningCoreError('invalid_state', '请先保存反思卡（卡点、易错点、下一次行动），才能完成本课学习')
   }
 

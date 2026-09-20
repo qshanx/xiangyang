@@ -3338,6 +3338,7 @@ model LessonFiveStepLearning {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   events LessonFiveStepLearningEvent[]
+  reflectionCard ReflectionCard?
 
   @@unique([learnerId, courseId, lessonId, attempt], map: "lesson_five_step_learnings_learner_course_lesson_attempt_key")
   @@index([learnerId, state, updatedAt], map: "lesson_five_step_learnings_learner_state_updated_at_idx")
@@ -4655,6 +4656,7 @@ model ReflectionCard {
   userId    Int      @map("user_id")
   taskId    Int?     @map("task_id")
   sourceRoundId Int? @unique @map("source_round_id")
+  lessonFiveStepLearningId Int? @unique(map: "reflection_cards_five_step_learning_key") @map("lesson_five_step_learning_id")
   title     String   @db.VarChar(200)
   questions Json // 反思问题列表
   status    Int      @default(0) // 0=待填写 1=已完成
@@ -4664,6 +4666,7 @@ model ReflectionCard {
   user User       @relation(fields: [userId], references: [id])
   task StudyTask? @relation(fields: [taskId], references: [id])
   sourceRound LearningRound? @relation("CoachReflectionSourceRound", fields: [sourceRoundId], references: [id], onDelete: SetNull)
+  lessonFiveStepLearning LessonFiveStepLearning? @relation(fields: [lessonFiveStepLearningId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   records ReflectionRecord[]
 
