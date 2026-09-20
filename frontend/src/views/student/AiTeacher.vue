@@ -3,7 +3,7 @@
   <div class="ai-teacher-layout">
     <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
     <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
-      <router-link class="garden-coach-brand" to="/student/dashboard"><img :src="coachLogo" alt="" /><span><strong>向阳学习</strong><small>让每一次学习，都向阳而生</small></span></router-link>
+      <router-link class="garden-coach-brand" to="/student/dashboard"><img :src="coachLogo" alt="" /><span><strong>向阳学习</strong></span></router-link>
       <div class="sidebar-header">
         <button v-if="newChatInSidebar" type="button" class="new-chat-btn sidebar-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /><span>{{ isCreatingSession ? '正在创建…' : '新建对话' }}</span></button>
         <button type="button" class="history-collapse" aria-label="收起历史对话" @click="desktopHistoryOpen = false"><Fold /></button>
@@ -19,7 +19,7 @@
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <section class="project-section" aria-label="学习项目">
-          <div class="project-list-heading">学习项目<button type="button" class="create-project-button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /><span>新建项目</span></button></div>
+          <div class="project-list-heading"><span>学习项目 <small>{{ learningProjects.length }}</small></span><button type="button" class="create-project-button" aria-label="创建学习项目" :disabled="isLoading || isCreatingSession" @click="projectEditor = { project: null }"><Plus aria-hidden="true" /></button></div>
           <div v-if="projectsError" role="status">项目暂不可用 <button @click="loadProjects">重试</button></div>
           <p v-else-if="!learningProjects.length" class="project-empty">创建项目，把同一个学习目标的对话放在一起。</p>
           <div v-for="project in learningProjects" :key="project.id" class="learning-project-item">
@@ -27,23 +27,13 @@
               <button class="project-title" :title="project.name" :aria-current="activeLearningProjectId === project.id ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft(project)"><Folder class="folder-icon" aria-hidden="true" /><span>{{project.name}}</span></button>
               <span class="project-session-count" :aria-label="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`" :title="`${sessions.filter(s => s.learningProjectId === project.id).length} 个对话`">{{ sessions.filter(s => s.learningProjectId === project.id).length }} 个对话</span>
               <LearningSidebarMenu class="row-menu" :label="`${project.name}的项目菜单`" :disabled="isLoading || isCreatingSession" :items="[{label:'项目设置',command:'settings'}]" @choose="projectEditor = { project }" />
-              <button class="project-expand" :aria-label="`展开或收起${project.name}`" :aria-expanded="expandedProjects.has(project.id)" :aria-controls="`project-children-${project.id}`" @click="expandedProjects.has(project.id) ? expandedProjects.delete(project.id) : expandedProjects.add(project.id)"><ArrowRight aria-hidden="true" /></button>
-            </div>
-            <div v-if="expandedProjects.has(project.id)" :id="`project-children-${project.id}`" class="project-children">
-              <p v-if="!sessions.some(s => s.learningProjectId === project.id)" class="project-conversations-empty">暂无对话</p>
-              <div v-for="s in sessions.filter(s=>s.learningProjectId===project.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
-                <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
-                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
-                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
-              </div>
             </div>
           </div>
         </section>
         <section class="ordinary-history" aria-label="普通对话">
-        <div class="project-list-heading"><button type="button" class="history-section-toggle" aria-label="展开或收起最近对话" :aria-expanded="ordinaryHistoryOpen" aria-controls="ordinary-conversations" @click="ordinaryHistoryOpen = !ordinaryHistoryOpen"><ArrowRight aria-hidden="true" /></button><button type="button" class="ordinary-scope-button" title="开始普通对话" :aria-current="activeLearningProjectId === null ? 'true' : undefined" :disabled="isCreatingSession" @click="startNewSessionDraft()">最近对话</button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
-        <div v-show="ordinaryHistoryOpen" id="ordinary-conversations">
-        <p class="recent-history-caption">普通对话 · 项目对话在上方项目中查看</p>
-        <div v-for="session in recentOrdinarySessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
+        <div class="project-list-heading"><button type="button" class="ordinary-scope-button" title="开始普通对话" :disabled="isCreatingSession" @click="startNewSessionDraft()">全部对话 <small>{{ recentOrdinarySessions.length }}</small></button><LearningSidebarMenu label="对话管理" :disabled="!sessions.length || isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="[{label:'清空所有对话',command:'clear',danger:true}]" @choose="clearAllSessions" /></div>
+        <div id="ordinary-conversations">
+        <div v-for="session in visibleOrdinarySessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
             <button v-else type="button" class="conv-select" :title="`${session.title || '新对话'} · ${formatTime(session.updatedAt)}`" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isCreatingSession" @click="switchSession(session.id)">
@@ -56,6 +46,7 @@
           </div>
           <LearningSidebarMenu class="row-menu" :label="`${session.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(session) : deleteSession(session.id)" />
         </div>
+        <button v-if="recentOrdinarySessions.length > 5" type="button" class="history-more" :aria-expanded="showAllOrdinarySessions" aria-controls="ordinary-conversations" @click="showAllOrdinarySessions = !showAllOrdinarySessions">{{ showAllOrdinarySessions ? '收起' : `查看更多（${recentOrdinarySessions.length - 5}）` }}</button>
         <div v-if="!sessions.some(s => !s.learningProjectId)" class="no-conv">还没有普通对话<br>点击“新建对话”，直接开始提问</div>
         </div>
         </section>
@@ -84,6 +75,17 @@
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
       </div>
+
+      <section v-if="activeLearningProject && !currentSessionId" class="project-conversation-panel" aria-label="项目内对话">
+        <h2>{{ activeLearningProject.name }}</h2>
+        <p class="project-conversation-caption">项目内对话</p>
+              <p v-if="!sessions.some(s => s.learningProjectId === activeLearningProject?.id)" class="project-conversations-empty">暂无对话</p>
+              <div v-for="s in sessions.filter(s=>s.learningProjectId===activeLearningProject?.id)" :key="s.id" class="project-session-row" :class="{ active: currentSessionId === s.id }">
+                <input v-if="editingId===s.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(s.id)" @keyup.enter="confirmRename(s.id)" @keydown.esc.stop.prevent="cancelRename" />
+                <button v-else type="button" class="project-conversation" :class="{active:currentSessionId===s.id}" :aria-current="currentSessionId===s.id ? 'page' : undefined" :title="`${s.title||'新对话'} · ${formatTime(s.updatedAt)}`" :disabled="isCreatingSession" @click="switchSession(s.id)"><span>{{coachConversationTitle(s.title||'')}}</span><small class="session-date">{{formatTime(s.updatedAt)}}</small></button>
+                <LearningSidebarMenu class="row-menu" :label="`${s.title || '新对话'}的对话菜单`" :disabled="isLoading || isCreatingSession || coachSession.listMutationPending.value" :items="conversationMenuItems" @choose="command => command === 'rename' ? startRename(s) : deleteSession(s.id)" />
+              </div>
+      </section>
 
       <div v-if="sessionHistoryState !== 'ready'" class="task-learning-banner" role="status">
         {{sessionHistoryState === 'loading' ? '正在加载对话…' : '对话未加载成功，请重试后继续发送。'}}
@@ -1335,12 +1337,10 @@ watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRe
 // ─── Session state ───
 const currentSubject = ref('')
 const learningProjects = ref<LearningProject[]>([])
-const expandedProjects = ref(new Set<number>())
-const ordinaryHistoryOpen = ref(true)
+const showAllOrdinarySessions = ref(false)
 const conversationMenuItems = [{ label: '重命名', command: 'rename' }, { label: '删除对话', command: 'delete', danger: true }]
 const projectsError = ref(false)
 const activeLearningProjectId = ref<number | null>(null)
-watch(activeLearningProjectId, id => { if (id !== null) expandedProjects.value.add(id) })
 const activeLearningProject = computed(() => learningProjects.value.find(p => p.id === activeLearningProjectId.value))
 const projectEditor = ref<{ project: LearningProject | null; focus?: 'instruction' } | null>(null)
 const showInstructionPanel = ref(false)
@@ -1467,6 +1467,7 @@ const historyPanel = ref<HTMLElement | null>(null)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
 const recentOrdinarySessions = computed(() => sessions.value.filter(session => !session.learningProjectId).slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
+const visibleOrdinarySessions = computed(() => showAllOrdinarySessions.value ? recentOrdinarySessions.value : recentOrdinarySessions.value.slice(0, 5))
 const historyViewport = window.matchMedia('(max-width: 768px)')
 const isHistoryMobile = ref(historyViewport.matches)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
@@ -2579,8 +2580,6 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
   restoreComposerDraft()
   showKbSelector.value = false
   showModelPanel.value = false
-  if (project) expandedProjects.value.add(project.id)
-  else ordinaryHistoryOpen.value = true
   await router.replace({ query: project ? { project: String(project.id) } : {} })
   await nextTick()
   chatInput.value?.focus()
