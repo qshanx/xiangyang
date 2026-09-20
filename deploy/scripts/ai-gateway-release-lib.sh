@@ -65,16 +65,21 @@ start_gateway() {
 
 verify_gateway() {
   local cwd="$1"
-  local retry_all_errors=false
-  if curl --help all 2>/dev/null | grep -Fq -- '--retry-all-errors'; then
-    retry_all_errors=true
-  fi
-  if [[ "$retry_all_errors" == true ]]; then
-    curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
-      "http://127.0.0.1:$APP_PORT/health" >/dev/null
-  else
-    curl --fail --silent --show-error --retry 5 --retry-delay 2 \
-      "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  local attempt
+  local healthy=false
+  # Older curl does not retry connection resets with --retry alone. A newly
+  # started container can reset connections before Node begins listening.
+  for attempt in {1..6}; do
+    if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+      "http://127.0.0.1:$APP_PORT/health" >/dev/null; then
+      healthy=true
+      break
+    fi
+    if (( attempt < 6 )); then sleep 2; fi
+  done
+  if [[ "$healthy" != true ]]; then
+    echo "AI 网关启动健康检查失败" >&2
+    return 1
   fi
   bash "$cwd/deploy/scripts/verify-ai-gateway-model.sh" \
     --env-file "$shared_env" \
