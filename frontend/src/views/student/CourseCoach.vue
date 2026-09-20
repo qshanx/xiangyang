@@ -1,0 +1,102 @@
+<template>
+  <section class="course-coach">
+    <header class="coach-header"><button @click="back">‹ 返回课程</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
+    <nav v-if="session" class="coach-modes" aria-label="教学模式">
+      <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
+    </nav>
+    <div ref="conversation" class="coach-conversation" role="log" aria-label="课程对话" aria-live="polite">
+      <p v-if="loading" class="muted">正在读取课程与对话…</p>
+      <p v-else-if="session && !messages.length" class="empty">可以直接提问，或者告诉教练你想从哪里开始。</p>
+      <article v-for="message in messages" :key="message.id" :class="['message', message.role]">
+        <small v-if="message.role === 'assistant'">向阳学习教练</small>
+        <div v-if="message.role === 'assistant'" v-html="renderRichMarkdown(message.content)"></div>
+        <p v-else>{{ message.content }}</p>
+      </article>
+    </div>
+    <footer>
+      <p v-if="error" role="alert" class="error">{{ error }} <button v-if="!session && !loading" @click="load">重试</button></p>
+      <form v-if="session" @submit.prevent="send">
+        <div class="composer-label">当前：{{ courseCoachModes[mode] }}<span>{{ busy ? '正在处理…' : '对话自动保存' }}</span></div>
+        <div class="composer"><textarea v-model="draft" aria-label="给学习教练的消息" placeholder="说说你的想法，或者直接提问……" rows="2" :readonly="busy" @keydown="onKeydown"></textarea><button type="submit" :disabled="busy || !draft.trim()">{{ busy ? '请稍候' : '发送 ↑' }}</button></div>
+        <small class="muted">Enter 发送 · Shift + Enter 换行</small>
+      </form>
+    </footer>
+  </section>
+</template>
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import request from '@/api/request'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
+import { courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
+const route = useRoute(), router = useRouter()
+const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
+const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
+const draft = ref(''), mode = ref(0), busy = ref(false), loading = ref(false), error = ref('')
+const conversation = ref<HTMLElement | null>(null)
+let generation = 0, coach: ReturnType<typeof createCourseCoachSession> | null = null
+const api: CoachTransport = async <T,>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> => {
+  const response: any = await request({ url: path, method, data: body, ...(method !== 'GET' ? {headers: {'Idempotency-Key': key || crypto.randomUUID()}} : {}) })
+  return response?.data ?? response
+}
+async function scroll() { await nextTick(); if (conversation.value) conversation.value.scrollTop = conversation.value.scrollHeight }
+function message(error: any) { return error?.response?.data?.message || error?.message || '服务暂不可用，请重试' }
+async function load() {
+  const run = ++generation, epoch = captureSessionEpoch()
+  const current = () => run === generation && isSessionEpochCurrent(epoch)
+  loading.value = true; busy.value = true; error.value = ''; session.value = null; coach = null; messages.value = []; draft.value = ''; lesson.value = null
+  try {
+    const lessonRef = `lesson:${route.params.id}`
+    if (!/^lesson:[1-9]\d*$/.test(lessonRef)) throw new Error('课时不存在')
+    const [detail, materials] = await Promise.all([
+      api<{lesson: {title: string; courseRef: string; courseName: string}}>(`/student/learning-lessons/${encodeURIComponent(lessonRef)}`),
+      api<{materials: Array<{contentRef: string; subject: string; grade: string}>}>('/student/learning-materials'),
+    ])
+    if (!current()) return
+    lesson.value = detail.lesson
+    const scopes = await Promise.all(materials.materials.map(async material => {
+      const id = Number(material.contentRef.split(':')[1])
+      const topics = await api<Array<{lessonRef: string; displayName: string}>>(`/student/knowledge-bases/${id}/learning-scope`)
+      return {id, material, topics: topics.filter(t => t.lessonRef === lessonRef)}
+    }))
+    if (!current()) return
+    const matches = scopes.filter(s => s.topics.length)
+    if (!matches.length) throw new Error('本课尚未绑定可用教材，暂时无法进入课程教练。')
+    const kbIds = matches.map(s => s.id).sort((a,b) => a-b)
+    const scope = {lessonRef, courseTitle: detail.lesson.courseName, lessonTitle: detail.lesson.title, points: [...new Set(matches.flatMap(s => s.topics.map(t => t.displayName)))]}
+    const sessions = await api<CoachSession[]>('/student/chat-sessions')
+    if (!current()) return
+    let found = sessions.find(s => readCourseCoachMode(s.learningRequirements, lessonRef) !== null && [...s.selectedKbIds].sort((a,b)=>a-b).join(',') === kbIds.join(','))
+    if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: `课程教练 · ${scope.lessonTitle}`.slice(0,200), subject: matches[0].material.subject || '', grade: matches[0].material.grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
+    if (!current()) return
+    const history = await api<CoachMessage[]>(`/student/chat-sessions/${found.id}/messages`)
+    if (!current()) return
+    mode.value = readCourseCoachMode(found.learningRequirements, lessonRef) ?? 0
+    coach = createCourseCoachSession(api, scope, found, mode.value)
+    session.value = found; messages.value = history.filter(m => ['user','assistant'].includes(m.role)); await scroll()
+  } catch (e) { if (current()) error.value = message(e) }
+  finally { if (current()) {loading.value = false; busy.value = false} }
+}
+async function switchMode(next: number) {
+  if (!coach || busy.value) return
+  const run = generation, epoch = captureSessionEpoch(); busy.value = true; error.value = ''
+  try { const value = await coach.switchMode(next); if (run === generation && isSessionEpochCurrent(epoch)) mode.value = value }
+  catch (e) { if (run === generation && isSessionEpochCurrent(epoch)) error.value = message(e) }
+  finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
+}
+async function send() {
+  if (!coach || busy.value || !draft.value.trim()) return
+  const run = generation, epoch = captureSessionEpoch(); busy.value = true; error.value = ''
+  try { const result = await coach.send(draft.value.trim()); if (run !== generation || !isSessionEpochCurrent(epoch)) return; messages.value.push(result.userMessage,result.assistantMessage); draft.value = ''; await scroll() }
+  catch (e) { if (run === generation && isSessionEpochCurrent(epoch)) error.value = message(e) }
+  finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
+}
+function onKeydown(e: KeyboardEvent) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send() } }
+function back() { void router.push(lesson.value ? `/student/courses/${lesson.value.courseRef.split(':')[1]}` : '/student/courses') }
+watch(() => route.params.id, load, {immediate: true})
+onBeforeUnmount(() => { generation++ })
+</script>
+<style scoped>
+.course-coach{height:calc(100dvh - 110px);min-height:460px;display:flex;flex-direction:column;background:white;border:1px solid #e2e8df;border-radius:12px;overflow:hidden;color:#2b4235}.coach-header{display:flex;align-items:center;gap:22px;padding:16px 24px;border-bottom:1px solid #e6ebe3}.coach-header strong{font-size:17px;flex:1}.coach-header a{font-size:12px;color:#627665;white-space:nowrap}.course-coach button{font:inherit;cursor:pointer}.coach-header button{border:0;background:none;color:#627665;white-space:nowrap}.coach-modes{display:flex;border-bottom:1px solid #e6ebe3;padding:0 20px}.coach-modes button{flex:1;padding:16px 6px;background:none;border:0;border-bottom:2px solid transparent;color:#8a978a;font-size:14px}.coach-modes button.active{color:#3b6c48;border-bottom-color:#3b6c48}.coach-modes span{margin-right:8px}.coach-conversation{flex:1;min-height:0;overflow-y:auto;padding:24px max(24px,calc((100% - 880px)/2))}.message{margin-bottom:24px;line-height:1.8;overflow-wrap:anywhere}.message small{color:#7f8e7f}.message.user{margin-left:auto;max-width:80%;width:fit-content;background:#edf4e8;padding:10px 16px;border-radius:10px}.message p{white-space:pre-wrap;margin:0}.message :deep(pre){overflow-x:auto}.empty,.muted{color:#82917f;font-size:13px}.empty{text-align:center;margin-top:35px}footer{border-top:1px solid #e6ebe3;padding:14px max(24px,calc((100% - 880px)/2)) 18px}.composer-label{display:flex;justify-content:space-between;font-size:12px;color:#71806b;margin-bottom:8px}.composer{border:1px solid #cddcc5;border-radius:8px;display:flex;align-items:flex-end;padding:10px;gap:12px}.composer textarea{flex:1;min-width:0;border:0;outline:none;resize:vertical;background:transparent;font:inherit;line-height:1.7;max-height:180px}.composer button{background:#3b6c48;color:white;border:0;border-radius:6px;padding:9px 18px;white-space:nowrap}.course-coach button:disabled{opacity:.5;cursor:wait}.error{color:#a53939;font-size:13px}.coach-modes button:focus-visible,.course-coach button:focus-visible{outline:2px solid #3b6c48;outline-offset:-3px}@media(max-width:640px){.course-coach{height:calc(100dvh - 100px);min-height:400px}.coach-header{padding:12px;gap:12px}.coach-header strong{font-size:14px}.coach-modes{padding:0 8px}.coach-modes button{font-size:12px}.coach-modes span{display:none}.coach-conversation{padding:18px 14px}footer{padding:12px 14px}.composer-label span{font-size:11px}}
+</style>

@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { courseCoachInstruction, readCourseCoachMode, createCourseCoachSession } from '../src/utils/courseCoach.ts'
+const scope = {lessonRef:'lesson:407',courseTitle:'生物',lessonTitle:'基因工程',points:['载体']}
+const session = {id:42,selectedKbIds:[7]}
+test('switch changes only the existing session instruction and retains mode on failure', async () => {
+  const calls=[]; let fail=false
+  const coach=createCourseCoachSession(async(...args)=>{calls.push(args);if(fail)throw Error('offline');return {}},scope,session,0)
+  assert.equal(await coach.switchMode(1),1)
+  assert.equal(calls[0][0],'/student/chat-sessions/42');assert.equal(calls[0][1],'PATCH')
+  assert.deepEqual(Object.keys(calls[0][2]),['learningRequirements'])
+  assert.equal(readCourseCoachMode(calls[0][2].learningRequirements,'lesson:407'),1)
+  assert.equal(readCourseCoachMode(calls[0][2].learningRequirements,'lesson:408'),null)
+  await coach.switchMode(1);assert.equal(calls.length,1)
+  fail=true;await assert.rejects(coach.switchMode(2),/offline/);assert.equal(coach.mode,1);assert.equal(coach.pending,false)
+})
+test('in-flight turn blocks mode switching and retries use the same idempotency key', async () => {
+  const calls=[];let reject
+  const coach=createCourseCoachSession((...args)=>{calls.push(args);return new Promise((_,r)=>reject=r)},scope,session,0)
+  const turn=coach.send('载体的作用是什么？');await coach.switchMode(2);assert.equal(calls.length,1)
+  reject(Error('timeout'));await assert.rejects(turn,/timeout/)
+  await assert.rejects(coach.send('另一条消息'),/上一条消息/)
+  const retry=coach.send('载体的作用是什么？');assert.equal(calls[0][3],calls[1][3]);assert.deepEqual(calls[1][2].kbIds,[7]);reject(Error('timeout'));await assert.rejects(retry)
+})
+test('mode markers are bounded and belong to exactly one lesson',()=>{
+ for(let n=0;n<4;n++)assert.equal(readCourseCoachMode(courseCoachInstruction(scope,n),scope.lessonRef),n)
+ assert.throws(()=>courseCoachInstruction(scope,4));assert.equal(readCourseCoachMode('','lesson:407'),null)
+ assert.ok(courseCoachInstruction({...scope,points:['x'.repeat(9000)]},0).length<2000)
+})

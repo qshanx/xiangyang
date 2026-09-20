@@ -52,3 +52,52 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   assert.deepEqual(writes,[],'navigation does not issue completion writes'); await page.close()
  }} finally { await browser.close() }
 })
+
+test('课程入口共享会话，切换提示保留历史与草稿，失败不切换且刷新恢复', { skip: !base || !chrome, timeout: 45000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
+ try {
+  const page=await browser.newPage();await page.setViewport({width:1280,height:900})
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','synthetic-course-coach'))
+  let session=null,failSwitch=false;const history=[],writes=[]
+  await page.setRequestInterception(true)
+  page.on('request',req=>{
+   const path=new URL(req.url()).pathname;if(!path.startsWith('/api/'))return void req.continue()
+   let data=[],status=200;const body=req.postData()?JSON.parse(req.postData()):{}
+   if(req.method()!=='GET')writes.push({path,method:req.method(),body})
+   if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+   if(path==='/api/student/learning-lessons/lesson%3A407')data={lesson:{title:'基因工程',courseName:'生物',courseRef:'course:8'}}
+   if(path==='/api/student/learning-materials')data={materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
+   if(path==='/api/student/knowledge-bases/7/learning-scope')data=[{lessonRef:'lesson:407',displayName:'载体'}]
+   if(path==='/api/student/chat-sessions'){
+    if(req.method()==='POST')session={id:42,selectedKbIds:body.kbIds,learningRequirements:body.learningRequirements}
+    data=req.method()==='GET'?(session?[session]:[]):session
+   }
+   if(path==='/api/student/chat-sessions/42'&&req.method()==='PATCH'){
+    if(failSwitch)status=503;else session.learningRequirements=body.learningRequirements
+    data=session
+   }
+   if(path==='/api/student/chat-sessions/42/messages'){
+    if(req.method()==='POST'){
+     const userMessage={id:history.length+1,role:'user',content:body.content},assistantMessage={id:history.length+2,role:'assistant',content:'请用一个例子解释载体的作用。'}
+     history.push(userMessage,assistantMessage);data={userMessage,assistantMessage}
+    }else data=history
+   }
+   void req.respond({status,contentType:'application/json',body:JSON.stringify({code:status,data,message:status===200?'ok':'切换失败'})})
+  })
+  await page.goto(base+'/student/lesson/407',{waitUntil:'domcontentloaded'})
+  await page.waitForSelector('.composer textarea');await page.type('.composer textarea','载体像信封')
+  await page.click('.coach-modes button:nth-child(2)')
+  await page.waitForFunction(()=>document.querySelector('.coach-modes button:nth-child(2)')?.getAttribute('aria-current')==='step')
+  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal(await page.$('.message'),null)
+  await page.click('.composer button');await page.waitForSelector('.message.assistant')
+  assert.equal(history.length,2);assert.deepEqual(writes.find(w=>w.path.endsWith('/messages')).body.kbIds,[7])
+  failSwitch=true;await page.click('.coach-modes button:nth-child(3)');await page.waitForSelector('[role="alert"]')
+  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2费曼（可选）');assert.equal(history.length,2)
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('.message.assistant')
+  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2费曼（可选）')
+  assert.equal(writes.filter(w=>w.path==='/api/student/chat-sessions').length,1)
+  assert.ok(writes.filter(w=>w.method==='PATCH').every(w=>Object.keys(w.body).join(',')==='learningRequirements'))
+  await page.setViewport({width:390,height:844});assert.equal(await page.$eval('.composer textarea',e=>e.getBoundingClientRect().width>0),true)
+ }finally{await browser.close()}
+})
