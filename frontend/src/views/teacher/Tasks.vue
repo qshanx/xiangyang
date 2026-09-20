@@ -1,6 +1,5 @@
 <template>
   <main class="task-page">
-    <PageHeader title="班级任务" description="查看当前获授权班级的任务批次，并进入回收明细。" />
     <section v-if="workspaceState.status === 'loading'" class="state-card"><el-skeleton :rows="4" animated /></section>
     <section v-else-if="workspaceState.status === 'failed'" class="state-card"><h2>班级任务暂时无法加载</h2><p>不会展示此前班级或任务信息。</p><el-button type="primary" @click="refreshWorkspace">重新加载</el-button></section>
     <section v-else-if="workspaceState.status === 'empty'" class="state-card"><h2>你目前没有可查看的班级</h2><p>请联系学校确认班级授权。</p></section>
@@ -49,7 +48,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import { createTeacherTaskV2, getTeacherAssignableLearningScopes, getTeacherTaskQuestionSets, getTeacherTaskWorklist, previewTeacherTaskQuestions, type TeacherTaskQuestionSet } from '@/api/teacher-task-v2'
 import { importTeacherQuestionMarkdown } from '@/api/teacher-question-markdown-import'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'

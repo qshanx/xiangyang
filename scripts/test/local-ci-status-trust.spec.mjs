@@ -113,3 +113,16 @@ esac
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('read-aloud proof requires explicit signer scope permission and retains signature binding', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xiangyang-read-aloud-proof-'))
+  try {
+    const { registry, issue } = fixture(root)
+    assert.throws(() => issue({ scope: 'read-aloud' }), /无权签发范围/)
+    registry.signers[0].scopes.push('read-aloud')
+    const signed = issue({ scope: 'read-aloud' })
+    const statuses = [{ context: 'local-ci', state: 'success', target_url: signed.targetUrl }]
+    assert.equal(verifyStatuses({ statuses, repository, sha, tree, registry, now }).scope, 'read-aloud')
+    assert.throws(() => verifyStatuses({ statuses, repository, sha, tree: 'c'.repeat(40), registry, now }), /签名无效/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

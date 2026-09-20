@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="学科管理" description="管理学科分类和课程关联" />
 
     <el-card class="search-bar">
       <el-form :inline="true">
@@ -42,7 +41,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'

@@ -5,10 +5,11 @@
       <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
     </nav>
     <div ref="conversation" class="coach-conversation" role="log" aria-label="课程对话" aria-live="polite">
-      <p v-if="loading" class="muted">正在读取课程与对话…</p>
+      <p v-if="loading" class="muted">正在准备本课学习地图与对话…</p>
       <p v-else-if="session && !messages.length" class="empty">可以直接提问，或者告诉教练你想从哪里开始。</p>
       <article v-for="message in messages" :key="message.id" :class="['message', message.role]">
         <small v-if="message.role === 'assistant'">向阳学习教练</small>
+        <small v-else-if="message.content === courseCoachOpening">自动开始本课学习</small>
         <div v-if="message.role === 'assistant'" v-html="renderRichMarkdown(message.content)"></div>
         <p v-else>{{ message.content }}</p>
       </article>
@@ -29,7 +30,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
-import { courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
+import { courseCoachOpening, courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
 const route = useRoute(), router = useRouter()
 const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
 const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
@@ -67,6 +68,9 @@ async function load() {
     if (!current()) return
     mode.value = readCourseCoachMode(found.learningRequirements, lessonRef) ?? 0
     coach = createCourseCoachSession(api, scope, found, mode.value)
+    const opening = await coach.resume(history)
+    if (!current()) return
+    if (opening) history.push(opening.userMessage, opening.assistantMessage)
     session.value = found; messages.value = history.filter(m => ['user','assistant'].includes(m.role)); await scroll()
   } catch (e) { if (current()) error.value = message(e) }
   finally { if (current()) {loading.value = false; busy.value = false} }

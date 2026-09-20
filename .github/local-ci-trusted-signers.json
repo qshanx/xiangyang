@@ -16,7 +16,8 @@
         "backend",
         "ocr",
         "gateway",
-        "coach-prompts"
+        "coach-prompts",
+        "read-aloud"
       ],
       "runners": [
         "daoer-mac-ci"

@@ -1,10 +1,10 @@
 <template>
   <main class="paper-page">
-    <PageHeader title="试卷代收" :description="mode === 'micro_3' ? '为当前授权学生核对一份试卷中的 3 道题；不会自动批改整份试卷。' : '为当前授权学生整理一份整卷草稿；只有服务器判定可确认后才可记入。'" />
     <section v-if="workspace.status === 'loading'" class="card">正在加载授权班级和学生名单。</section>
     <section v-else-if="workspace.status === 'failed' || workspace.status === 'empty'" class="card">当前没有可用的教师授权范围。<el-button text @click="refreshWorkspace">重新加载</el-button></section>
     <template v-else>
       <section class="card" aria-label="核对模式">
+        <p class="muted">{{ mode === 'micro_3' ? '核对一份试卷中的 3 道题，不会自动批改整份试卷。' : '先整理整卷草稿，确认后记入。' }}</p>
         <div class="tabs" role="tablist" aria-label="试卷核对模式">
           <button type="button" :class="{ active: mode === 'micro_3' }" :disabled="Boolean(paper || wholePaper)" @click="mode = 'micro_3'">三题核对</button>
           <button type="button" :class="{ active: mode === 'whole_paper' }" :disabled="Boolean(paper || wholePaper)" @click="mode = 'whole_paper'">整卷批改</button>
@@ -88,7 +88,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import PageHeader from '@/components/PageHeader.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { getTeacherQuestionScopes } from '@/api/teacher-question-authoring'
 import { uploadTeacherPaperAssessment, uploadTeacherWholePaperAssessment } from '@/api/teacher-paper-assessment'

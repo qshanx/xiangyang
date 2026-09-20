@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="教材版本" description="维护教材版本和课程适配关系" />
 
     <el-card class="search-bar">
       <el-form :inline="true">
@@ -39,7 +38,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
