@@ -25,9 +25,11 @@ test('数据库清理严格匹配测试账号；未知关联及真实用户关�
       `CREATE TABLE chat_sessions(id int PRIMARY KEY,user_id int REFERENCES users,UNIQUE(id,user_id))`,
       `CREATE TABLE chat_messages(id int PRIMARY KEY,session_id int REFERENCES chat_sessions ON DELETE CASCADE,user_id int REFERENCES users)`,
       `CREATE TABLE tutor_answer_identities(id int PRIMARY KEY,learner_id int REFERENCES users,session_id int,message_id int REFERENCES chat_messages,FOREIGN KEY(session_id,learner_id) REFERENCES chat_sessions(id,user_id))`,
+      `CREATE TABLE learner_activity_inbox(id int PRIMARY KEY,learner_id int REFERENCES users)`,
       `CREATE TABLE shared_records(id int PRIMARY KEY,user_id int REFERENCES users)`,
       `INSERT INTO roles VALUES(1,'student')`,
       `INSERT INTO users(id,username,name) VALUES(1,'coachsmoke1789905809461b5a305ff','教练发布验收'),(2,'audiocheck1789904258325b8daca','朗读发布验收'),(3,'real-user','真实用户'),(4,'real-name','教练发布验收'),(5,'coachsmoke1789905809461b5a305fa','真实用户')`,
+      `INSERT INTO learner_activity_inbox VALUES(1,1),(2,3)`,
       `INSERT INTO user_roles VALUES(1,1),(2,1),(3,1)`,
       `INSERT INTO chat_sessions VALUES(1,1),(2,2),(3,3)`,
       `INSERT INTO chat_messages VALUES(1,1,1),(2,2,2),(3,3,3)`,
@@ -45,6 +47,7 @@ test('数据库清理严格匹配测试账号；未知关联及真实用户关�
     const result = await run()
     assert.equal(result.deletedAccounts, 2)
     assert.equal(result.remainingUsers, 3)
+    assert.deepEqual(await db.$queryRawUnsafe('SELECT id FROM learner_activity_inbox ORDER BY id'), [{ id: 2 }])
     assert.deepEqual(await db.$queryRawUnsafe('SELECT id FROM users ORDER BY id'), [{ id: 3 }, { id: 4 }, { id: 5 }])
     assert.deepEqual(await db.$queryRawUnsafe('SELECT id FROM chat_messages ORDER BY id'), [{ id: 3 }])
     assert.equal((await run()).deletedAccounts, 0)
