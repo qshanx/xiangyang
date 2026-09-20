@@ -154,6 +154,17 @@ function createDashscopeAudioUpstream() {
     const url = new URL(request.url, 'http://127.0.0.1')
     const clip = Number(url.searchParams.get('clip'))
     const audio = wav([clip, 0])
+    if (url.searchParams.has('placeholder')) {
+      audio.writeUInt32LE(0x7fffffbf, 4)
+      audio.writeUInt32LE(0x7fffffbf - 36, 40)
+      if (url.searchParams.get('placeholder') === 'unaligned') {
+        response.writeHead(200, { 'Content-Type': 'audio/wav' })
+        response.end(audio.subarray(0, audio.length - 1))
+        return
+      }
+      if (url.searchParams.get('placeholder') === 'bad-size') audio.writeUInt32LE(100, 40)
+      if (url.searchParams.get('placeholder') === 'bad-format') audio.writeUInt16LE(0, 32)
+    }
     response.writeHead(200, { 'Content-Type': url.searchParams.get('unsupported') === '1' ? 'audio/ogg' : 'audio/wav' })
     if (url.searchParams.get('invalid') === '1') {
       response.end(Buffer.from('not-a-wav'))
@@ -205,7 +216,9 @@ function createDashscopeSpeechUpstream(audioUrl) {
     }
     dashscopeClip += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    const audioMode = body.input?.text?.includes('[SLOW_AUDIO]') ? '&slow=1'
+    const placeholder = body.input?.text?.match(/\[PLACEHOLDER_([A-Z_]+)\]/)?.[1]
+    const audioMode = placeholder ? `&placeholder=${placeholder.toLowerCase().replaceAll('_', '-')}`
+      : body.input?.text?.includes('[SLOW_AUDIO]') ? '&slow=1'
       : body.input?.text?.includes('[INVALID_WAV]') ? '&invalid=1'
         : body.input?.text?.includes('[TRUNCATED_WAV]') ? '&truncated=1'
           : body.input?.text?.includes('[UNSUPPORTED_AUDIO]') ? '&unsupported=1' : ''
@@ -536,7 +549,15 @@ try {
     throw new Error('DashScope long English text must be segmented and merged as WAV')
   }
 
-  for (const marker of ['[INVALID_WAV]', '[TRUNCATED_WAV]']) {
+  for (const input of ['[PLACEHOLDER_VALID]', '[PLACEHOLDER_VALID] ' + 'word '.repeat(140)]) {
+    const result = await gatewaySpeechRequest({ model: 'student-en-gb', input, locale: 'en-GB' })
+    const audio = Buffer.from(await result.arrayBuffer())
+    if (result.status !== 200 || audio.readUInt32LE(4) + 8 !== audio.length || wavData(audio).length === 0) {
+      throw new Error('DashScope placeholder WAV must be returned with actual RIFF/data lengths')
+    }
+  }
+
+  for (const marker of ['[INVALID_WAV]', '[TRUNCATED_WAV]', '[PLACEHOLDER_UNALIGNED]', '[PLACEHOLDER_BAD_SIZE]', '[PLACEHOLDER_BAD_FORMAT]']) {
     const invalidAudio = await gatewaySpeechRequest({ model: 'student-en-gb', input: marker, locale: 'en-GB' })
     const invalidAudioBody = await invalidAudio.json()
     if (invalidAudio.status !== 502 || invalidAudioBody.error?.code !== 'invalid_gateway_response') {

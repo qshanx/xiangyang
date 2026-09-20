@@ -586,7 +586,10 @@ function readWav(buffer) {
   if (bytes.length < 20 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio is not WAV')
   }
-  if (new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true) + 8 !== bytes.length) {
+  const riffLength = new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true)
+  // DashScope can leave this streaming placeholder after the HTTP body completes.
+  const placeholder = riffLength === 0x7fffffbf && riffLength + 8 > bytes.length
+  if (!placeholder && riffLength + 8 !== bytes.length) {
     throw new GatewayError('invalid_gateway_response', 502, `WAV RIFF length mismatch: declared=${new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true)}, actual=${bytes.length}`)
   }
   let offset = 12
@@ -594,8 +597,22 @@ function readWav(buffer) {
   const data = []
   while (offset + 8 <= bytes.length) {
     const id = text(offset, 4)
-    const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true)
+    let size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true)
     const start = offset + 8
+    if (placeholder && id === 'data' && size > bytes.length - start && start + size === riffLength + 8) {
+      // Only a terminal PCM data chunk may consume the completed response body.
+      const view = format && new DataView(format.buffer, format.byteOffset, format.length)
+      const channels = view?.getUint16(2, true)
+      const sampleRate = view?.getUint32(4, true)
+      const byteRate = view?.getUint32(8, true)
+      const alignment = view?.getUint16(12, true)
+      const bits = view?.getUint16(14, true)
+      if (view?.getUint16(0, true) === 1 && channels > 0 && sampleRate > 0
+        && [8, 16, 24, 32].includes(bits) && alignment === channels * bits / 8
+        && byteRate === sampleRate * alignment && (bytes.length - start) % alignment === 0) {
+        size = bytes.length - start
+      }
+    }
     const end = start + size
     if (end > bytes.length) {
       throw new GatewayError('invalid_gateway_response', 502, `WAV chunk length mismatch: declared=${size}, available=${bytes.length - start}`)
@@ -718,8 +735,8 @@ async function requestDashscopeSpeechUpstream(route, input, signal, telemetry) {
   try {
     signal.throwIfAborted()
     if (audio.length === 1) {
-      await measured(telemetry, 'speech_validate', () => readWav(audio[0]))
-      return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
+      const normalized = await measured(telemetry, 'speech_validate', () => mergeWavAudio(audio, signal))
+      return new Response(normalized, { headers: { 'Content-Type': 'audio/wav' } })
     }
     const merged = await measured(telemetry, 'speech_merge', () => mergeWavAudio(audio, signal))
     return new Response(merged, { headers: { 'Content-Type': 'audio/wav' } })
