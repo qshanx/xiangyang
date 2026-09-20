@@ -1,6 +1,6 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common'
-import { createHash } from 'crypto'
-import { SPEECH_SYNTHESIS_PORT, type SpeechSynthesisPort, type SpeechSynthesisRequest } from '../learning-core/ports/speech-synthesis.port'
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { createHash, randomUUID } from 'crypto'
+import { SPEECH_SYNTHESIS_PORT, SpeechSynthesisError, type SpeechSynthesisPort, type SpeechSynthesisRequest } from '../learning-core/ports/speech-synthesis.port'
 
 type ReadAloudRequest = {
   sourceType?: unknown
@@ -25,34 +25,72 @@ type CachedAudio = {
   contentType: string
 }
 
+type CachedSynthesis = {
+  taskId: string
+  expiresAt: number
+  result: Promise<CachedAudio>
+}
+
+type ReadAloudWaitOptions = {
+  signal?: AbortSignal
+  requestId?: string
+}
+
 const CACHE_TTL_MS = 5 * 60_000
 const CACHE_LIMIT = 64
+const SYNTHESIS_DEADLINE_MS = 28_000
 const PREPROCESSING_VERSION = 'visible-english-v1'
 
 @Injectable()
 export class StudentReadAloudService {
-  private readonly audioCache = new Map<string, { expiresAt: number; result: Promise<CachedAudio> }>()
+  private readonly logger = new Logger(StudentReadAloudService.name)
+  private readonly audioCache = new Map<string, CachedSynthesis>()
   constructor(
     @Inject('PRISMA') private readonly prisma: any,
     @Inject(SPEECH_SYNTHESIS_PORT) private readonly speech: SpeechSynthesisPort,
   ) {}
 
-  async synthesize(userId: number, sessionId: number, body: ReadAloudRequest) {
+  async synthesize(userId: number, sessionId: number, body: ReadAloudRequest, options: ReadAloudWaitOptions = {}) {
     if (body.sourceType !== 'assistant_message') throw new BadRequestException('朗读内容无效')
     const message = await this.ownedMessage(userId, sessionId, body.sourceRef, body.contentVersion)
     const block = this.block(message.content, body.readableBlockRef)
     const cacheKey = createHash('sha256')
       .update([String(userId), block.text, 'en-GB', PREPROCESSING_VERSION].join('\n'))
       .digest('hex')
-    const result = await this.cachedSynthesis(cacheKey, {
+    const { task, cacheStatus } = this.cachedSynthesis(cacheKey, {
       text: block.text,
       locale: 'en-GB',
     })
-    return {
-      audio: new Uint8Array(result.audio),
-      contentType: result.contentType,
-      etag: cacheKey,
+    this.logger.log(JSON.stringify({
+      event: 'read_aloud_wait_started',
+      ...(safeRequestId(options.requestId) ? { requestId: options.requestId } : {}),
+      taskId: task.taskId,
+      cacheStatus,
+    }))
+    const startedAt = Date.now()
+    try {
+      const result = await waitForResult(task.result, options.signal)
+      this.logWaitFinished(options.requestId, task.taskId, cacheStatus, 'success', startedAt)
+      return {
+        audio: new Uint8Array(result.audio),
+        contentType: result.contentType,
+        etag: cacheKey,
+      }
+    } catch (error) {
+      this.logWaitFinished(options.requestId, task.taskId, cacheStatus, error instanceof Error && error.name === 'AbortError' ? 'cancelled' : 'failed', startedAt)
+      throw error
     }
+  }
+
+  private logWaitFinished(requestId: string | undefined, taskId: string, cacheStatus: 'miss' | 'shared_wait' | 'hit', outcome: 'success' | 'failed' | 'cancelled', startedAt: number) {
+    this.logger.log(JSON.stringify({
+      event: 'read_aloud_wait_finished',
+      ...(safeRequestId(requestId) ? { requestId } : {}),
+      taskId,
+      cacheStatus,
+      outcome,
+      durationMs: Date.now() - startedAt,
+    }))
   }
 
   async readableBlocks(userId: number, sessionId: number, sourceRef: unknown, contentVersion: unknown) {
@@ -90,24 +128,69 @@ export class StudentReadAloudService {
       select: { content: true, createdAt: true },
     }) as ReadAloudMessage | null
     if (!message) throw new NotFoundException('可朗读内容不存在')
-    if (message.createdAt.toISOString() !== version) throw new BadRequestException('朗读内容已更新，请重新打开对话')
+    if (message.createdAt.toISOString() !== version) {
+      throw new ConflictException({ code: 'read_aloud_content_stale', message: '朗读内容已更新，请重新打开对话' })
+    }
     return message
   }
 
   private cachedSynthesis(cacheKey: string, request: SpeechSynthesisRequest) {
     const now = Date.now()
     const cached = this.audioCache.get(cacheKey)
-    if (cached && cached.expiresAt > now) return cached.result
+    if (cached && cached.expiresAt > now) {
+      return {
+        task: cached,
+        cacheStatus: cached.expiresAt === Number.POSITIVE_INFINITY ? 'shared_wait' as const : 'hit' as const,
+      }
+    }
     if (cached) this.audioCache.delete(cacheKey)
-    const result = this.speech.synthesize(request).then(value => ({
+    const taskId = randomUUID()
+    const task: CachedSynthesis = {
+      taskId,
+      expiresAt: Number.POSITIVE_INFINITY,
+      result: Promise.resolve({ audio: new Uint8Array(), contentType: '' }),
+    }
+    const controller = new AbortController()
+    let deadline: ReturnType<typeof setTimeout>
+    const timeout = new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => {
+        reject(new SpeechSynthesisError('upstream_timeout', '英文朗读生成超时，请重试'))
+        controller.abort()
+      }, SYNTHESIS_DEADLINE_MS)
+    })
+    const synthesis = Promise.resolve().then(() => this.speech.synthesize({ ...request, requestId: taskId, signal: controller.signal }))
+    const result = Promise.race([synthesis, timeout]).finally(() => clearTimeout(deadline)).then(value => ({
       audio: new Uint8Array(value.audio),
       contentType: value.contentType,
     }))
-    this.audioCache.set(cacheKey, { expiresAt: now + CACHE_TTL_MS, result })
-    void result.catch(() => this.audioCache.delete(cacheKey))
+    task.result = result
+    this.audioCache.set(cacheKey, task)
+    void result.then(
+      () => { if (this.audioCache.get(cacheKey) === task) task.expiresAt = Date.now() + CACHE_TTL_MS },
+      () => { if (this.audioCache.get(cacheKey) === task) this.audioCache.delete(cacheKey) },
+    )
     while (this.audioCache.size > CACHE_LIMIT) this.audioCache.delete(this.audioCache.keys().next().value!)
-    return result
+    return { task, cacheStatus: 'miss' as const }
   }
+}
+
+function waitForResult<T>(result: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return result
+  if (signal.aborted) return Promise.reject(abortError())
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    const onAbort = () => { cleanup(); reject(abortError()) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    void result.then(value => { cleanup(); resolve(value) }, error => { cleanup(); reject(error) })
+  })
+}
+
+function abortError() {
+  return Object.assign(new Error('Read-aloud waiter cancelled'), { name: 'AbortError' })
+}
+
+function safeRequestId(value: unknown) {
+  return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : undefined
 }
 
 function visibleEnglishBlocks(content: string): ReadableBlock[] {

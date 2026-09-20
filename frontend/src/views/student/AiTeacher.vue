@@ -361,7 +361,7 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
-                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), enabled: msg.role === 'assistant' && !msg.streaming }"
+                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming }"
                 class="msg-text"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -1492,6 +1492,7 @@ const chatInput = ref<HTMLTextAreaElement | null>(null)
 type ReadAloudDirectiveValue = {
   message: { id?: unknown; createdAt?: unknown }
   blocks: ReadAloudBlock[]
+  failed: boolean
   enabled: boolean
 }
 
@@ -1503,12 +1504,19 @@ type ReadAloudBlock = {
 
 let activeReadAudio: HTMLAudioElement | undefined
 let activeReadUrl: string | undefined
+let activeReadAudioCleanup: (() => void) | undefined
 let readAloudController: AbortController | undefined
+const readAloudRetryUntil = new Map<string, number>()
+const readAloudRetryTimers = new Map<string, number>()
 let readAloudRequestId = 0
 let readAloudMounted = true
-const readAloudState = reactive<{ key: string; status: 'idle' | 'loading' | 'playing' | 'paused' | 'error' }>({ key: '', status: 'idle' })
+type ReadAloudStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error' | 'cooldown' | 'blocked'
+type ReadAloudFailureCode = 'read_aloud_content_stale' | 'read_aloud_rate_limited' | 'read_aloud_timeout' | 'read_aloud_unavailable' | 'read_aloud_not_configured' | 'read_aloud_unsupported_format'
+const readAloudState = reactive<{ key: string; status: ReadAloudStatus }>({ key: '', status: 'idle' })
 const readAloudBlocks = reactive(new Map<string, ReadAloudBlock[]>())
+const readAloudBlockFailures = reactive(new Set<string>())
 const readAloudBlockLoads = new Map<string, Promise<void>>()
+const READ_ALOUD_REQUEST_TIMEOUT_MS = 30_000
 
 const vReadAloud = {
   mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
@@ -1516,7 +1524,7 @@ const vReadAloud = {
 }
 
 function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirectiveValue) {
-  element.querySelectorAll('.inline-read-aloud').forEach(button => button.remove())
+  element.querySelectorAll('.inline-read-aloud, .inline-read-aloud-retry').forEach(button => button.remove())
   const messageId = Number(value.message?.id)
   const contentVersion = readAloudContentVersion(value.message?.createdAt)
   if (!value.enabled || !Number.isSafeInteger(messageId) || messageId <= 0 || !contentVersion) return
@@ -1535,10 +1543,18 @@ function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirec
     button.className = 'inline-read-aloud'
     button.dataset.readAloudKey = key
     button.title = '朗读这一句'
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>'
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-label"></span>'
     syncReadAloudButton(button, key)
     button.addEventListener('click', () => void playReadAloud({ key, sessionId: currentSessionId.value, messageId, blockRef: block.id, contentVersion }))
     paragraph.append(button)
+  }
+  if (value.failed) {
+    const retry = document.createElement('button')
+    retry.type = 'button'
+    retry.className = 'inline-read-aloud-retry'
+    retry.textContent = '重新加载朗读'
+    retry.addEventListener('click', () => void loadReadAloudBlocks(value.message as Record<string, unknown>, currentSessionId.value, true))
+    element.append(retry)
   }
 }
 
@@ -1547,6 +1563,12 @@ function readAloudBlocksFor(message: Record<string, unknown>) {
   const contentVersion = readAloudContentVersion(message.createdAt)
   if (!Number.isSafeInteger(messageId) || !contentVersion) return []
   return readAloudBlocks.get(readAloudBlockCacheKey(messageId, contentVersion)) || []
+}
+
+function readAloudBlocksFailedFor(message: Record<string, unknown>) {
+  const messageId = Number(message.id)
+  const contentVersion = readAloudContentVersion(message.createdAt)
+  return Number.isSafeInteger(messageId) && Boolean(contentVersion) && readAloudBlockFailures.has(readAloudBlockCacheKey(messageId, contentVersion!))
 }
 
 function normalizeReadAloudText(value: string) {
@@ -1568,24 +1590,60 @@ function readAloudKey(messageId: number, blockRef: string, contentVersion: strin
 }
 
 function syncReadAloudButton(button: HTMLButtonElement, key: string) {
-  const status = readAloudState.key === key ? readAloudState.status : 'idle'
+  const activeStatus = readAloudState.key === key ? readAloudState.status : 'idle'
+  const status = activeStatus === 'idle' && isReadAloudCoolingDown(key) ? 'cooldown' : activeStatus
   button.classList.toggle('is-loading', status === 'loading')
   button.classList.toggle('is-playing', status === 'playing')
   button.classList.toggle('is-paused', status === 'paused')
-  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : '朗读这一句')
+  button.classList.toggle('is-error', status === 'error' || status === 'cooldown' || status === 'blocked')
+  button.disabled = status === 'loading' || status === 'cooldown' || status === 'blocked'
+  const label = button.querySelector<HTMLElement>('.inline-read-aloud-label')
+  if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : ''
+  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : '朗读这一句')
 }
 
 function syncReadAloudButtons() {
   document.querySelectorAll<HTMLButtonElement>('.inline-read-aloud').forEach(button => syncReadAloudButton(button, button.dataset.readAloudKey || ''))
 }
 
-function setReadAloudState(key = '', status: typeof readAloudState.status = 'idle') {
+function setReadAloudState(key = '', status: ReadAloudStatus = 'idle') {
   readAloudState.key = key
   readAloudState.status = status
   syncReadAloudButtons()
 }
 
+function setReadAloudCooldown(key: string, retryAfterSeconds = 3) {
+  const delay = Math.min(Math.max(retryAfterSeconds, 1), 3600) * 1000
+  const existingTimer = readAloudRetryTimers.get(key)
+  if (existingTimer !== undefined) window.clearTimeout(existingTimer)
+  readAloudRetryUntil.set(key, Date.now() + delay)
+  setReadAloudState(key, 'cooldown')
+  const timer = window.setTimeout(() => {
+    readAloudRetryTimers.delete(key)
+    readAloudRetryUntil.delete(key)
+    if (readAloudState.key === key && readAloudState.status === 'cooldown') setReadAloudState(key, 'error')
+    else syncReadAloudButtons()
+  }, delay)
+  readAloudRetryTimers.set(key, timer)
+}
+
+function isReadAloudCoolingDown(key: string) {
+  const retryUntil = readAloudRetryUntil.get(key)
+  if (!retryUntil) return false
+  if (retryUntil > Date.now()) return true
+  readAloudRetryUntil.delete(key)
+  return false
+}
+
+function disposeReadAloudCooldowns() {
+  readAloudRetryTimers.forEach(timer => window.clearTimeout(timer))
+  readAloudRetryTimers.clear()
+  readAloudRetryUntil.clear()
+}
+
 function releaseReadAloudAudio() {
+  activeReadAudioCleanup?.()
+  activeReadAudioCleanup = undefined
   activeReadAudio = undefined
   if (activeReadUrl) URL.revokeObjectURL(activeReadUrl)
   activeReadUrl = undefined
@@ -1604,15 +1662,22 @@ function stopReadAloud() {
 async function playReadAloud(input: { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }) {
   if (!input.sessionId) return
   if (readAloudState.key === input.key && activeReadAudio) {
-    if (activeReadAudio.paused) await activeReadAudio.play()
-    else activeReadAudio.pause()
+    const audio = activeReadAudio
+    if (audio.paused) await startReadAloudPlayback(audio, input.key, readAloudRequestId)
+    else audio.pause()
     return
   }
-  if (readAloudState.key === input.key && readAloudState.status === 'loading') return
+  if (isReadAloudCoolingDown(input.key)) return
+  if (readAloudState.key === input.key && ['loading', 'cooldown', 'blocked'].includes(readAloudState.status)) return
   stopReadAloud()
   const requestId = ++readAloudRequestId
   const controller = new AbortController()
   readAloudController = controller
+  let timedOut = false
+  const timeout = window.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, READ_ALOUD_REQUEST_TIMEOUT_MS)
   setReadAloudState(input.key, 'loading')
   try {
     const token = localStorage.getItem('xy-token')
@@ -1622,6 +1687,7 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
+        'X-Request-ID': crypto.randomUUID(),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
       },
       body: JSON.stringify({
@@ -1631,48 +1697,143 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
         contentVersion: input.contentVersion,
       }),
     })
-    if (!response.ok) throw new Error('read_aloud_unavailable')
+    if (!response.ok) throw await readAloudFailure(response)
     const blob = await response.blob()
+    window.clearTimeout(timeout)
+    if (readAloudController === controller) readAloudController = undefined
     if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId) return
     activeReadUrl = URL.createObjectURL(blob)
     const audio = new Audio(activeReadUrl)
     activeReadAudio = audio
-    audio.addEventListener('play', () => {
+    const onPlay = () => {
       if (requestId === readAloudRequestId && activeReadAudio === audio) setReadAloudState(input.key, 'playing')
-    })
-    audio.addEventListener('pause', () => {
+    }
+    const onPause = () => {
       if (requestId === readAloudRequestId && activeReadAudio === audio && !audio.ended) setReadAloudState(input.key, 'paused')
-    })
-    audio.addEventListener('ended', () => {
+    }
+    const onEnded = () => {
       if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
       releaseReadAloudAudio()
       setReadAloudState()
-    }, { once: true })
-    await audio.play()
+    }
+    const onError = () => {
+      if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
+      releaseReadAloudAudio()
+      setReadAloudState(input.key, 'error')
+      ElMessage.warning('音频无法播放，请重试生成')
+    }
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    audio.addEventListener('ended', onEnded, { once: true })
+    audio.addEventListener('error', onError, { once: true })
+    activeReadAudioCleanup = () => {
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+      audio.removeEventListener('ended', onEnded)
+      audio.removeEventListener('error', onError)
+    }
+    await startReadAloudPlayback(audio, input.key, requestId)
   } catch (error) {
-    if (requestId !== readAloudRequestId || controller.signal.aborted) return
+    if (requestId !== readAloudRequestId || (controller.signal.aborted && !timedOut)) return
     releaseReadAloudAudio()
-    setReadAloudState(input.key, 'error')
-    ElMessage.warning('英文朗读暂时不可用，请稍后重试')
+    const failure = error instanceof ReadAloudFailure ? error : undefined
+    console.warn(JSON.stringify({ event: 'read_aloud_client_failed', code: timedOut ? 'client_timeout' : failure?.code || 'client_failure' }))
+    if (timedOut || failure?.code === 'read_aloud_timeout') {
+      setReadAloudState(input.key, 'error')
+      ElMessage.warning('朗读生成时间较长，请重试')
+    }
+    else if (failure?.code === 'read_aloud_content_stale') {
+      setReadAloudState()
+      ElMessage.warning('内容已更新，正在重新加载对话')
+      await coachSession.open(input.sessionId)
+    } else if (failure?.code === 'read_aloud_rate_limited') {
+      setReadAloudCooldown(input.key, failure.retryAfterSeconds)
+      ElMessage.warning(failure.message || '朗读请求较多，请稍后重试')
+    } else if (failure?.code === 'read_aloud_not_configured' || failure?.retryable === false) {
+      setReadAloudState(input.key, 'blocked')
+      ElMessage.warning(failure?.code === 'read_aloud_unsupported_format' ? '当前音频格式暂不支持播放' : '英文朗读服务正在维护')
+    } else {
+      setReadAloudState(input.key, 'error')
+      ElMessage.warning('英文朗读暂时不可用，请稍后重试')
+    }
+  } finally {
+    window.clearTimeout(timeout)
+    if (readAloudController === controller) readAloudController = undefined
   }
 }
 
-async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = currentSessionId.value) {
+async function startReadAloudPlayback(audio: HTMLAudioElement, key: string, operationId: number) {
+  try { await audio.play() }
+  catch (error) {
+    if (!readAloudMounted || operationId !== readAloudRequestId || activeReadAudio !== audio) return
+    handleReadAloudPlaybackFailure(error, key, audio)
+  }
+}
+
+function handleReadAloudPlaybackFailure(error: unknown, key: string, audio: HTMLAudioElement) {
+  if (activeReadAudio !== audio) return
+  const errorName = error instanceof Error ? error.name : 'unknown'
+  console.warn(JSON.stringify({ event: 'read_aloud_playback_failed', errorName }))
+  if (errorName === 'NotAllowedError') {
+    setReadAloudState(key, 'error')
+    ElMessage.warning('浏览器暂未播放，请再次点击重试')
+    return
+  }
+  releaseReadAloudAudio()
+  setReadAloudState(key, 'error')
+  ElMessage.warning('音频无法播放，请重试生成')
+}
+
+class ReadAloudFailure extends Error {
+  constructor(readonly code: ReadAloudFailureCode, message: string, readonly retryable: boolean, readonly retryAfterSeconds?: number) { super(message) }
+}
+
+async function readAloudFailure(response: Response) {
+  let payload: any
+  try { payload = await response.json() } catch {}
+  const supportedCodes = new Set<ReadAloudFailureCode>(['read_aloud_content_stale', 'read_aloud_rate_limited', 'read_aloud_timeout', 'read_aloud_unavailable', 'read_aloud_not_configured', 'read_aloud_unsupported_format'])
+  const rawCode = typeof payload?.errorCode === 'string' ? payload.errorCode : ''
+  const code: ReadAloudFailureCode = supportedCodes.has(rawCode as ReadAloudFailureCode) ? rawCode as ReadAloudFailureCode : 'read_aloud_unavailable'
+  const message = typeof payload?.message === 'string' ? payload.message : '英文朗读暂时不可用，请稍后重试'
+  const retryAfterValue = Number(payload?.retryAfterSeconds ?? response.headers.get('Retry-After'))
+  const retryAfterSeconds = Number.isInteger(retryAfterValue) && retryAfterValue > 0 ? retryAfterValue : undefined
+  return new ReadAloudFailure(code, message, payload?.retryable !== false, retryAfterSeconds)
+}
+
+async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = currentSessionId.value, force = false, staleRecovery = false) {
   const messageId = Number(message.id)
   const contentVersion = readAloudContentVersion(message.createdAt)
   if (!sessionId || !Number.isSafeInteger(messageId) || !contentVersion) return
   const key = readAloudBlockCacheKey(messageId, contentVersion)
+  if (force) {
+    readAloudBlocks.delete(key)
+    readAloudBlockFailures.delete(key)
+  }
   if (readAloudBlocks.has(key) || readAloudBlockLoads.has(key)) return readAloudBlockLoads.get(key)
   const load = request.get('/student/chat-sessions/' + String(sessionId) + '/read-aloud-blocks/' + String(messageId), {
     params: { contentVersion },
   }).then((response: any) => {
     if (!readAloudMounted || currentSessionId.value !== sessionId) return
     const blocks = Array.isArray(response.data?.blocks) ? response.data.blocks : []
+    readAloudBlockFailures.delete(key)
     readAloudBlocks.set(key, blocks.filter((block: unknown): block is ReadAloudBlock => {
       const value = block as ReadAloudBlock
       return typeof value?.id === 'string' && typeof value?.displayText === 'string' && typeof value?.text === 'string'
     }))
-  }).catch(() => undefined).finally(() => { readAloudBlockLoads.delete(key) })
+  }).catch(async (error: any) => {
+    if (!readAloudMounted || currentSessionId.value !== sessionId) return
+    if (error?.response?.status === 409 && !staleRecovery) {
+      readAloudBlocks.delete(key)
+      readAloudBlockFailures.delete(key)
+      readAloudBlockLoads.delete(key)
+      ElMessage.warning('内容已更新，正在重新加载对话')
+      await coachSession.open(sessionId)
+      const refreshed = messages.value.find(item => Number(item.id) === messageId)
+      if (refreshed) await loadReadAloudBlocks(refreshed as Record<string, unknown>, sessionId, true, true)
+      return
+    }
+    readAloudBlockFailures.add(key)
+  }).finally(() => { readAloudBlockLoads.delete(key) })
   readAloudBlockLoads.set(key, load)
   return load
 }
@@ -1683,7 +1844,7 @@ watch(() => messages.value.map(message => [message.id, message.createdAt, messag
     if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
   }
 }, { deep: true, flush: 'post' })
-onUnmounted(() => { readAloudMounted = false; stopReadAloud() })
+onUnmounted(() => { readAloudMounted = false; stopReadAloud(); disposeReadAloudCooldowns() })
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()
@@ -3714,11 +3875,17 @@ onUnmounted(() => {
 .msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
 .msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
 .msg-text :deep(p:last-child) { margin-bottom: 0; }
-.msg-text :deep(.inline-read-aloud) { float: right; display: grid; width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0; place-items: center; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
+.msg-text :deep(.inline-read-aloud) { float: right; display: inline-flex; min-width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0 10px; align-items: center; justify-content: center; gap: 5px; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
 .msg-text :deep(.inline-read-aloud:hover) { background: #eef7e9; }
 .msg-text :deep(.inline-read-aloud:focus-visible) { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
 .msg-text :deep(.inline-read-aloud.is-loading), .msg-text :deep(.inline-read-aloud.is-playing) { border-color: var(--coach-accent); color: #fff; background: var(--coach-accent); }
+.msg-text :deep(.inline-read-aloud.is-error) { border-color: #d7a74b; color: #7a4d00; background: #fff8e7; }
+.msg-text :deep(.inline-read-aloud:disabled) { cursor: not-allowed; opacity: .78; }
 .msg-text :deep(.inline-read-aloud svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg-text :deep(.inline-read-aloud-label:empty) { display: none; }
+.msg-text :deep(.inline-read-aloud-label) { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.msg-text :deep(.inline-read-aloud-retry) { display: block; margin: 8px 0 0 auto; padding: 6px 10px; border: 1px solid #c8d7c0; border-radius: 9px; color: #4f6749; background: #f8fbf6; cursor: pointer; }
+.msg-text :deep(.inline-read-aloud-retry:hover) { background: #eef7e9; }
 .msg-text :deep(ul),
 .msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
 .msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
@@ -3744,7 +3911,7 @@ onUnmounted(() => {
   .msg-bubble,
   .message-row.assistant .msg-bubble { padding: 1rem; }
   .msg-text { font-size: 1rem; line-height: 1.78; }
-  .msg-text :deep(.inline-read-aloud) { width: 44px; height: 44px; }
+  .msg-text :deep(.inline-read-aloud) { min-width: 44px; height: 44px; }
   .msg-text :deep(h1) { font-size: 1.375rem; }
   .msg-text :deep(h2) { font-size: 1.1875rem; }
   .msg-text :deep(h3) { font-size: 1.0625rem; }

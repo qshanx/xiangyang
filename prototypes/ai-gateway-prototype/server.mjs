@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const host = process.env.HOST || '127.0.0.1'
@@ -7,7 +7,8 @@ const gatewaySecret = process.env.GATEWAY_SECRET || ''
 // A 10 MiB image becomes roughly 13.4 MiB after data-URL base64 encoding.
 // The existing chat endpoint carries both text and multimodal requests.
 const maxBodyBytes = 14 * 1024 * 1024
-const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
+const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS, 'AI_GATEWAY_TIMEOUT_MS', 65_000)
+const speechTimeoutMs = readTimeout(process.env.AI_GATEWAY_TTS_TIMEOUT_MS, 'AI_GATEWAY_TTS_TIMEOUT_MS', 25_000)
 const chatBackend = readChatBackend()
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()
@@ -18,18 +19,19 @@ if (!gatewaySecret) {
 }
 
 class GatewayError extends Error {
-  constructor(code, status, message) {
+  constructor(code, status, message, options = {}) {
     super(message)
     this.code = code
     this.status = status
+    this.retryAfterSeconds = options.retryAfterSeconds
   }
 }
 
-function readTimeout(value) {
-  if (value === undefined || value === '') return 65_000
+function readTimeout(value, field, defaultValue) {
+  if (value === undefined || value === '') return defaultValue
   const timeout = Number(value)
   if (!Number.isInteger(timeout) || timeout < 10 || timeout > 120_000) {
-    throw new Error('AI_GATEWAY_TIMEOUT_MS must be an integer between 10 and 120000')
+    throw new Error(field + ' must be an integer between 10 and 120000')
   }
   return timeout
 }
@@ -106,8 +108,50 @@ function sendJson(response, status, body) {
   response.end(JSON.stringify(body))
 }
 
-function sendError(response, status, code, message) {
+function sendError(response, status, code, message, retryAfterSeconds) {
+  if (Number.isInteger(retryAfterSeconds) && retryAfterSeconds > 0) {
+    response.setHeader('Retry-After', String(retryAfterSeconds))
+  }
   sendJson(response, status, { error: { code, message } })
+}
+
+function correlationId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : randomUUID()
+}
+
+function retryAfterSeconds(value) {
+  const seconds = Number(value)
+  return Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600 ? seconds : undefined
+}
+
+async function measured(telemetry, stage, operation) {
+  const startedAt = Date.now()
+  telemetry.stage = stage
+  try {
+    return await operation()
+  } catch (error) {
+    telemetry.failedStage = stage
+    throw error
+  } finally {
+    telemetry.stageDurations[stage] = (telemetry.stageDurations[stage] || 0) + Date.now() - startedAt
+  }
+}
+
+function waitForDrain(response, signal) {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      response.off('drain', onDrain)
+      response.off('close', onClose)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onDrain = () => { cleanup(); resolve() }
+    const onClose = () => { cleanup(); reject(new Error('Client connection closed')) }
+    const onAbort = () => { cleanup(); reject(signal.reason) }
+    response.once('drain', onDrain)
+    response.once('close', onClose)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 async function readJson(request) {
@@ -542,6 +586,9 @@ function readWav(buffer) {
   if (bytes.length < 20 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio is not WAV')
   }
+  if (new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true) + 8 !== bytes.length) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+  }
   let offset = 12
   let format
   const data = []
@@ -550,18 +597,21 @@ function readWav(buffer) {
     const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true)
     const start = offset + 8
     const end = start + size
-    if (end > bytes.length) break
-    if (id === 'fmt ') format = bytes.slice(start, end)
-    if (id === 'data') data.push(bytes.slice(start, end))
+    if (end > bytes.length) {
+      throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+    }
+    if (id === 'fmt ' && size >= 16) format = bytes.slice(start, end)
+    if (id === 'data' && size > 0) data.push(bytes.slice(start, end))
     offset = end + (size % 2)
   }
-  if (!format || data.length === 0) {
+  if (offset !== bytes.length || !format || data.length === 0) {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio has no WAV format or data chunk')
   }
   return { format, data }
 }
 
-function mergeWavAudio(buffers) {
+async function mergeWavAudio(buffers, signal) {
+  signal.throwIfAborted()
   const waves = buffers.map(readWav)
   const format = waves[0].format
   if (waves.some(wave => wave.format.length !== format.length || wave.format.some((value, index) => value !== format[index]))) {
@@ -583,82 +633,130 @@ function mergeWavAudio(buffers) {
   view.setUint32(dataOffset + 4, dataLength, true)
   let writeOffset = dataOffset + 8
   for (const chunk of data) {
+    signal.throwIfAborted()
     output.set(chunk, writeOffset)
     writeOffset += chunk.length
+    await new Promise(resolve => setImmediate(resolve))
   }
+  signal.throwIfAborted()
   return output
 }
 
-async function requestDashscopeSpeechSegment(route, input, signal) {
+async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
   let synthesis
   try {
-    synthesis = await fetch(route.endpoint, {
+    synthesis = await measured(telemetry, 'speech_generate', () => fetch(route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: route.model, input: { text: input, voice: route.voice, language_type: 'English' } }),
       signal,
-    })
+    }))
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
   }
   if (!synthesis.ok) {
+    telemetry.failedStage = 'speech_generate'
     await discardResponseBody(synthesis)
+    if (synthesis.status === 401 || synthesis.status === 403) {
+      throw new GatewayError('speech_not_configured', 503, 'Upstream speech service is not configured')
+    }
+    if (synthesis.status === 429) {
+      throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {
+        retryAfterSeconds: retryAfterSeconds(synthesis.headers.get('retry-after')),
+      })
+    }
     throw new GatewayError(synthesis.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream speech service rejected the request')
   }
 
   let payload
   try {
-    payload = await synthesis.json()
-  } catch {
+    payload = await measured(telemetry, 'speech_generate_body', () => synthesis.json())
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned invalid JSON')
   }
   const audioUrl = payload?.output?.audio?.url
   if (typeof audioUrl !== 'string' || !audioUrl) {
+    telemetry.failedStage = 'speech_generate_body'
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned no audio')
   }
   try { new URL(audioUrl) } catch {
+    telemetry.failedStage = 'speech_generate_body'
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech service returned an invalid audio URL')
   }
+  let audio
   try {
-    const audio = await fetch(audioUrl, { signal })
-    if (audio.ok && /^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) return audio
-    await discardResponseBody(audio)
+    audio = await measured(telemetry, 'speech_download', () => fetch(audioUrl, { signal }))
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
   }
-  throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+  if (!audio.ok) {
+    telemetry.failedStage = 'speech_download'
+    await discardResponseBody(audio)
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+  }
+  if (!/^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) {
+    telemetry.failedStage = 'speech_download'
+    await discardResponseBody(audio)
+    throw new GatewayError('unsupported_audio_format', 502, 'Upstream speech audio format is not supported')
+  }
+  try {
+    return new Uint8Array(await measured(telemetry, 'speech_download_body', () => audio.arrayBuffer()))
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+  }
 }
 
-async function requestDashscopeSpeechUpstream(route, input, signal) {
+async function requestDashscopeSpeechUpstream(route, input, signal, telemetry) {
   const chunks = splitDashscopeSpeechText(input)
+  telemetry.speechChunks = chunks.length
   const audio = []
-  for (const chunk of chunks) audio.push(await requestDashscopeSpeechSegment(route, chunk, signal))
-  if (audio.length === 1) return audio[0]
-  const buffers = []
-  for (const response of audio) buffers.push(await response.arrayBuffer())
-  return new Response(mergeWavAudio(buffers), { headers: { 'Content-Type': 'audio/wav' } })
+  for (const chunk of chunks) audio.push(await requestDashscopeSpeechSegment(route, chunk, signal, telemetry))
+  try {
+    signal.throwIfAborted()
+    if (audio.length === 1) {
+      await measured(telemetry, 'speech_validate', () => readWav(audio[0]))
+      return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
+    }
+    const merged = await measured(telemetry, 'speech_merge', () => mergeWavAudio(audio, signal))
+    return new Response(merged, { headers: { 'Content-Type': 'audio/wav' } })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+    throw error
+  }
 }
 
-async function requestSpeechUpstream(route, body, signal) {
+async function requestSpeechUpstream(route, body, signal, telemetry) {
   const input = readSpeechInput(body)
   if (route.provider === 'dashscope-qwen-tts') {
-    return requestDashscopeSpeechUpstream(route, input, signal)
+    return requestDashscopeSpeechUpstream(route, input, signal, telemetry)
   }
   let upstream
   try {
-    upstream = await fetch(route.endpoint, {
+    upstream = await measured(telemetry, 'speech_generate', () => fetch(route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: route.model, input, voice: route.voice, response_format: 'mp3' }),
       signal,
-    })
+    }))
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech service is unavailable')
   }
   if (upstream.ok) return upstream
+  telemetry.failedStage = 'speech_generate'
   await discardResponseBody(upstream)
+  if (upstream.status === 401 || upstream.status === 403) {
+    throw new GatewayError('speech_not_configured', 503, 'Upstream speech service is not configured')
+  }
+  if (upstream.status === 429) {
+    throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {
+      retryAfterSeconds: retryAfterSeconds(upstream.headers.get('retry-after')),
+    })
+  }
   throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream speech service rejected the request')
 }
 
@@ -694,16 +792,36 @@ function writeStreamFailure(response) {
 
 const server = createServer(async (request, response) => {
   const startedAt = Date.now()
+  const requestId = correlationId(request.headers['x-correlation-id'])
+  const telemetry = { stage: 'request', failedStage: undefined, stageDurations: {}, speechChunks: 0 }
   let status = 500
   let streamRequested = false
+  let terminalLogged = false
+  let terminalOutcome
+  let cancellationSource
 
-  response.on('finish', () => {
+  response.setHeader('X-Correlation-ID', requestId)
+
+  const logTerminal = outcome => {
+    if (terminalLogged) return
+    terminalLogged = true
     console.log(JSON.stringify({
+      event: 'gateway_request_finished',
+      requestId,
       method: request.method,
       path: request.url,
       status,
+      outcome,
       durationMs: Date.now() - startedAt,
+      ...(telemetry.speechChunks ? { speechChunks: telemetry.speechChunks } : {}),
+      ...(telemetry.failedStage ? { failedStage: telemetry.failedStage } : {}),
+      ...(Object.keys(telemetry.stageDurations).length ? { stageDurations: telemetry.stageDurations } : {}),
     }))
+  }
+
+  response.on('finish', () => logTerminal(terminalOutcome || (status < 400 ? 'success' : 'failed')))
+  response.on('close', () => {
+    if (!response.writableEnded) logTerminal(cancellationSource === 'timeout' ? 'timeout' : 'cancelled')
   })
 
   if (request.method === 'GET' && request.url === '/health') {
@@ -739,10 +857,19 @@ const server = createServer(async (request, response) => {
   }
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), upstreamTimeoutMs)
-  request.on('aborted', () => controller.abort())
+  const timeout = setTimeout(() => {
+    cancellationSource = 'timeout'
+    controller.abort()
+  }, isSpeech ? speechTimeoutMs : upstreamTimeoutMs)
+  request.on('aborted', () => {
+    cancellationSource = 'client_aborted'
+    controller.abort()
+  })
   response.on('close', () => {
-    if (!response.writableEnded) controller.abort()
+    if (!response.writableEnded) {
+      cancellationSource ||= 'client_closed'
+      controller.abort()
+    }
   })
 
   try {
@@ -760,15 +887,23 @@ const server = createServer(async (request, response) => {
 
     if (isSpeech) {
       const route = resolveSpeechRoute(body)
-      const upstream = await requestSpeechUpstream(route, body, controller.signal)
+      const upstream = await requestSpeechUpstream(route, body, controller.signal, telemetry)
       status = upstream.status
       response.writeHead(status, {
         'Content-Type': upstream.headers.get('content-type') || 'audio/mpeg',
         'Cache-Control': 'no-store',
       })
       if (!upstream.body) { response.end(); return }
-      for await (const chunk of upstream.body) {
-        if (!response.write(chunk)) await new Promise(resolve => response.once('drain', resolve))
+      try {
+        await measured(telemetry, 'speech_response_body', async () => {
+          for await (const chunk of upstream.body) {
+            if (!response.write(chunk)) await waitForDrain(response, controller.signal)
+          }
+          controller.signal.throwIfAborted()
+        })
+      } catch (error) {
+        if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
+        throw error
       }
       response.end()
       return
@@ -807,8 +942,9 @@ const server = createServer(async (request, response) => {
       ? error
       : new GatewayError('gateway_request_failed', 502, 'Gateway request failed')
     status = gatewayError.status
+    terminalOutcome = gatewayError.code === 'upstream_timeout' ? 'timeout' : 'failed'
     if (!response.headersSent) {
-      sendError(response, status, gatewayError.code, gatewayError.message)
+      sendError(response, status, gatewayError.code, gatewayError.message, gatewayError.retryAfterSeconds)
     } else if (streamRequested) {
       writeStreamFailure(response)
     } else {

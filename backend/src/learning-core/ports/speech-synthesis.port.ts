@@ -1,6 +1,8 @@
 export type SpeechSynthesisRequest = {
   text: string
   locale: 'en-GB'
+  requestId?: string
+  signal?: AbortSignal
 }
 
 export type SpeechSynthesisResult = {
@@ -9,7 +11,11 @@ export type SpeechSynthesisResult = {
 }
 
 export class SpeechSynthesisError extends Error {
-  constructor(readonly code: 'speech_not_configured' | 'upstream_unavailable' | 'upstream_rejected' | 'invalid_gateway_response', message: string) {
+  constructor(
+    readonly code: 'speech_not_configured' | 'upstream_timeout' | 'upstream_rate_limited' | 'upstream_unavailable' | 'upstream_rejected' | 'unsupported_audio_format' | 'invalid_gateway_response',
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
     super(message)
     this.name = 'SpeechSynthesisError'
   }

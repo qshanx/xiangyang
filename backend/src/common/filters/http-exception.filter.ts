@@ -24,6 +24,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let message = '服务器内部错误'
     let errors: any = undefined
     let errorCode: string | undefined
+    let retryable: boolean | undefined
+    let retryAfterSeconds: number | undefined
     let recoveryAction: { code: 'return_to_lesson'; lessonRef: string } | { code: 'return_to_wrong_book' } | undefined
 
     if (exception instanceof HttpException) {
@@ -37,6 +39,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = obj.message || message
         errors = obj.errors
         if (typeof obj.code === 'string') errorCode = obj.code
+        if (typeof obj.retryable === 'boolean') retryable = obj.retryable
+        if (Number.isInteger(obj.retryAfterSeconds) && obj.retryAfterSeconds > 0 && obj.retryAfterSeconds <= 3600) {
+          retryAfterSeconds = obj.retryAfterSeconds
+        }
         const action = obj.details?.recoveryAction
         if (action?.code === 'return_to_lesson'
           && typeof action.lessonRef === 'string'
@@ -78,6 +84,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message,
       data: null,
       errors,
+      ...(retryable === undefined ? {} : { retryable }),
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
       ...(recoveryAction ? { details: { recoveryAction } } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,

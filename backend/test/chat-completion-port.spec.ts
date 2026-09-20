@@ -72,15 +72,20 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
     return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
   })
 
+  const taskController = new AbortController()
   const result = await adapter.synthesize({
     text: 'My brother watches TV after dinner.',
     locale: 'en-GB',
+    requestId: 'speech-task-1',
+    signal: taskController.signal,
   })
 
   assert.equal(capturedUrl, 'https://gateway.example.com/ai-gateway/v1/audio/speech')
+  assert.equal(capturedOptions?.signal, taskController.signal)
   assert.deepEqual(capturedOptions?.headers, {
     'Content-Type': 'application/json',
     Authorization: 'Bearer gateway-access-secret',
+    'X-Correlation-ID': 'speech-task-1',
   })
   assert.deepEqual(JSON.parse(String(capturedOptions?.body)), {
     model: 'student-en-gb',
@@ -90,6 +95,61 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   })
   assert.deepEqual([...result.audio], [1, 2, 3])
   assert.equal(result.contentType, 'audio/mpeg')
+})
+
+test('HTTP Speech Adapter preserves timeout, rate-limit, and configuration failures', async () => {
+  const request = { text: 'Read this sentence.', locale: 'en-GB' as const, requestId: 'speech-task-2' }
+  const cases: Array<{ status: number; gatewayCode: string; expected: string; retryAfter?: string }> = [
+    { status: 504, gatewayCode: 'upstream_timeout', expected: 'upstream_timeout' },
+    { status: 429, gatewayCode: 'upstream_rate_limited', expected: 'upstream_rate_limited', retryAfter: '12' },
+    { status: 401, gatewayCode: 'unauthorized', expected: 'speech_not_configured' },
+    { status: 503, gatewayCode: 'speech_not_configured', expected: 'speech_not_configured' },
+    { status: 502, gatewayCode: 'unsupported_audio_format', expected: 'unsupported_audio_format' },
+  ]
+
+  for (const item of cases) {
+    const adapter = new HttpSpeechSynthesisAdapter({
+      baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb', timeoutMs: 28_000,
+    }, async () => new Response(JSON.stringify({ error: { code: item.gatewayCode, message: 'provider detail must not escape' } }), {
+      status: item.status,
+      headers: item.retryAfter ? { 'Retry-After': item.retryAfter } : undefined,
+    }))
+
+    await assert.rejects(() => adapter.synthesize(request), (error: any) => {
+      assert.equal(error.code, item.expected)
+      assert.equal(error.retryAfterSeconds, item.retryAfter ? Number(item.retryAfter) : undefined)
+      assert.doesNotMatch(error.message, /provider detail/)
+      return true
+    })
+  }
+})
+
+test('HTTP Speech Adapter classifies its own deadline as a timeout', async () => {
+  const adapter = new HttpSpeechSynthesisAdapter({
+    baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb', timeoutMs: 28_000,
+  }, async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }) })
+
+  await assert.rejects(
+    () => adapter.synthesize({ text: 'Read this sentence.', locale: 'en-GB', requestId: 'speech-task-3' }),
+    (error: any) => error.code === 'upstream_timeout',
+  )
+})
+
+test('HTTP Speech Adapter rejects unsupported and corrupted audio before returning success', async () => {
+  const request = { text: 'Read this sentence.', locale: 'en-GB' as const, requestId: 'speech-task-audio-validation' }
+  const validWav = testWav([1, 0])
+  const cases = [
+    { contentType: 'audio/ogg', audio: validWav, expected: 'unsupported_audio_format' },
+    { contentType: 'audio/wav', audio: new Uint8Array(Buffer.from('not-a-wav')), expected: 'invalid_gateway_response' },
+    { contentType: 'audio/wav', audio: validWav.subarray(0, validWav.length - 1), expected: 'invalid_gateway_response' },
+  ]
+
+  for (const item of cases) {
+    const adapter = new HttpSpeechSynthesisAdapter({
+      baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb',
+    }, async () => new Response(item.audio, { status: 200, headers: { 'content-type': item.contentType } }))
+    await assert.rejects(() => adapter.synthesize(request), (error: any) => error.code === item.expected)
+  }
 })
 
 test('HTTP Chat Adapter maps Gateway timeout and model errors to stable codes', async () => {
@@ -312,3 +372,21 @@ test('wrong-question coaching inherits the enabled student stream route unless e
   assert.equal(inherited.resolve({ provider: 'openai', modelCode: 'gpt-5.5' }), 'student-coach')
   assert.equal(disabled.enabled, false)
 })
+
+function testWav(data: number[]) {
+  const output = Buffer.alloc(44 + data.length)
+  output.write('RIFF', 0)
+  output.writeUInt32LE(36 + data.length, 4)
+  output.write('WAVEfmt ', 8)
+  output.writeUInt32LE(16, 16)
+  output.writeUInt16LE(1, 20)
+  output.writeUInt16LE(1, 22)
+  output.writeUInt32LE(24_000, 24)
+  output.writeUInt32LE(48_000, 28)
+  output.writeUInt16LE(2, 32)
+  output.writeUInt16LE(16, 34)
+  output.write('data', 36)
+  output.writeUInt32LE(data.length, 40)
+  Buffer.from(data).copy(output, 44)
+  return new Uint8Array(output)
+}
