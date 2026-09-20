@@ -250,6 +250,7 @@ async function mockApi(request, requests, controls) {
       return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_content_stale' }) })
     }
     return json({
+    prepareAudio: controls.prepare === true,
     contentVersion: '2026-09-19T08:00:00.000Z',
     blocks: [
       { id: 'english-block:0', displayText: 'She goes to school every day.', text: 'She goes to school every day.' },
@@ -268,6 +269,7 @@ async function mockApi(request, requests, controls) {
       return request.respond({ status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_rate_limited', retryable: true, retryAfterSeconds: 1 }) })
     }
     if (body.readableBlockRef === 'english-block:0') {
+      if (controls.firstReady) await controls.firstReady
       await new Promise(resolve => setTimeout(resolve, 120))
     }
     return request.respond({ status: 200, contentType: 'audio/wav', body: silentWav() })
@@ -293,3 +295,47 @@ function silentWav() {
   output.writeInt16LE(0, 44)
   return output
 }
+
+
+test('latest reply prepares audio in order, joins an early click, and replays without another request', { skip: skipReason, timeout: 15_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  let releaseFirst
+  const controls = { prepare: true, audio: 'success', blocks: 'success', firstReady: new Promise(resolve => { releaseFirst = resolve }) }
+  const requests = []
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'read-aloud-browser-test')
+      window.__plays = 0
+      HTMLMediaElement.prototype.play = function () { window.__plays += 1; this.dispatchEvent(new Event('play')); return Promise.resolve() }
+      HTMLMediaElement.prototype.pause = function () {}
+    })
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, requests, controls))
+    await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    assert.equal(countAudioRequests(requests), 1, 'first paragraph starts without a click; later paragraphs wait')
+    assert.equal(await page.evaluate(() => window.__plays), 0, 'preparation must not autoplay')
+    await clickReadAloud(page, 0)
+    assert.equal(countAudioRequests(requests), 1, 'click joins preparation')
+    releaseFirst()
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.textContent.includes('可播放'))
+    assert.equal(countAudioRequests(requests), 2)
+    assert.equal(await page.evaluate(() => window.__plays), 1)
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => window.__plays === 2)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => window.__plays === 3)
+    assert.equal(countAudioRequests(requests), 2, 'replay reuses prepared audio')
+    if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT })
+    controls.firstReady = new Promise(resolve => { releaseFirst = resolve })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    assert.equal(countAudioRequests(requests), 3)
+    await page.evaluate(() => document.querySelector('#app').__vue_app__.unmount())
+    releaseFirst()
+    await new Promise(resolve => setTimeout(resolve, 250))
+    assert.equal(countAudioRequests(requests), 3, 'leaving stops subsequent background paragraphs')
+  } finally { releaseFirst(); await browser.close() }
+})

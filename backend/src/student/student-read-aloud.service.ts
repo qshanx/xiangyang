@@ -1,3 +1,4 @@
+import { ReadAloudAudioStore } from './read-aloud-audio-store'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'crypto'
 import { SPEECH_SYNTHESIS_PORT, SpeechSynthesisError, type SpeechSynthesisPort, type SpeechSynthesisRequest } from '../learning-core/ports/speech-synthesis.port'
@@ -39,25 +40,26 @@ type ReadAloudWaitOptions = {
 const CACHE_TTL_MS = 5 * 60_000
 const CACHE_LIMIT = 64
 const SYNTHESIS_DEADLINE_MS = 28_000
-const PREPROCESSING_VERSION = 'visible-english-v1'
+const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1' // Bump when the gateway model or voice changes.
 
 @Injectable()
 export class StudentReadAloudService {
   private readonly logger = new Logger(StudentReadAloudService.name)
   private readonly audioCache = new Map<string, CachedSynthesis>()
+  private readonly durableAudio: ReadAloudAudioStore
   constructor(
     @Inject('PRISMA') private readonly prisma: any,
     @Inject(SPEECH_SYNTHESIS_PORT) private readonly speech: SpeechSynthesisPort,
-  ) {}
+  ) { this.durableAudio = new ReadAloudAudioStore(prisma) }
 
   async synthesize(userId: number, sessionId: number, body: ReadAloudRequest, options: ReadAloudWaitOptions = {}) {
     if (body.sourceType !== 'assistant_message') throw new BadRequestException('朗读内容无效')
     const message = await this.ownedMessage(userId, sessionId, body.sourceRef, body.contentVersion)
     const block = this.block(message.content, body.readableBlockRef)
     const cacheKey = createHash('sha256')
-      .update([String(userId), block.text, 'en-GB', PREPROCESSING_VERSION].join('\n'))
+      .update([String(userId), block.text, 'en-GB', process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb', PREPROCESSING_VERSION].join('\n'))
       .digest('hex')
-    const { task, cacheStatus } = this.cachedSynthesis(cacheKey, {
+    const { task, cacheStatus } = this.cachedSynthesis(cacheKey, userId, {
       text: block.text,
       locale: 'en-GB',
     })
@@ -96,6 +98,7 @@ export class StudentReadAloudService {
   async readableBlocks(userId: number, sessionId: number, sourceRef: unknown, contentVersion: unknown) {
     const message = await this.ownedMessage(userId, sessionId, sourceRef, contentVersion)
     return {
+      prepareAudio: true,
       contentVersion: message.createdAt.toISOString(),
       blocks: visibleEnglishBlocks(message.content),
     }
@@ -134,7 +137,7 @@ export class StudentReadAloudService {
     return message
   }
 
-  private cachedSynthesis(cacheKey: string, request: SpeechSynthesisRequest) {
+  private cachedSynthesis(cacheKey: string, ownerId: number, request: SpeechSynthesisRequest) {
     const now = Date.now()
     const cached = this.audioCache.get(cacheKey)
     if (cached && cached.expiresAt > now) {
@@ -158,7 +161,18 @@ export class StudentReadAloudService {
         controller.abort()
       }, SYNTHESIS_DEADLINE_MS)
     })
-    const synthesis = Promise.resolve().then(() => this.speech.synthesize({ ...request, requestId: taskId, signal: controller.signal }))
+    const synthesis = Promise.resolve().then(async () => {
+      try {
+        const cached = await this.durableAudio.get(cacheKey, ownerId)
+        if (cached) return cached
+      } catch { this.logger.warn('read_aloud_persistent_cache_read_failed') }
+      controller.signal.throwIfAborted()
+      const audio = await this.speech.synthesize({ ...request, requestId: taskId, signal: controller.signal })
+      controller.signal.throwIfAborted()
+      try { await this.durableAudio.put(cacheKey, ownerId, audio) }
+      catch { this.logger.warn('read_aloud_persistent_cache_write_failed') }
+      return audio
+    })
     const result = Promise.race([synthesis, timeout]).finally(() => clearTimeout(deadline)).then(value => ({
       audio: new Uint8Array(value.audio),
       contentType: value.contentType,
