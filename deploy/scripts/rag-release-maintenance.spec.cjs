@@ -31,3 +31,22 @@ test('committed SQL without migration receipt fails closed rather than exchangin
   assert.throws(() => activate(io), /inconsistent/);
   assert.deepEqual(calls, []);
 });
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+test('actual release rollback keeps maintenance and never restores/restarts the old application', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rag-release-trap-'));
+  try {
+    const marker = path.join(root, 'maintenance');
+    fs.writeFileSync(marker, 'cutover');
+    const source = fs.readFileSync(path.join(__dirname, 'deploy-domestic.sh'), 'utf8');
+    const rollback = source.slice(source.indexOf('rollback() {'), source.indexOf('\ntrap rollback ERR'));
+    const run = spawnSync('bash', ['-c', `${rollback}\nrag_maintenance_marker="$1"; BACKEND_PM2_NAME=xiangyang-backend; backup_dir=/backup; switched=1; backend_env_mutated=1\nrestore_path() { echo RESTORED_OLD_APP; }; pm2() { echo "PM2 $*"; }; false; rollback`, 'test', marker], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /PM2 stop xiangyang-backend/);
+    assert.doesNotMatch(run.stdout, /RESTORED_OLD_APP|restart/);
+    assert.equal(fs.existsSync(marker), true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
