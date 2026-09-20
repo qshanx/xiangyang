@@ -309,7 +309,10 @@ try {
       FALLBACK_PROVIDER_KEY: fallbackKey,
       EMBEDDING_PROVIDER_KEY: embeddingKey,
       SPEECH_PROVIDER_KEY: speechKey,
-      DASHSCOPE_TTS_API_KEY: dashscopeSpeechKey,
+      // The domestic release has one DashScope credential for chat and TTS.
+      // This verifies that the stable public speech alias remains available
+      // without an extra TTS-only credential.
+      DASHSCOPE_API_KEY: dashscopeSpeechKey,
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,

@@ -323,7 +323,11 @@ function loadSpeechRoutes() {
       routes.set(alias, { alias, provider, model: definition.model, voice: definition.voice.trim(), endpoint, providerKey })
     }
   }
-  if (!routes.has('student-en-gb') && process.env.DASHSCOPE_TTS_API_KEY) {
+  // A DashScope key covers both Qwen chat and Qwen TTS. Keep the optional
+  // dedicated key for future billing isolation, but make the one-key domestic
+  // setup work without teaching callers about provider credentials.
+  const dashscopeTtsKey = process.env.DASHSCOPE_TTS_API_KEY || process.env.DASHSCOPE_API_KEY
+  if (!routes.has('student-en-gb') && dashscopeTtsKey) {
     const endpoint = process.env.DASHSCOPE_TTS_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
     try {
       const url = new URL(endpoint)
@@ -337,7 +341,7 @@ function loadSpeechRoutes() {
       model: process.env.DASHSCOPE_TTS_MODEL || 'qwen3-tts-flash',
       voice: process.env.DASHSCOPE_TTS_VOICE || 'Cherry',
       endpoint,
-      providerKey: process.env.DASHSCOPE_TTS_API_KEY,
+      providerKey: dashscopeTtsKey,
     })
   }
   return routes
