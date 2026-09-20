@@ -70,7 +70,7 @@ export function useEnglishReadAloud(options: {
       button.className = 'inline-read-aloud'
       button.dataset.readAloudKey = key
       button.title = '朗读这一句'
-      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-label"></span>'
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-spinner" aria-hidden="true"></span><span class="inline-read-aloud-label" role="status" aria-live="polite"></span>'
       syncReadAloudButton(button, key)
       button.addEventListener('click', () => void playReadAloud({ key, sessionId: options.scope(), messageId, blockRef: block.id, contentVersion: serverVersions.get(readAloudBlockCacheKey(messageId, contentVersion)) || contentVersion }))
       paragraph.append(button)
@@ -134,8 +134,10 @@ export function useEnglishReadAloud(options: {
     button.classList.toggle('is-paused', status === 'paused')
     button.classList.toggle('is-error', status === 'error' || status === 'cooldown' || status === 'blocked')
     button.disabled = status === 'loading' || status === 'cooldown' || status === 'blocked'
+    button.setAttribute('aria-busy', String(status === 'loading'))
+    button.classList.toggle('is-requested-loading', status === 'loading')
     const label = button.querySelector<HTMLElement>('.inline-read-aloud-label')
-    if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '准备中' : status === 'idle' && preparedReadAloud.has(key) ? '可播放' : ''
+    if (label) label.textContent = status === 'loading' ? '正在准备语音…' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '准备中' : status === 'idle' && preparedReadAloud.has(key) ? '可播放' : ''
     button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '正在准备朗读，点击后就绪即播放' : '朗读这一句')
   }
 

@@ -68,7 +68,7 @@ test('AI coach keeps one stable English read-aloud control across async response
     } catch {
       throw new Error(`first read-aloud did not enter loading: ${JSON.stringify({ requests, buttons: await page.$$eval('.inline-read-aloud', buttons => buttons.map(button => ({ label: button.getAttribute('aria-label'), className: button.className }))) })}`)
     }
-    assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '生成中')
+    assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '正在准备语音…')
     await clickReadAloud(page, 0)
     assert.equal(countAudioRequests(requests), 1, 'a loading button does not start a second synthesis')
 

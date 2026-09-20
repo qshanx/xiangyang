@@ -7,6 +7,12 @@
 .inline-read-aloud svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .inline-read-aloud-label:empty { display: none; }
 .inline-read-aloud-label { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.inline-read-aloud-spinner { display: none; }
+.inline-read-aloud.is-requested-loading { cursor: wait; opacity: 1; }
+.inline-read-aloud.is-requested-loading svg { display: none; }
+.inline-read-aloud.is-requested-loading .inline-read-aloud-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: read-aloud-spin .8s linear infinite; }
+@keyframes read-aloud-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .inline-read-aloud.is-requested-loading .inline-read-aloud-spinner { animation: none; } }
 .inline-read-aloud-retry { display: block; margin: 8px 0 0 auto; padding: 6px 10px; border: 1px solid #c8d7c0; border-radius: 9px; color: #4f6749; background: #f8fbf6; cursor: pointer; }
 .inline-read-aloud-retry:hover { background: #eef7e9; }
 

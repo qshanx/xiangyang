@@ -10,6 +10,8 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const calls = []
   const spoken = []
+  let releaseAudio
+  const audioReady = new Promise(resolve => { releaseAudio = resolve })
   const content = '完整句子：She **goes** to school every day.\n\n这是中文解释。'
   const snapshot = { wrongQuestionId: 12, question: { title: 'She ___ to school every day.', subject: '英语', userAnswer: 'go', options: [] }, messages: [], learningMap: { content }, conversation: {
     sessionId: 'wrong-question:12', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [
@@ -49,6 +51,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
         if (ref === 'learning-map') version = data.contentVersion
       } else if (path.endsWith('/read-aloud')) {
         calls.push(JSON.parse(request.postData()))
+        await audioReady
         const result = service ? await service.synthesizeWrongQuestion(7, 12, calls.at(-1)) : { audio: silentWav(), contentType: 'audio/wav' }
         return request.respond({ status: 200, contentType: result.contentType, body: Buffer.from(result.audio) })
       } else if (path.endsWith('/control')) {
@@ -61,7 +64,27 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     assert.equal((await page.$$('.inline-read-aloud')).length, 2)
     if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT, fullPage: true })
     await page.click('.learning-map .inline-read-aloud')
+    await page.waitForSelector('.learning-map .inline-read-aloud.is-loading')
+    assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.textContent), '正在准备语音…')
+    assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.getAttribute('aria-busy')), 'true')
+    assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.disabled), true)
+    await page.waitForFunction(() => document.querySelector('.learning-map .inline-read-aloud-label')?.getAttribute('role') === 'status')
+    await page.setViewport({ width: 390, height: 844 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    if (process.env.READ_ALOUD_LOADING_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_LOADING_SCREENSHOT, fullPage: true })
+    const loadingBounds = await page.$eval('.learning-map .inline-read-aloud-label', label => {
+      const rect = label.getBoundingClientRect()
+      return { width: rect.width, left: rect.left, right: rect.right, viewport: innerWidth }
+    })
+    assert.ok(loadingBounds.width > 0 && loadingBounds.left >= 0 && loadingBounds.right <= loadingBounds.viewport, `loading text remains visible at phone width: ${JSON.stringify(loadingBounds)}`)
+    assert.equal(await page.$eval('.learning-map .inline-read-aloud-spinner', spinner => getComputedStyle(spinner).display), 'block')
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.$eval('.learning-map .inline-read-aloud', button => button.click())
+    assert.equal(calls.length, 1, 'loading must not trigger duplicate synthesis')
+    releaseAudio()
     await page.waitForSelector('.learning-map .inline-read-aloud.is-playing')
+    assert.equal(await page.$eval('.learning-map .inline-read-aloud', button => button.getAttribute('aria-busy')), 'false')
     assert.notEqual(await page.$eval('.learning-map .inline-read-aloud', button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)', 'playing icon retains a contrasting background outside ordinary chat')
     assert.deepEqual(calls[0], { sourceType: 'wrong_question', sourceRef: 'learning-map', readableBlockRef: 'english-block:0', contentVersion: version })
     assert.doesNotMatch(await page.$eval('.inline-read-aloud', button => button.dataset.readAloudKey), /She|goes|完整句子/)
@@ -81,7 +104,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.click('.phase-steps button:nth-child(2)')
     await page.waitForFunction(() => !document.querySelector('.inline-read-aloud.is-playing'))
     assert.ok(await page.evaluate(() => window.__pauses > 0))
-  } finally { await browser.close() }
+  } finally { releaseAudio(); await browser.close() }
 })
 
 function silentWav() {
