@@ -67,7 +67,18 @@ export function plan() {
       return status.statuses.find(s => s.context === 'local-ci')?.state === 'success'
     })
     if (!base) throw Error('base has no successful local CI')
-  } catch { return local || { scope: 'full', base: null, reason: '未找到可验证的本地或远端基准提交，执行全量检查' } }
+  } catch {
+    if (local) return local
+    // A missing status is not evidence of cross-component impact. Do not silently
+    // turn a known component-only edit into a long, unrequested full run.
+    try {
+      let reference = git('merge-base', 'HEAD', 'origin/main')
+      if (reference === sha) reference = git('rev-parse', 'HEAD^')
+      const candidate = requireFailedScope(changes(reference, 'unverified'))
+      if (candidate.scope !== 'full') return { ...candidate, blocked: true, reason: '改动属于局部范围，但缺少可信 CI 基线；先恢复成功证明，或使用 --check 诊断。建立新基线须显式 --full --reason 说明原因。' }
+    } catch { /* Unknown impact still requires a full baseline. */ }
+    return { scope: 'full', base: null, reason: '无可信基线且无法证明为局部影响，执行全量检查' }
+  }
   return requireFailedScope(changes(base, 'remote'))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(plan()))

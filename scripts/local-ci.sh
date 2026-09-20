@@ -19,8 +19,10 @@ if [[ "${1:-}" == --check && "$#" == 2 ]]; then
   case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
-elif [[ "$#" != 0 && !( "$#" == 1 && ( "$1" == --full || "$1" == --plan ) ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full|--check docs|config|frontend|backend|ocr|gateway|coach-prompts]' >&2
+elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
+  : # Explicit, recorded exception to automatic component selection.
+elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -31,11 +33,14 @@ fi
 if [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --full ]]; then
-  plan='{"scope":"full","base":null,"reason":"显式全量复核"}'
+  plan=$(node -e 'console.log(JSON.stringify({scope:"full",base:null,reason:process.argv[1]}))' "$3")
 else
   plan=$(node scripts/local-ci-plan.mjs)
 fi
 if [[ "${1:-}" == --plan ]]; then echo "$plan"; exit 0; fi
+if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);if(p.blocked){console.error(p.reason);process.exit(2)}})'; then
+  exit 2
+fi
 export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
 source scripts/local-ci-env.sh
 if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then

@@ -40,7 +40,7 @@ bash scripts/local-ci.sh
 
 按完整代码树差异（含暂存、未暂存和未跟踪文件）选择范围，因此 rebase/合并只改变 SHA、代码未变时也能复用。相同 SHA 的失败或取消会撤销其证明，并要求覆盖上次失败范围；运行器退出、进程清理和最终检查完成后才能保存新证明。
 
-没有适用本地证明时，再最多回查 10 个主线祖先的远端成功状态；本地、远端都无可信基准或存在共享核心/未知改动时才执行全量。
+没有适用本地证明时，再最多回查 10 个主线祖先的远端成功状态；存在共享核心、跨组件或未知改动时执行全量；已判定为局部修改但本地、远端都无可信基准时，正式门禁明确阻断，不静默升级全量。可先 `--check` 诊断，恢复证明后再发布。
 
 - 文档：仓库安全及格式检查。
 - CI 配置：脚本契约、部署门禁、YAML 和 Shell 语法检查。
@@ -50,7 +50,7 @@ bash scripts/local-ci.sh
 
 ```bash
 bash scripts/local-ci.sh --plan # 查看范围，不执行测试
-bash scripts/local-ci.sh --full # 强制完整回归，忽略已有通过记录
+bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例外；原因写入报告
 ```
 
 同一干净提交与 Node 版本已有通过记录时直接复用。依赖安装按锁文件、package.json、Node/npm 版本和操作系统缓存；依赖目录缺失或安装锁变化会重新安装。GitHub 状态描述记录实际检查范围，不把组件检查标成全量。
@@ -85,3 +85,10 @@ git config --get xiangyang.previousHooksPath
 # 项目已启用 extensions.worktreeConfig：
 git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooksPath)"
 ```
+
+## 强制执行规范
+
+- 默认入口与 pre-push 自动按规划运行：文档→docs，CI 配置→config，独立前端→frontend，独立后端→backend，OCR→ocr，网关→gateway。
+- 数据库、依赖、公共核心、跨组件及未知路径保留 full；分类白名单由 `local-ci-plan.mjs` 和行为测试维护，不能仅凭聊天判断缩小范围。
+- 禁止无理由强制全量：`--full` 必须同时传 `--reason`，原因写入该次 plan.json。正常小改动不使用该例外。
+- 缺少可信基线时：已知局部范围阻断正式签发，不自动退回 full；诊断仍可运行。没有证明就没有发布成功状态。
