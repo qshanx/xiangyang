@@ -1,7 +1,6 @@
 <template>
   <main class="parent-report">
-    <header class="report-heading"><PageHeader title="学习报告" description="了解孩子学了什么，以及错题处理到哪一步。" /><button class="refresh" :disabled="loading" @click="refresh">刷新报告</button></header>
-    <p class="report-scope">错题学习按所选时段统计；词汇学习展示今天与近 7 天的完成情况。</p>
+    <header class="report-heading"><PageHeader title="学习报告" /><button class="refresh" :disabled="loading" @click="refresh">刷新报告</button></header>
     <section class="date-panel" aria-label="报告时间范围">
       <div class="presets"><button v-for="n in [1, 7, 30]" :key="n" :class="{ selected: preset === n }" :aria-pressed="preset === n" @click="choose(n)">{{ n === 1 ? '今天' : `近 ${n} 天` }}</button></div>
       <details class="custom-range"><summary>自选日期</summary><form class="custom-dates" @submit.prevent="applyDates"><label>从<input v-model="draftFrom" type="date" aria-label="开始日期" :max="today" /></label><label>至<input v-model="draftTo" type="date" aria-label="结束日期" :max="today" /></label><button class="primary-button" type="submit">查看</button></form></details>
