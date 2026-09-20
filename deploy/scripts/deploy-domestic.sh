@@ -25,6 +25,7 @@ backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
+backend_env_mutated=0
 
 backup_path() {
   local source="$1"
@@ -58,6 +59,9 @@ stage_frontend_dist() {
 rollback() {
   local exit_code=$?
   trap - ERR
+  if (( backend_env_mutated == 1 )); then
+    restore_path "$backup_dir/backend.env" "$backend_dir/.env"
+  fi
   if (( switched == 1 )); then
     echo "发布失败，回滚应用文件: $backup_dir" >&2
     restore_path "$backup_dir/backend-dist" "$backend_dir/dist"
@@ -93,6 +97,18 @@ if [[ ! -f "$backend_dir/.env" ]]; then
   install -m 600 "$env_backup" "$backend_dir/.env"
   echo "已从最近恢复点重建生产配置。"
 fi
+
+# The domestic business service sees only the Gateway's local address and its
+# access secret. DashScope credentials stay in the Gateway-owned restricted
+# file, so neither PM2 nor the business release needs provider credentials.
+domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
+backup_path "$backend_dir/.env" "$backup_dir/backend.env"
+node "$PROJECT_DIR/deploy/scripts/ensure-domestic-ai-gateway-env.cjs" "$domestic_gateway_env"
+bash "$PROJECT_DIR/deploy/scripts/deploy-target.sh" domestic-ai-gateway "$DEPLOY_SHA"
+backend_env_mutated=1
+node "$PROJECT_DIR/deploy/scripts/sync-domestic-ai-gateway-backend-env.cjs" \
+  "$domestic_gateway_env" "$backend_dir/.env"
+
 ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 
 (

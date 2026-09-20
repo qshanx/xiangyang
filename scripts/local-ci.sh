@@ -149,7 +149,7 @@ esac
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
 if [[ "$diagnostic" == true ]]; then
-  echo "组件诊断通过：$LOCAL_CI_SCOPE；未签发发布证明。报告：$report"
+  echo "组件诊断通过：${LOCAL_CI_SCOPE}；未签发发布证明。报告：$report"
   exit 0
 fi
 if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]]; then

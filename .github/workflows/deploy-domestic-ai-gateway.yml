@@ -1,0 +1,97 @@
+name: 国内 AI 网关发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "要发布到国内 AI 网关的 main 分支 40 位 commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  statuses: read
+
+concurrency:
+  group: xiangyang-domestic-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: 校验发布版本
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: ref
+        name: 确认 SHA 属于 main
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --force origin main
+          test "$(git rev-parse origin/main)" = "$REQUESTED_SHA"
+          echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: 核对本地 CI 通过记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require-successful-ci.sh "${{ steps.ref.outputs.sha }}"
+
+  preflight:
+    name: 国内网关发布通道预检
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: 验证受限发布入口
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+        run: |
+          for name in SSH_KEY KNOWN_HOSTS HOST PORT USER; do
+            test -n "${!name}" || { echo "缺少国内发布参数: $name" >&2; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          set +e
+          release_output="$(ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/domestic_deploy \
+            -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic invalid" 2>&1)"
+          release_status=$?
+          set -e
+          test "$release_status" -eq 2
+          grep -F "非法 Git SHA" <<< "$release_output" >/dev/null
+
+  deploy:
+    name: 通过国内业务发布入口更新国内网关
+    needs: [validate, preflight]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 35
+    steps:
+      - name: 按 Git SHA 发布
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
