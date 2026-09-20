@@ -1,0 +1,64 @@
+// Share completed CI evidence across worktrees; never infer success from progress logs.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { hostname, release } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const scopes = new Set(['full', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts'])
+const environment = () => [process.version, process.platform, process.arch, hostname(), release()].join('|')
+const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
+const location = sha => join(directory(), `${sha}.json`)
+function read(path) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
+function save(proof) {
+  mkdirSync(directory(), { recursive: true })
+  const target = location(proof.sha)
+  const temporary = `${target}.${process.pid}.tmp`
+  writeFileSync(temporary, JSON.stringify(proof))
+  renameSync(temporary, target)
+}
+function fromStamp(root) {
+  try {
+    const [sha, node] = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim().split(/\s+/)
+    const scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
+    if (!/^[a-f0-9]{40}$/.test(sha) || node !== process.version || !scopes.has(scope)) return null
+    return { sha, tree: git('rev-parse', `${sha}^{tree}`), scope, environment: environment(), state: 'success', source: root }
+  } catch { return null }
+}
+export function localProofs() {
+  // Import existing successful gates before a later run removes their single-SHA stamp.
+  // A failed/aborted rerun tombstone always takes precedence over an old stamp.
+  const roots = git('worktree', 'list', '--porcelain', '-z').split('\0')
+    .filter(value => value.startsWith('worktree ')).map(value => value.slice(9))
+  for (const root of roots) {
+    const proof = fromStamp(root)
+    if (proof && !existsSync(location(proof.sha))) save(proof)
+  }
+  if (!existsSync(directory())) return []
+  return readdirSync(directory()).filter(name => /^[a-f0-9]{40}\.json$/.test(name)).flatMap(name => {
+    const proof = read(join(directory(), name))
+    if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== environment() || !scopes.has(proof.scope)) return []
+    try { return git('rev-parse', `${proof.sha}^{tree}`) === proof.tree ? [proof] : [] } catch { return [] }
+  })
+}
+export function revoke() {
+  const sha = git('rev-parse', 'HEAD')
+  save({ sha, state: 'revoked', scope: process.env.LOCAL_CI_SCOPE || 'full', environment: environment() })
+}
+export function revokedScope() {
+  const proof = read(location(git('rev-parse', 'HEAD')))
+  return proof?.state === 'revoked' && proof.environment === environment() ? (scopes.has(proof.scope) ? proof.scope : 'full') : null
+}
+export function record() {
+  const proof = fromStamp(process.cwd())
+  // Dirty diagnostic runs have no certificate. Only the completed supervisor records.
+  if (!proof) return
+  if (proof.sha !== git('rev-parse', 'HEAD') || git('status', '--porcelain', '--untracked-files=normal')) throw Error('工作区变化，拒绝保存 CI 基线')
+  save(proof)
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const actions = { record, revoke }
+  if (!actions[process.argv[2]]) throw Error('Use record or revoke')
+  actions[process.argv[2]]()
+}
