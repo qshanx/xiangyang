@@ -26,6 +26,7 @@ bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
 bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
 bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
 bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
+bash scripts/local-ci.sh --check read-aloud # 朗读服务、缓存、HTTP 契约及后端构建
 ```
 
 还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
@@ -46,6 +47,7 @@ bash scripts/local-ci.sh
 - CI 配置：脚本契约、部署门禁、YAML 和 Shell 语法检查。
 - 单一前端、后端、OCR 或网关改动：执行对应组件检查，前端包含浏览器检查。
 - 错题教练图示提示词及其限定测试：运行 Prisma 生成、两组提示词专项测试和后端编译。该范围只接受预先列出的纯指令常量；服务、数据、路由或其他学生端文件仍执行全量。
+- 朗读音色缓存版本：只有 `student-read-aloud.service.ts` 的 `PREPROCESSING_VERSION` 单个字符串值变化（其余文件字节完全一致）才允许 `read-aloud` 专项；新增、删除文件或同时修改其他逻辑仍要求原门禁。专项覆盖 AI 教练、错题本、持久缓存、HTTP 错误契约、网关适配器和后端编译。对应的五个测试文件采用闭合白名单。音色网关代码仍运行 gateway；受版本管理的国内音色配置和示例配置运行 config。本次跨层改动组合执行 config、frontend、gateway、read-aloud，不是全量验证或真实供应商验收。
 - 数据库、依赖、公共模块和未知文件：阻断默认入口，待阿磊明确要求全量 CI 后执行完整回归；跨标准组件改动依次执行各受影响组件检查。
 
 ```bash

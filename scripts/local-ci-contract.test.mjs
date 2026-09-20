@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 // A pre-push caller's GIT_DIR must not redirect fixture commands to the real repo.
-const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && key !== 'NODE_TEST_CONTEXT'))
 
 // Exercise the real gate with cheap stand-ins for expensive project checks.
 test('CI binds success to a clean commit and fails closed after a failed rerun', () => {
@@ -15,7 +15,11 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
-    for (const path of ['scripts', 'backend/scripts', 'frontend', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/node_modules/ts-node', 'frontend', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    put('backend/node_modules/ts-node/register.js', '')
+    for (const name of ['read-aloud-audio-store', 'student-read-aloud.service', 'student-wrongbook-read-aloud', 'student-read-aloud-http', 'chat-completion-port']) {
+      put(`backend/test/${name}.spec.ts`, 'if (process.env.FAIL_READ_ALOUD === "1") throw Error("fixture failure")\n')
+    }
     put('scripts/local-ci-proof.mjs', readFileSync(new URL('./local-ci-proof.mjs', import.meta.url)))
     put('scripts/local-ci-serial.mjs', readFileSync(new URL('./local-ci-serial.mjs', import.meta.url)))
     put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
@@ -34,9 +38,18 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     git('add', '.'); git('commit', '-qm', 'fixture')
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway'], { FAIL_CI: '1' }).status, 1)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway']).status, 0)
+    const readAloud = run('bash', ['scripts/local-ci.sh', '--check', 'read-aloud'])
+    assert.equal(readAloud.status, 0, readAloud.stdout + readAloud.stderr)
+    assert.match(readAloud.stdout, /PASS read-aloud-tests/)
+    assert.match(readAloud.stdout, /PASS backend-build/)
+    const readAloudFailure = run('bash', ['scripts/local-ci.sh', '--check', 'read-aloud'], { FAIL_READ_ALOUD: '1' })
+    assert.equal(readAloudFailure.status, 1, readAloudFailure.stdout + readAloudFailure.stderr)
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false, 'diagnostics must never certify HEAD')
     assert.notEqual(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
-    const partial = run('bash', ['scripts/local-ci.sh'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["gateway","ocr"]' })
+    const partialFailure = run('bash', ['scripts/local-ci.sh'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["gateway","read-aloud"]', FAIL_READ_ALOUD: '1' })
+    assert.notEqual(partialFailure.status, 0)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+    const partial = run('bash', ['scripts/local-ci.sh'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["gateway","read-aloud","ocr"]' })
     assert.equal(partial.status, 0, partial.stdout + partial.stderr)
     assert.equal(existsSync(join(root, '.runtime/local-ci/scope')), true, partial.stdout + partial.stderr)
     assert.equal(readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim(), 'partial', 'cross-component checks certify the completed partial gate')

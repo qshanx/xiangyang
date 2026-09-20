@@ -497,8 +497,11 @@
           :disabled="sessionHistoryState !== 'ready' || isCreatingSession || kbSwitchPending"
           :has-draft="Boolean(userInput.trim())"
           @choose="fillConversationPrompt"
-        />
-        <ReadAloudOptions v-if="hasReadAloudExtras" class="coach-read-aloud-options" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+        >
+          <template v-if="hasReadAloudContent" #actions>
+            <ReadAloudOptions :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+          </template>
+        </CoachConversationHelp>
         <div class="composer-shell">
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -1492,7 +1495,7 @@ const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudExtras, toggleReadAloudExtras } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
   sourceType: 'assistant_message',
   sourceRef: id => 'chat-message:' + id,
@@ -3618,7 +3621,6 @@ onUnmounted(() => {
 .project-list-heading > button:hover, .learning-project-item .project-row .project-expand:hover { background:var(--color-bg-secondary); }
 .ordinary-history .conv-icon { display:none; }
 .input-area { border-top:0; background:transparent; box-shadow:none; }
-.coach-read-aloud-options { width:min(780px, calc(100% - 28px)); margin:0 auto 8px; }
 .composer-shell { border:1px solid var(--color-border); box-shadow:none; border-radius:16px; }
 .composer-shell:focus-within { border-color:var(--color-control-border); box-shadow:none; }
 .input-area > :deep(.conversation-help) { width:min(920px, calc(100% - 48px)); margin:0 auto 6px; }

@@ -1,6 +1,54 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify } from '../local-ci-plan.mjs'
+import { classify, isReadAloudVersionOnly } from '../local-ci-plan.mjs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const readAloudPath = 'backend/src/student/student-read-aloud.service.ts'
+const oldSource = "const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1'\nfunction authorize() { return true }\n"
+const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
+
+test('read-aloud exception allows only one version literal and retains every other byte', () => {
+  assert.equal(isReadAloudVersionOnly(oldSource, newSource), true)
+  assert.equal(isReadAloudVersionOnly(oldSource.replace("voice-v1'", "voice-v1' // keep"), newSource.replace("emily-gb-v2'", "emily-gb-v2' // keep")), true)
+  assert.equal(isReadAloudVersionOnly(oldSource, newSource.replace("emily-gb-v2'", "emily-gb-v2' // changed")), false)
+  for (const after of [newSource.replace('true', 'false'), newSource + 'run()\n', '', newSource + newSource, newSource.replace("'visible-english-v1:emily-gb-v2'", 'getVersion()')]) {
+    assert.equal(isReadAloudVersionOnly(oldSource, after), false)
+  }
+  assert.equal(isReadAloudVersionOnly('', newSource), false)
+  assert.equal(classify([readAloudPath]), 'full', 'path alone cannot authorize the exception')
+  assert.equal(classify([readAloudPath], true), 'read-aloud')
+  assert.equal(classify([readAloudPath, 'backend/src/auth/auth.service.ts'], true), 'full')
+  assert.equal(classify(['backend/test/read-aloud-audio-store.spec.ts']), 'read-aloud')
+  assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.domestic.env', 'prototypes/ai-gateway-prototype/.env.example']), 'config')
+  assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.unknown.env']), 'full')
+})
+
+test('planner verifies the complete working tree diff against the real baseline', () => {
+  const root = mkdtempSync(join(tmpdir(), 'read-aloud-plan-'))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  env.GIT_CONFIG_GLOBAL = '/dev/null'
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env, encoding: 'utf8' }).trim()
+  const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
+  const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], { cwd: root, env, encoding: 'utf8' }))
+  try {
+    mkdirSync(join(root, 'backend/src/student'), { recursive: true })
+    writeFileSync(join(root, readAloudPath), oldSource)
+    git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'baseline')
+    writeFileSync(join(root, readAloudPath), newSource)
+    assert.equal(plan().scope, 'read-aloud')
+    mkdirSync(join(root, 'frontend/src'), { recursive: true })
+    writeFileSync(join(root, 'frontend/src/Test.vue'), '<template />')
+    assert.deepEqual(plan().components, ['frontend', 'read-aloud'])
+    writeFileSync(join(root, readAloudPath), newSource.replace('true', 'false'))
+    assert.equal(plan().scope, 'full', 'an extra authorization edit must not inherit the literal exemption')
+    rmSync(join(root, readAloudPath))
+    assert.equal(plan().scope, 'full', 'deletion must fail closed')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
