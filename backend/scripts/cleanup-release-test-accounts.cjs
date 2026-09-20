@@ -6,6 +6,9 @@ const ownedTables = new Set([
   'public.token_usages', 'public.chat_sessions', 'public.chat_messages',
   'public.chat_sessions_v2', 'public.chat_messages_v2', 'public.tutor_answer_identities',
   'public.read_aloud_audio',
+  'public.learner_activity_inbox', 'public.learner_activity_identities',
+  'public.learner_activity_index_states', 'public.learning_evidence_records',
+  'public.learning_evidence_streams',
 ])
 const quote = value => '"' + value.replaceAll('"', '""') + '"'
 const tableName = key => key.split('.').map(quote).join('.')
