@@ -59,7 +59,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
  try {
   const page=await browser.newPage();await page.setViewport({width:1280,height:900})
   await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','synthetic-course-coach'))
-  let session=null,failSwitch=false;const history=[],writes=[]
+  let session=null,failSwitch=false,failOpeningRead=true;const history=[],writes=[],replies=new Map()
   await page.setRequestInterception(true)
   page.on('request',req=>{
    const path=new URL(req.url()).pathname;if(!path.startsWith('/api/'))return void req.continue()
@@ -81,13 +81,20 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
    if(path==='/api/student/chat-sessions/42/messages'){
     if(req.method()==='POST'){
      const userMessage={id:history.length+1,role:'user',content:body.content},assistantMessage={id:history.length+2,role:'assistant',content:'请用一个例子解释载体的作用。'}
-     history.push(userMessage,assistantMessage);data={userMessage,assistantMessage}
-    }else data=history
+     const key=req.headers()['idempotency-key']
+     if(replies.has(key))data=replies.get(key)
+     else {history.push(userMessage,assistantMessage);data={role:'assistant',content:assistantMessage.content,sources:[]};replies.set(key,data)}
+    }else if(history.length&&failOpeningRead){status=503;failOpeningRead=false}else data=history
    }
    void req.respond({status,contentType:'application/json',body:JSON.stringify({code:status,data,message:status===200?'ok':'切换失败'})})
   })
   await page.goto(base+'/student/lesson/407',{waitUntil:'domcontentloaded'})
-  await page.waitForSelector('.composer textarea');assert.equal(history.length,2);assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,1);await page.type('.composer textarea','载体像信封')
+  await page.waitForSelector('[role="alert"]')
+  assert.equal((await page.$$('.coach-modes button')).length,4)
+  await page.waitForSelector('.composer textarea');await page.type('.composer textarea','载体像信封')
+  await page.click('.error button');await page.waitForSelector('.message.assistant')
+  assert.equal(history.length,2);assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,2)
+  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封')
   await page.click('.coach-modes button:nth-child(2)')
   await page.waitForFunction(()=>document.querySelector('.coach-modes button:nth-child(2)')?.getAttribute('aria-current')==='step')
   assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal((await page.$$('.message')).length,2)
@@ -98,7 +105,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('.message.assistant')
   assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2分段讲述')
   assert.equal(history.length,4)
-  assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,2)
+  assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,3)
   failSwitch=false
   await page.type('.composer textarea','保留草稿')
   for(const n of [3,4,1]) {
