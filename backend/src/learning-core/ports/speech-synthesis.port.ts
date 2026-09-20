@@ -2,6 +2,7 @@ export type SpeechSynthesisRequest = {
   text: string
   locale: 'en-GB'
   requestId?: string
+  signal?: AbortSignal
 }
 
 export type SpeechSynthesisResult = {

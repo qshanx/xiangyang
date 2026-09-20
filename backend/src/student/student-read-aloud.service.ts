@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { createHash, randomUUID } from 'crypto'
-import { SPEECH_SYNTHESIS_PORT, type SpeechSynthesisPort, type SpeechSynthesisRequest } from '../learning-core/ports/speech-synthesis.port'
+import { SPEECH_SYNTHESIS_PORT, SpeechSynthesisError, type SpeechSynthesisPort, type SpeechSynthesisRequest } from '../learning-core/ports/speech-synthesis.port'
 
 type ReadAloudRequest = {
   sourceType?: unknown
@@ -38,6 +38,7 @@ type ReadAloudWaitOptions = {
 
 const CACHE_TTL_MS = 5 * 60_000
 const CACHE_LIMIT = 64
+const SYNTHESIS_DEADLINE_MS = 28_000
 const PREPROCESSING_VERSION = 'visible-english-v1'
 
 @Injectable()
@@ -149,7 +150,16 @@ export class StudentReadAloudService {
       expiresAt: Number.POSITIVE_INFINITY,
       result: Promise.resolve({ audio: new Uint8Array(), contentType: '' }),
     }
-    const result = this.speech.synthesize({ ...request, requestId: taskId }).then(value => ({
+    const controller = new AbortController()
+    let deadline: ReturnType<typeof setTimeout>
+    const timeout = new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => {
+        reject(new SpeechSynthesisError('upstream_timeout', '英文朗读生成超时，请重试'))
+        controller.abort()
+      }, SYNTHESIS_DEADLINE_MS)
+    })
+    const synthesis = Promise.resolve().then(() => this.speech.synthesize({ ...request, requestId: taskId, signal: controller.signal }))
+    const result = Promise.race([synthesis, timeout]).finally(() => clearTimeout(deadline)).then(value => ({
       audio: new Uint8Array(value.audio),
       contentType: value.contentType,
     }))

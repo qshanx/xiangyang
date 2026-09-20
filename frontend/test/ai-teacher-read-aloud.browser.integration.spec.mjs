@@ -152,10 +152,20 @@ test('AI coach keeps one stable English read-aloud control across async response
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
     assert.equal(countAudioRequests(requests), beforeCorruptRetry + 1, 'an unsupported media error discards audio and synthesizes again')
 
-    controls.audio = 'not-configured'
+    controls.audio = 'unsupported-format'
     await clickReadAloud(page, 1)
     await page.waitForFunction(() => {
       const button = document.querySelectorAll('.inline-read-aloud')[1]
+      return button?.textContent?.trim() === '暂不可用' && button.hasAttribute('disabled')
+    })
+    const beforeUnsupportedRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 1)
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    assert.equal(countAudioRequests(requests), beforeUnsupportedRetry, 'unsupported audio does not offer repeated synthesis retries')
+    controls.audio = 'not-configured'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
       return button?.textContent?.trim() === '暂不可用' && button.hasAttribute('disabled')
     })
     controls.audio = 'success'
@@ -251,6 +261,7 @@ async function mockApi(request, requests, controls) {
     if (controls.audio === 'timeout') return new Promise(() => {})
     if (controls.audio === 'rate-limit') return request.respond({ status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_rate_limited', retryable: true, retryAfterSeconds: 1 }) })
     if (controls.audio === 'not-configured') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_not_configured', retryable: false }) })
+    if (controls.audio === 'unsupported-format') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unsupported_format', retryable: false }) })
     const body = JSON.parse(request.postData() || '{}')
     if (controls.audio === 'rate-limit-once-a' && body.readableBlockRef === 'english-block:0') {
       controls.audio = 'success'

@@ -10,6 +10,7 @@ test('student read-aloud HTTP contract preserves stable timeout, rate-limit, con
     { error: new SpeechSynthesisError('upstream_timeout', 'provider detail'), status: 504, code: 'read_aloud_timeout', retryable: true },
     { error: new SpeechSynthesisError('upstream_rate_limited', 'provider detail', 9), status: 429, code: 'read_aloud_rate_limited', retryable: true, retryAfter: '9' },
     { error: new SpeechSynthesisError('speech_not_configured', 'provider detail'), status: 503, code: 'read_aloud_not_configured', retryable: false },
+    { error: new SpeechSynthesisError('unsupported_audio_format', 'provider detail'), status: 503, code: 'read_aloud_unsupported_format', retryable: false },
     { error: new SpeechSynthesisError('upstream_unavailable', 'provider detail'), status: 503, code: 'read_aloud_unavailable', retryable: true },
   ]
 

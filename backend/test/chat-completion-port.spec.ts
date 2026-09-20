@@ -72,13 +72,16 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
     return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
   })
 
+  const taskController = new AbortController()
   const result = await adapter.synthesize({
     text: 'My brother watches TV after dinner.',
     locale: 'en-GB',
     requestId: 'speech-task-1',
+    signal: taskController.signal,
   })
 
   assert.equal(capturedUrl, 'https://gateway.example.com/ai-gateway/v1/audio/speech')
+  assert.equal(capturedOptions?.signal, taskController.signal)
   assert.deepEqual(capturedOptions?.headers, {
     'Content-Type': 'application/json',
     Authorization: 'Bearer gateway-access-secret',

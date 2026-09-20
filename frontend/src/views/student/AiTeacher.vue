@@ -1511,7 +1511,7 @@ const readAloudRetryTimers = new Map<string, number>()
 let readAloudRequestId = 0
 let readAloudMounted = true
 type ReadAloudStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error' | 'cooldown' | 'blocked'
-type ReadAloudFailureCode = 'read_aloud_content_stale' | 'read_aloud_rate_limited' | 'read_aloud_timeout' | 'read_aloud_unavailable' | 'read_aloud_not_configured'
+type ReadAloudFailureCode = 'read_aloud_content_stale' | 'read_aloud_rate_limited' | 'read_aloud_timeout' | 'read_aloud_unavailable' | 'read_aloud_not_configured' | 'read_aloud_unsupported_format'
 const readAloudState = reactive<{ key: string; status: ReadAloudStatus }>({ key: '', status: 'idle' })
 const readAloudBlocks = reactive(new Map<string, ReadAloudBlock[]>())
 const readAloudBlockFailures = reactive(new Set<string>())
@@ -1751,7 +1751,7 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
       ElMessage.warning(failure.message || '朗读请求较多，请稍后重试')
     } else if (failure?.code === 'read_aloud_not_configured' || failure?.retryable === false) {
       setReadAloudState(input.key, 'blocked')
-      ElMessage.warning('英文朗读服务正在维护')
+      ElMessage.warning(failure?.code === 'read_aloud_unsupported_format' ? '当前音频格式暂不支持播放' : '英文朗读服务正在维护')
     } else {
       setReadAloudState(input.key, 'error')
       ElMessage.warning('英文朗读暂时不可用，请稍后重试')
@@ -1791,7 +1791,7 @@ class ReadAloudFailure extends Error {
 async function readAloudFailure(response: Response) {
   let payload: any
   try { payload = await response.json() } catch {}
-  const supportedCodes = new Set<ReadAloudFailureCode>(['read_aloud_content_stale', 'read_aloud_rate_limited', 'read_aloud_timeout', 'read_aloud_unavailable', 'read_aloud_not_configured'])
+  const supportedCodes = new Set<ReadAloudFailureCode>(['read_aloud_content_stale', 'read_aloud_rate_limited', 'read_aloud_timeout', 'read_aloud_unavailable', 'read_aloud_not_configured', 'read_aloud_unsupported_format'])
   const rawCode = typeof payload?.errorCode === 'string' ? payload.errorCode : ''
   const code: ReadAloudFailureCode = supportedCodes.has(rawCode as ReadAloudFailureCode) ? rawCode as ReadAloudFailureCode : 'read_aloud_unavailable'
   const message = typeof payload?.message === 'string' ? payload.message : '英文朗读暂时不可用，请稍后重试'

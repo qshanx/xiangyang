@@ -208,6 +208,42 @@ test('student read-aloud never caches corrupted WAV returned by its HTTP speech 
   assert.equal(calls, 2, 'the corrupt result is not cached, while the later valid result is cached')
 })
 
+test('shared synthesis deadline aborts upstream and evicts a hung task independently of its waiters', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  let calls = 0
+  let upstreamSignal: AbortSignal | undefined
+  let finishOld: ((value: any) => void) | undefined
+  const service = new StudentReadAloudService({
+    chatMessage: { findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }) },
+  }, {
+    synthesize: async request => {
+      calls += 1
+      if (calls > 1) return { audio: new Uint8Array([2]), contentType: 'audio/mpeg' }
+      upstreamSignal = request.signal
+      return new Promise(resolve => { finishOld = resolve })
+    },
+  })
+  const request = { sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z' }
+  const waiter = new AbortController()
+  const first = service.synthesize(7, 31, request, { signal: waiter.signal })
+  const second = service.synthesize(7, 31, request)
+  const firstResult = assert.rejects(first, { name: 'AbortError' })
+  const secondResult = assert.rejects(second, (error: any) => error.code === 'upstream_timeout')
+  await new Promise(resolve => setImmediate(resolve))
+  waiter.abort()
+  await firstResult
+  assert.equal(upstreamSignal?.aborted, false)
+  context.mock.timers.tick(28_000)
+  await secondResult
+  assert.equal(upstreamSignal?.aborted, true)
+  assert.equal(calls, 1)
+  assert.deepEqual([...(await service.synthesize(7, 31, request)).audio], [2])
+  finishOld!({ audio: new Uint8Array([1]), contentType: 'audio/mpeg' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual([...(await service.synthesize(7, 31, request)).audio], [2])
+  assert.equal(calls, 2, 'late old task completion cannot replace the fresh cached result')
+})
+
 function serviceTestWav(data: number[]) {
   const output = Buffer.alloc(44 + data.length)
   output.write('RIFF', 0)

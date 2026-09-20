@@ -43,6 +43,7 @@ export class HttpSpeechSynthesisAdapter implements SpeechSynthesisPort {
           response_format: 'mp3',
         }),
         timeout: this.config.timeoutMs || 45_000,
+        signal: request.signal,
       })
     } catch (error) {
       if (isAbortError(error)) {

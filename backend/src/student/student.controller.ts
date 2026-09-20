@@ -92,6 +92,9 @@ function readAloudHttpFailure(error: SpeechSynthesisError) {
   if (error.code === 'speech_not_configured') {
     return { status: 503, body: { code: 'read_aloud_not_configured', message: '英文朗读服务正在维护，请稍后再试', retryable: false } }
   }
+  if (error.code === 'unsupported_audio_format') {
+    return { status: 503, body: { code: 'read_aloud_unsupported_format', message: '当前音频格式暂不支持播放', retryable: false } }
+  }
   return { status: 503, body: { code: 'read_aloud_unavailable', message: '英文朗读暂时不可用，请稍后重试', retryable: true } }
 }
 
