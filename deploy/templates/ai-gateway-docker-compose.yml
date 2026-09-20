@@ -1,4 +1,16 @@
 services:
+  litellm:
+    profiles: ["litellm"]
+    image: ghcr.io/berriai/litellm@sha256:20b5044b619055374061a6d5b7b08754cad75aeabbf82ddf4f69cc0cf80ddaf4
+    command: ["--config", "/app/litellm-config.yaml", "--port", "4000"]
+    env_file:
+      - ${AI_GATEWAY_SHARED_ENV:?AI_GATEWAY_SHARED_ENV is required}
+    volumes:
+      - ${AI_GATEWAY_RELEASE_DIR:?AI_GATEWAY_RELEASE_DIR is required}/litellm-config.yaml:/app/litellm-config.yaml:ro
+    restart: unless-stopped
+    networks:
+      - xiangyang-gateway
+
   ai-gateway:
     build:
       context: ${AI_GATEWAY_RELEASE_DIR:?AI_GATEWAY_RELEASE_DIR is required}

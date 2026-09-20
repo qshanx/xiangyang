@@ -1,0 +1,11 @@
+# LiteLLM owns standard chat-model selection. The outer Xiangyang Gateway keeps
+# the domestic-facing secret and the native capability adapters (for example,
+# DashScope TTS) behind the same public hostname.
+model_list:
+  - model_name: coach-main
+    litellm_params:
+      model: deepseek/deepseek-chat
+      api_key: os.environ/DEEPSEEK_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_SERVICE_KEY
