@@ -182,6 +182,12 @@ fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   npx prisma migrate deploy
+  cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
+  if [[ ! -f "$cleanup_marker" ]]; then
+    node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
+      "$backup_dir/database.dump" "$backup_dir/release-test-account-cleanup.json"
+    install -m 600 /dev/null "$cleanup_marker"
+  fi
   VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
 )
 
