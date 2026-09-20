@@ -1,0 +1,9 @@
+model_list:
+  - model_name: coach-main
+    litellm_params:
+      model: openai/coach-actual
+      api_base: os.environ/LITELLM_TEST_UPSTREAM_URL
+      api_key: os.environ/LITELLM_TEST_PROVIDER_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_SERVICE_KEY
