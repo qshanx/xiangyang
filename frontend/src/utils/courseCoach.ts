@@ -15,7 +15,12 @@ export function readCourseCoachMode(instruction: string | null | undefined, less
   return match && match[1] === lessonRef ? Number(match[2]) : null
 }
 export type CoachMessage = { id: number; role: string; content: string }
-export type CoachSession = { id: number; selectedKbIds: number[]; learningRequirements?: string | null }
+export type CoachSession = { id: number; selectedKbIds: number[] | string | null; learningRequirements?: string | null }
+export function courseCoachKbIds(value: CoachSession['selectedKbIds']): number[] {
+  const ids: unknown = typeof value === 'string' ? JSON.parse(value) : value ?? []
+  if (!Array.isArray(ids) || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('课程教材信息无效，请刷新后重试')
+  return [...ids].sort((a, b) => a - b)
+}
 export type CoachTransport = <T>(path: string, method?: 'GET' | 'POST' | 'PATCH', body?: unknown, key?: string) => Promise<T>
 
 /** Mutations share one session; a mode change writes only the teaching instruction. */
@@ -41,7 +46,7 @@ export function createCourseCoachSession(api: CoachTransport, scope: CourseCoach
       retry ||= { content, key: crypto.randomUUID() }
       pending = true
       try {
-        const result = await api<{ userMessage: CoachMessage; assistantMessage: CoachMessage }>(`/student/chat-sessions/${session.id}/messages`, 'POST', { content, kbIds: session.selectedKbIds }, retry.key)
+        const result = await api<{ userMessage: CoachMessage; assistantMessage: CoachMessage }>(`/student/chat-sessions/${session.id}/messages`, 'POST', { content, kbIds: courseCoachKbIds(session.selectedKbIds) }, retry.key)
         if (!result.userMessage || !result.assistantMessage) throw new Error('回复未完成，请重试原消息')
         retry = null
         return result

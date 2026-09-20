@@ -71,7 +71,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
    if(path==='/api/student/knowledge-bases/7/learning-scope')data=[]
    if(path==='/api/student/learning-lessons/lesson%3A407/coach-context')data={lessonRef:'lesson:407',materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
    if(path==='/api/student/chat-sessions'){
-    if(req.method()==='POST')session={id:42,selectedKbIds:body.kbIds,learningRequirements:body.learningRequirements}
+    if(req.method()==='POST')session={id:42,selectedKbIds:JSON.stringify(body.kbIds),learningRequirements:body.learningRequirements}
     data=req.method()==='GET'?(session?[session]:[]):session
    }
    if(path==='/api/student/chat-sessions/42'&&req.method()==='PATCH'){
