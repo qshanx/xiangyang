@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 // Only fixed categories may reach Actions logs. Never echo provider text.
@@ -20,7 +20,7 @@ export function classifySpeechProbeFailure(body) {
   return error.code + (details.has(error.message) ? ':' + details.get(error.message) : '')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try { console.error('speech_probe_failure=' + classifySpeechProbeFailure(readFileSync(process.argv[2], 'utf8'))) }
   catch { console.error('speech_probe_failure=unreadable_response') }
 }
