@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { courseCoachOpening, courseCoachInstruction, readCourseCoachMode, createCourseCoachSession } from '../src/utils/courseCoach.ts'
+import { courseCoachOpeningFor, courseCoachOpening, courseCoachInstruction, readCourseCoachMode, createCourseCoachSession } from '../src/utils/courseCoach.ts'
 const scope = {lessonRef:'lesson:407',courseTitle:'生物',lessonTitle:'基因工程',points:['载体']}
 const session = {id:42,selectedKbIds:[7]}
 test('switch changes only the existing session instruction and retains mode on failure', async () => {
@@ -37,14 +37,14 @@ test('persisted JSON textbook IDs are sent as integers', async () => {
 
 test('empty course starts once; retry after reload uses the same opening key', async () => {
  const calls=[]; let fail=true
- const transport=async(...args)=>{calls.push(args);if(args[0].endsWith('/messages')&&fail)throw Error('timeout');return args[1]==='POST'?{role:'assistant',content:'地图'}:[{id:1,role:'user',content:courseCoachOpening},{id:2,role:'assistant',content:'地图'}]}
- const persisted={id:71,selectedKbIds:'[7]',learningRequirements:courseCoachInstruction(scope,0)}
+ const transport=async(...args)=>{calls.push(args);if(args[0].endsWith('/messages')&&fail)throw Error('timeout');return args[1]==='POST'?{role:'assistant',content:'地图'}:[{id:1,role:'user',content:courseCoachOpeningFor(scope)},{id:2,role:'assistant',content:'地图'}]}
+ const persisted={id:71,title:scope.lessonTitle,selectedKbIds:'[7]',learningRequirements:courseCoachInstruction(scope,0)}
  await assert.rejects(createCourseCoachSession(transport,scope,{...persisted},0).resume([]),/timeout/)
  fail=false
  const coach=createCourseCoachSession(transport,scope,{...persisted},0)
  const result=await coach.resume([])
  assert.equal(calls.length,3);assert.equal(calls[0][3],calls[1][3])
- assert.equal(calls[1][2].content,courseCoachOpening)
+ assert.equal(calls[1][2].content,courseCoachOpeningFor(scope))
  assert.equal(await coach.resume([result.userMessage,result.assistantMessage]),null)
  assert.equal(calls.length,3)
 })
@@ -53,6 +53,17 @@ test('existing history refreshes outdated mode instructions without adding messa
  const coach=createCourseCoachSession(async(...args)=>{calls.push(args);return {}},scope,{id:72,selectedKbIds:[7],learningRequirements:'old'},2)
  assert.equal(await coach.resume([{id:1,role:'assistant',content:'原地图'}]),null)
  assert.equal(calls.length,1);assert.equal(calls[0][1],'PATCH')
- assert.deepEqual(Object.keys(calls[0][2]),['learningRequirements'])
+ assert.deepEqual(Object.keys(calls[0][2]),['learningRequirements','title'])
+ assert.equal(calls[0][2].title,scope.lessonTitle)
  assert.equal(readCourseCoachMode(calls[0][2].learningRequirements,scope.lessonRef),2)
+})
+
+test('opening names this course and lesson; all stage instructions fit the API limit',()=>{
+ const opening=courseCoachOpeningFor(scope)
+ assert.ok(opening.includes(scope.courseTitle));assert.ok(opening.includes(scope.lessonTitle))
+ for(let mode=0;mode<4;mode++) {
+  const prompt=courseCoachInstruction({...scope,courseTitle:'课'.repeat(150),lessonTitle:'节'.repeat(150),points:['点'.repeat(9000)]},mode)
+  assert.ok(prompt.length<=2000,`mode ${mode}: ${prompt.length}`)
+  assert.match(prompt,/不要展开无关内容/)
+ }
 })

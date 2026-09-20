@@ -7,9 +7,8 @@
     <div ref="conversation" class="coach-conversation" role="log" aria-label="课程对话" aria-live="polite">
       <p v-if="loading" class="muted">正在准备本课学习地图与对话…</p>
       <p v-else-if="session && !messages.length" class="empty">可以直接提问，或者告诉教练你想从哪里开始。</p>
-      <article v-for="message in messages" :key="message.id" :class="['message', message.role]">
+      <article v-for="message in visibleMessages" :key="message.id" :class="['message', message.role]">
         <small v-if="message.role === 'assistant'">向阳学习教练</small>
-        <small v-else-if="message.content === courseCoachOpening">自动开始本课学习</small>
         <div v-if="message.role === 'assistant'" v-html="renderRichMarkdown(message.content)"></div>
         <p v-else>{{ message.content }}</p>
       </article>
@@ -25,16 +24,18 @@
   </section>
 </template>
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
-import { courseCoachOpening, courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
+import { courseCoachOpeningFor, courseCoachOpening, courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
 const route = useRoute(), router = useRouter()
 const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
 const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
 const draft = ref(''), mode = ref(0), busy = ref(false), loading = ref(false), error = ref(''), openingFailed = ref(false)
+const openingContent = ref('')
+const visibleMessages = computed(() => messages.value.filter((m, i) => !(i === 0 && m.role === 'user' && [courseCoachOpening, openingContent.value].includes(m.content))))
 const conversation = ref<HTMLElement | null>(null)
 let generation = 0, coach: ReturnType<typeof createCourseCoachSession> | null = null
 const api: CoachTransport = async <T,>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> => {
@@ -59,10 +60,11 @@ async function load() {
     if (!materials.materials.length) throw new Error('本课教材暂不可用，请联系老师检查教材绑定或访问权限。')
     const kbIds = materials.materials.map(m => Number(m.contentRef.split(':')[1])).sort((a,b) => a-b)
     const scope = {lessonRef, courseTitle: detail.lesson.courseName, lessonTitle: detail.lesson.title, points: [] as string[]}
+    openingContent.value = courseCoachOpeningFor(scope)
     const sessions = await api<CoachSession[]>('/student/chat-sessions')
     if (!current()) return
     let found = sessions.find(s => readCourseCoachMode(s.learningRequirements, lessonRef) !== null && courseCoachKbIds(s.selectedKbIds).join(',') === kbIds.join(','))
-    if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: `课程教练 · ${scope.lessonTitle}`.slice(0,200), subject: materials.materials[0].subject || '', grade: materials.materials[0].grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
+    if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: scope.lessonTitle.slice(0,200), subject: materials.materials[0].subject || '', grade: materials.materials[0].grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
     if (!current()) return
     const history = await api<CoachMessage[]>(`/student/chat-sessions/${found.id}/messages`)
     if (!current()) return
