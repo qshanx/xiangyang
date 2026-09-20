@@ -1,6 +1,5 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
-    <header class="garden-page-heading"><div><h1>错题本</h1><p>把每一次错题，变成下一次进步。</p></div></header>
     <div v-if="loadState === 'ready'" class="garden-wrong-stats" aria-label="错题概况"><div><span>收录总数</span><strong>{{ wrongList.length }}</strong></div><div><span>待订正</span><strong>{{ wrongList.filter(question => !question.isResolved).length }}</strong></div><div><span>已订正</span><strong>{{ wrongList.filter(question => question.isResolved).length }}</strong></div></div>
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
@@ -13,7 +12,7 @@
       </div>
       <div class="filter-row">
         <div class="subjects"><button v-for="subject in subjects" :key="subject" type="button" :aria-pressed="filterSubject === subject" :class="{ active: filterSubject === subject }" :disabled="submitting" @click="changeSubject(subject)">{{ subject || '全部学科' }}</button></div>
-        <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
       </div>
     </section>
 
@@ -378,10 +377,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .subjects { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 6px 12px; color: #657458; font-size: 14px; }
 .subjects button.active { background: #e9f0dc; color: #38541e; border-color: #cbdcb5; font-weight: 600; }
-.statuses { display: flex; gap: 20px; flex-shrink: 0; }
-.statuses button { padding: 10px 1px; color: #758267; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 14px; }
-.statuses button.active { border-color: #e98a0b; color: #805010; font-weight: 600; }
-.statuses span { margin-left: 5px; font-size: 12px; }
+.statuses { display: flex; gap: 4px; flex-shrink: 0; padding: 4px; border: 1px solid #dfe5d8; border-radius: 12px; background: #f1f4ef; }
+.statuses button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 12px; white-space: nowrap; color: #63715b; background: transparent; border: 1px solid transparent; border-radius: 8px; font-size: 14px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.statuses button:hover:not(:disabled) { background: #e1e9d7; color: #38541e; }
+.statuses button.active { background: #fff; border-color: #cbdcb5; color: #38541e; font-weight: 600; box-shadow: 0 1px 3px #34432e14; }
+.statuses button:active:not(:disabled) { transform: scale(.97); }
+.statuses span { min-width: 18px; padding: 2px 5px; border-radius: 5px; background: #34432e0a; color: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .statuses button { transition: none; }.statuses button:active:not(:disabled) { transform: none; } }
 .search input { width: 240px; box-sizing: border-box; padding: 9px 12px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
 .refresh { padding: 7px; font-size: 13px; }
 .book-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -478,7 +480,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .subjects button { white-space: nowrap; padding: 7px 10px; }
   .filter-row { display: block; }
   .subjects { margin-bottom: 8px; }
-  .statuses { justify-content: flex-end; gap: 14px; }
+  .statuses { width: 100%; box-sizing: border-box; }
+  .statuses button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 6px; }
   .search { flex-basis: 100%; order: 3; }
   .search input { width: 100%; }
   .detail-open .book-toolbar { display: none; }
