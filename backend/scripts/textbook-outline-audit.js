@@ -578,10 +578,10 @@ async function loadDatabaseDocuments(knowledgeBaseId) {
         MIN(dc.page_number) AS first_parsed_page,
         MAX(dc.page_number) AS last_parsed_page,
         COUNT(DISTINCT e.id) AS embedding_count
-      FROM knowledge_documents d
-      LEFT JOIN document_contents dc ON dc.document_id = d.id
-      LEFT JOIN knowledge_chunks c ON c.document_id = d.id
-      LEFT JOIN knowledge_embeddings e ON e.chunk_id = c.id
+      FROM rag.knowledge_documents d
+      LEFT JOIN rag.document_contents dc ON dc.document_id = d.id
+      LEFT JOIN rag.knowledge_chunks c ON c.document_id = d.id
+      LEFT JOIN rag.knowledge_embeddings e ON e.chunk_id = c.id
       WHERE d.id IN (${Prisma.join(ids)})
       GROUP BY d.id
     `)
