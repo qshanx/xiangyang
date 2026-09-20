@@ -41,10 +41,12 @@ SQL
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
+export ISSUE694_DATABASE_URL="$regression_url"
 if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   node --test --require ts-node/register \
     test/document-versioning-postgres.integration.spec.ts \
-    test/five-step-completion-evidence.postgres.integration.spec.ts
+    test/five-step-completion-evidence.postgres.integration.spec.ts \
+    test/five-step-reflection-atomic.postgres.integration.spec.ts
 elif [[ "${1:-}" == "--ci" ]]; then
   npm run test:ci
 else
