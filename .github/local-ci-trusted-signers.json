@@ -1,4 +1,28 @@
 {
   "version": 1,
-  "signers": []
+  "signers": [
+    {
+      "id": "mac-20260920",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAIQjHqhN775FOHlITINULLX8YD+PRNdnzqUCYEyh5l/0=\n-----END PUBLIC KEY-----\n",
+      "repositories": [
+        "qshanx/xiangyang"
+      ],
+      "scopes": [
+        "full",
+        "partial",
+        "docs",
+        "config",
+        "frontend",
+        "backend",
+        "ocr",
+        "gateway",
+        "coach-prompts"
+      ],
+      "runners": [
+        "daoer-mac-ci"
+      ],
+      "notBefore": "2026-09-20T00:00:00Z",
+      "notAfter": "2027-09-20T00:00:00Z"
+    }
+  ]
 }
