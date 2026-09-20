@@ -1592,14 +1592,14 @@ function readAloudKey(messageId: number, blockRef: string, contentVersion: strin
 function syncReadAloudButton(button: HTMLButtonElement, key: string) {
   const activeStatus = readAloudState.key === key ? readAloudState.status : 'idle'
   const status = activeStatus === 'idle' && isReadAloudCoolingDown(key) ? 'cooldown' : activeStatus
-  button.classList.toggle('is-loading', status === 'loading')
+  button.classList.toggle('is-loading', status === 'loading' || (status === 'idle' && preparingReadAloud.has(key)))
   button.classList.toggle('is-playing', status === 'playing')
   button.classList.toggle('is-paused', status === 'paused')
   button.classList.toggle('is-error', status === 'error' || status === 'cooldown' || status === 'blocked')
   button.disabled = status === 'loading' || status === 'cooldown' || status === 'blocked'
   const label = button.querySelector<HTMLElement>('.inline-read-aloud-label')
-  if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : ''
-  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : '朗读这一句')
+  if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '准备中' : status === 'idle' && preparedReadAloud.has(key) ? '可播放' : ''
+  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '正在准备朗读，点击后就绪即播放' : '朗读这一句')
 }
 
 function syncReadAloudButtons() {
@@ -1659,6 +1659,97 @@ function stopReadAloud() {
   setReadAloudState()
 }
 
+type ReadAloudInput = { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }
+const preparedReadAloud = new Map<string, Blob>()
+const preparingReadAloud = new Map<string, Promise<Blob>>()
+let preparationEpoch = 0
+let preparationNavigation = 0
+let preparedMessage = ''
+const preparationControllers = new Set<AbortController>()
+
+async function fetchReadAloudBlob(input: ReadAloudInput, signal: AbortSignal): Promise<Blob> {
+    const token = localStorage.getItem('xy-token')
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
+    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(input.sessionId) + '/read-aloud', {
+      method: 'POST',
+      signal: signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-ID': crypto.randomUUID(),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
+      body: JSON.stringify({
+        sourceType: 'assistant_message',
+        sourceRef: 'chat-message:' + String(input.messageId),
+        readableBlockRef: input.blockRef,
+        contentVersion: input.contentVersion,
+      }),
+    })
+    if (!response.ok) throw await readAloudFailure(response)
+    const blob = await response.blob()
+    return blob
+}
+
+function waitPreparedReadAloud(pending: Promise<Blob>, signal: AbortSignal): Promise<Blob> {
+  if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const cancel = () => { signal.removeEventListener('abort', cancel); reject(new DOMException('Cancelled', 'AbortError')) }
+    signal.addEventListener('abort', cancel, { once: true })
+    pending.then(value => { signal.removeEventListener('abort', cancel); resolve(value) }, error => { signal.removeEventListener('abort', cancel); reject(error) })
+  })
+}
+
+async function prepareReadAloud(message: Record<string, unknown>, sessionId: number) {
+  const latest = [...messages.value].reverse().find(item => item.role === 'assistant')
+  if (!readAloudMounted || currentSessionId.value !== sessionId || latest?.streaming || Number(latest?.id) !== Number(message.id)) return
+  const version = readAloudContentVersion(message.createdAt)
+  if (!version) return
+  const identity = String(sessionId) + ':' + readAloudBlockCacheKey(Number(message.id), version)
+  if (preparedMessage === identity) return
+  preparedMessage = identity
+  const epoch = ++preparationEpoch
+  for (const block of readAloudBlocksFor(message)) {
+    if (!readAloudMounted || epoch !== preparationEpoch || currentSessionId.value !== sessionId) break
+    const key = readAloudKey(Number(message.id), block.id, version)
+    if (preparedReadAloud.has(key)) continue
+    const controller = new AbortController()
+    preparationControllers.add(controller)
+    const timer = window.setTimeout(() => controller.abort(), READ_ALOUD_REQUEST_TIMEOUT_MS)
+    const pending = fetchReadAloudBlob({ key, sessionId, messageId: Number(message.id), blockRef: block.id, contentVersion: version }, controller.signal)
+    preparingReadAloud.set(key, pending)
+    syncReadAloudButtons()
+    try {
+      const blob = await pending
+      if (readAloudMounted && currentSessionId.value === sessionId && !controller.signal.aborted) {
+        preparedReadAloud.set(key, blob)
+        while (preparedReadAloud.size > 32 || [...preparedReadAloud.values()].reduce((sum, item) => sum + item.size, 0) > 32 * 1024 * 1024) {
+          preparedReadAloud.delete(preparedReadAloud.keys().next().value!)
+        }
+      }
+    } catch {
+      // Background failure stays quiet; the same control can retry on demand.
+      break
+    } finally {
+      window.clearTimeout(timer)
+      if (preparingReadAloud.get(key) === pending) preparingReadAloud.delete(key)
+      preparationControllers.delete(controller)
+      syncReadAloudButtons()
+    }
+  }
+}
+
+function resetReadAloudPreparation() {
+  preparationEpoch += 1
+  preparationNavigation += 1
+  preparedMessage = ''
+  preparationControllers.forEach(controller => controller.abort())
+  preparationControllers.clear()
+  preparingReadAloud.clear()
+  preparedReadAloud.clear()
+  readAloudBlocks.clear()
+  readAloudBlockLoads.clear()
+}
+
 async function playReadAloud(input: { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }) {
   if (!input.sessionId) return
   if (readAloudState.key === input.key && activeReadAudio) {
@@ -1680,25 +1771,11 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
   }, READ_ALOUD_REQUEST_TIMEOUT_MS)
   setReadAloudState(input.key, 'loading')
   try {
-    const token = localStorage.getItem('xy-token')
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(input.sessionId) + '/read-aloud', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Request-ID': crypto.randomUUID(),
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      },
-      body: JSON.stringify({
-        sourceType: 'assistant_message',
-        sourceRef: 'chat-message:' + String(input.messageId),
-        readableBlockRef: input.blockRef,
-        contentVersion: input.contentVersion,
-      }),
-    })
-    if (!response.ok) throw await readAloudFailure(response)
-    const blob = await response.blob()
+    const prepared = preparedReadAloud.get(input.key)
+    const pending = preparingReadAloud.get(input.key)
+    const blob = prepared || (pending
+      ? await waitPreparedReadAloud(pending, controller.signal)
+      : await fetchReadAloudBlob(input, controller.signal))
     window.clearTimeout(timeout)
     if (readAloudController === controller) readAloudController = undefined
     if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId) return
@@ -1718,6 +1795,7 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
     }
     const onError = () => {
       if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
+      preparedReadAloud.delete(input.key)
       releaseReadAloudAudio()
       setReadAloudState(input.key, 'error')
       ElMessage.warning('音频无法播放，请重试生成')
@@ -1779,6 +1857,7 @@ function handleReadAloudPlaybackFailure(error: unknown, key: string, audio: HTML
     ElMessage.warning('浏览器暂未播放，请再次点击重试')
     return
   }
+  preparedReadAloud.delete(key)
   releaseReadAloudAudio()
   setReadAloudState(key, 'error')
   ElMessage.warning('音频无法播放，请重试生成')
@@ -1810,18 +1889,20 @@ async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId =
     readAloudBlockFailures.delete(key)
   }
   if (readAloudBlocks.has(key) || readAloudBlockLoads.has(key)) return readAloudBlockLoads.get(key)
+  const navigation = preparationNavigation
   const load = request.get('/student/chat-sessions/' + String(sessionId) + '/read-aloud-blocks/' + String(messageId), {
     params: { contentVersion },
   }).then((response: any) => {
-    if (!readAloudMounted || currentSessionId.value !== sessionId) return
+    if (!readAloudMounted || currentSessionId.value !== sessionId || navigation !== preparationNavigation) return
     const blocks = Array.isArray(response.data?.blocks) ? response.data.blocks : []
     readAloudBlockFailures.delete(key)
     readAloudBlocks.set(key, blocks.filter((block: unknown): block is ReadAloudBlock => {
       const value = block as ReadAloudBlock
       return typeof value?.id === 'string' && typeof value?.displayText === 'string' && typeof value?.text === 'string'
     }))
+    if (response.data?.prepareAudio === true) void prepareReadAloud(message, sessionId)
   }).catch(async (error: any) => {
-    if (!readAloudMounted || currentSessionId.value !== sessionId) return
+    if (!readAloudMounted || currentSessionId.value !== sessionId || navigation !== preparationNavigation) return
     if (error?.response?.status === 409 && !staleRecovery) {
       readAloudBlocks.delete(key)
       readAloudBlockFailures.delete(key)
@@ -1833,18 +1914,18 @@ async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId =
       return
     }
     readAloudBlockFailures.add(key)
-  }).finally(() => { readAloudBlockLoads.delete(key) })
+  }).finally(() => { if (readAloudBlockLoads.get(key) === load) readAloudBlockLoads.delete(key) })
   readAloudBlockLoads.set(key, load)
   return load
 }
 
-watch(() => [currentSessionId.value, currentSubject.value], () => stopReadAloud())
+watch(() => [currentSessionId.value, currentSubject.value], () => { stopReadAloud(); resetReadAloudPreparation() })
 watch(() => messages.value.map(message => [message.id, message.createdAt, message.role, message.streaming]), () => {
   for (const message of messages.value) {
     if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
   }
 }, { deep: true, flush: 'post' })
-onUnmounted(() => { readAloudMounted = false; stopReadAloud(); disposeReadAloudCooldowns() })
+onUnmounted(() => { readAloudMounted = false; stopReadAloud(); resetReadAloudPreparation(); disposeReadAloudCooldowns() })
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()

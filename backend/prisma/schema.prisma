@@ -56,6 +56,7 @@ model VocabularyEntry {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  readAloudAudio ReadAloudAudio[]
   id           Int      @id @default(autoincrement())
   username     String   @unique @db.VarChar(50)
   password     String   @db.VarChar(255)
@@ -4921,4 +4922,22 @@ model WrongQuestionCoachingImage {
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   @@index([wrongQuestionId])
   @@map("wrong_question_coaching_images")
+}
+
+// Rebuildable private English speech cache; message access is checked before use.
+model ReadAloudAudio {
+  cacheKey String @id @map("cache_key") @db.Char(64)
+  ownerId Int @map("owner_id")
+  objectKey String @unique @map("object_key") @db.VarChar(100)
+  status String @default("ready") @db.VarChar(20)
+  contentType String @map("content_type") @db.VarChar(100)
+  sizeBytes Int @map("size_bytes")
+  sha256 String @db.Char(64)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+  @@index([ownerId])
+  @@map("read_aloud_audio")
 }
