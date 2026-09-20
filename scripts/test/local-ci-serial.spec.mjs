@@ -8,19 +8,21 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const runner = fileURLToPath(new URL('../local-ci-serial.mjs', import.meta.url))
-const start = (root, script, cwd = root) => {
-  const child = spawn(process.execPath, [runner, process.execPath, '-e', script], {
+const startCommand = (root, command, args, cwd = root) => {
+  const child = spawn(process.execPath, [runner, command, ...args], {
     cwd, env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''
   child.stdout.on('data', data => { output += data })
   child.stderr.on('data', data => { output += data })
-  return { child, done: new Promise(resolve => child.once('exit', code => resolve({ code, output }))) }
+  return { child, done: new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal, output }))) }
 }
+const start = (root, script, cwd = root) => startCommand(root, process.execPath, ['-e', script], cwd)
 async function until(check) {
   for (let i = 0; i < 100; i++) { if (check()) return; await delay(50) }
   throw Error('timed out waiting for fixture')
 }
+const assertGone = pid => assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
 test('different work directories serialize and release the shared lock', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-serial-test-'))
   try {
@@ -44,8 +46,74 @@ test('cancellation reaps the worker before admitting the next run', async () => 
     const pid = Number(readFileSync(marker, 'utf8'))
     first.child.kill('SIGTERM')
     assert.notEqual((await first.done).code, 0)
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+    assertGone(pid)
     assert.equal((await start(root, 'process.exit(0)').done).code, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+test('Ctrl+C reaps the worker and releases the lock', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-serial-sigint-'))
+  try {
+    const marker = join(root, 'pid')
+    const running = start(root, `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(()=>{},1000)`)
+    await until(() => existsSync(marker))
+    const pid = Number(readFileSync(marker, 'utf8'))
+    running.child.kill('SIGINT')
+    assert.notEqual((await running.done).code, 0)
+    assertGone(pid)
+    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+test('cancellation reaps a descendant that ignores TERM before releasing the lock', { timeout: 10_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-serial-descendant-'))
+  try {
+    const parentMarker = join(root, 'parent-pid')
+    const descendantMarker = join(root, 'descendant-pid')
+    const secondMarker = join(root, 'second-started')
+    const descendant = `require('fs').writeFileSync(${JSON.stringify(descendantMarker)}, String(process.pid)); process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)`
+    const parent = `
+      const {spawn}=require('child_process');
+      require('fs').writeFileSync(${JSON.stringify(parentMarker)}, String(process.pid));
+      spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});
+      setInterval(()=>{},1000);
+    `
+    const running = start(root, parent)
+    await until(() => existsSync(parentMarker) && existsSync(descendantMarker))
+    const parentPid = Number(readFileSync(parentMarker, 'utf8'))
+    const descendantPid = Number(readFileSync(descendantMarker, 'utf8'))
+    running.child.kill('SIGTERM')
+    const second = start(root, `require('fs').writeFileSync(${JSON.stringify(secondMarker)}, 'started')`)
+    await delay(250)
+    assert.doesNotThrow(() => process.kill(descendantPid, 0))
+    assert.equal(existsSync(secondMarker), false, 'the next run must wait while a prior descendant is alive')
+    assert.notEqual((await running.done).code, 0)
+    assertGone(parentPid)
+    assertGone(descendantPid)
+    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
+    assert.equal((await second.done).code, 0)
+    assert.equal(existsSync(secondMarker), true)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+test('failed workers release the lock for a later run', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-serial-failure-'))
+  try {
+    assert.equal((await start(root, 'process.exit(7)').done).code, 7)
+    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
+    assert.equal((await start(root, 'process.exit(0)').done).code, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+test('cancellation revokes a pending local-ci success credential', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-serial-proof-'))
+  try {
+    mkdirSync(join(root, 'scripts'), { recursive: true })
+    mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
+    const marker = join(root, 'pid')
+    writeFileSync(join(root, '.runtime/local-ci/success'), 'must-be-revoked\n')
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(()=>{},1000)\n`)
+    const running = startCommand(root, process.execPath, ['scripts/local-ci.sh'])
+    await until(() => existsSync(marker))
+    running.child.kill('SIGTERM')
+    assert.notEqual((await running.done).code, 0)
+    assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 test('a stale lock is retained instead of starting another heavy run', async () => {
