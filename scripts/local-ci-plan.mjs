@@ -52,6 +52,9 @@ function changes(base, source) {
   return { scope, components: scope === 'partial' ? components(files) : [scope], base, source, files }
 }
 export function plan() {
+  const requireExplicitFull = candidate => candidate.scope === 'full'
+    ? { ...candidate, blocked: true, reason: '该改动涉及共享核心、依赖、数据库或未知路径；仅在阿磊明确要求时运行 --full --reason。' }
+    : candidate
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
   const failedScope = revokedScope()
   const requireFailedScope = candidate => {
@@ -68,7 +71,7 @@ export function plan() {
     const candidates = localProofs().map(proof => requireFailedScope(changes(proof.sha, 'local')))
     candidates.sort((a, b) => Number(a.scope === 'full') - Number(b.scope === 'full') || a.files.length - b.files.length)
     local = candidates[0]
-    if (local && local.scope !== 'full') return local
+    if (local) return requireExplicitFull(local)
   } catch { /* Unavailable local evidence must never narrow the gate. */ }
   const sha = git('rev-parse', 'HEAD')
   let base
@@ -85,7 +88,7 @@ export function plan() {
     })
     if (!base) throw Error('base has no successful local CI')
   } catch {
-    if (local) return local
+    if (local) return requireExplicitFull(local)
     // A missing status is not evidence of cross-component impact. Do not silently
     // turn a known component-only edit into a long, unrequested full run.
     try {
@@ -94,8 +97,8 @@ export function plan() {
       const candidate = requireFailedScope(changes(reference, 'unverified'))
       if (candidate.scope !== 'full') return { ...candidate, blocked: true, reason: '改动属于局部范围，但缺少可信 CI 基线；先恢复成功证明，或使用 --check 诊断。建立新基线须显式 --full --reason 说明原因。' }
     } catch { /* Unknown impact still requires a full baseline. */ }
-    return { scope: 'full', base: null, reason: '无可信基线且无法证明为局部影响，执行全量检查' }
+    return { scope: 'full', components: ['full'], base: null, blocked: true, reason: '无法确定变更范围；仅在阿磊明确要求时运行 --full --reason。' }
   }
-  return requireFailedScope(changes(base, 'remote'))
+  return requireExplicitFull(requireFailedScope(changes(base, 'remote')))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(plan()))
