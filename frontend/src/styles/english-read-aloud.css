@@ -1,0 +1,13 @@
+.inline-read-aloud { float: right; display: inline-flex; min-width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0 10px; align-items: center; justify-content: center; gap: 5px; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
+.inline-read-aloud:hover { background: #eef7e9; }
+.inline-read-aloud:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.inline-read-aloud.is-loading, .inline-read-aloud.is-playing { border-color: var(--coach-accent, #4a7040); color: #fff; background: var(--coach-accent, #4a7040); }
+.inline-read-aloud.is-error { border-color: #d7a74b; color: #7a4d00; background: #fff8e7; }
+.inline-read-aloud:disabled { cursor: not-allowed; opacity: .78; }
+.inline-read-aloud svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.inline-read-aloud-label:empty { display: none; }
+.inline-read-aloud-label { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.inline-read-aloud-retry { display: block; margin: 8px 0 0 auto; padding: 6px 10px; border: 1px solid #c8d7c0; border-radius: 9px; color: #4f6749; background: #f8fbf6; cursor: pointer; }
+.inline-read-aloud-retry:hover { background: #eef7e9; }
+
+@media (max-width: 768px) { .inline-read-aloud { min-width: 44px; height: 44px; } }

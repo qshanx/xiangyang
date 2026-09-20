@@ -474,6 +474,22 @@ export class StudentController {
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.deliverReadAloud(req, res, options => this.readAloudService!.synthesize(req.user.id, id, body as any, options))
+  }
+
+  @Get('wrong-questions/:id/read-aloud-blocks')
+  async getWrongQuestionReadAloudBlocks(@Param('id', ParseIntPipe) id: number, @Query('sourceRef') sourceRef: string, @Req() req: any) {
+    if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.readAloudService.wrongQuestionBlocks(req.user.id, id, sourceRef)
+  }
+
+  @Post('wrong-questions/:id/read-aloud')
+  async wrongQuestionReadAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
+    if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.deliverReadAloud(req, res, options => this.readAloudService!.synthesizeWrongQuestion(req.user.id, id, body as any, options))
+  }
+
+  private async deliverReadAloud(req: any, res: Response, synthesize: (options: { signal: AbortSignal; requestId: string }) => Promise<{ audio: Uint8Array; contentType: string; etag: string }>) {
     const requestId = this.readAloudRequestId(req)
     const waiter = new AbortController()
     const onAborted = () => waiter.abort()
@@ -483,7 +499,7 @@ export class StudentController {
     res.setHeader('X-Request-ID', requestId)
     let audio
     try {
-      audio = await this.readAloudService.synthesize(req.user.id, id, body as any, { signal: waiter.signal, requestId })
+      audio = await synthesize({ signal: waiter.signal, requestId })
     } catch (error) {
       if (waiter.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       if (error instanceof SpeechSynthesisError) {

@@ -56,6 +56,42 @@ export class StudentReadAloudService {
     if (body.sourceType !== 'assistant_message') throw new BadRequestException('朗读内容无效')
     const message = await this.ownedMessage(userId, sessionId, body.sourceRef, body.contentVersion)
     const block = this.block(message.content, body.readableBlockRef)
+    return this.synthesizeBlock(userId, block, options)
+  }
+
+  async wrongQuestionBlocks(userId: number, wrongQuestionId: number, sourceRef: unknown) {
+    const content = await this.ownedWrongQuestionContent(userId, wrongQuestionId, sourceRef)
+    return { contentVersion: this.contentHash(content), blocks: visibleEnglishBlocks(content) }
+  }
+
+  async synthesizeWrongQuestion(userId: number, wrongQuestionId: number, body: ReadAloudRequest, options: ReadAloudWaitOptions = {}) {
+    if (body.sourceType !== 'wrong_question') throw new BadRequestException('朗读内容无效')
+    const content = await this.ownedWrongQuestionContent(userId, wrongQuestionId, body.sourceRef)
+    if (!this.text(body.contentVersion, 64)) throw new BadRequestException('朗读内容无效')
+    if (body.contentVersion !== this.contentHash(content)) {
+      throw new ConflictException({ code: 'read_aloud_content_stale', message: '朗读内容已更新，请重新打开错题' })
+    }
+    return this.synthesizeBlock(userId, this.block(content, body.readableBlockRef), options)
+  }
+
+  private contentHash(content: string) { return createHash('sha256').update(content).digest('hex') }
+
+  private async ownedWrongQuestionContent(userId: number, id: number, sourceRef: unknown): Promise<string> {
+    const reference = this.text(sourceRef, 200)
+    if (!reference || (reference !== 'learning-map' && !/^message:[A-Za-z0-9_-]+$/.test(reference))) throw new BadRequestException('朗读来源无效')
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: { coachingState: true } })
+    if (!row) throw new NotFoundException('可朗读内容不存在')
+    const state = row.coachingState
+    const messages = Array.isArray(state?.conversation?.messages) ? state.conversation.messages : []
+    const message = messages.find((item: any) => item.id === reference.slice('message:'.length))
+    const content = reference === 'learning-map' ? state?.learningMap?.content
+      : message?.role === 'assistant' && message.status === 'complete' ? message.content : undefined
+    if (typeof content !== 'string' || !content.trim()) throw new NotFoundException('可朗读内容不存在')
+    // Saved learning maps use the same escaped-newline normalization as the coaching snapshot.
+    return reference === 'learning-map' ? content.replace(/\\n(?![A-Za-z])/g, '\n') : content
+  }
+
+  private async synthesizeBlock(userId: number, block: ReadableBlock, options: ReadAloudWaitOptions) {
     const cacheKey = createHash('sha256')
       .update([String(userId), block.text, 'en-GB', process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb', PREPROCESSING_VERSION].join('\n'))
       .digest('hex')
