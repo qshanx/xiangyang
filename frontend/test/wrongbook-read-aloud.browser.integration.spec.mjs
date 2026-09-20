@@ -12,7 +12,13 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
   const spoken = []
   let releaseAudio
   const audioReady = new Promise(resolve => { releaseAudio = resolve })
-  const content = '完整句子：She **goes** to school every day.\n\n这是中文解释。'
+  const content = '完整句子：She **goes** to school every day.\n\n这是中文解释。\n\n时间标志：every day。\n\n主语：he / she / it。\n\nA. go —— I / you / we / they。\n\napple'
+  const shortBlocks = [
+    { id: 'english-block:1', displayText: '时间标志：every day。', text: 'every day' },
+    { id: 'english-block:2', displayText: '主语：he / she / it。', text: 'he she it' },
+    { id: 'english-block:3', displayText: 'A. go —— I / you / we / they。', text: 'A. go I you we they' },
+    { id: 'english-block:4', displayText: 'apple', text: 'apple' },
+  ]
   const snapshot = { wrongQuestionId: 12, question: { title: 'She ___ to school every day.', subject: '英语', userAnswer: 'go', options: [] }, messages: [], learningMap: { content }, conversation: {
     sessionId: 'wrong-question:12', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [
       { id: 'reply-1', role: 'assistant', status: 'complete', stage: 'guide', content: 'He goes home.' },
@@ -47,14 +53,14 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
       else if (path.endsWith('/read-aloud-blocks')) {
         const ref = url.searchParams.get('sourceRef')
         assert.ok(['learning-map', 'message:reply-1'].includes(ref), 'only visible complete sources are requested')
-        data = service ? await service.wrongQuestionBlocks(7, 12, ref) : { contentVersion: 'version-1', blocks: [{ id: 'english-block:0', displayText: ref === 'learning-map' ? '完整句子：She goes to school every day.' : 'He goes home.', text: ref === 'learning-map' ? 'She goes to school every day.' : 'He goes home.' }] }
+        data = service ? await service.wrongQuestionBlocks(7, 12, ref) : { contentVersion: 'version-1', blocks: [{ id: 'english-block:0', displayText: ref === 'learning-map' ? '完整句子：She goes to school every day.' : 'He goes home.', text: ref === 'learning-map' ? 'She goes to school every day.' : 'He goes home.' }, ...(ref === 'learning-map' ? shortBlocks : [])] }
         if (ref === 'learning-map') version = data.contentVersion
       } else if (path.endsWith('/read-aloud')) {
         calls.push(JSON.parse(request.postData()))
         await audioReady
         const result = service ? await service.synthesizeWrongQuestion(7, 12, calls.at(-1)) : { audio: silentWav(), contentType: 'audio/wav' }
         return request.respond({ status: 200, contentType: result.contentType, body: Buffer.from(result.audio) })
-      } else if (path.endsWith('/control')) {
+      } else if (path.endsWith('/coaching/action')) {
         snapshot.conversation.stage = 'explain'; snapshot.conversation.revision++; data = snapshot
       }
       return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
@@ -62,6 +68,13 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.learning-map .inline-read-aloud')
     assert.equal((await page.$$('.inline-read-aloud')).length, 2)
+    await page.waitForSelector('.read-aloud-toggle')
+    assert.equal(await page.$eval('.read-aloud-toggle', button => button.textContent.trim()), '读一读')
+    await page.click('.read-aloud-toggle')
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 6)
+    assert.equal(calls.length, 0, 'expanding short phrases must not synthesize or autoplay')
+    await page.click('.read-aloud-toggle')
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 2)
     if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT, fullPage: true })
     await page.click('.learning-map .inline-read-aloud')
     await page.waitForSelector('.learning-map .inline-read-aloud.is-loading')
@@ -96,13 +109,24 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.waitForSelector('[data-message-id="reply-1"] .inline-read-aloud.is-playing')
     assert.equal(calls[1].sourceRef, 'message:reply-1')
     if (service) assert.deepEqual(spoken, ['She goes to school every day.', 'He goes home.'])
+    await page.click('.read-aloud-toggle')
+    await page.waitForFunction(() => document.querySelectorAll('.learning-map .inline-read-aloud').length === 5)
+    await page.$$eval('.learning-map .inline-read-aloud', buttons => buttons[1].click())
+    await page.waitForSelector('.learning-map .inline-read-aloud.is-playing')
+    assert.equal(calls[2].readableBlockRef, 'english-block:1', 'manual phrase uses its original authorized block reference')
+    if (service) assert.equal(spoken[2], 'every day')
+    await page.click('.read-aloud-toggle')
+    assert.equal((await page.$$('.inline-read-aloud.is-playing')).length, 0, 'closing manual controls stops hidden playback')
+    await page.click('.read-aloud-toggle')
     for (const width of [390, 1440]) {
       await page.setViewport({ width, height: 1000 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       assert.ok(await page.$eval('.inline-read-aloud', e => e.getBoundingClientRect().width >= 40))
     }
     await page.click('.phase-steps button:nth-child(2)')
+    await page.waitForSelector('.phase-steps button:nth-child(2)[aria-current="step"]')
     await page.waitForFunction(() => !document.querySelector('.inline-read-aloud.is-playing'))
+    assert.equal(await page.$('.read-aloud-toggle[aria-expanded="true"]'), null, 'stage change resets manual controls')
     assert.ok(await page.evaluate(() => window.__pauses > 0))
   } finally { releaseAudio(); await browser.close() }
 })

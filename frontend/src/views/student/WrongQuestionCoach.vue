@@ -32,6 +32,7 @@
         <form class="composer" :class="{practice:chat.stage==='practice'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div class="stage-continue"><span>{{ currentStep.label }}</span><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
           <div class="quick-actions"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></div>
+          <ReadAloudOptions v-if="hasReadAloudExtras" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy" @click="removeSelectedImage">移除图片</button></div>
           <div class="input-row"><button class="quiet" type="button" aria-label="上传解题图片" :disabled="busy" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" placeholder="说说你的想法，或上传解题过程…" title="回车发送 · Shift+回车换行" @keydown="keydown" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="!input.trim()&&!pendingImage&&!hasPendingImage">发送</button></div>
           <div class="composer-preferences"><span>回车发送 · Shift+回车换行</span></div>
@@ -43,6 +44,7 @@
 </template>
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
+import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
@@ -109,7 +111,7 @@ const mapReadAloud = computed(() => ({
   content: mapContent.value, role: 'assistant' as const,
   streaming: !snapshot.value?.learningMap?.content && mapReply.value?.status !== 'complete',
 }))
-const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor } = useEnglishReadAloud({
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudExtras, toggleReadAloudExtras } = useEnglishReadAloud({
   scope: () => `/student/wrong-questions/${id}`,
   sourceType: 'wrong_question', sourceRef: id => id, blockPath: () => '/read-aloud-blocks',
   messages: () => snapshot.value ? [

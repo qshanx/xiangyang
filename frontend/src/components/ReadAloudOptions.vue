@@ -1,0 +1,24 @@
+<template>
+  <section class="read-aloud-options" aria-label="英文朗读选项">
+    <button type="button" class="read-aloud-toggle" :aria-expanded="expanded" @click="$emit('toggle')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+      {{ expanded ? '收起朗读' : '读一读' }}
+    </button>
+    <span v-if="expanded" role="status">点英文旁的小喇叭，就能听短词和句子</span>
+  </section>
+</template>
+
+<script setup lang="ts">
+defineProps<{ expanded: boolean }>()
+defineEmits<{ toggle: [] }>()
+</script>
+
+<style scoped>
+.read-aloud-options { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:0 0 8px; }
+.read-aloud-toggle { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 12px; border:1px solid #b7d2aa; border-radius:10px; color:#355c2a; background:#f7fbf4; font:inherit; font-size:13px; cursor:pointer; }
+.read-aloud-toggle:hover, .read-aloud-toggle[aria-expanded="true"] { background:#eaf4e4; }
+.read-aloud-toggle:focus-visible { outline:3px solid var(--color-focus-ring, #8db488); outline-offset:2px; }
+svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+span { color:#58704e; font-size:12px; }
+@media (max-width:768px) { .read-aloud-toggle { min-height:44px; } }
+</style>
