@@ -68,9 +68,9 @@ git push
 bash scripts/publish-local-ci.sh
 ```
 
-登记脚本只向 GitHub 写当前 SHA 的 `local-ci=success` 元数据，不上传日志、环境文件或数据。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 重新测试与登记。
+登记脚本向 GitHub 写当前 SHA 的 `local-ci=success` 和 Ed25519 签名证明，不上传日志、环境文件或数据。证明绑定仓库、提交、Git tree、范围、受控 runner、签发人和有效期；配置及威胁边界见 [`security/issue-695-local-ci-trust.md`](security/issue-695-local-ci-trust.md)。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 重新测试与登记。
 
-本地钩子和 commit status 是仓库维护者工作流约束，不是防恶意提交的安全隔离：有仓库写权限的人可绕过钩子或写状态；生产 Environment 审批仍应按现有规则保留。
+本地钩子仍是开发工作流约束；commit status 只有携带受信 Ed25519 证明时才可进入发布门禁。直接修改主分支、发布工作流或可信公钥仍需由 GitHub 分支规则与 production Environment 审批阻断，当前平台缺口记录在 #695 安全文档中。
 
 ## 维护
 

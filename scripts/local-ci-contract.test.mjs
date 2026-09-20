@@ -85,18 +85,8 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('deployment requires an exact SHA and a successful local-ci status', () => {
-  const root = mkdtempSync(join(tmpdir(), 'xiangyang-deploy-gate-'))
-  try {
-    const action = readFileSync(new URL('../.github/actions/require-local-ci/action.yml', import.meta.url), 'utf8')
-    const script = action.split('      run: |\n')[1].split('\n').map(line => line.replace(/^        /, '')).join('\n')
-    writeFileSync(join(root, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$MOCK_STATE"\nexit "${MOCK_EXIT:-0}"\n', { mode: 0o755 })
-    const check = (state, sha = 'a'.repeat(40), apiExit = '0') => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
-      encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, DEPLOY_SHA: sha, GITHUB_REPOSITORY: 'fixture/repo', MOCK_STATE: state, MOCK_EXIT: apiExit },
-    })
-    assert.equal(check('success').status, 0)
-    for (const state of ['missing', 'pending', 'failure', 'error']) assert.notEqual(check(state).status, 0)
-    assert.notEqual(check('success', 'main').status, 0)
-    assert.notEqual(check('success', 'a'.repeat(40), '1').status, 0)
-  } finally { rmSync(root, { recursive: true, force: true }) }
+test('composite deployment action delegates to the shared trusted-proof gate', () => {
+  const action = readFileSync(new URL('../.github/actions/require-local-ci/action.yml', import.meta.url), 'utf8')
+  assert.match(action, /run: bash scripts\/require-successful-ci\.sh "\$DEPLOY_SHA"/)
+  assert.doesNotMatch(action, /\.statuses\[\]/)
 })

@@ -5,7 +5,8 @@ import { localProofs, revokedScope } from './local-ci-proof.mjs'
 const ciFiles = new Set([
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
-  'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh',
+  'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
+  'scripts/audit-release-protection.sh',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
@@ -20,7 +21,7 @@ export function classify(files) {
   const scopes = new Set()
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
-    if (ciFiles.has(file) || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
+    if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
     // This is a closed allowlist for pure diagram prompt constants and their tests.
     // Service, persistence, routing and every other student-domain change stay full CI.
     if (coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
