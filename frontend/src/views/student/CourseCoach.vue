@@ -51,24 +51,17 @@ async function load() {
     if (!/^lesson:[1-9]\d*$/.test(lessonRef)) throw new Error('课时不存在')
     const [detail, materials] = await Promise.all([
       api<{lesson: {title: string; courseRef: string; courseName: string}}>(`/student/learning-lessons/${encodeURIComponent(lessonRef)}`),
-      api<{materials: Array<{contentRef: string; subject: string; grade: string}>}>('/student/learning-materials'),
+      api<{materials: Array<{contentRef: string; subject: string; grade: string}>}>(`/student/learning-lessons/${encodeURIComponent(lessonRef)}/coach-context`),
     ])
     if (!current()) return
     lesson.value = detail.lesson
-    const scopes = await Promise.all(materials.materials.map(async material => {
-      const id = Number(material.contentRef.split(':')[1])
-      const topics = await api<Array<{lessonRef: string; displayName: string}>>(`/student/knowledge-bases/${id}/learning-scope`)
-      return {id, material, topics: topics.filter(t => t.lessonRef === lessonRef)}
-    }))
-    if (!current()) return
-    const matches = scopes.filter(s => s.topics.length)
-    if (!matches.length) throw new Error('本课尚未绑定可用教材，暂时无法进入课程教练。')
-    const kbIds = matches.map(s => s.id).sort((a,b) => a-b)
-    const scope = {lessonRef, courseTitle: detail.lesson.courseName, lessonTitle: detail.lesson.title, points: [...new Set(matches.flatMap(s => s.topics.map(t => t.displayName)))]}
+    if (!materials.materials.length) throw new Error('本课教材暂不可用，请联系老师检查教材绑定或访问权限。')
+    const kbIds = materials.materials.map(m => Number(m.contentRef.split(':')[1])).sort((a,b) => a-b)
+    const scope = {lessonRef, courseTitle: detail.lesson.courseName, lessonTitle: detail.lesson.title, points: [] as string[]}
     const sessions = await api<CoachSession[]>('/student/chat-sessions')
     if (!current()) return
     let found = sessions.find(s => readCourseCoachMode(s.learningRequirements, lessonRef) !== null && [...s.selectedKbIds].sort((a,b)=>a-b).join(',') === kbIds.join(','))
-    if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: `课程教练 · ${scope.lessonTitle}`.slice(0,200), subject: matches[0].material.subject || '', grade: matches[0].material.grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
+    if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: `课程教练 · ${scope.lessonTitle}`.slice(0,200), subject: materials.materials[0].subject || '', grade: materials.materials[0].grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
     if (!current()) return
     const history = await api<CoachMessage[]>(`/student/chat-sessions/${found.id}/messages`)
     if (!current()) return

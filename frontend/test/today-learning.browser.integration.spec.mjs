@@ -53,7 +53,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
  }} finally { await browser.close() }
 })
 
-test('课程入口共享会话，切换提示保留历史与草稿，失败不切换且刷新恢复', { skip: !base || !chrome, timeout: 45000 }, async () => {
+test('课程已绑定教材但无知识点时仍可进入，共享会话切换保留历史与草稿', { skip: !base || !chrome, timeout: 45000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  try {
@@ -68,7 +68,8 @@ test('课程入口共享会话，切换提示保留历史与草稿，失败不�
    if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
    if(path==='/api/student/learning-lessons/lesson%3A407')data={lesson:{title:'基因工程',courseName:'生物',courseRef:'course:8'}}
    if(path==='/api/student/learning-materials')data={materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
-   if(path==='/api/student/knowledge-bases/7/learning-scope')data=[{lessonRef:'lesson:407',displayName:'载体'}]
+   if(path==='/api/student/knowledge-bases/7/learning-scope')data=[]
+   if(path==='/api/student/learning-lessons/lesson%3A407/coach-context')data={lessonRef:'lesson:407',materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
    if(path==='/api/student/chat-sessions'){
     if(req.method()==='POST')session={id:42,selectedKbIds:body.kbIds,learningRequirements:body.learningRequirements}
     data=req.method()==='GET'?(session?[session]:[]):session
