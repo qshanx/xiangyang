@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { courseCoachInstruction, readCourseCoachMode, createCourseCoachSession } from '../src/utils/courseCoach.ts'
+import { courseCoachOpening, courseCoachInstruction, readCourseCoachMode, createCourseCoachSession } from '../src/utils/courseCoach.ts'
 const scope = {lessonRef:'lesson:407',courseTitle:'生物',lessonTitle:'基因工程',points:['载体']}
 const session = {id:42,selectedKbIds:[7]}
 test('switch changes only the existing session instruction and retains mode on failure', async () => {
@@ -33,4 +33,26 @@ test('persisted JSON textbook IDs are sent as integers', async () => {
  const coach=createCourseCoachSession(async(...args)=>{calls.push(args);return {userMessage:{id:1},assistantMessage:{id:2}}},scope,{id:42,selectedKbIds:'[7]'},0)
  await coach.send('载体的作用是什么？')
  assert.deepEqual(calls[0][2].kbIds,[7])
+})
+
+test('empty course starts once; retry after reload uses the same opening key', async () => {
+ const calls=[]; let fail=true
+ const transport=async(...args)=>{calls.push(args);if(args[0].endsWith('/messages')&&fail)throw Error('timeout');return {userMessage:{id:1,role:'user',content:courseCoachOpening},assistantMessage:{id:2,role:'assistant',content:'地图'}}}
+ const persisted={id:71,selectedKbIds:'[7]',learningRequirements:courseCoachInstruction(scope,0)}
+ await assert.rejects(createCourseCoachSession(transport,scope,{...persisted},0).resume([]),/timeout/)
+ fail=false
+ const coach=createCourseCoachSession(transport,scope,{...persisted},0)
+ const result=await coach.resume([])
+ assert.equal(calls.length,2);assert.equal(calls[0][3],calls[1][3])
+ assert.equal(calls[1][2].content,courseCoachOpening)
+ assert.equal(await coach.resume([result.userMessage,result.assistantMessage]),null)
+ assert.equal(calls.length,2)
+})
+test('existing history refreshes outdated mode instructions without adding messages',async()=>{
+ const calls=[]
+ const coach=createCourseCoachSession(async(...args)=>{calls.push(args);return {}},scope,{id:72,selectedKbIds:[7],learningRequirements:'old'},2)
+ assert.equal(await coach.resume([{id:1,role:'assistant',content:'原地图'}]),null)
+ assert.equal(calls.length,1);assert.equal(calls[0][1],'PATCH')
+ assert.deepEqual(Object.keys(calls[0][2]),['learningRequirements'])
+ assert.equal(readCourseCoachMode(calls[0][2].learningRequirements,scope.lessonRef),2)
 })
