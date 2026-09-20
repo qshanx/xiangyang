@@ -1,4 +1,4 @@
-import { reactive, watch, onUnmounted } from 'vue'
+import { reactive, ref, computed, watch, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import '@/styles/english-read-aloud.css'
@@ -44,6 +44,13 @@ export function useEnglishReadAloud(options: {
   const readAloudBlockFailures = reactive(new Set<string>())
   const readAloudBlockLoads = new Map<string, Promise<void>>()
   const READ_ALOUD_REQUEST_TIMEOUT_MS = 30_000
+  const readAloudExpanded = ref(false)
+
+  // A display heuristic, not a grammar check. Never join words across Chinese
+  // explanations or slash-separated lists to manufacture a sentence.
+  function isReadAloudSentence(block: ReadAloudBlock) {
+    return /\b[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’\-]*){2,}[.!?](?=\s|$|[^A-Za-z0-9])/.test(block.displayText)
+  }
 
   const vReadAloud = {
     mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
@@ -70,7 +77,7 @@ export function useEnglishReadAloud(options: {
       button.className = 'inline-read-aloud'
       button.dataset.readAloudKey = key
       button.title = '朗读这一句'
-      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-label"></span>'
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-spinner" aria-hidden="true"></span><span class="inline-read-aloud-label" role="status" aria-live="polite"></span>'
       syncReadAloudButton(button, key)
       button.addEventListener('click', () => void playReadAloud({ key, sessionId: options.scope(), messageId, blockRef: block.id, contentVersion: serverVersions.get(readAloudBlockCacheKey(messageId, contentVersion)) || contentVersion }))
       paragraph.append(button)
@@ -85,11 +92,25 @@ export function useEnglishReadAloud(options: {
     }
   }
 
-  function readAloudBlocksFor(message: Record<string, unknown>) {
+  function allReadAloudBlocksFor(message: Record<string, unknown>) {
     const messageId = String(message.id ?? '')
     const contentVersion = readAloudContentVersion(message)
     if (!messageId || !contentVersion) return []
     return readAloudBlocks.get(readAloudBlockCacheKey(messageId, contentVersion)) || []
+  }
+
+  function readAloudBlocksFor(message: Record<string, unknown>) {
+    const blocks = allReadAloudBlocksFor(message)
+    return readAloudExpanded.value ? blocks : blocks.filter(isReadAloudSentence)
+  }
+
+  const hasReadAloudExtras = computed(() => options.messages().some(message =>
+    message.role === 'assistant' && !message.streaming && allReadAloudBlocksFor(message).some(block => !isReadAloudSentence(block)),
+  ))
+
+  function toggleReadAloudExtras() {
+    if (readAloudExpanded.value) stopReadAloud()
+    readAloudExpanded.value = !readAloudExpanded.value
   }
 
   function readAloudBlocksFailedFor(message: Record<string, unknown>) {
@@ -134,8 +155,10 @@ export function useEnglishReadAloud(options: {
     button.classList.toggle('is-paused', status === 'paused')
     button.classList.toggle('is-error', status === 'error' || status === 'cooldown' || status === 'blocked')
     button.disabled = status === 'loading' || status === 'cooldown' || status === 'blocked'
+    button.setAttribute('aria-busy', String(status === 'loading'))
+    button.classList.toggle('is-requested-loading', status === 'loading')
     const label = button.querySelector<HTMLElement>('.inline-read-aloud-label')
-    if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '准备中' : status === 'idle' && preparedReadAloud.has(key) ? '可播放' : ''
+    if (label) label.textContent = status === 'loading' ? '正在准备语音…' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '准备中' : status === 'idle' && preparedReadAloud.has(key) ? '可播放' : ''
     button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : status === 'idle' && preparingReadAloud.has(key) ? '正在准备朗读，点击后就绪即播放' : '朗读这一句')
   }
 
@@ -245,7 +268,7 @@ export function useEnglishReadAloud(options: {
     if (preparedMessage === identity) return
     preparedMessage = identity
     const epoch = ++preparationEpoch
-    for (const block of readAloudBlocksFor(message)) {
+    for (const block of allReadAloudBlocksFor(message).filter(isReadAloudSentence)) {
       if (!readAloudMounted || epoch !== preparationEpoch || options.scope() !== sessionId) break
       const key = readAloudKey(String(message.id ?? ''), block.id, version)
       if (preparedReadAloud.has(key)) continue
@@ -276,6 +299,7 @@ export function useEnglishReadAloud(options: {
   }
 
   function resetReadAloudPreparation() {
+    readAloudExpanded.value = false
     preparationEpoch += 1
     preparationNavigation += 1
     preparedMessage = ''
@@ -467,5 +491,5 @@ export function useEnglishReadAloud(options: {
   }, { deep: true, flush: 'post' })
   onUnmounted(() => { readAloudMounted = false; stopReadAloud(); resetReadAloudPreparation(); disposeReadAloudCooldowns() })
 
-  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud }
+  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud, readAloudExpanded, hasReadAloudExtras, toggleReadAloudExtras }
 }
