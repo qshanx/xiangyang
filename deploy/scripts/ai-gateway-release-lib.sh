@@ -21,6 +21,7 @@ prepare_legacy_rollback_manifest() {
   install -m 644 "$release_dir/deploy/templates/ai-gateway-docker-compose.yml" "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml"
   install -m 755 "$release_dir/deploy/scripts/read-ai-gateway-env.mjs" "$legacy_release/deploy/scripts/read-ai-gateway-env.mjs"
   install -m 755 "$release_dir/deploy/scripts/verify-ai-gateway-model.sh" "$legacy_release/deploy/scripts/verify-ai-gateway-model.sh"
+  install -m 644 "$release_dir/deploy/scripts/speech-probe-failure.mjs" "$legacy_release/deploy/scripts/speech-probe-failure.mjs"
 }
 
 start_gateway() {

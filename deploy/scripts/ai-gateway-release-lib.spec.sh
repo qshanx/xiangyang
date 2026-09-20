@@ -23,6 +23,7 @@ make_release() {
   cp "$PROJECT_DIR/deploy/templates/ai-gateway-docker-compose.yml" "$release/deploy/templates/ai-gateway-docker-compose.yml"
   cp "$PROJECT_DIR/deploy/scripts/read-ai-gateway-env.mjs" "$release/deploy/scripts/read-ai-gateway-env.mjs"
   cp "$PROJECT_DIR/deploy/scripts/verify-ai-gateway-model.sh" "$release/deploy/scripts/verify-ai-gateway-model.sh"
+  cp "$PROJECT_DIR/deploy/scripts/speech-probe-failure.mjs" "$release/deploy/scripts/speech-probe-failure.mjs"
 }
 
 make_release "$release_dir" direct
