@@ -4,7 +4,7 @@
 
 旧门禁只读取目标提交上最新的 `local-ci=success` commit status。任何拥有 status 写权限的身份都能写入同名状态，因此名称和成功值不能证明测试由受控环境完成。
 
-新的证明使用 Ed25519 签名，并同时绑定仓库、40 位提交 SHA、Git tree、CI 范围、受控 runner、签发人和有效期。发布门禁从 GitHub 读取目标 SHA 的代码树和全部 status，只接受可信签发人配置中允许的仓库、范围及 runner。错 SHA、错代码树、篡改、过期、未知签发人、未签名同名状态和未完成状态都拒绝发布。
+新的证明使用 Ed25519 签名，并同时绑定仓库、40 位提交 SHA、Git tree、CI 范围、受控 runner、签发人和有效期。发布门禁从 GitHub 读取目标 SHA 的代码树和按时间倒序返回的全部 status，只验证最新一条 `local-ci`；较新的 `pending`、`failure`、`error` 或无效成功状态都会撤销历史成功证明，完成同 SHA 重跑后必须写入新的签名成功状态。错 SHA、错代码树、篡改、过期、未知签发人、未签名同名状态和未完成状态都拒绝发布。
 
 私钥只属于受控的本地 CI runner，不进入仓库、GitHub secret、CI 日志或开发者日常凭据。写入 commit status 的 GitHub 凭据与签名私钥必须分开保管；只有二者同时存在，才能登记可发布证明。公钥及其仓库、范围、runner 和有效期位于 `.github/local-ci-trusted-signers.json`。
 
@@ -48,6 +48,6 @@ bash scripts/publish-local-ci.sh
 - `production` 与 `发布` 环境的 `protection_rules` 都为空，`deployment_branch_policy` 为空，并允许管理员绕过。
 - Actions 允许所有 action，且未要求 SHA 固定。
 
-可重复运行 `bash scripts/audit-release-protection.sh qshanx/xiangyang`。脚本只读；API 不可读、`production` 无审批规则、无来源限制或允许管理员绕过时返回非零。
+可重复运行 `bash scripts/audit-release-protection.sh qshanx/xiangyang`。脚本只读；API 不可读、release 标签规则存在排除项或绕过者、`production` 缺少有效 required reviewers、部署来源不只限于 `release-*` 标签或允许管理员绕过时返回非零。
 
 代码交付与平台配置分别验收：签名脚本及拒绝用例通过，只能证明 status 伪造已被拦截；平台审计通过后，才能证明发布保护完整。

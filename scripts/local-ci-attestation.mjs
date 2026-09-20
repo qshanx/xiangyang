@@ -86,25 +86,24 @@ function parseTargetUrl(targetUrl, expected) {
 export function verifyStatuses({ statuses, repository, sha, tree, registry, now = Math.floor(Date.now() / 1000) }) {
   if (!Array.isArray(statuses)) throw new Error('GitHub status 响应格式无效')
   if (!shaPattern.test(sha) || !shaPattern.test(tree)) throw new Error('提交或代码树 SHA 无效')
-  const candidates = statuses.filter(status => status?.context === 'local-ci' && status?.state === 'success')
-  if (!candidates.length) throw new Error(`拒绝发布：${sha} 没有 local-ci 成功状态`)
-  const reasons = []
-  for (const status of candidates) {
-    try {
-      const proof = parseTargetUrl(status.target_url, { repository, sha, tree })
-      if (!Number.isSafeInteger(proof.issuedAt) || !Number.isSafeInteger(proof.expiresAt) || proof.expiresAt <= proof.issuedAt || proof.expiresAt - proof.issuedAt > maximumLifetimeSeconds) throw new Error('local-ci 证明有效期无效')
-      if (proof.issuedAt > now + futureSkewSeconds) throw new Error('local-ci 证明签发时间来自未来')
-      if (proof.expiresAt <= now) throw new Error('local-ci 证明已过期')
-      const signer = signerFor(registry, proof.keyId)
-      assertAllowed(signer, proof)
-      const verified = verify(null, Buffer.from(payload(proof)), createPublicKey(signer.publicKey), Buffer.from(proof.signature, 'base64url'))
-      if (!verified) throw new Error('local-ci 证明签名无效')
-      return proof
-    } catch (error) {
-      reasons.push(error.message)
-    }
+  // GitHub's commit-status endpoint returns statuses newest first. The newest
+  // local-ci state is authoritative so a rerun can revoke an older success.
+  const status = statuses.find(candidate => candidate?.context === 'local-ci')
+  if (!status) throw new Error(`拒绝发布：${sha} 没有 local-ci 状态`)
+  if (status.state !== 'success') throw new Error(`拒绝发布：最新 local-ci 状态为 ${status.state || 'unknown'}`)
+  try {
+    const proof = parseTargetUrl(status.target_url, { repository, sha, tree })
+    if (!Number.isSafeInteger(proof.issuedAt) || !Number.isSafeInteger(proof.expiresAt) || proof.expiresAt <= proof.issuedAt || proof.expiresAt - proof.issuedAt > maximumLifetimeSeconds) throw new Error('local-ci 证明有效期无效')
+    if (proof.issuedAt > now + futureSkewSeconds) throw new Error('local-ci 证明签发时间来自未来')
+    if (proof.expiresAt <= now) throw new Error('local-ci 证明已过期')
+    const signer = signerFor(registry, proof.keyId)
+    assertAllowed(signer, proof)
+    const verified = verify(null, Buffer.from(payload(proof)), createPublicKey(signer.publicKey), Buffer.from(proof.signature, 'base64url'))
+    if (!verified) throw new Error('local-ci 证明签名无效')
+    return proof
+  } catch (error) {
+    throw new Error(`拒绝发布：最新 local-ci 状态没有可信证明（${error.message}）`)
   }
-  throw new Error(`拒绝发布：没有可信的 local-ci 证明（${[...new Set(reasons)].join('；')}）`)
 }
 
 function option(name) {

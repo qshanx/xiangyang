@@ -89,7 +89,24 @@ esac
     assert.notEqual(check(unsigned).status, 0, 'an unsigned status with the expected context must not authorize deployment')
     const signed = issue()
     assert.equal(check([{ context: 'local-ci', state: 'success', target_url: signed.targetUrl }]).status, 0)
-    assert.notEqual(check([{ context: 'local-ci', state: 'pending', target_url: signed.targetUrl }]).status, 0)
+    for (const state of ['pending', 'failure', 'error']) {
+      const rerun = [
+        { context: 'local-ci', state },
+        { context: 'local-ci', state: 'success', target_url: signed.targetUrl },
+      ]
+      assert.notEqual(check(rerun).status, 0, `a newer ${state} must revoke the older signed success`)
+    }
+    const completedRerun = [
+      { context: 'local-ci', state: 'success', target_url: signed.targetUrl },
+      { context: 'local-ci', state: 'failure' },
+      { context: 'local-ci', state: 'success', target_url: signed.targetUrl },
+    ]
+    assert.equal(check(completedRerun).status, 0, 'a newer signed success restores the same-SHA rerun')
+    const invalidLatest = [
+      { context: 'local-ci', state: 'success', target_url: null },
+      { context: 'local-ci', state: 'success', target_url: signed.targetUrl },
+    ]
+    assert.notEqual(check(invalidLatest).status, 0, 'an invalid latest success must not fall back to older proof')
     assert.notEqual(check([{ context: 'local-ci', state: 'success', target_url: signed.targetUrl }], 'main').status, 0)
     assert.notEqual(check([{ context: 'local-ci', state: 'success', target_url: signed.targetUrl }], sha, { MOCK_EXIT: '1' }).status, 0)
   } finally {
