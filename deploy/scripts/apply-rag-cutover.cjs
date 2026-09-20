@@ -38,6 +38,7 @@ function main() {
   const env = { ...process.env, PGPASSWORD: decodeURIComponent(url.password) };
   function run(cmd, args, input) {
     const result = spawnSync(cmd, args, { cwd: backendDir, env, input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    fs.appendFileSync(`${backupFile}.rag-cutover.log`, `${cmd} exit=${result.status}\n${result.stdout || ''}${result.stderr || ''}\n`, { mode: 0o600 });
     if (result.status !== 0) {
       // Do not echo argv, connection URLs, environment, or arbitrary child output.
       throw new Error(`${cmd} failed during RAG activation (exit ${result.status}); inspect server logs`);
