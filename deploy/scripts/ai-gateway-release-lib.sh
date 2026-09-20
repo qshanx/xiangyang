@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+read_env_value() {
+  local cwd="$1"
+  local env_file="$2"
+  local name="$3"
+  node "$cwd/deploy/scripts/read-ai-gateway-env.mjs" --file "$env_file" --value "$name"
+}
+
+read_chat_backend() {
+  local cwd="$1"
+  local runtime_env="$2"
+  node "$cwd/deploy/scripts/read-ai-gateway-env.mjs" --file "$runtime_env" --chat-backend
+}
+
+prepare_legacy_rollback_manifest() {
+  local legacy_release="$1"
+  [[ -f "$legacy_release/runtime.env" ]] && return
+  install -d -m 700 "$legacy_release/deploy/templates" "$legacy_release/deploy/scripts"
+  install -m 600 "$release_dir/runtime.env" "$legacy_release/runtime.env"
+  install -m 644 "$release_dir/deploy/templates/ai-gateway-docker-compose.yml" "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml"
+  install -m 755 "$release_dir/deploy/scripts/read-ai-gateway-env.mjs" "$legacy_release/deploy/scripts/read-ai-gateway-env.mjs"
+  install -m 755 "$release_dir/deploy/scripts/verify-ai-gateway-model.sh" "$legacy_release/deploy/scripts/verify-ai-gateway-model.sh"
+}
+
+start_gateway() {
+  local cwd="$1"
+  local release_sha
+  local compose_file="$cwd/deploy/templates/ai-gateway-docker-compose.yml"
+  local runtime_env="$cwd/runtime.env"
+  local chat_backend
+  release_sha="$(basename "$cwd")"
+  [[ -r "$compose_file" && -r "$runtime_env" ]] || {
+    echo "发布版本缺少不可变的网关运行清单: $cwd" >&2
+    return 1
+  }
+  chat_backend="$(read_chat_backend "$cwd" "$runtime_env")"
+  if [[ "$chat_backend" == "litellm" ]]; then
+    [[ -n "$(read_env_value "$cwd" "$shared_env" LITELLM_SERVICE_KEY)" ]] || {
+      echo "AI_GATEWAY_CHAT_BACKEND=litellm 时必须配置 LITELLM_SERVICE_KEY" >&2
+      return 1
+    }
+    AI_GATEWAY_RELEASE_DIR="$cwd" \
+    AI_GATEWAY_SHARED_ENV="$shared_env" \
+    AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
+    AI_GATEWAY_IMAGE_TAG="$release_sha" \
+    AI_GATEWAY_PORT="$APP_PORT" \
+      docker compose \
+        --profile litellm \
+        --project-name "$COMPOSE_PROJECT_NAME" \
+        --file "$compose_file" \
+        up --detach --build --remove-orphans
+    return
+  fi
+  AI_GATEWAY_RELEASE_DIR="$cwd" \
+  AI_GATEWAY_SHARED_ENV="$shared_env" \
+  AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
+  AI_GATEWAY_IMAGE_TAG="$release_sha" \
+  AI_GATEWAY_PORT="$APP_PORT" \
+    docker compose \
+      --project-name "$COMPOSE_PROJECT_NAME" \
+      --file "$compose_file" \
+      up --detach --build --remove-orphans
+}
+
+verify_gateway() {
+  local cwd="$1"
+  curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+    "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  bash "$cwd/deploy/scripts/verify-ai-gateway-model.sh" \
+    --env-file "$shared_env" \
+    --runtime-env "$cwd/runtime.env" \
+    --port "$APP_PORT"
+}
+
+rollback() {
+  local exit_code=$?
+  trap - ERR
+  if (( switched == 1 )) && [[ -n "$previous_release" ]]; then
+    echo "AI 网关发布失败，回滚到: $previous_release" >&2
+    ln -sfn "$previous_release" "$DEPLOY_PATH/current.next"
+    mv -Tf "$DEPLOY_PATH/current.next" "$DEPLOY_PATH/current"
+    if ! start_gateway "$DEPLOY_PATH/current" || ! verify_gateway "$DEPLOY_PATH/current"; then
+      echo "AI 网关回滚后的可用性探针失败，服务需要人工介入" >&2
+      exit 70
+    fi
+  fi
+  exit "$exit_code"
+}

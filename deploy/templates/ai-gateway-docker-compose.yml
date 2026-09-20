@@ -5,6 +5,7 @@ services:
     command: ["--config", "/app/litellm-config.yaml", "--port", "4000"]
     env_file:
       - ${AI_GATEWAY_SHARED_ENV:?AI_GATEWAY_SHARED_ENV is required}
+      - ${AI_GATEWAY_RUNTIME_ENV:?AI_GATEWAY_RUNTIME_ENV is required}
     volumes:
       - ${AI_GATEWAY_RELEASE_DIR:?AI_GATEWAY_RELEASE_DIR is required}/litellm-config.yaml:/app/litellm-config.yaml:ro
     restart: unless-stopped
@@ -19,6 +20,7 @@ services:
     container_name: xiangyang-ai-gateway
     env_file:
       - ${AI_GATEWAY_SHARED_ENV:?AI_GATEWAY_SHARED_ENV is required}
+      - ${AI_GATEWAY_RUNTIME_ENV:?AI_GATEWAY_RUNTIME_ENV is required}
     environment:
       HOST: 0.0.0.0
       PORT: 3107
