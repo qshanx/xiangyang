@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 test('lesson completion only completes the stable plan task explicitly carried by the course CTA', () => {
-  const source = readFileSync(new URL('../src/views/student/LessonView.vue', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/views/student/LessonReading.vue', import.meta.url), 'utf8')
 
   assert.match(source, /completeDailyTask/)
   assert.match(source, /planTaskRef/)
