@@ -56,7 +56,7 @@ async function load() { papers.value = await request.get(base+'/papers') as any;
 async function refreshPaper() { paper.value = await request.get(base+'/papers/'+paper.value.id) as any; dirty.value = false }
 function openPaper(id: string) { run(async () => { paper.value = await request.get(base+'/papers/'+id) as any; dirty.value = false; selectedAsset.value = paper.value.assets[0] || null; recognitionIds.value = []; preview.value = false; activeQuestion.value = 0 }) }
 function back() { if (dirty.value && !window.confirm('草稿尚未保存，确定离开吗？')) return; paper.value = null; review.value = null; dirty.value = false; run(load) }
-function create() { run(async () => { const p = await request.post(base+'/papers',{title:newTitle.value,subject:newSubject.value}) as any; createOpen.value = false; paper.value = {...p, assets:[]}; dirty.value = false }) }
+function create() { run(async () => { const p = await request.post(base+'/papers',{title:newTitle.value,subject:newSubject.value}) as any; createOpen.value = false; paper.value = {...p, assets:[]}; dirty.value = false; selectedAsset.value = null; recognitionIds.value = []; activeQuestion.value = 0; preview.value = false }) }
 async function saveRaw() { await request.patch(base+'/papers/'+paper.value.id,{revision:paper.value.revision,title:paper.value.title,draft:paper.value.draft}); await refreshPaper() }
 function save() { run(async () => { await saveRaw(); notice.value = '草稿已保存' }) }
 function confirmPaper() { run(async () => { if(dirty.value) await saveRaw(); await request.post(base+'/papers/'+paper.value.id+'/confirm',{revision:paper.value.revision}); await refreshPaper(); notice.value = '已确认成卷，可以派发' }) }
@@ -80,7 +80,7 @@ function answer(id:string){return review.value.answers.find((a:any)=>a.questionI
 function preliminary(id:string){return review.value.preliminary?.find((g:any)=>g.questionId===id)}
 function gradeFor(id:string){return grades.value.find(g=>g.questionId===id)}
 function aiGrade(){run(async()=>{review.value=await request.post(base+'/attempts/'+review.value.id+'/grade',{}, {timeout:600000}) as any;prepareGrades()})}
-function publish(){if(window.confirm('确认所有题目评分无误并公布？未得满分的题会同步进入错题本。'))run(async()=>{await request.post(base+'/attempts/'+review.value.id+'/publish',{revision:review.value.revision,grades:grades.value});review.value=await request.get(base+'/attempts/'+review.value.id) as any;prepareGrades();notice.value='成绩已公布，错题已同步'})}
+function publish(){if(window.confirm(testCenterPreviewEnabled ? '确认公布示例成绩？正式接入后，未得满分的题将进入错题本。' : '确认所有题目评分无误并公布？未得满分的题会同步进入错题本。'))run(async()=>{await request.post(base+'/attempts/'+review.value.id+'/publish',{revision:review.value.revision,grades:grades.value});review.value=await request.get(base+'/attempts/'+review.value.id) as any;prepareGrades();notice.value=testCenterPreviewEnabled ? '成绩已公布；当前仅为错题收录预览' : '成绩已公布，错题已同步'})}
 onBeforeRouteLeave(()=>!dirty.value || window.confirm('草稿尚未保存，确定离开吗？'))
 onMounted(()=>run(load))
 </script>
