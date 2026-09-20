@@ -94,32 +94,31 @@ test('iPhone 的个人中心入口展示系统操作步骤，不影响当前会�
   }
 })
 
-test('第三次进入学生端后让用户选择延后或停止当前设备的提醒', { skip, timeout: 20_000 }, async () => {
+test('第一次主动退出时提示一次，暂不后正常退出且后续不再提醒', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const context = await browser.createBrowserContext()
-    for (let visit = 1; visit <= 3; visit += 1) {
-      const page = await createStudentPage(context, {
-        environment: browserEnvironments.iphone,
-        token: 'reminder-session',
-        resetStorage: visit === 1,
-      })
-      await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('.profile-card')
-      if (visit < 3) assert.equal(await page.$('.install-shortcut-prompt'), null)
-      else {
-        await page.waitForSelector('.install-shortcut-prompt')
-        assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /7 天后提醒/)
-        await clickButton(page, '7 天后提醒')
-      }
-      await page.close()
-    }
+    const first = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'reminder-session' })
+    await first.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await first.waitForSelector('.logout-btn')
+    assert.equal(await first.$('.install-shortcut-prompt'), null)
+    await clickButton(first, '退出')
+    await first.waitForSelector('.install-shortcut-prompt')
+    const reminderText = await first.$eval('.install-shortcut-prompt', element => element.textContent)
+    assert.match(reminderText, /下次可以从桌面直接打开向阳/)
+    assert.doesNotMatch(reminderText, /分享|添加到主屏幕/)
+    assert.equal(new URL(first.url()).pathname, '/student/dashboard')
+    await clickButton(first, '暂不')
+    await first.waitForFunction(() => location.pathname === '/login')
+    await first.close()
 
     const later = await createStudentPage(context, { environment: browserEnvironments.iphone, token: 'reminder-session', resetStorage: false })
     await later.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
     await later.waitForSelector('.profile-card')
     assert.equal(await later.$('.install-shortcut-prompt'), null)
+    await clickButton(later, '退出')
+    await later.waitForFunction(() => location.pathname === '/login')
   } finally {
     await browser.close()
   }

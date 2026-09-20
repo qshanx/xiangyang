@@ -78,7 +78,7 @@
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
-          <button class="logout-btn" @click="completeLogout">退出</button>
+          <button class="logout-btn" @click="handleLogout">退出</button>
         </div>
       </header>
 
@@ -93,8 +93,13 @@
       :method="installPromptMethod"
       mode="reminder"
       @install="handleInstallReminder"
-      @remind-later="handleRemindLater"
-      @never-remind="handleNeverRemind"
+      @dismiss="completeLogout"
+    />
+    <InstallShortcutPrompt
+      v-else-if="showInstallGuide && installPromptMethod"
+      :method="installPromptMethod"
+      mode="guide"
+      @dismiss="completeLogout"
     />
   </div>
 </template>
@@ -129,7 +134,7 @@ const authStore = useAuthStore()
 const switchingRole = ref(false)
 const focusNavigationExpanded = ref(false)
 const showInstallReminder = ref(false)
-const hasRecordedInstallVisit = ref(false)
+const showInstallGuide = ref(false)
 const installPromptMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => installShortcut?.installMethod.value ?? null)
 
 /** 顶栏页标题：来自路由 meta.title */
@@ -204,37 +209,28 @@ watch(() => route.fullPath, () => {
   if (isMobile.value) isCollapsed.value = true
 })
 
-onMounted(() => {
-  viewportQuery.addEventListener('change', handleViewportChange)
-  maybeShowInstallReminder()
-})
+onMounted(() => viewportQuery.addEventListener('change', handleViewportChange))
 onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
 
-watch(installPromptMethod, maybeShowInstallReminder)
-
-function maybeShowInstallReminder() {
-  if (hasRecordedInstallVisit.value || route.path !== '/student/profile' || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
-  hasRecordedInstallVisit.value = true
-  showInstallReminder.value = installShortcut.recordStudentVisit()
+function handleLogout() {
+  if (authStore.activeRole === 'student' && installShortcut?.shouldPromptOnStudentLogout()) {
+    installShortcut.markPromptSeen()
+    showInstallReminder.value = true
+    return
+  }
+  completeLogout()
 }
 
 async function handleInstallReminder() {
   const controller = installShortcut
   if (controller?.installMethod.value === 'native') {
-    const outcome = await controller.requestNativeInstall()
-    if (outcome !== 'accepted') controller.remindLater()
+    await controller.requestNativeInstall()
+    completeLogout()
+    return
   }
   showInstallReminder.value = false
-}
-
-function handleRemindLater() {
-  installShortcut?.remindLater()
-  showInstallReminder.value = false
-}
-
-function handleNeverRemind() {
-  installShortcut?.stopReminding()
-  showInstallReminder.value = false
+  if (controller?.installMethod.value) showInstallGuide.value = true
+  else completeLogout()
 }
 
 function completeLogout() {
