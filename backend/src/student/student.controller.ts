@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -72,6 +72,28 @@ const chatStorage = diskStorage({
     cb(null, name)
   },
 })
+
+function readAloudHttpFailure(error: SpeechSynthesisError) {
+  if (error.code === 'upstream_timeout') {
+    return { status: 504, body: { code: 'read_aloud_timeout', message: '英文朗读生成超时，请重试', retryable: true } }
+  }
+  if (error.code === 'upstream_rate_limited') {
+    return {
+      status: 429,
+      retryAfterSeconds: error.retryAfterSeconds,
+      body: {
+        code: 'read_aloud_rate_limited',
+        message: error.retryAfterSeconds ? `朗读请求较多，请 ${error.retryAfterSeconds} 秒后重试` : '朗读请求较多，请稍后重试',
+        retryable: true,
+        ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+      },
+    }
+  }
+  if (error.code === 'speech_not_configured') {
+    return { status: 503, body: { code: 'read_aloud_not_configured', message: '英文朗读服务正在维护，请稍后再试', retryable: false } }
+  }
+  return { status: 503, body: { code: 'read_aloud_unavailable', message: '英文朗读暂时不可用，请稍后重试', retryable: true } }
+}
 
 @ActiveRole('student')
 @Controller('student')
@@ -449,14 +471,27 @@ export class StudentController {
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const waiter = new AbortController()
+    const onAborted = () => waiter.abort()
+    const onClosed = () => { if (!res.writableEnded) waiter.abort() }
+    req.once?.('aborted', onAborted)
+    res.once?.('close', onClosed)
+    res.setHeader('X-Request-ID', requestId)
     let audio
     try {
-      audio = await this.readAloudService.synthesize(req.user.id, id, body as any)
+      audio = await this.readAloudService.synthesize(req.user.id, id, body as any, { signal: waiter.signal, requestId })
     } catch (error) {
+      if (waiter.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       if (error instanceof SpeechSynthesisError) {
-        throw new ServiceUnavailableException('英文朗读暂时不可用，请稍后重试')
+        const failure = readAloudHttpFailure(error)
+        if (failure.retryAfterSeconds) res.setHeader('Retry-After', String(failure.retryAfterSeconds))
+        throw new HttpException(failure.body, failure.status)
       }
       throw error
+    } finally {
+      req.off?.('aborted', onAborted)
+      res.off?.('close', onClosed)
     }
     res.setHeader('Content-Type', audio.contentType)
     res.setHeader('Content-Length', String(audio.audio.byteLength))

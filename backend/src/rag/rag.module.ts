@@ -40,10 +40,15 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
     },
     {
       provide: SPEECH_SYNTHESIS_PORT,
-      useFactory: () => new HttpSpeechSynthesisAdapter({
-        ...gatewayConfig(),
-        modelAlias: process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb',
-      }),
+      useFactory: () => {
+        const config = gatewayConfig()
+        return new HttpSpeechSynthesisAdapter({
+          baseUrl: config.baseUrl,
+          accessSecret: config.accessSecret,
+          timeoutMs: config.ttsTimeoutMs,
+          modelAlias: process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb',
+        })
+      },
     },
     {
       provide: ChatGatewayRouting,

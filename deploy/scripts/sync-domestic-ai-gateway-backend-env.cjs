@@ -26,6 +26,7 @@ const updates = new Map([
   ['AI_GATEWAY_URL', 'http://127.0.0.1:3107'],
   ['AI_GATEWAY_SECRET', gatewaySecret],
   ['AI_GATEWAY_TTS_MODEL_ALIAS', 'student-en-gb'],
+  ['AI_GATEWAY_TTS_REQUEST_TIMEOUT_MS', '28000'],
 ])
 const seen = new Set()
 const lines = source.split(/\r?\n/).map(line => {

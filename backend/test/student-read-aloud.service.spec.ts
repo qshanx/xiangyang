@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentReadAloudService } from '../src/student/student-read-aloud.service'
+import { HttpException } from '@nestjs/common'
 
 test('student read-aloud resolves only the owned assistant English paragraph', async () => {
   let query: any
@@ -30,7 +31,8 @@ test('student read-aloud resolves only the owned assistant English paragraph', a
   })
 
   assert.deepEqual(query.where, { id: 81, sessionId: 31, role: 'assistant', session: { userId: 7 } })
-  assert.deepEqual(spoken, {
+  assert.match(spoken.requestId, /^[a-f0-9-]{36}$/)
+  assert.deepEqual({ text: spoken.text, locale: spoken.locale }, {
     text: 'My brother watches TV after dinner.',
     locale: 'en-GB',
   })
@@ -54,7 +56,9 @@ test('student read-aloud rejects a stale content version before it calls speech'
       readableBlockRef: 'english-block:0',
       contentVersion: '2026-09-19T07:00:00.000Z',
     }),
-    /朗读内容已更新/,
+    (error: unknown) => error instanceof HttpException
+      && error.getStatus() === 409
+      && (error.getResponse() as { code?: string }).code === 'read_aloud_content_stale',
   )
 })
 
@@ -113,4 +117,57 @@ test('student read-aloud reuses one authorized synthesis for sequential and conc
   await Promise.all([first, second])
   await service.synthesize(7, 31, request)
   assert.equal(calls, 1)
+})
+
+test('student read-aloud lets one waiter cancel without cancelling the shared synthesis', async () => {
+  let calls = 0
+  let release: (() => void) | undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }),
+    },
+  }, {
+    synthesize: async () => {
+      calls += 1
+      await waiting
+      return { audio: new Uint8Array([1, 2]), contentType: 'audio/mpeg' }
+    },
+  })
+  const request = {
+    sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z',
+  }
+  const firstWaiter = new AbortController()
+
+  const first = service.synthesize(7, 31, request, { signal: firstWaiter.signal, requestId: 'waiter-one' })
+  const second = service.synthesize(7, 31, request, { requestId: 'waiter-two' })
+  firstWaiter.abort()
+
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(calls, 1)
+  release!()
+  assert.deepEqual([...(await second).audio], [1, 2])
+  assert.equal(calls, 1)
+})
+
+test('student read-aloud removes failed shared tasks so a retry starts a fresh synthesis', async () => {
+  let calls = 0
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }),
+    },
+  }, {
+    synthesize: async () => {
+      calls += 1
+      if (calls === 1) throw new Error('temporary failure')
+      return { audio: new Uint8Array([3, 4]), contentType: 'audio/mpeg' }
+    },
+  })
+  const request = {
+    sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z',
+  }
+
+  await assert.rejects(() => service.synthesize(7, 31, request))
+  assert.deepEqual([...(await service.synthesize(7, 31, request)).audio], [3, 4])
+  assert.equal(calls, 2)
 })

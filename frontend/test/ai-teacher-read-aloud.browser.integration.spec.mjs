@@ -8,13 +8,22 @@ const skipReason = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL a
 test('AI coach keeps one stable English read-aloud control across async responses and DOM updates', { skip: skipReason, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const requests = []
+  const browserConsole = []
+  const controls = { audio: 'success', blocks: 'success' }
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.on('console', message => browserConsole.push(message.text()))
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => {
+      const nativeSetTimeout = window.setTimeout.bind(window)
+      window.setTimeout = (callback, delay, ...args) => nativeSetTimeout(callback, delay === 30_000 ? 2_000 : delay, ...args)
       Object.defineProperty(HTMLMediaElement.prototype, 'paused', { configurable: true, get() { return this.__readAloudPaused ?? true } })
       HTMLMediaElement.prototype.play = function () {
+        if (window.__failNextReadAloudPlay) {
+          window.__failNextReadAloudPlay = false
+          return Promise.reject(new DOMException('Playback blocked', 'NotAllowedError'))
+        }
         this.__readAloudPaused = false
         this.dispatchEvent(new Event('play'))
         return Promise.resolve()
@@ -26,7 +35,7 @@ test('AI coach keeps one stable English read-aloud control across async response
       localStorage.setItem('xy-token', 'read-aloud-browser-test')
     })
     await page.setRequestInterception(true)
-    page.on('request', request => void mockApi(request, requests))
+    page.on('request', request => void mockApi(request, requests, controls))
     await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
     try {
       await page.waitForSelector('.inline-read-aloud', { timeout: 5_000 })
@@ -40,29 +49,62 @@ test('AI coach keeps one stable English read-aloud control across async response
       svgWidth: getComputedStyle(button.querySelector('svg')).width,
     }))
     assert.deepEqual(desktop, { width: '40px', height: '40px', svgWidth: '18px' })
-
     await clickReadAloud(page, 0)
-    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-loading'))
+    try {
+      await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-loading'), { timeout: 3_000 })
+    } catch {
+      throw new Error(`first read-aloud did not enter loading: ${JSON.stringify({ requests, buttons: await page.$$eval('.inline-read-aloud', buttons => buttons.map(button => ({ label: button.getAttribute('aria-label'), className: button.className }))) })}`)
+    }
+    assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '生成中')
     await clickReadAloud(page, 0)
     assert.equal(countAudioRequests(requests), 1, 'a loading button does not start a second synthesis')
 
     await clickReadAloud(page, 1)
-    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'))
+    try {
+      await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'), { timeout: 3_000 })
+    } catch {
+      throw new Error(`second read-aloud did not play: ${JSON.stringify({ requests, browserConsole, buttons: await page.$$eval('.inline-read-aloud', buttons => buttons.map(button => ({ label: button.getAttribute('aria-label'), className: button.className, text: button.textContent }))) })}`)
+    }
     assert.equal(await page.$eval('.inline-read-aloud:first-of-type', button => button.classList.contains('is-playing')), false)
     const beforePause = countAudioRequests(requests)
     await clickReadAloud(page, 1)
     await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.getAttribute('aria-label') === '继续朗读这一句')
     assert.equal(countAudioRequests(requests), beforePause, 'the recreated button pauses instead of re-synthesizing')
 
+    controls.audio = 'timeout'
+    const beforeTimeout = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.getAttribute('aria-label') === '重试朗读这一句')
+    assert.equal(countAudioRequests(requests), beforeTimeout + 1)
+    assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '重试')
+
+    controls.audio = 'success'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    const beforePlaybackRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.evaluate(() => { window.__failNextReadAloudPlay = true })
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.getAttribute('aria-label') === '重试朗读这一句')
+    assert.equal(countAudioRequests(requests), beforePlaybackRetry, 'a blocked playback retries the retained audio without synthesizing again')
+
     await page.setViewport({ width: 390, height: 844 })
     const mobileSize = await page.waitForFunction(() => {
       const button = document.querySelector('.inline-read-aloud')
       if (!window.matchMedia('(max-width: 768px)').matches || !button) return false
       const style = getComputedStyle(button)
-      if (style.width !== '44px' || style.height !== '44px') return false
-      return { width: style.width, height: style.height }
+      if (Number.parseFloat(style.width) < 44 || style.height !== '44px') return false
+      return { minimumWidth: true, height: style.height }
     })
-    assert.deepEqual(await mobileSize.jsonValue(), { width: '44px', height: '44px' })
+    assert.deepEqual(await mobileSize.jsonValue(), { minimumWidth: true, height: '44px' })
+
+    controls.blocks = 'failed'
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.inline-read-aloud-retry')
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 0)
+    controls.blocks = 'success'
+    await page.click('.inline-read-aloud-retry')
+    await page.waitForSelector('.inline-read-aloud')
   } finally {
     await browser.close()
   }
@@ -80,7 +122,7 @@ async function clickReadAloud(page, index) {
   }, index)
 }
 
-async function mockApi(request, requests) {
+async function mockApi(request, requests, controls) {
   const url = new URL(request.url())
   if (!url.pathname.startsWith('/api/')) return request.continue()
   const path = url.pathname
@@ -101,20 +143,42 @@ async function mockApi(request, requests) {
     id: 81, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z',
     content: 'She goes to school every day.\n\nHe stays at home.',
   }])
-  if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') return json({
+  if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') {
+    if (controls.blocks === 'failed') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unavailable' }) })
+    return json({
     contentVersion: '2026-09-19T08:00:00.000Z',
     blocks: [
       { id: 'english-block:0', displayText: 'She goes to school every day.', text: 'She goes to school every day.' },
       { id: 'english-block:1', displayText: 'He stays at home.', text: 'He stays at home.' },
     ],
-  })
+    })
+  }
   if (path === '/api/student/chat-sessions/31/read-aloud' && method === 'POST') {
+    if (controls.audio === 'timeout') return new Promise(() => {})
     const body = JSON.parse(request.postData() || '{}')
     if (body.readableBlockRef === 'english-block:0') {
       await new Promise(resolve => setTimeout(resolve, 120))
     }
-    return request.respond({ status: 200, contentType: 'audio/mpeg', body: Buffer.from([1, 2, 3]) })
+    return request.respond({ status: 200, contentType: 'audio/wav', body: silentWav() })
   }
   if (path === '/api/health') return json({})
   return json([])
+}
+
+function silentWav() {
+  const output = Buffer.alloc(46)
+  output.write('RIFF', 0)
+  output.writeUInt32LE(38, 4)
+  output.write('WAVEfmt ', 8)
+  output.writeUInt32LE(16, 16)
+  output.writeUInt16LE(1, 20)
+  output.writeUInt16LE(1, 22)
+  output.writeUInt32LE(8_000, 24)
+  output.writeUInt32LE(16_000, 28)
+  output.writeUInt16LE(2, 32)
+  output.writeUInt16LE(16, 34)
+  output.write('data', 36)
+  output.writeUInt32LE(2, 40)
+  output.writeInt16LE(0, 44)
+  return output
 }

@@ -19,6 +19,7 @@ const speechKey = 'prototype-speech-provider-key'
 const dashscopeSpeechKey = 'prototype-dashscope-speech-provider-key'
 const litellmServiceKey = 'prototype-litellm-service-key'
 const received = []
+const gatewayLogs = []
 let dashscopeClip = 0
 
 function wav(data) {
@@ -171,6 +172,17 @@ function createDashscopeSpeechUpstream(audioUrl) {
       response.end(JSON.stringify({ code: 'InvalidParameter', message: 'input.text is too long or rejected' }))
       return
     }
+    if (body.input?.text?.includes('[RATE_LIMIT]')) {
+      response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '7' })
+      response.end(JSON.stringify({ code: 'Throttling', message: 'too many requests' }))
+      return
+    }
+    if (body.input?.text?.includes('[SLOW_BODY]')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.write('{"output":{"audio":{"url":"')
+      setTimeout(() => response.end(audioUrl + '"}}}'), 400)
+      return
+    }
     dashscopeClip += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}` } } }))
@@ -267,10 +279,14 @@ async function gatewayEmbeddingRequest(body, authorization = `Bearer ${gatewaySe
   })
 }
 
-async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecret}`) {
+async function gatewaySpeechRequest(body, authorization = `Bearer ${gatewaySecret}`, correlationId) {
   return fetch(`http://127.0.0.1:${gatewayPort}/v1/audio/speech`, {
     method: 'POST',
-    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: authorization,
+      'Content-Type': 'application/json',
+      ...(correlationId ? { 'X-Correlation-ID': correlationId } : {}),
+    },
     body: JSON.stringify(body),
   })
 }
@@ -321,6 +337,7 @@ try {
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
       AI_GATEWAY_TIMEOUT_MS: '1000',
+      AI_GATEWAY_TTS_TIMEOUT_MS: '120',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify({
         'teacher-primary': {
           model: 'primary-model',
@@ -355,6 +372,7 @@ try {
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
+  gateway.stdout.on('data', chunk => gatewayLogs.push(chunk.toString()))
   await Promise.race([
     once(gateway.stdout, 'data'),
     once(gateway, 'exit').then(([code]) => {
@@ -463,7 +481,7 @@ try {
   const dashscopeSpeechResponse = await gatewaySpeechRequest({
     model: 'student-en-gb', input: 'My brother watches TV after dinner.', locale: 'en-GB',
     apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
-  })
+  }, undefined, 'speech-contract-1')
   const dashscopeSpeechPayload = new Uint8Array(await dashscopeSpeechResponse.arrayBuffer())
   const dashscopeSpeechCall = received.find(item => item.kind === 'dashscope-speech')
   if (
@@ -472,6 +490,7 @@ try {
     || dashscopeSpeechCall?.authorization !== `Bearer ${dashscopeSpeechKey}` || dashscopeSpeechCall?.model !== 'qwen3-tts-flash'
     || dashscopeSpeechCall?.text !== 'My brother watches TV after dinner.' || dashscopeSpeechCall?.voice !== 'Cherry'
     || dashscopeSpeechCall?.apiKey !== undefined || dashscopeSpeechCall?.providerKey !== undefined
+    || dashscopeSpeechResponse.headers.get('x-correlation-id') !== 'speech-contract-1'
   ) {
     throw new Error('DashScope speech contract failed')
   }
@@ -499,6 +518,43 @@ try {
   const failedSegmentBody = await failedSegment.json()
   if (failedSegment.status !== 502 || failedSegmentBody.error?.code !== 'upstream_rejected') {
     throw new Error('DashScope segment failure must not return partial audio')
+  }
+
+  const rateLimitedSpeech = await gatewaySpeechRequest({
+    model: 'student-en-gb', input: '[RATE_LIMIT] Please read this.', locale: 'en-GB',
+  })
+  const rateLimitedBody = await rateLimitedSpeech.json()
+  if (
+    rateLimitedSpeech.status !== 429
+    || rateLimitedBody.error?.code !== 'upstream_rate_limited'
+    || rateLimitedSpeech.headers.get('retry-after') !== '7'
+  ) {
+    throw new Error('DashScope rate limits must preserve a stable retry contract')
+  }
+
+  const speechBodyTimeoutStartedAt = Date.now()
+  const bodyTimedOutSpeech = await gatewaySpeechRequest({
+    model: 'student-en-gb', input: '[SLOW_BODY] Please read this.', locale: 'en-GB',
+  })
+  const bodyTimedOutPayload = await bodyTimedOutSpeech.json()
+  if (
+    bodyTimedOutSpeech.status !== 504
+    || bodyTimedOutPayload.error?.code !== 'upstream_timeout'
+    || Date.now() - speechBodyTimeoutStartedAt >= 800
+  ) {
+    throw new Error('The TTS-only total budget must include provider response-body reads')
+  }
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const recordedGatewayLogs = gatewayLogs.join('')
+  if (!recordedGatewayLogs.includes('"outcome":"timeout"')) {
+    throw new Error('Gateway terminal logs must distinguish timeout from generic failures')
+  }
+  if (
+    recordedGatewayLogs.includes('[SLOW_BODY] Please read this.')
+    || recordedGatewayLogs.includes(gatewaySecret)
+    || recordedGatewayLogs.includes(dashscopeSpeechKey)
+  ) {
+    throw new Error('Gateway logs must not contain request content or credentials')
   }
 
   const unknownSpeech = await gatewaySpeechRequest({

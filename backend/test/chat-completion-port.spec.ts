@@ -75,12 +75,14 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   const result = await adapter.synthesize({
     text: 'My brother watches TV after dinner.',
     locale: 'en-GB',
+    requestId: 'speech-task-1',
   })
 
   assert.equal(capturedUrl, 'https://gateway.example.com/ai-gateway/v1/audio/speech')
   assert.deepEqual(capturedOptions?.headers, {
     'Content-Type': 'application/json',
     Authorization: 'Bearer gateway-access-secret',
+    'X-Correlation-ID': 'speech-task-1',
   })
   assert.deepEqual(JSON.parse(String(capturedOptions?.body)), {
     model: 'student-en-gb',
@@ -90,6 +92,42 @@ test('HTTP Speech Adapter sends only a visible English block and a gateway model
   })
   assert.deepEqual([...result.audio], [1, 2, 3])
   assert.equal(result.contentType, 'audio/mpeg')
+})
+
+test('HTTP Speech Adapter preserves timeout, rate-limit, and configuration failures', async () => {
+  const request = { text: 'Read this sentence.', locale: 'en-GB' as const, requestId: 'speech-task-2' }
+  const cases: Array<{ status: number; gatewayCode: string; expected: string; retryAfter?: string }> = [
+    { status: 504, gatewayCode: 'upstream_timeout', expected: 'upstream_timeout' },
+    { status: 429, gatewayCode: 'upstream_rate_limited', expected: 'upstream_rate_limited', retryAfter: '12' },
+    { status: 401, gatewayCode: 'unauthorized', expected: 'speech_not_configured' },
+  ]
+
+  for (const item of cases) {
+    const adapter = new HttpSpeechSynthesisAdapter({
+      baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb', timeoutMs: 28_000,
+    }, async () => new Response(JSON.stringify({ error: { code: item.gatewayCode, message: 'provider detail must not escape' } }), {
+      status: item.status,
+      headers: item.retryAfter ? { 'Retry-After': item.retryAfter } : undefined,
+    }))
+
+    await assert.rejects(() => adapter.synthesize(request), (error: any) => {
+      assert.equal(error.code, item.expected)
+      assert.equal(error.retryAfterSeconds, item.retryAfter ? Number(item.retryAfter) : undefined)
+      assert.doesNotMatch(error.message, /provider detail/)
+      return true
+    })
+  }
+})
+
+test('HTTP Speech Adapter classifies its own deadline as a timeout', async () => {
+  const adapter = new HttpSpeechSynthesisAdapter({
+    baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb', timeoutMs: 28_000,
+  }, async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }) })
+
+  await assert.rejects(
+    () => adapter.synthesize({ text: 'Read this sentence.', locale: 'en-GB', requestId: 'speech-task-3' }),
+    (error: any) => error.code === 'upstream_timeout',
+  )
 })
 
 test('HTTP Chat Adapter maps Gateway timeout and model errors to stable codes', async () => {
