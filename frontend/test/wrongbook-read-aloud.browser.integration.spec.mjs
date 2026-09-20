@@ -69,6 +69,8 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.waitForSelector('.learning-map .inline-read-aloud')
     assert.equal((await page.$$('.inline-read-aloud')).length, 2)
     await page.waitForSelector('.read-aloud-toggle')
+    assert.ok(await page.$('.composer .quick-actions .read-aloud-toggle'), '错题本朗读入口与快捷操作共用一行')
+    assert.ok(await page.$eval('.read-aloud-toggle', button => button.getBoundingClientRect().height >= 36), '学习地图阶段也显示朗读入口')
     assert.equal(await page.$eval('.read-aloud-toggle', button => button.textContent.trim()), '读一读')
     await page.click('.read-aloud-toggle')
     await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 6)
@@ -128,6 +130,14 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.waitForFunction(() => !document.querySelector('.inline-read-aloud.is-playing'))
     assert.equal(await page.$('.read-aloud-toggle[aria-expanded="true"]'), null, 'stage change resets manual controls')
     assert.ok(await page.evaluate(() => window.__pauses > 0))
+    snapshot.learningMap.content = '完整句子：She **goes** to school every day.'
+    shortBlocks.length = 0
+    snapshot.conversation.stage = 'guide'
+    await page.setViewport({ width: 390, height: 844 })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.quick-actions .read-aloud-toggle', { visible: true })
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), '仅完整句子时，手机学习地图仍提供可见的读一读入口')
+    if (process.env.READ_ALOUD_SHORTCUT_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SHORTCUT_SCREENSHOT })
   } finally { releaseAudio(); await browser.close() }
 })
 

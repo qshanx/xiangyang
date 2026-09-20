@@ -191,6 +191,7 @@ function createDashscopeSpeechUpstream(audioUrl) {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     received.push({
       name: 'dashscope-speech', kind: 'dashscope-speech', authorization: request.headers.authorization,
+      path: request.url, format: body.input?.format, sampleRate: body.input?.sample_rate,
       model: body.model, text: body.input?.text, voice: body.input?.voice, languageType: body.input?.language_type, apiKey: body.apiKey, providerKey: body.providerKey,
     })
     if (body.input?.text?.length > 600 || body.input?.text?.includes('[FAIL_SEGMENT]')) {
@@ -366,10 +367,14 @@ try {
       // This verifies that the stable public speech alias remains available
       // without an extra TTS-only credential.
       DASHSCOPE_API_KEY: dashscopeSpeechKey,
+      DASHSCOPE_TTS_MODEL: '',
+      DASHSCOPE_TTS_VOICE: '',
+      DASHSCOPE_TTS_API_KEY: '',
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
       EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
       SPEECH_URL: `http://127.0.0.1:${speechPort}/v1/audio/speech`,
+      BRITISH_SPEECH_URL: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/audio/tts/SpeechSynthesizer`,
       DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
       AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
@@ -404,6 +409,9 @@ try {
       AI_GATEWAY_TTS_ROUTES: JSON.stringify({
         'english-speech': {
           provider: 'openai-compatible', model: 'kokoro', voice: 'bf_emma', endpointEnv: 'SPEECH_URL', apiKeyEnv: 'SPEECH_PROVIDER_KEY',
+        },
+        'british-speech': {
+          provider: 'dashscope-audio-tts', model: 'qwen-audio-3.1-tts-flash', voice: 'Emily_v3.1', endpointEnv: 'BRITISH_SPEECH_URL', apiKeyEnv: 'DASHSCOPE_API_KEY',
         },
       }),
     },
@@ -517,15 +525,17 @@ try {
 
   const dashscopeSpeechResponse = await gatewaySpeechRequest({
     model: 'student-en-gb', input: 'My brother watches TV after dinner.', locale: 'en-GB',
-    apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through',
+    apiKey: 'client-key-must-not-pass-through', providerKey: 'client-provider-key-must-not-pass-through', voice: 'Cherry',
   }, undefined, 'speech-contract-1')
   const dashscopeSpeechPayload = new Uint8Array(await dashscopeSpeechResponse.arrayBuffer())
   const dashscopeSpeechCall = received.find(item => item.kind === 'dashscope-speech')
   if (
     dashscopeSpeechResponse.status !== 200 || dashscopeSpeechResponse.headers.get('content-type') !== 'audio/wav'
     || JSON.stringify(wavData(dashscopeSpeechPayload)) !== JSON.stringify([1, 0])
-    || dashscopeSpeechCall?.authorization !== `Bearer ${dashscopeSpeechKey}` || dashscopeSpeechCall?.model !== 'qwen3-tts-flash'
-    || dashscopeSpeechCall?.text !== 'My brother watches TV after dinner.' || dashscopeSpeechCall?.voice !== 'Cherry'
+    || dashscopeSpeechCall?.authorization !== `Bearer ${dashscopeSpeechKey}` || dashscopeSpeechCall?.model !== 'qwen-audio-3.1-tts-flash'
+    || dashscopeSpeechCall?.text !== 'My brother watches TV after dinner.' || dashscopeSpeechCall?.voice !== 'Emily_v3.1'
+    || dashscopeSpeechCall?.path !== '/api/v1/services/audio/tts/SpeechSynthesizer'
+    || dashscopeSpeechCall?.format !== 'wav' || dashscopeSpeechCall?.sampleRate !== 24000 || dashscopeSpeechCall?.languageType !== undefined
     || dashscopeSpeechCall?.apiKey !== undefined || dashscopeSpeechCall?.providerKey !== undefined
     || dashscopeSpeechResponse.headers.get('x-correlation-id') !== 'speech-contract-1'
   ) {
@@ -542,7 +552,7 @@ try {
   if (
     boundary599.status !== 200 || boundary600.status !== 200 || boundary601.status !== 200
     || boundaryCalls.length !== 4
-    || boundaryCalls.some(call => call.text.length > 600 || call.languageType !== 'English')
+    || boundaryCalls.some(call => call.text.length > 600 || call.format !== 'wav' || call.sampleRate !== 24000 || call.voice !== 'Emily_v3.1' || call.languageType !== undefined)
     || boundaryCalls.slice(2).map(call => call.text).join(' ').replace(/\s+/g, ' ').trim() !== boundary601Text.replace(/\s+/g, ' ').trim()
     || JSON.stringify(wavData(boundary601Audio)) !== JSON.stringify([4, 0, 5, 0])
   ) {
@@ -745,6 +755,8 @@ try {
         },
       }),
       DASHSCOPE_TTS_API_KEY: dashscopeSpeechKey,
+      DASHSCOPE_TTS_MODEL: 'qwen3-tts-flash',
+      DASHSCOPE_TTS_VOICE: 'Cherry',
       DASHSCOPE_TTS_ENDPOINT: `http://127.0.0.1:${dashscopeSpeechPort}/api/v1/services/aigc/multimodal-generation/generation`,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -813,6 +825,23 @@ try {
   if (unifiedSpeech.status !== 200 || unifiedSpeech.headers.get('content-type') !== 'audio/wav' || wavData(unifiedSpeechPayload).length !== 2) {
     throw new Error('Unified gateway must retain native TTS adapter contract')
   }
+  const legacySpeechCall = received.filter(item => item.kind === 'dashscope-speech').at(-1)
+  if (legacySpeechCall.model !== 'qwen3-tts-flash' || legacySpeechCall.voice !== 'Cherry'
+    || legacySpeechCall.path !== '/api/v1/services/aigc/multimodal-generation/generation'
+    || legacySpeechCall.languageType !== 'English' || legacySpeechCall.format !== undefined) {
+    throw new Error('Explicit legacy Qwen TTS routes must retain their original protocol')
+  }
+
+  const configuredBritish = await gatewaySpeechRequest({ model: 'british-speech', input: 'Please pass the glass of water.', locale: 'en-GB', voice: 'Cherry' })
+  if (configuredBritish.status !== 200 || wavData(new Uint8Array(await configuredBritish.arrayBuffer())).length !== 2) {
+    throw new Error('Configured British speech route must return validated WAV')
+  }
+  const configuredBritishCall = received.filter(item => item.kind === 'dashscope-speech').at(-1)
+  if (configuredBritishCall.model !== 'qwen-audio-3.1-tts-flash' || configuredBritishCall.voice !== 'Emily_v3.1'
+    || configuredBritishCall.path !== '/api/v1/services/audio/tts/SpeechSynthesizer'
+    || configuredBritishCall.format !== 'wav' || configuredBritishCall.sampleRate !== 24000) {
+    throw new Error('Configured British route must ignore a client-supplied voice')
+  }
 
   console.log(JSON.stringify({
     health: 'passed',
@@ -827,6 +856,7 @@ try {
     embedding: 'passed',
     speech: 'passed',
     dashscopeSpeech: 'passed',
+    britishSpeech: 'passed',
     dashscopeLongText: 'passed',
     unifiedGateway: 'passed',
     providerCredentialReplacement: 'passed',
