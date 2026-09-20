@@ -1506,7 +1506,8 @@ let activeReadAudio: HTMLAudioElement | undefined
 let activeReadUrl: string | undefined
 let activeReadAudioCleanup: (() => void) | undefined
 let readAloudController: AbortController | undefined
-let readAloudRetryTimer: number | undefined
+const readAloudRetryUntil = new Map<string, number>()
+const readAloudRetryTimers = new Map<string, number>()
 let readAloudRequestId = 0
 let readAloudMounted = true
 type ReadAloudStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error' | 'cooldown' | 'blocked'
@@ -1589,7 +1590,8 @@ function readAloudKey(messageId: number, blockRef: string, contentVersion: strin
 }
 
 function syncReadAloudButton(button: HTMLButtonElement, key: string) {
-  const status = readAloudState.key === key ? readAloudState.status : 'idle'
+  const activeStatus = readAloudState.key === key ? readAloudState.status : 'idle'
+  const status = activeStatus === 'idle' && isReadAloudCoolingDown(key) ? 'cooldown' : activeStatus
   button.classList.toggle('is-loading', status === 'loading')
   button.classList.toggle('is-playing', status === 'playing')
   button.classList.toggle('is-paused', status === 'paused')
@@ -1611,13 +1613,32 @@ function setReadAloudState(key = '', status: ReadAloudStatus = 'idle') {
 }
 
 function setReadAloudCooldown(key: string, retryAfterSeconds = 3) {
-  if (readAloudRetryTimer !== undefined) window.clearTimeout(readAloudRetryTimer)
-  setReadAloudState(key, 'cooldown')
   const delay = Math.min(Math.max(retryAfterSeconds, 1), 3600) * 1000
-  readAloudRetryTimer = window.setTimeout(() => {
-    readAloudRetryTimer = undefined
+  const existingTimer = readAloudRetryTimers.get(key)
+  if (existingTimer !== undefined) window.clearTimeout(existingTimer)
+  readAloudRetryUntil.set(key, Date.now() + delay)
+  setReadAloudState(key, 'cooldown')
+  const timer = window.setTimeout(() => {
+    readAloudRetryTimers.delete(key)
+    readAloudRetryUntil.delete(key)
     if (readAloudState.key === key && readAloudState.status === 'cooldown') setReadAloudState(key, 'error')
+    else syncReadAloudButtons()
   }, delay)
+  readAloudRetryTimers.set(key, timer)
+}
+
+function isReadAloudCoolingDown(key: string) {
+  const retryUntil = readAloudRetryUntil.get(key)
+  if (!retryUntil) return false
+  if (retryUntil > Date.now()) return true
+  readAloudRetryUntil.delete(key)
+  return false
+}
+
+function disposeReadAloudCooldowns() {
+  readAloudRetryTimers.forEach(timer => window.clearTimeout(timer))
+  readAloudRetryTimers.clear()
+  readAloudRetryUntil.clear()
 }
 
 function releaseReadAloudAudio() {
@@ -1632,8 +1653,6 @@ function stopReadAloud() {
   readAloudRequestId += 1
   readAloudController?.abort()
   readAloudController = undefined
-  if (readAloudRetryTimer !== undefined) window.clearTimeout(readAloudRetryTimer)
-  readAloudRetryTimer = undefined
   const audio = activeReadAudio
   releaseReadAloudAudio()
   audio?.pause()
@@ -1643,12 +1662,12 @@ function stopReadAloud() {
 async function playReadAloud(input: { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }) {
   if (!input.sessionId) return
   if (readAloudState.key === input.key && activeReadAudio) {
-    if (activeReadAudio.paused) {
-      try { await activeReadAudio.play() }
-      catch (error) { handleReadAloudPlaybackFailure(error, input.key, activeReadAudio) }
-    } else activeReadAudio.pause()
+    const audio = activeReadAudio
+    if (audio.paused) await startReadAloudPlayback(audio, input.key, readAloudRequestId)
+    else audio.pause()
     return
   }
+  if (isReadAloudCoolingDown(input.key)) return
   if (readAloudState.key === input.key && ['loading', 'cooldown', 'blocked'].includes(readAloudState.status)) return
   stopReadAloud()
   const requestId = ++readAloudRequestId
@@ -1713,8 +1732,7 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('error', onError)
     }
-    try { await audio.play() }
-    catch (error) { handleReadAloudPlaybackFailure(error, input.key, audio) }
+    await startReadAloudPlayback(audio, input.key, requestId)
   } catch (error) {
     if (requestId !== readAloudRequestId || (controller.signal.aborted && !timedOut)) return
     releaseReadAloudAudio()
@@ -1741,6 +1759,14 @@ async function playReadAloud(input: { key: string; sessionId: number | null; mes
   } finally {
     window.clearTimeout(timeout)
     if (readAloudController === controller) readAloudController = undefined
+  }
+}
+
+async function startReadAloudPlayback(audio: HTMLAudioElement, key: string, operationId: number) {
+  try { await audio.play() }
+  catch (error) {
+    if (!readAloudMounted || operationId !== readAloudRequestId || activeReadAudio !== audio) return
+    handleReadAloudPlaybackFailure(error, key, audio)
   }
 }
 
@@ -1818,7 +1844,7 @@ watch(() => messages.value.map(message => [message.id, message.createdAt, messag
     if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
   }
 }, { deep: true, flush: 'post' })
-onUnmounted(() => { readAloudMounted = false; stopReadAloud() })
+onUnmounted(() => { readAloudMounted = false; stopReadAloud(); disposeReadAloudCooldowns() })
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()

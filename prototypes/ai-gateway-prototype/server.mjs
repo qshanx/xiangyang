@@ -586,6 +586,9 @@ function readWav(buffer) {
   if (bytes.length < 20 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio is not WAV')
   }
+  if (new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true) + 8 !== bytes.length) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+  }
   let offset = 12
   let format
   const data = []
@@ -594,12 +597,14 @@ function readWav(buffer) {
     const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true)
     const start = offset + 8
     const end = start + size
-    if (end > bytes.length) break
-    if (id === 'fmt ') format = bytes.slice(start, end)
-    if (id === 'data') data.push(bytes.slice(start, end))
+    if (end > bytes.length) {
+      throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+    }
+    if (id === 'fmt ' && size >= 16) format = bytes.slice(start, end)
+    if (id === 'data' && size > 0) data.push(bytes.slice(start, end))
     offset = end + (size % 2)
   }
-  if (!format || data.length === 0) {
+  if (offset !== bytes.length || !format || data.length === 0) {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio has no WAV format or data chunk')
   }
   return { format, data }
@@ -653,6 +658,9 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
   if (!synthesis.ok) {
     telemetry.failedStage = 'speech_generate'
     await discardResponseBody(synthesis)
+    if (synthesis.status === 401 || synthesis.status === 403) {
+      throw new GatewayError('speech_not_configured', 503, 'Upstream speech service is not configured')
+    }
     if (synthesis.status === 429) {
       throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {
         retryAfterSeconds: retryAfterSeconds(synthesis.headers.get('retry-after')),
@@ -684,10 +692,15 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
   }
-  if (!audio.ok || !/^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) {
+  if (!audio.ok) {
     telemetry.failedStage = 'speech_download'
     await discardResponseBody(audio)
     throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+  }
+  if (!/^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) {
+    telemetry.failedStage = 'speech_download'
+    await discardResponseBody(audio)
+    throw new GatewayError('unsupported_audio_format', 502, 'Upstream speech audio format is not supported')
   }
   try {
     return new Uint8Array(await measured(telemetry, 'speech_download_body', () => audio.arrayBuffer()))
@@ -704,7 +717,10 @@ async function requestDashscopeSpeechUpstream(route, input, signal, telemetry) {
   for (const chunk of chunks) audio.push(await requestDashscopeSpeechSegment(route, chunk, signal, telemetry))
   try {
     signal.throwIfAborted()
-    if (audio.length === 1) return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
+    if (audio.length === 1) {
+      await measured(telemetry, 'speech_validate', () => readWav(audio[0]))
+      return new Response(audio[0], { headers: { 'Content-Type': 'audio/wav' } })
+    }
     const merged = await measured(telemetry, 'speech_merge', () => mergeWavAudio(audio, signal))
     return new Response(merged, { headers: { 'Content-Type': 'audio/wav' } })
   } catch (error) {
@@ -733,6 +749,9 @@ async function requestSpeechUpstream(route, body, signal, telemetry) {
   if (upstream.ok) return upstream
   telemetry.failedStage = 'speech_generate'
   await discardResponseBody(upstream)
+  if (upstream.status === 401 || upstream.status === 403) {
+    throw new GatewayError('speech_not_configured', 503, 'Upstream speech service is not configured')
+  }
   if (upstream.status === 429) {
     throw new GatewayError('upstream_rate_limited', 429, 'Upstream speech service is rate limited', {
       retryAfterSeconds: retryAfterSeconds(upstream.headers.get('retry-after')),

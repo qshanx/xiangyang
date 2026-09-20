@@ -70,9 +70,10 @@ export class HttpSpeechSynthesisAdapter implements SpeechSynthesisPort {
       this.logTerminal(requestId, startedAt, 'invalid_gateway_response', response.status)
       throw new SpeechSynthesisError('invalid_gateway_response', '英文朗读服务返回异常')
     }
-    if (!contentType.startsWith('audio/') || audio.byteLength === 0) {
-      this.logTerminal(requestId, startedAt, 'invalid_gateway_response', response.status)
-      throw new SpeechSynthesisError('invalid_gateway_response', '英文朗读服务返回异常')
+    const validationFailure = validateSpeechAudio(contentType, audio)
+    if (validationFailure) {
+      this.logTerminal(requestId, startedAt, validationFailure, response.status)
+      throw new SpeechSynthesisError(validationFailure, validationFailure === 'unsupported_audio_format' ? '英文朗读服务返回了不支持的音频格式' : '英文朗读服务返回异常')
     }
     this.logTerminal(requestId, startedAt, 'success', response.status)
     return { audio, contentType }
@@ -117,13 +118,46 @@ function mapGatewayFailure(status: number, gatewayCode: string | undefined, retr
       retryAfterSeconds: readRetryAfterSeconds(retryAfterHeader),
     }
   }
-  if (status === 401 || status === 403 || gatewayCode === 'unauthorized') {
+  if (status === 401 || status === 403 || gatewayCode === 'unauthorized' || gatewayCode === 'speech_not_configured') {
     return { code: 'speech_not_configured' as const, message: '英文朗读服务正在维护，请稍后再试', retryAfterSeconds: undefined }
+  }
+  if (gatewayCode === 'unsupported_audio_format') {
+    return { code: 'unsupported_audio_format' as const, message: '英文朗读服务返回了不支持的音频格式', retryAfterSeconds: undefined }
   }
   if (status >= 500) {
     return { code: 'upstream_unavailable' as const, message: '英文朗读暂时不可用，请稍后重试', retryAfterSeconds: undefined }
   }
   return { code: 'upstream_rejected' as const, message: '英文朗读暂时不可用，请稍后重试', retryAfterSeconds: undefined }
+}
+
+function validateSpeechAudio(contentType: string, audio: Uint8Array): 'unsupported_audio_format' | 'invalid_gateway_response' | undefined {
+  const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase()
+  if (mediaType !== 'audio/mpeg' && mediaType !== 'audio/mp3' && mediaType !== 'audio/wav' && mediaType !== 'audio/x-wav') {
+    return 'unsupported_audio_format'
+  }
+  if (audio.byteLength === 0) return 'invalid_gateway_response'
+  if (mediaType !== 'audio/wav' && mediaType !== 'audio/x-wav') return undefined
+  return isCompleteWav(audio) ? undefined : 'invalid_gateway_response'
+}
+
+function isCompleteWav(audio: Uint8Array) {
+  const text = (offset: number, length: number) => Buffer.from(audio.subarray(offset, offset + length)).toString('ascii')
+  if (audio.byteLength < 20 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') return false
+  const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength)
+  if (view.getUint32(4, true) + 8 !== audio.byteLength) return false
+  let offset = 12
+  let hasFormat = false
+  let hasData = false
+  while (offset + 8 <= audio.byteLength) {
+    const id = text(offset, 4)
+    const size = view.getUint32(offset + 4, true)
+    const end = offset + 8 + size
+    if (end > audio.byteLength) return false
+    if (id === 'fmt ' && size >= 16) hasFormat = true
+    if (id === 'data' && size > 0) hasData = true
+    offset = end + (size % 2)
+  }
+  return offset === audio.byteLength && hasFormat && hasData
 }
 
 function readRetryAfterSeconds(value: string | null) {

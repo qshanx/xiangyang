@@ -154,7 +154,15 @@ function createDashscopeAudioUpstream() {
     const url = new URL(request.url, 'http://127.0.0.1')
     const clip = Number(url.searchParams.get('clip'))
     const audio = wav([clip, 0])
-    response.writeHead(200, { 'Content-Type': 'audio/wav' })
+    response.writeHead(200, { 'Content-Type': url.searchParams.get('unsupported') === '1' ? 'audio/ogg' : 'audio/wav' })
+    if (url.searchParams.get('invalid') === '1') {
+      response.end(Buffer.from('not-a-wav'))
+      return
+    }
+    if (url.searchParams.get('truncated') === '1') {
+      response.end(audio.subarray(0, audio.length - 1))
+      return
+    }
     if (url.searchParams.get('slow') === '1') {
       response.write(audio.subarray(0, 24))
       setTimeout(() => response.end(audio.subarray(24)), 400)
@@ -184,6 +192,11 @@ function createDashscopeSpeechUpstream(audioUrl) {
       response.end(JSON.stringify({ code: 'Throttling', message: 'too many requests' }))
       return
     }
+    if (body.input?.text?.includes('[AUTH_401]') || body.input?.text?.includes('[AUTH_403]')) {
+      response.writeHead(body.input.text.includes('[AUTH_401]') ? 401 : 403, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ code: 'InvalidApiKey', message: 'raw provider credential detail must not escape' }))
+      return
+    }
     if (body.input?.text?.includes('[SLOW_BODY]')) {
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.write('{"output":{"audio":{"url":"')
@@ -192,8 +205,11 @@ function createDashscopeSpeechUpstream(audioUrl) {
     }
     dashscopeClip += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    const slowAudio = body.input?.text?.includes('[SLOW_AUDIO]') ? '&slow=1' : ''
-    response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}${slowAudio}` } } }))
+    const audioMode = body.input?.text?.includes('[SLOW_AUDIO]') ? '&slow=1'
+      : body.input?.text?.includes('[INVALID_WAV]') ? '&invalid=1'
+        : body.input?.text?.includes('[TRUNCATED_WAV]') ? '&truncated=1'
+          : body.input?.text?.includes('[UNSUPPORTED_AUDIO]') ? '&unsupported=1' : ''
+    response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}${audioMode}` } } }))
   })
   return server
 }
@@ -520,6 +536,19 @@ try {
     throw new Error('DashScope long English text must be segmented and merged as WAV')
   }
 
+  for (const marker of ['[INVALID_WAV]', '[TRUNCATED_WAV]']) {
+    const invalidAudio = await gatewaySpeechRequest({ model: 'student-en-gb', input: marker, locale: 'en-GB' })
+    const invalidAudioBody = await invalidAudio.json()
+    if (invalidAudio.status !== 502 || invalidAudioBody.error?.code !== 'invalid_gateway_response') {
+      throw new Error(`${marker} must be rejected before the Gateway returns successful audio`)
+    }
+  }
+  const unsupportedAudio = await gatewaySpeechRequest({ model: 'student-en-gb', input: '[UNSUPPORTED_AUDIO]', locale: 'en-GB' })
+  const unsupportedAudioBody = await unsupportedAudio.json()
+  if (unsupportedAudio.status !== 502 || unsupportedAudioBody.error?.code !== 'unsupported_audio_format') {
+    throw new Error('unsupported audio and corrupted WAV must remain distinguishable')
+  }
+
   const failedSegment = await gatewaySpeechRequest({
     model: 'student-en-gb', input: `${'E'.repeat(590)}. [FAIL_SEGMENT] ${'F'.repeat(280)}.`, locale: 'en-GB',
   })
@@ -538,6 +567,20 @@ try {
     || rateLimitedSpeech.headers.get('retry-after') !== '7'
   ) {
     throw new Error('DashScope rate limits must preserve a stable retry contract')
+  }
+
+  for (const marker of ['[AUTH_401]', '[AUTH_403]']) {
+    const notConfiguredSpeech = await gatewaySpeechRequest({
+      model: 'student-en-gb', input: `${marker} Please read this.`, locale: 'en-GB',
+    })
+    const notConfiguredBody = await notConfiguredSpeech.json()
+    if (
+      notConfiguredSpeech.status !== 503
+      || notConfiguredBody.error?.code !== 'speech_not_configured'
+      || JSON.stringify(notConfiguredBody).includes('raw provider credential detail')
+    ) {
+      throw new Error(`DashScope ${marker} must become a sanitized speech configuration failure`)
+    }
   }
 
   const speechBodyTimeoutStartedAt = Date.now()

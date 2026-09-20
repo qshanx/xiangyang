@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentReadAloudService } from '../src/student/student-read-aloud.service'
 import { HttpException } from '@nestjs/common'
+import { HttpSpeechSynthesisAdapter } from '../src/learning-core/adapters/ai-gateway/http-speech-synthesis.adapter'
 
 test('student read-aloud resolves only the owned assistant English paragraph', async () => {
   let query: any
@@ -181,3 +182,46 @@ test('student read-aloud removes failed shared tasks so a retry starts a fresh s
   assert.deepEqual([...(await service.synthesize(7, 31, request)).audio], [3, 4])
   assert.equal(calls, 2)
 })
+
+test('student read-aloud never caches corrupted WAV returned by its HTTP speech adapter', async () => {
+  let calls = 0
+  const validWav = serviceTestWav([3, 0])
+  const adapter = new HttpSpeechSynthesisAdapter({
+    baseUrl: 'https://gateway.example.com', accessSecret: 'gateway-access-secret', modelAlias: 'student-en-gb',
+  }, async () => {
+    calls += 1
+    const audio = calls === 1 ? validWav.subarray(0, validWav.length - 1) : validWav
+    return new Response(audio, { status: 200, headers: { 'content-type': 'audio/wav' } })
+  })
+  const service = new StudentReadAloudService({
+    chatMessage: {
+      findFirst: async () => ({ content: 'She goes to school every day.', createdAt: new Date('2026-09-19T08:00:00.000Z') }),
+    },
+  }, adapter)
+  const request = {
+    sourceType: 'assistant_message', sourceRef: 'chat-message:81', readableBlockRef: 'english-block:0', contentVersion: '2026-09-19T08:00:00.000Z',
+  }
+
+  await assert.rejects(() => service.synthesize(7, 31, request), (error: any) => error.code === 'invalid_gateway_response')
+  assert.deepEqual([...(await service.synthesize(7, 31, request)).audio], [...validWav])
+  await service.synthesize(7, 31, request)
+  assert.equal(calls, 2, 'the corrupt result is not cached, while the later valid result is cached')
+})
+
+function serviceTestWav(data: number[]) {
+  const output = Buffer.alloc(44 + data.length)
+  output.write('RIFF', 0)
+  output.writeUInt32LE(36 + data.length, 4)
+  output.write('WAVEfmt ', 8)
+  output.writeUInt32LE(16, 16)
+  output.writeUInt16LE(1, 20)
+  output.writeUInt16LE(1, 22)
+  output.writeUInt32LE(24_000, 24)
+  output.writeUInt32LE(48_000, 28)
+  output.writeUInt16LE(2, 32)
+  output.writeUInt16LE(16, 34)
+  output.write('data', 36)
+  output.writeUInt32LE(data.length, 40)
+  Buffer.from(data).copy(output, 44)
+  return new Uint8Array(output)
+}
