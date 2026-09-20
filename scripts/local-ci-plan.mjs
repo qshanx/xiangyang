@@ -10,6 +10,10 @@ const ciFiles = new Set([
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
+  // Authorized release probe configuration, covered by local-ci-config.sh.
+  'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
+  'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
+  'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
 ])
 const coachPromptFiles = new Set([
   'backend/src/rag/llm.service.ts',

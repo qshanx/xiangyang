@@ -29,3 +29,14 @@ test('shared, schema, dependency and unknown changes remain full; independent co
   for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
+
+test('reviewed release probe scripts select configuration without widening unknown deployment files', () => {
+  const files = [
+    'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
+    'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
+    'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
+  ]
+  assert.equal(classify(files), 'config')
+  assert.equal(classify([...files, 'backend/prisma/schema.prisma']), 'full')
+  assert.equal(classify(['deploy/scripts/new-release-command.sh']), 'full')
+})
