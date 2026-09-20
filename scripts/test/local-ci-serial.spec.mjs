@@ -68,6 +68,7 @@ test('cancellation reaps a descendant that ignores TERM before releasing the loc
   try {
     const parentMarker = join(root, 'parent-pid')
     const descendantMarker = join(root, 'descendant-pid')
+    const secondMarker = join(root, 'second-started')
     const descendant = `require('fs').writeFileSync(${JSON.stringify(descendantMarker)}, String(process.pid)); process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)`
     const parent = `
       const {spawn}=require('child_process');
@@ -80,11 +81,16 @@ test('cancellation reaps a descendant that ignores TERM before releasing the loc
     const parentPid = Number(readFileSync(parentMarker, 'utf8'))
     const descendantPid = Number(readFileSync(descendantMarker, 'utf8'))
     running.child.kill('SIGTERM')
+    const second = start(root, `require('fs').writeFileSync(${JSON.stringify(secondMarker)}, 'started')`)
+    await delay(250)
+    assert.doesNotThrow(() => process.kill(descendantPid, 0))
+    assert.equal(existsSync(secondMarker), false, 'the next run must wait while a prior descendant is alive')
     assert.notEqual((await running.done).code, 0)
     assertGone(parentPid)
     assertGone(descendantPid)
     assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
-    assert.equal((await start(root, 'process.exit(0)').done).code, 0)
+    assert.equal((await second.done).code, 0)
+    assert.equal(existsSync(secondMarker), true)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 test('failed workers release the lock for a later run', async () => {
