@@ -44,6 +44,9 @@ const runTests = () => new Promise((resolveRun, rejectRun) => {
   const child = spawn(process.execPath, [
     '--test',
     '--test-reporter=tap',
+    // Each worker loads a TypeScript compiler and the application graph.
+    // Bound memory pressure instead of scaling workers to the host CPU count.
+    '--test-concurrency=2',
     '--test-timeout=120000',
     '--require',
     'ts-node/register',
