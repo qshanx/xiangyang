@@ -80,4 +80,28 @@ prepare_legacy_rollback_manifest "$legacy_release"
 [[ -f "$legacy_release/runtime.env" ]]
 [[ -f "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml" ]]
 
+# Startup connection resets must be retried even on older curl. A persistent
+# failure must stop before invoking a model probe, including during rollback.
+curl_attempts=0
+sleep() { :; }
+curl() {
+  curl_attempts=$((curl_attempts + 1))
+  (( curl_attempts >= 3 ))
+}
+verify_gateway "$previous_release"
+[[ "$curl_attempts" -eq 3 ]]
+
+: > "$calls"
+curl_attempts=0
+curl() {
+  curl_attempts=$((curl_attempts + 1))
+  return 56
+}
+if verify_gateway "$previous_release"; then
+  echo 'unhealthy gateway must fail verification' >&2
+  exit 1
+fi
+[[ "$curl_attempts" -eq 6 ]]
+! grep -F 'model-probe' "$calls" >/dev/null
+
 echo 'ai-gateway release rollback contract passed'
