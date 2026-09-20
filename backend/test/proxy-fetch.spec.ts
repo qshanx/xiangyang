@@ -46,13 +46,15 @@ test('proxyFetch bypasses a configured foreign proxy for the official domestic D
 
 test('proxyFetch can expose response chunks before a streaming response ends', async () => {
   let responseEnded = false
+  let releaseSecondChunk!: () => void
+  const secondChunk = new Promise<void>(resolve => { releaseSecondChunk = resolve })
   const server = createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     response.write('data: first\n\n')
-    setTimeout(() => {
+    void secondChunk.then(() => {
       responseEnded = true
       response.end('data: second\n\n')
-    }, 30)
+    })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   try {
@@ -66,6 +68,7 @@ test('proxyFetch can expose response chunks before a streaming response ends', a
     const first = await reader.read()
     assert.equal(new TextDecoder().decode(first.value), 'data: first\n\n')
     assert.equal(responseEnded, false)
+    releaseSecondChunk()
     await reader.cancel()
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
