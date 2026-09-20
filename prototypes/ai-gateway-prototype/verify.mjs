@@ -16,6 +16,36 @@ const embeddingKey = 'prototype-embedding-provider-key'
 const speechKey = 'prototype-speech-provider-key'
 const dashscopeSpeechKey = 'prototype-dashscope-speech-provider-key'
 const received = []
+let dashscopeClip = 0
+
+function wav(data) {
+  const bytes = Buffer.from(data)
+  const result = Buffer.alloc(44 + bytes.length)
+  result.write('RIFF', 0)
+  result.writeUInt32LE(36 + bytes.length, 4)
+  result.write('WAVEfmt ', 8)
+  result.writeUInt32LE(16, 16)
+  result.writeUInt16LE(1, 20)
+  result.writeUInt16LE(1, 22)
+  result.writeUInt32LE(24_000, 24)
+  result.writeUInt32LE(48_000, 28)
+  result.writeUInt16LE(2, 32)
+  result.writeUInt16LE(16, 34)
+  result.write('data', 36)
+  result.writeUInt32LE(bytes.length, 40)
+  bytes.copy(result, 44)
+  return result
+}
+
+function wavData(bytes) {
+  const buffer = Buffer.from(bytes)
+  if (buffer.subarray(0, 4).toString('ascii') !== 'RIFF' || buffer.subarray(8, 12).toString('ascii') !== 'WAVE') {
+    throw new Error('Expected a decodable WAV response')
+  }
+  const size = buffer.readUInt32LE(40)
+  if (44 + size !== buffer.length) throw new Error('Expected a complete WAV data chunk')
+  return [...buffer.subarray(44)]
+}
 
 function createUpstream(name, port) {
   const server = createServer(async (request, response) => {
@@ -119,9 +149,10 @@ function createSpeechUpstream(port) {
 }
 
 function createDashscopeAudioUpstream(port) {
-  const server = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'audio/mpeg' })
-    response.end(Buffer.from([4, 5, 6]))
+  const server = createServer((request, response) => {
+    const clip = Number(new URL(request.url, `http://127.0.0.1:${port}`).searchParams.get('clip'))
+    response.writeHead(200, { 'Content-Type': 'audio/wav' })
+    response.end(wav([clip, 0]))
   })
   server.listen(port, '127.0.0.1')
   return server
@@ -134,10 +165,16 @@ function createDashscopeSpeechUpstream(port, audioUrl) {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     received.push({
       name: 'dashscope-speech', kind: 'dashscope-speech', authorization: request.headers.authorization,
-      model: body.model, text: body.input?.text, voice: body.input?.voice, apiKey: body.apiKey, providerKey: body.providerKey,
+      model: body.model, text: body.input?.text, voice: body.input?.voice, languageType: body.input?.language_type, apiKey: body.apiKey, providerKey: body.providerKey,
     })
+    if (body.input?.text?.length > 600 || body.input?.text?.includes('[FAIL_SEGMENT]')) {
+      response.writeHead(400, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ code: 'InvalidParameter', message: 'input.text is too long or rejected' }))
+      return
+    }
+    dashscopeClip += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ output: { audio: { url: audioUrl } } }))
+    response.end(JSON.stringify({ output: { audio: { url: `${audioUrl}?clip=${dashscopeClip}` } } }))
   })
   server.listen(port, '127.0.0.1')
   return server
@@ -356,13 +393,38 @@ try {
   const dashscopeSpeechPayload = new Uint8Array(await dashscopeSpeechResponse.arrayBuffer())
   const dashscopeSpeechCall = received.find(item => item.kind === 'dashscope-speech')
   if (
-    dashscopeSpeechResponse.status !== 200 || dashscopeSpeechResponse.headers.get('content-type') !== 'audio/mpeg'
-    || JSON.stringify([...dashscopeSpeechPayload]) !== JSON.stringify([4, 5, 6])
+    dashscopeSpeechResponse.status !== 200 || dashscopeSpeechResponse.headers.get('content-type') !== 'audio/wav'
+    || JSON.stringify(wavData(dashscopeSpeechPayload)) !== JSON.stringify([1, 0])
     || dashscopeSpeechCall?.authorization !== `Bearer ${dashscopeSpeechKey}` || dashscopeSpeechCall?.model !== 'qwen3-tts-flash'
     || dashscopeSpeechCall?.text !== 'My brother watches TV after dinner.' || dashscopeSpeechCall?.voice !== 'Cherry'
     || dashscopeSpeechCall?.apiKey !== undefined || dashscopeSpeechCall?.providerKey !== undefined
   ) {
     throw new Error('DashScope speech contract failed')
+  }
+
+  const dashscopeCallsBeforeBoundaries = received.filter(item => item.kind === 'dashscope-speech').length
+  const boundary599 = await gatewaySpeechRequest({ model: 'student-en-gb', input: 'A'.repeat(599), locale: 'en-GB' })
+  const boundary600 = await gatewaySpeechRequest({ model: 'student-en-gb', input: 'B'.repeat(600), locale: 'en-GB' })
+  const boundary601Text = `${'C'.repeat(299)}. ${'D'.repeat(300)}`
+  const boundary601 = await gatewaySpeechRequest({ model: 'student-en-gb', input: boundary601Text, locale: 'en-GB' })
+  const boundary601Audio = new Uint8Array(await boundary601.arrayBuffer())
+  const boundaryCalls = received.filter(item => item.kind === 'dashscope-speech').slice(dashscopeCallsBeforeBoundaries)
+  if (
+    boundary599.status !== 200 || boundary600.status !== 200 || boundary601.status !== 200
+    || boundaryCalls.length !== 4
+    || boundaryCalls.some(call => call.text.length > 600 || call.languageType !== 'English')
+    || boundaryCalls.slice(2).map(call => call.text).join(' ').replace(/\s+/g, ' ').trim() !== boundary601Text.replace(/\s+/g, ' ').trim()
+    || JSON.stringify(wavData(boundary601Audio)) !== JSON.stringify([4, 0, 5, 0])
+  ) {
+    throw new Error('DashScope long English text must be segmented and merged as WAV')
+  }
+
+  const failedSegment = await gatewaySpeechRequest({
+    model: 'student-en-gb', input: `${'E'.repeat(590)}. [FAIL_SEGMENT] ${'F'.repeat(280)}.`, locale: 'en-GB',
+  })
+  const failedSegmentBody = await failedSegment.json()
+  if (failedSegment.status !== 502 || failedSegmentBody.error?.code !== 'upstream_rejected') {
+    throw new Error('DashScope segment failure must not return partial audio')
   }
 
   const unknownSpeech = await gatewaySpeechRequest({
@@ -459,6 +521,7 @@ try {
     embedding: 'passed',
     speech: 'passed',
     dashscopeSpeech: 'passed',
+    dashscopeLongText: 'passed',
     providerCredentialReplacement: 'passed',
   }))
 } finally {

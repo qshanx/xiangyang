@@ -444,13 +444,94 @@ function readSpeechInput(body) {
   return body.input.trim()
 }
 
-async function requestDashscopeSpeechUpstream(route, input, signal) {
+function splitDashscopeSpeechText(input) {
+  const limit = 600
+  const chunks = []
+  let remaining = input
+  while (remaining.length > limit) {
+    let splitAt = 0
+    for (let index = limit; index > 0; index -= 1) {
+      if (/[.!?;:]/.test(remaining[index - 1]) && (index === remaining.length || /\s/.test(remaining[index]))) {
+        splitAt = index
+        break
+      }
+    }
+    if (splitAt === 0) {
+      for (let index = limit; index > 0; index -= 1) {
+        if (/\s/.test(remaining[index - 1])) {
+          splitAt = index
+          break
+        }
+      }
+    }
+    if (splitAt === 0) splitAt = limit
+    chunks.push(remaining.slice(0, splitAt).trimEnd())
+    remaining = remaining.slice(splitAt).trimStart()
+  }
+  if (remaining) chunks.push(remaining)
+  return chunks
+}
+
+function readWav(buffer) {
+  const bytes = new Uint8Array(buffer)
+  const text = (offset, length) => Buffer.from(bytes.subarray(offset, offset + length)).toString('ascii')
+  if (bytes.length < 20 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio is not WAV')
+  }
+  let offset = 12
+  let format
+  const data = []
+  while (offset + 8 <= bytes.length) {
+    const id = text(offset, 4)
+    const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true)
+    const start = offset + 8
+    const end = start + size
+    if (end > bytes.length) break
+    if (id === 'fmt ') format = bytes.slice(start, end)
+    if (id === 'data') data.push(bytes.slice(start, end))
+    offset = end + (size % 2)
+  }
+  if (!format || data.length === 0) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio has no WAV format or data chunk')
+  }
+  return { format, data }
+}
+
+function mergeWavAudio(buffers) {
+  const waves = buffers.map(readWav)
+  const format = waves[0].format
+  if (waves.some(wave => wave.format.length !== format.length || wave.format.some((value, index) => value !== format[index]))) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio formats do not match')
+  }
+  const data = waves.flatMap(wave => wave.data)
+  const dataLength = data.reduce((total, chunk) => total + chunk.length, 0)
+  const formatPadding = format.length % 2
+  const dataPadding = dataLength % 2
+  const output = new Uint8Array(12 + 8 + format.length + formatPadding + 8 + dataLength + dataPadding)
+  const view = new DataView(output.buffer)
+  output.set(Buffer.from('RIFF'), 0)
+  view.setUint32(4, output.length - 8, true)
+  output.set(Buffer.from('WAVEfmt '), 8)
+  view.setUint32(16, format.length, true)
+  output.set(format, 20)
+  const dataOffset = 20 + format.length + formatPadding
+  output.set(Buffer.from('data'), dataOffset)
+  view.setUint32(dataOffset + 4, dataLength, true)
+  let writeOffset = dataOffset + 8
+  for (const chunk of data) {
+    output.set(chunk, writeOffset)
+    writeOffset += chunk.length
+  }
+  return output
+}
+
+async function requestDashscopeSpeechSegment(route, input, signal) {
   let synthesis
   try {
     synthesis = await fetch(route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: route.model, input: { text: input, voice: route.voice } }),
+      body: JSON.stringify({ model: route.model, input: { text: input, voice: route.voice, language_type: 'English' } }),
       signal,
     })
   } catch (error) {
@@ -477,12 +558,22 @@ async function requestDashscopeSpeechUpstream(route, input, signal) {
   }
   try {
     const audio = await fetch(audioUrl, { signal })
-    if (audio.ok) return audio
+    if (audio.ok && /^audio\/(?:x-)?wav(?:;|$)/i.test(audio.headers.get('content-type') || '')) return audio
     await discardResponseBody(audio)
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream speech request timed out')
   }
   throw new GatewayError('upstream_unavailable', 502, 'Upstream speech audio is unavailable')
+}
+
+async function requestDashscopeSpeechUpstream(route, input, signal) {
+  const chunks = splitDashscopeSpeechText(input)
+  const audio = []
+  for (const chunk of chunks) audio.push(await requestDashscopeSpeechSegment(route, chunk, signal))
+  if (audio.length === 1) return audio[0]
+  const buffers = []
+  for (const response of audio) buffers.push(await response.arrayBuffer())
+  return new Response(mergeWavAudio(buffers), { headers: { 'Content-Type': 'audio/wav' } })
 }
 
 async function requestSpeechUpstream(route, body, signal) {
