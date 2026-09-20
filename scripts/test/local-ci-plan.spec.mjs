@@ -25,6 +25,7 @@ test('vocabulary changes require the complete learner journey gate', () => {
     'frontend/test/vocabulary-coach.browser.integration.spec.mjs',
   ]) assert.equal(classify([file]), 'full', file)
 })
-test('shared, schema, dependency, mixed and unknown changes fall back to full', () => {
-  for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt'], ['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']]) assert.equal(classify(paths), 'full', paths.join(','))
+test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {
+  for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
+  assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
