@@ -104,8 +104,8 @@ export function useEnglishReadAloud(options: {
     return readAloudExpanded.value ? blocks : blocks.filter(isReadAloudSentence)
   }
 
-  const hasReadAloudExtras = computed(() => options.messages().some(message =>
-    message.role === 'assistant' && !message.streaming && allReadAloudBlocksFor(message).some(block => !isReadAloudSentence(block)),
+  const hasReadAloudContent = computed(() => options.messages().some(message =>
+    message.role === 'assistant' && !message.streaming && allReadAloudBlocksFor(message).length > 0,
   ))
 
   function toggleReadAloudExtras() {
@@ -491,5 +491,5 @@ export function useEnglishReadAloud(options: {
   }, { deep: true, flush: 'post' })
   onUnmounted(() => { readAloudMounted = false; stopReadAloud(); resetReadAloudPreparation(); disposeReadAloudCooldowns() })
 
-  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud, readAloudExpanded, hasReadAloudExtras, toggleReadAloudExtras }
+  return { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, stopReadAloud, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras }
 }
