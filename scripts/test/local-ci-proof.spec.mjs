@@ -61,10 +61,10 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     const proofPath = join(root, '.git/local-ci-proofs', `${baseline}.json`)
     const proof = JSON.parse(readFileSync(proofPath, 'utf8'))
     writeFileSync(proofPath, JSON.stringify({ ...proof, environment: 'other runtime' }))
-    assert.equal(plan().scope, 'full')
+    assert.equal(plan().blocked, true)
     writeFileSync(proofPath, JSON.stringify({ ...proof, tree: '0'.repeat(40) }))
-    assert.equal(plan().scope, 'full')
+    assert.equal(plan().blocked, true)
     writeFileSync(proofPath, JSON.stringify({ ...proof, state: 'revoked' }))
-    assert.equal(plan().scope, 'full', 'failed or cancelled reruns cannot be reused')
+    assert.equal(plan().blocked, true, 'failed or cancelled receipts cannot establish a baseline')
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
