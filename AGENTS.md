@@ -19,3 +19,9 @@
 - CI 测试与构建统一使用本地 `bash scripts/local-ci.sh`。
 - 不得恢复 `.github/workflows/ci.yml`、`core-learning-ci.yml` 或新增替代它们的云端 CI，除非阿磊明确要求。
 - GitHub Actions 保留部署及独立生产验收；部署必须校验对应提交的 `local-ci` 成功记录。
+
+## 节约本地 CI 资源
+
+- 修复迭代先跑失败用例，再用 `bash scripts/local-ci.sh --check <组件>` 检查受影响部分；小改动不要反复 `--full`。
+- `--check` 只用于诊断，不生成发布证明。提交稳定后执行默认 `bash scripts/local-ci.sh`，由可信基线与改动范围选择正式门禁；共享核心、数据库、依赖和未知范围仍保留全量。
+- 大型 CI 统一通过入口排队，不在多个 worktree 绕过入口并发跑全量。不得为节省资源伪造通过记录或跳过独立真实路径验收。

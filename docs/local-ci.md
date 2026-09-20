@@ -17,6 +17,19 @@ bash scripts/setup-local-ci.sh
 
 安装器按 package-lock 安装 backend/frontend/ocr-service 依赖，在当前 worktree 设置钩子，并串联原先的 pre-commit/pre-push 保护。现有主分支集成规则继续生效。新建 worktree 后需要单独运行安装器。
 
+## 修复与开发时的快速检查
+
+修复过程中先复现失败用例，再执行受影响组件检查；不要每改一处就强制全量。组件诊断失败立即停止，不签发或覆盖发布成功证明，也不能替代推送门禁。可在未提交工作区运行，且不需要联网查找 CI 基准。
+
+```bash
+bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
+bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
+bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
+bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
+```
+
+还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
+
 ## 日常使用
 
 ```bash
@@ -57,7 +70,9 @@ bash scripts/publish-local-ci.sh
 
 ## 维护
 
-并发运行被 `.runtime/local-ci/lock` 阻止。强制杀死进程后如有残留，先确认没有测试/临时数据库进程，再移除空 lock 目录重试。
+同一用户、同一临时目录下的新版 CI 通过 `xiangyang-ci-<uid>.lock` 跨 worktree 排队，每 15 秒报告等待。取消时回收测试进程组后才释放锁；锁拥有者异常退出或子进程未清理时保留锁并报错，先确认没有测试/临时数据库进程，再清理锁。工作区自身仍保留 `.runtime/local-ci/lock`。
+
+已启动的旧版 CI 和绕过入口直接执行的命令不会自动加入队列。升级脚本后应等旧任务退出，再使用新入口，不要主动杀掉其他任务。
 
 卸载只恢复当前 worktree 原来的钩子路径（先检查记录的路径）：
 
