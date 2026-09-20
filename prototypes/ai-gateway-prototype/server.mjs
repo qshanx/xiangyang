@@ -587,7 +587,7 @@ function readWav(buffer) {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech audio is not WAV')
   }
   if (new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true) + 8 !== bytes.length) {
-    throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+    throw new GatewayError('invalid_gateway_response', 502, `WAV RIFF length mismatch: declared=${new DataView(bytes.buffer, bytes.byteOffset + 4, 4).getUint32(0, true)}, actual=${bytes.length}`)
   }
   let offset = 12
   let format
@@ -598,7 +598,7 @@ function readWav(buffer) {
     const start = offset + 8
     const end = start + size
     if (end > bytes.length) {
-      throw new GatewayError('invalid_gateway_response', 502, 'Upstream speech WAV is truncated or malformed')
+      throw new GatewayError('invalid_gateway_response', 502, `WAV chunk length mismatch: declared=${size}, available=${bytes.length - start}`)
     }
     if (id === 'fmt ' && size >= 16) format = bytes.slice(start, end)
     if (id === 'data' && size > 0) data.push(bytes.slice(start, end))

@@ -29,3 +29,11 @@ test('speech diagnostics run when the immutable release is invoked through curre
     assert.equal(result.stderr.trim(), 'speech_probe_failure=invalid_gateway_response:wav_length_or_chunk_mismatch')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('WAV structural diagnostics only emit bounded integer metadata', () => {
+  const classify = message => classifySpeechProbeFailure(JSON.stringify({ error: { code: 'invalid_gateway_response', message } }))
+  assert.equal(classify('WAV RIFF length mismatch: declared=4294967295, actual=100'), 'invalid_gateway_response:riff_length:declared=4294967295:actual=100')
+  assert.equal(classify('WAV chunk length mismatch: declared=4294967295, available=56'), 'invalid_gateway_response:chunk_length:declared=4294967295:available=56')
+  assert.equal(classify('WAV RIFF length mismatch: declared=secret, actual=100'), 'invalid_gateway_response')
+  assert.equal(classify('WAV RIFF length mismatch: declared=10, actual=100\nsecret'), 'invalid_gateway_response')
+})

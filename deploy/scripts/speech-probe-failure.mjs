@@ -7,6 +7,12 @@ export function classifySpeechProbeFailure(body) {
   try { error = JSON.parse(body)?.error } catch { return 'non_json_response' }
   const codes = new Set(['invalid_gateway_response', 'unsupported_audio_format', 'upstream_unavailable', 'upstream_rejected', 'upstream_timeout', 'speech_not_configured', 'upstream_rate_limited', 'unauthorized'])
   if (!codes.has(error?.code)) return 'unknown_error'
+  if (error.code === 'invalid_gateway_response' && typeof error.message === 'string') {
+    const riff = /^WAV RIFF length mismatch: declared=(\d{1,10}), actual=(\d{1,10})$/.exec(error.message)
+    if (riff) return `invalid_gateway_response:riff_length:declared=${riff[1]}:actual=${riff[2]}`
+    const chunk = /^WAV chunk length mismatch: declared=(\d{1,10}), available=(\d{1,10})$/.exec(error.message)
+    if (chunk) return `invalid_gateway_response:chunk_length:declared=${chunk[1]}:available=${chunk[2]}`
+  }
   const details = new Map([
     ['Upstream speech audio is not WAV', 'not_wav'],
     ['Upstream speech WAV is truncated or malformed', 'wav_length_or_chunk_mismatch'],
