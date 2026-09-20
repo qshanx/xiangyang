@@ -44,7 +44,6 @@ const runTests = () => new Promise((resolveRun, rejectRun) => {
   const child = spawn(process.execPath, [
     '--test',
     '--test-reporter=tap',
-    '--test-concurrency=2',
     '--test-timeout=120000',
     '--require',
     'ts-node/register',
