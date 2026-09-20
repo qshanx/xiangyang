@@ -5,6 +5,7 @@
 set -Eeuo pipefail
 
 env_file=""
+runtime_env=""
 port=""
 
 while (($#)); do
@@ -13,12 +14,16 @@ while (($#)); do
       env_file="${2:?--env-file requires a value}"
       shift 2
       ;;
+    --runtime-env)
+      runtime_env="${2:?--runtime-env requires a value}"
+      shift 2
+      ;;
     --port)
       port="${2:?--port requires a value}"
       shift 2
       ;;
     *)
-      echo "用法：$0 --env-file /secure/gateway.env --port 3107" >&2
+      echo "用法：$0 --env-file /secure/gateway.env --runtime-env /release/runtime.env --port 3107" >&2
       exit 2
       ;;
   esac
@@ -26,6 +31,10 @@ done
 
 [[ -n "$env_file" && -r "$env_file" ]] || {
   echo "模型探针缺少可读的网关环境文件" >&2
+  exit 2
+}
+[[ -n "$runtime_env" && -r "$runtime_env" ]] || {
+  echo "模型探针缺少当前发布的运行配置" >&2
   exit 2
 }
 [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || {
@@ -36,6 +45,7 @@ done
 set -a
 # shellcheck disable=SC1090
 source "$env_file"
+source "$runtime_env"
 set +a
 
 [[ -n "${GATEWAY_SECRET:-}" ]] || {

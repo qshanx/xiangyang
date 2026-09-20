@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs
+node --test deploy/scripts/read-ai-gateway-env.spec.mjs
+bash deploy/scripts/ai-gateway-release-lib.spec.sh
 bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts'
 node -e 'const fs=require("fs"),path=require("path"),yaml=require("./backend/node_modules/js-yaml");function walk(p){for(const d of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,d.name);if(d.isDirectory())walk(f);else if(/\.ya?ml$/.test(f))yaml.load(fs.readFileSync(f,"utf8"));}}walk(".github");'
 bash -c 'for f in scripts/local-ci.sh scripts/local-ci-config.sh scripts/local-ci-env.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/require-successful-ci.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done'

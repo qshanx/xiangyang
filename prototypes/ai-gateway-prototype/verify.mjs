@@ -639,7 +639,8 @@ try {
   const unifiedSpeech = await unifiedGatewayRequest('/v1/audio/speech', {
     model: 'student-en-gb', input: 'My brother watches TV after dinner.', locale: 'en-GB',
   })
-  if (unifiedSpeech.status !== 200 || unifiedSpeech.headers.get('content-type') !== 'audio/mpeg') {
+  const unifiedSpeechPayload = new Uint8Array(await unifiedSpeech.arrayBuffer())
+  if (unifiedSpeech.status !== 200 || unifiedSpeech.headers.get('content-type') !== 'audio/wav' || wavData(unifiedSpeechPayload).length !== 2) {
     throw new Error('Unified gateway must retain native TTS adapter contract')
   }
 
