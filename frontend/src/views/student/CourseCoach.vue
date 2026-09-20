@@ -29,7 +29,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
-import { courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
+import { courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
 const route = useRoute(), router = useRouter()
 const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
 const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
@@ -60,7 +60,7 @@ async function load() {
     const scope = {lessonRef, courseTitle: detail.lesson.courseName, lessonTitle: detail.lesson.title, points: [] as string[]}
     const sessions = await api<CoachSession[]>('/student/chat-sessions')
     if (!current()) return
-    let found = sessions.find(s => readCourseCoachMode(s.learningRequirements, lessonRef) !== null && [...s.selectedKbIds].sort((a,b)=>a-b).join(',') === kbIds.join(','))
+    let found = sessions.find(s => readCourseCoachMode(s.learningRequirements, lessonRef) !== null && courseCoachKbIds(s.selectedKbIds).join(',') === kbIds.join(','))
     if (!found) found = await api<CoachSession>('/student/chat-sessions', 'POST', {title: `课程教练 · ${scope.lessonTitle}`.slice(0,200), subject: materials.materials[0].subject || '', grade: materials.materials[0].grade || '', kbIds, learningRequirements: courseCoachInstruction(scope,0)})
     if (!current()) return
     const history = await api<CoachMessage[]>(`/student/chat-sessions/${found.id}/messages`)

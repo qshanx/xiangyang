@@ -27,3 +27,10 @@ test('mode markers are bounded and belong to exactly one lesson',()=>{
  assert.throws(()=>courseCoachInstruction(scope,4));assert.equal(readCourseCoachMode('','lesson:407'),null)
  assert.ok(courseCoachInstruction({...scope,points:['x'.repeat(9000)]},0).length<2000)
 })
+
+test('persisted JSON textbook IDs are sent as integers', async () => {
+ const calls=[]
+ const coach=createCourseCoachSession(async(...args)=>{calls.push(args);return {userMessage:{id:1},assistantMessage:{id:2}}},scope,{id:42,selectedKbIds:'[7]'},0)
+ await coach.send('载体的作用是什么？')
+ assert.deepEqual(calls[0][2].kbIds,[7])
+})
