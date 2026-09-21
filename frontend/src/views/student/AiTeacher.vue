@@ -1343,8 +1343,6 @@ const projectEditor = ref<{ project: LearningProject | null; focus?: 'instructio
 const showInstructionPanel = ref(false)
 const savingConversationInstruction = ref(false)
 const conversationInstructionDraft = ref('')
-// undefined means inherit the active project's default; null explicitly clears it for a new conversation.
-const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
   list: async () => (await getChatSessions()).data || [],
@@ -1362,7 +1360,7 @@ const coachSession = createCoachSession({
 const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
 function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
 const composer = createCoachComposer({ scope: draftKey, upload: async file => (await uploadFile(file)).data })
-const { text: userInput, attachments: pendingAttachments, books: selectedKBs, version: draftProjectVersion, isUploading } = composer
+const { text: userInput, attachments: pendingAttachments, books: selectedKBs, version: draftProjectVersion, instruction: pendingConversationInstruction, isUploading } = composer
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
     ElMessage.info('请等待上传或教材、模型切换完成')
@@ -1389,7 +1387,7 @@ function savedLearningProject(project: LearningProject) {
     version: project.version,
   })
   projectEditor.value = null
-  void startNewSessionDraft(project, true)
+  void startNewSessionDraft(project)
 }
 const currentGrade = ref('')
 const hasConversationInstruction = computed(() => {
@@ -2274,7 +2272,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   isNewSessionDraft.value = false
-  selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false; pendingConversationInstruction.value = undefined
+  selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   const session = sessions.value.find(s => s.id === id)
   activeLearningProjectId.value = session?.learningProjectId ?? null
   currentSubject.value = session?.subject || ''
@@ -2290,14 +2288,13 @@ async function switchSession(id: number, preserveRouteContext = false) {
     if (currentSessionId.value === id) connectionError.value = true
   }
 }
-async function startNewSessionDraft(project?: LearningProject, preserveConversationInstruction = false) {
+async function startNewSessionDraft(project?: LearningProject) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
-  if (!preserveConversationInstruction) pendingConversationInstruction.value = undefined
   draftProjectVersion.value = project?.version
   currentSubject.value = ''
   selectedKBs.value = (project?.kbIds || []).map(id=>availableKBs.value.find(k=>k.id===id) || {id,name:'教材暂不可用',studentUsable:false})

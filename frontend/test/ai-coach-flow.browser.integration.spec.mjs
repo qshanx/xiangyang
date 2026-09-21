@@ -475,3 +475,40 @@ test('加载更早消息后，题卡草稿仍属于原题并可提交', { skip: 
     assert.match(requests.find(r => r.path.endsWith('/31/messages/stream'))?.body || '', /42/)
   })
 })
+
+for (const instruction of [undefined, null, '只给提示，不直接给答案']) test(`项目草稿指令在切换与默认更新后保持语义：${String(instruction)}`, { skip: skipReason, timeout: 25_000 }, async () => {
+  const requests = []
+  const project = { id: 9, name: '数学计划', kbIds: [11], requirements: '原项目默认', version: 3 }
+  await withMockedCoach({ route: '?project=9', requests, projects: [project, { id: 10, name: '另一项目', kbIds: [], requirements: '其他默认', version: 1 }], intercept: async request => {
+    if (request.method() !== 'PATCH' || new URL(request.url()).pathname !== '/api/student/learning-projects/9') return false
+    const body = JSON.parse(request.postData())
+    await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { ...project, ...body, version: 4 } }) }); return true
+  } }, async page => {
+    page.setDefaultTimeout(5_000)
+    await page.waitForFunction(() => document.querySelector('.chat-header-title')?.textContent.includes('数学计划'))
+    await page.type('.chat-input', '保留我的问题')
+    if (instruction !== undefined) {
+      await page.click('.instruction-settings-button'); await page.waitForSelector('#coach-conversation-instruction', { visible: true })
+      await page.$eval('#coach-conversation-instruction', (el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })) }, instruction || '')
+      await page.click('.instruction-save'); await page.waitForSelector('#coach-conversation-instruction', { hidden: true })
+    }
+    await page.click('.project-title[title="另一项目"]')
+    await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '')
+    await page.click('.conv-select'); await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '31')
+    await page.click('.project-title[title="数学计划"]')
+    await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '保留我的问题')
+    await page.click('.instruction-settings-button'); await page.waitForSelector('#coach-conversation-instruction', { visible: true })
+    assert.equal(await page.$eval('#coach-conversation-instruction', el => el.value), instruction === undefined ? '原项目默认' : instruction || '')
+    await page.click('.instruction-project-note button'); await page.waitForSelector('#project-instruction', { visible: true })
+    await page.$eval('#project-instruction', el => { el.value = '新的项目默认'; el.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.click('.student-garden-drawer button[type="submit"]'); await page.waitForSelector('#project-instruction', { hidden: true })
+    await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '保留我的问题')
+    await page.waitForFunction(() => { const button = document.querySelector('.send-btn'); if (!button || button.disabled) return false; const rect = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) })
+    await page.click('.send-btn'); await page.waitForFunction(() => document.body.textContent.includes('请问是否要进行昨日内容小测？'))
+    const creates = requests.filter(r => r.method === 'POST' && r.path === '/api/student/chat-sessions')
+    assert.equal(creates.length, 1)
+    const body = JSON.parse(creates[0].body)
+    assert.equal(body.learningRequirements, instruction === undefined ? '新的项目默认' : instruction)
+    assert.equal(body.learningProjectVersion, 4)
+  })
+})
