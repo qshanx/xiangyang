@@ -34,7 +34,7 @@ for block in re.split(r'(?=-- (?:CreateTable|CreateIndex|AddForeignKey)\n)', sql
     blocks.append(block)
 result = ('-- Reconstructed pre-incremental baseline. See '
           'docs/audits/2026-09-21-rag-baseline/README.md.\n\n' + ''.join(blocks))
-target = backend / 'prisma/migrations/20260701000000_initial_baseline/migration.sql'
+target = backend / 'scripts/fixtures/initial-baseline.sql'
 if args.check:
     if target.read_text() != result:
         raise SystemExit('Baseline differs from pinned reconstruction')

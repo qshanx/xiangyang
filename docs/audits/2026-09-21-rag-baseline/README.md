@@ -1,20 +1,20 @@
 # 教材 RAG 初始迁移基线（2026-09-21）
 
-## PR 集成状态（最新 main）
+## PR 范围：独立迁移演练工具
 
-PR 基于 `f4b2c8738f72760037a5716204ac0a4d7fb0971c`。原工作区的 90 条迁移演练结果保留在 `original-90-migrations/`，不代表最新 main 链路通过。
+重建基线位于 `backend/scripts/fixtures/initial-baseline.sql`，不在正式 Prisma migrations 扫描目录内。重建器只生成该 fixture；演练脚本只将它注入自身创建的临时迁移副本。正式发布不引用或复制该 fixture，仓库既有迁移保持原样。
 
-最新 main 额外包含 `20260905170000_add_lesson_five_step_learning` 和 `20260906100000_add_lesson_five_step_learning` 两条重复建表迁移；新增基线之后，在后一条失败。记录见 `latest-main/`。本 PR 不改写已发布迁移的 SQL/校验和，也不跳过迁移或伪造 applied 回执。此历史重复必须另行确定修复方式后才能宣称最新完整链通过。
+工具验收与迁移修复验收分开：本 PR 提供隔离重放与失败诊断，不宣称修好了完整链，也不提供生产基线登记。#728 的历史迁移修复、存量结构/账本核对和恢复副本验证继续保持未完成。
 
-**待评审，不能直接部署**：此外已有数据库仍需按下述采用方案核验并登记基线，否则普通 CREATE 会与现有对象冲突。此次 PR 不触发发布。
+当前链包含两条五步学习建表迁移：`20260905170000_add_lesson_five_step_learning` 和 `20260906100000_add_lesson_five_step_learning`。后者重复建表，同时增加事件类型约束，不能简单删除或跳过。演练会在这里非零退出，并留下本次失败日志，不产生 PASS。`latest-main/` 保留此前 103 条链的失败记录；`original-90-migrations/` 仅为历史工作区证据。
 
-重放脚本已适配 main 的 RAG 激活迁移：仅在它自己创建的空库配置 cutover 开关，成功路径要求 live rag 表、public 快照和 rag 上的保护对象存在；不会降低生产搬表门禁。目前它按预期在重复迁移处非零退出。
+演练仅在自建空库配置 RAG cutover 开关；不连接现有数据库，不降低生产搬表门禁。未来正式采用重建基线必须另行完成本文末尾的采用条件，不能直接将 fixture 复制进发布迁移目录。
 
 ## 原工作区演练结论与范围
 
 原审计的空库故障已复现：第一条 `20260702010009_add_study_tasks_daily` 因缺少 `users` 报 P3018 / 42P01。当前工作区比原审计多两条迁移，故修复前为 89 条，新增基线后为 90 条。
 
-新增 `backend/prisma/migrations/20260701000000_initial_baseline/migration.sql`，保持全部既有增量迁移原文不变。完整迁移链已在独立 PostgreSQL 16.14 空库通过；未用 db push、未跳过或 resolve 任何迁移。没有连接生产数据库，没有部署或搬表。当前 rag 迁移仍只保留空命名空间。
+历史演练向临时迁移集合新增 `20260701000000_initial_baseline/migration.sql`，保持当时增量迁移原文不变。该历史 90 条链已在独立 PostgreSQL 16.14 空库通过；未用 db push、未跳过或 resolve 任何迁移。没有连接生产数据库，没有部署或搬表。当前 rag 迁移仍只保留空命名空间。
 
 ## 来源与重建规则
 
@@ -29,7 +29,7 @@ PR 基于 `f4b2c8738f72760037a5716204ac0a4d7fb0971c`。原工作区的 90 条迁
 - 其余快照对象保留；不从当前 schema 生成基线，以免将后续对象提前创建。
 - 无业务数据、种子账号、迁移回执或环境角色授权。普通 CREATE 遇到已有对象会失败，不用 IF NOT EXISTS 掩盖结构不一致。
 
-确定性生成程序：`backend/scripts/rebuild-initial-baseline.py`。默认写入上述单个 SQL 文件；`--check` 只检查逐字节一致性。依赖 Git 中存在固定提交，浅克隆缺少该提交时会明确失败，不退回当前模型。已经应用的基线不得重新生成后改写，后续修改应新建增量迁移。
+确定性生成程序：`backend/scripts/rebuild-initial-baseline.py`。默认只写入工具 fixture SQL 文件；`--check` 只检查逐字节一致性。依赖 Git 中存在固定提交，浅克隆缺少该提交时会明确失败，不退回当前模型。该 fixture 不是正式迁移，不能直接部署。将来若经独立流程正式采用，已应用的基线不得重新生成后改写。
 
 ## 一键重放
 

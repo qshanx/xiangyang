@@ -26,6 +26,9 @@ export PRISMA_BIN="$prisma"
 python3 "$backend/scripts/rebuild-initial-baseline.py" --check > "$audit/source-check.txt"
 cp "$backend/prisma/schema.prisma" "$root/schema.prisma"
 cp -R "$backend/prisma/migrations" "$root/migrations"
+# Inject the fixture only into this script's private migration copy.
+mkdir "$root/migrations/20260701000000_initial_baseline"
+cp "$backend/scripts/fixtures/initial-baseline.sql" "$root/migrations/20260701000000_initial_baseline/migration.sql"
 # Frozen SQL inventory, also used to check actual Prisma migration receipts.
 python3 - "$root/migrations" > "$audit/migration-sha256.txt" <<'PY'
 import hashlib, pathlib, sys

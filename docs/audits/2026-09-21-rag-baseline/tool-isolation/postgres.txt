@@ -1,0 +1,114 @@
+2026-09-21 22:00:29.572 CST [12191] LOG:  starting PostgreSQL 16.14 (Homebrew) on aarch64-apple-darwin25.6.0, compiled by Apple clang version 21.0.0 (clang-2100.1.1.101), 64-bit
+2026-09-21 22:00:29.573 CST [12191] LOG:  listening on IPv4 address "127.0.0.1", port 60480
+2026-09-21 22:00:29.573 CST [12191] LOG:  listening on Unix socket "/var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/xiangyang-migration-rehearsal.UxHShy/.s.PGSQL.60480"
+2026-09-21 22:00:29.575 CST [12194] LOG:  database system was shut down at 2026-09-21 22:00:29 CST
+2026-09-21 22:00:29.576 CST [12191] LOG:  database system is ready to accept connections
+2026-09-21 22:00:29.979 CST [12206] ERROR:  relation "users" does not exist
+2026-09-21 22:00:29.979 CST [12206] STATEMENT:  -- CreateTable: study_tasks_daily
+	CREATE TABLE IF NOT EXISTS "study_tasks_daily" (
+	    "id" SERIAL NOT NULL,
+	    "user_id" INTEGER NOT NULL,
+	    "task_type" VARCHAR(20) NOT NULL,
+	    "source_type" VARCHAR(30),
+	    "source_id" INTEGER,
+	    "title" VARCHAR(200) NOT NULL,
+	    "description" TEXT,
+	    "status" VARCHAR(20) NOT NULL DEFAULT 'pending',
+	    "completed_at" TIMESTAMP(3),
+	    "task_date" TIMESTAMP(3) NOT NULL,
+	    "sort_order" INTEGER NOT NULL DEFAULT 0,
+	    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	    "updated_at" TIMESTAMP(3) NOT NULL,
+	
+	    CONSTRAINT "study_tasks_daily_pkey" PRIMARY KEY ("id")
+	);
+	
+	-- CreateIndex
+	CREATE UNIQUE INDEX "study_tasks_daily_user_id_task_date_source_type_source_id_key"
+	    ON "study_tasks_daily"("user_id", "task_date", "source_type", "source_id");
+	
+	-- CreateIndex
+	CREATE INDEX "study_tasks_daily_user_id_task_date_status_idx"
+	    ON "study_tasks_daily"("user_id", "task_date", "status");
+	
+	-- AddForeignKey
+	ALTER TABLE "study_tasks_daily"
+	    ADD CONSTRAINT "study_tasks_daily_user_id_fkey"
+	    FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+	
+2026-09-21 22:00:30.565 CST [12228] ERROR:  relation "lesson_five_step_learnings" already exists
+2026-09-21 22:00:30.565 CST [12228] STATEMENT:  -- Expand-only foundation for the required five-step lesson flow.
+	-- Existing clients ignore these new tables. Rollback application code first;
+	-- retain progress rows so completed learning history is never discarded.
+	BEGIN;
+	SET LOCAL lock_timeout = '5s';
+	SET LOCAL statement_timeout = '30s';
+	
+	CREATE TABLE "lesson_five_step_learnings" (
+	  "id" SERIAL NOT NULL,
+	  "learner_id" INTEGER NOT NULL,
+	  "course_id" INTEGER NOT NULL,
+	  "lesson_id" INTEGER NOT NULL,
+	  "attempt" INTEGER NOT NULL DEFAULT 1,
+	  "state" VARCHAR(20) NOT NULL DEFAULT 'active',
+	  "current_step" INTEGER NOT NULL DEFAULT 1,
+	  "revision" INTEGER NOT NULL DEFAULT 1,
+	  "last_transition_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	  "completed_at" TIMESTAMP(3),
+	  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	  "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	
+	  CONSTRAINT "lesson_five_step_learnings_pkey" PRIMARY KEY ("id"),
+	  CONSTRAINT "lesson_five_step_learnings_state_check" CHECK ("state" IN ('active', 'completed')),
+	  CONSTRAINT "lesson_five_step_learnings_current_step_check" CHECK ("current_step" BETWEEN 1 AND 5),
+	  CONSTRAINT "lesson_five_step_learnings_attempt_check" CHECK ("attempt" >= 1),
+	  CONSTRAINT "lesson_five_step_learnings_completed_state_check"
+	    CHECK (("state" = 'active' AND "completed_at" IS NULL) OR ("state" = 'completed' AND "completed_at" IS NOT NULL))
+	);
+	
+	CREATE UNIQUE INDEX "lesson_five_step_learnings_learner_course_lesson_attempt_key"
+	  ON "lesson_five_step_learnings"("learner_id", "course_id", "lesson_id", "attempt");
+	CREATE INDEX "lesson_five_step_learnings_learner_state_updated_at_idx"
+	  ON "lesson_five_step_learnings"("learner_id", "state", "updated_at");
+	CREATE INDEX "lesson_five_step_learnings_course_lesson_state_idx"
+	  ON "lesson_five_step_learnings"("course_id", "lesson_id", "state");
+	
+	ALTER TABLE "lesson_five_step_learnings"
+	  ADD CONSTRAINT "lesson_five_step_learnings_learner_id_fkey"
+	  FOREIGN KEY ("learner_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+	  ADD CONSTRAINT "lesson_five_step_learnings_course_id_fkey"
+	  FOREIGN KEY ("course_id") REFERENCES "courses"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+	  ADD CONSTRAINT "lesson_five_step_learnings_lesson_id_fkey"
+	  FOREIGN KEY ("lesson_id") REFERENCES "chapters"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+	
+	CREATE TABLE "lesson_five_step_learning_events" (
+	  "id" SERIAL NOT NULL,
+	  "lesson_five_step_learning_id" INTEGER NOT NULL,
+	  "revision" INTEGER NOT NULL,
+	  "step" INTEGER NOT NULL,
+	  "transition" VARCHAR(30) NOT NULL,
+	  "assessment_ref" VARCHAR(100),
+	  "summary" JSONB,
+	  "occurred_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	
+	  CONSTRAINT "lesson_five_step_learning_events_pkey" PRIMARY KEY ("id"),
+	  CONSTRAINT "lesson_five_step_learning_events_step_check" CHECK ("step" BETWEEN 1 AND 5),
+	  CONSTRAINT "lesson_five_step_learning_events_transition_check"
+	    CHECK ("transition" IN ('entered', 'completed', 'not_applicable', 'relations_snapshot', 'relation_attempt')),
+	  CONSTRAINT "lesson_five_step_learning_events_revision_check" CHECK ("revision" >= 1)
+	);
+	
+	CREATE UNIQUE INDEX "lesson_five_step_learning_events_learning_revision_key"
+	  ON "lesson_five_step_learning_events"("lesson_five_step_learning_id", "revision");
+	CREATE INDEX "lesson_five_step_learning_events_learning_step_occurred_at_idx"
+	  ON "lesson_five_step_learning_events"("lesson_five_step_learning_id", "step", "occurred_at");
+	
+	ALTER TABLE "lesson_five_step_learning_events"
+	  ADD CONSTRAINT "lesson_five_step_learning_events_learning_id_fkey"
+	  FOREIGN KEY ("lesson_five_step_learning_id") REFERENCES "lesson_five_step_learnings"("id")
+	  ON DELETE RESTRICT ON UPDATE CASCADE;
+	
+	COMMIT;
+	
+2026-09-21 22:00:30.565 CST [12228] ERROR:  current transaction is aborted, commands ignored until end of transaction block
+2026-09-21 22:00:30.565 CST [12228] STATEMENT:  UPDATE "_prisma_migrations" SET "logs" = $1 WHERE "id" = $2
