@@ -341,8 +341,8 @@
       </section>
 
       <div v-if="activeCoachSurface === 'dialogue' && connectionError" class="connection-error-banner">
-        ⚠️ 网络连接异常，正在尝试重新连接...
-        <button class="retry-btn" @click="retryConnection">立即重试</button>
+        ⚠️ {{ connectionState.failure === 'network' ? '网络连接暂不可用' : '页面数据尚未恢复' }}
+        <button class="retry-btn" :disabled="connectionState.status === 'checking' || connectionState.status === 'recovering'" @click="retryConnection">{{ connectionState.status === 'checking' || connectionState.status === 'recovering' ? '正在重试…' : '立即重试' }}</button>
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
@@ -684,10 +684,11 @@ import { createCoachComposer } from '@/modules/coach-composer'
 import { createCoachMaterialSelection, normalizeKbIds, parseSessionKbIds } from '@/modules/coach-material-selection'
 import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
+import { createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
@@ -1348,7 +1349,7 @@ const conversationInstructionDraft = ref('')
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
-  list: async () => (await getChatSessions()).data || [],
+  list: async signal => (await request.get('/student/chat-sessions', { signal })).data || [],
   rename: (id, title) => updateChatSession(id, { title }),
   remove: id => deleteChatSession(id),
   clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
@@ -1599,57 +1600,36 @@ const renameTitle = ref('')
 const stopGoalSuggestionSession = subscribeSessionEpoch(() => invalidateGoalSuggestion())
 
 // ─── Connection state & health check ───
-const connectionError = ref(false)
-let healthCheckTimer: ReturnType<typeof setInterval> | null = null
-
-async function startHealthCheck() {
-  const check = async () => {
-    try {
-      const res = await fetch('/api/health')
-      if (res.ok) {
-        if (connectionError.value) {
-          connectionError.value = false
-          ElMessage.success('网络连接已恢复')
-          await loadAvailableModels()
-          await loadSubjects()
-          {
-            await loadKBs(currentSubject.value)
-            await loadSessions()
-          }
-        }
-      } else if (!connectionError.value) {
-        connectionError.value = true
-      }
-    } catch {
-      if (!connectionError.value) {
-        connectionError.value = true
-      }
-    }
-  }
-  await check()
-  healthCheckTimer = setInterval(check, 15000)
-}
-
-function stopHealthCheck() {
-  if (healthCheckTimer) {
-    clearInterval(healthCheckTimer)
-    healthCheckTimer = null
-  }
-}
-
-async function retryConnection() {
-  connectionError.value = false
-  ElMessage.info('正在重新连接...')
-  await loadAvailableModels()
-  await loadSubjects()
-  {
-    await loadKBs(currentSubject.value)
-    await loadSessions()
-  }
-  if (!connectionError.value) {
-    ElMessage.success('连接已恢复')
-  }
-}
+const dataLoadError = ref(false)
+let conversationNavigationVersion = 0
+const connection = createCoachConnection({
+  probe: async signal => (await fetch('/api/health', { signal })).ok,
+  recover: async signal => {
+    const navigation = conversationNavigationVersion, path = route.fullPath
+    const stillSelected = () => !signal.aborted && navigation === conversationNavigationVersion && path === route.fullPath
+    if (!await loadAvailableModels(signal) || signal.aborted) return false
+    await loadSubjects()
+    if (signal.aborted || !await loadKBs(currentSubject.value, signal) || signal.aborted) return false
+    if (!await coachSession.refresh(signal) || signal.aborted) return false
+    if (!stillSelected()) return false
+    const target = currentSessionId.value || (!isNewSessionDraft.value && !hasRoutedCoachTarget.value
+      ? Number(route.query.session) || (route.query.chatSession === String(restoreSessionId) ? restoreSessionId : null) : null)
+    if (target && (!currentSessionId.value || sessionHistoryState.value === 'failed')) {
+      if (!sessions.value.some(session => session.id === target)) return false
+      await switchSession(target, true)
+      if (signal.aborted || currentSessionId.value !== target || sessionHistoryState.value !== 'ready') return false
+    } else if (sessionHistoryState.value !== 'ready') return false
+    dataLoadError.value = false
+    return true
+  },
+})
+const connectionState = connection.state
+const connectionError = computed(() => dataLoadError.value || connectionState.value.failure !== null)
+watch(dataLoadError, failed => { if (failed && connectionState.value.status !== 'idle') void connection.start(true) })
+watch(() => connectionState.value.recoveries, () => ElMessage.success('连接与页面数据已恢复'))
+function startHealthCheck() { return connection.start(dataLoadError.value) }
+function stopHealthCheck() { connection.dispose() }
+function retryConnection() { return connection.retry() }
 
 // ─── Model selector ───
 const availableModels = ref<any[]>([])
@@ -1977,9 +1957,12 @@ async function loadStudentGrade() {
     currentGrade.value = ''
   }
 }
-async function loadAvailableModels() {
-  try { const res = await request.get('/student/available-ai-models'); availableModels.value = res.data || [] }
-  catch { availableModels.value = []; connectionError.value = true }
+async function loadAvailableModels(signal?: AbortSignal) {
+  try {
+    const res = await request.get('/student/available-ai-models', { signal })
+    if (signal?.aborted) return false
+    availableModels.value = res.data || []; return true
+  } catch { if (!signal?.aborted) { availableModels.value = []; dataLoadError.value = true }; return false }
 }
 async function selectModel(modelId: number) {
   const model = availableModels.value.find(item => item.id === modelId)
@@ -2033,17 +2016,17 @@ const filteredCoachKBs = computed(() => {
   return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
 })
 let kbLoadRun = 0
-async function loadKBs(_subject?: string) {
+async function loadKBs(_subject?: string, signal?: AbortSignal) {
   const current = ++kbLoadRun
   kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
   try {
-    const res = await request.get('/student/learning-materials')
-    if (current !== kbLoadRun) return
+    const res = await request.get('/student/learning-materials', { signal })
+    if (current !== kbLoadRun || signal?.aborted) return false
     availableKBs.value = (res.data.materials || []).map((m:any) => ({ id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade, textbookName: m.textbook, studentUsable: true }))
-    kbLoadState.value = 'loaded'
+    kbLoadState.value = 'loaded'; return true
   } catch {
-    if (current !== kbLoadRun) return
-    availableKBs.value = []; kbLoadState.value = 'failed'; connectionError.value = true
+    if (current !== kbLoadRun || signal?.aborted) return false
+    availableKBs.value = []; kbLoadState.value = 'failed'; dataLoadError.value = true; return false
   }
 }
 async function refreshCoachKnowledgeBases() {
@@ -2069,7 +2052,7 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
     showKbSelector.value = false
     return true
   } catch {
-    connectionError.value = true
+    dataLoadError.value = true
     ElMessage.error('进入 AI 教练对话失败，请重试')
     return false
   }
@@ -2174,7 +2157,7 @@ async function loadSessions() {
       return
     }
   } catch {
-    if (sessions.value.length === 0) connectionError.value = true
+    if (sessions.value.length === 0) dataLoadError.value = true
   }
 }
 
@@ -2210,6 +2193,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (!await allowConversationNavigation()) return
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft()
   const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
@@ -2226,16 +2210,17 @@ async function switchSession(id: number, preserveRouteContext = false) {
   try {
     const result = await history
     if (currentSessionId.value !== id) return
-    if (result.error) connectionError.value = true
+    if (result.error) dataLoadError.value = true
     if (result.loaded) scrollToBottom(true)
   } catch {
-    if (currentSessionId.value === id) connectionError.value = true
+    if (currentSessionId.value === id) dataLoadError.value = true
   }
 }
 async function startNewSessionDraft(project?: LearningProject, preserveConversationInstruction = false) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
@@ -2278,7 +2263,7 @@ async function createNewSession(): Promise<boolean> {
       await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       return true
     } catch (error: any) {
-      connectionError.value = true
+      dataLoadError.value = true
       if (activeLearningProjectId.value) await loadProjects()
       ElMessage.error(error.response?.data?.message || '创建对话失败，请检查网络连接')
       return false
