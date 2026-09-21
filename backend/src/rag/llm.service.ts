@@ -1167,22 +1167,23 @@ ${context}`)
     if (!/解.*方程组/.test(question)) return completedAnswer
     const valuePattern = '-?\\d+(?:\\.\\d+|/\\d+)?'
     const normalizedQuestion = question.replace(/\s+/g, '')
-    const equationTokens = normalizedQuestion.match(/[+-]?\d*x[+-]\d+y=-?\d+/gi) || []
+    const equationTokens = normalizedQuestion.match(/(?<![\w.\/+*-])[+-]?\d*x[+-]\d+y=-?\d+(?![\w.\/+*^-])/gi) || []
     const equations = equationTokens.flatMap(token => {
       const match = token.match(/^([+-]?\d*)x([+-]\d+)y=(-?\d+)$/i)
       if (!match) return []
       const coefficient = (value: string) => value === '' || value === '+' ? 1 : value === '-' ? -1 : Number(value)
       return [{ a: coefficient(match[1]), b: Number(match[2]), c: Number(match[3]) }]
     })
-    if (equations.length < 2) return answer
+    if (equations.length !== 2 || equations[0].a * equations[1].b === equations[1].a * equations[0].b) return completedAnswer
 
     const parseValue = (value: string): number => {
       const [numerator, denominator] = value.split('/').map(Number)
       return denominator === undefined ? numerator : numerator / denominator
     }
     const findValidPair = (text: string): { x: string; y: string } | null => {
-      const xValues = [...text.matchAll(new RegExp(`(?<!\\d)x=(${valuePattern})`, 'gi'))].map(match => match[1])
-      const yValues = [...text.matchAll(new RegExp(`(?<!\\d)y=(${valuePattern})`, 'gi'))].map(match => match[1])
+      // Match a whole scalar assignment, not a coefficient term or an expression prefix.
+      const xValues = [...text.matchAll(new RegExp(`(?<![\\w.+*/^=-])x=(${valuePattern})(?![\\w.+*/^=-])`, 'gi'))].map(match => match[1])
+      const yValues = [...text.matchAll(new RegExp(`(?<![\\w.+*/^=-])y=(${valuePattern})(?![\\w.+*/^=-])`, 'gi'))].map(match => match[1])
       for (const x of xValues) {
         for (const y of yValues) {
           const numericX = parseValue(x)
@@ -1196,10 +1197,15 @@ ${context}`)
     if (findValidPair(completedAnswer.replace(/\s+/g, ''))) return completedAnswer
     for (let index = 0; index < chunks.length; index++) {
       const normalizedContent = chunks[index].content.replace(/\s+/g, '')
-      if (equationTokens.length > 0 && !equationTokens.every(token => normalizedContent.includes(token))) continue
+      // A solution passage may omit the question's equations (e.g. a continued PDF example).
+      // Require values from one passage and validate them against both user equations instead.
       const solution = findValidPair(normalizedContent)
       if (!solution) continue
-      return `${completedAnswer.trim()}\n\n教材原文给出的最终解：x = ${solution.x}，y = ${solution.y}。[S${index + 1}]`
+      const [first, second] = equations
+      const additionSteps = first.b + second.b === 0
+        ? `根据等式的性质，两式两边分别相加；y 的系数互为相反数，消去 y 后得 ${first.a + second.a}x=${first.c + second.c}，所以 x = ${solution.x}；代入第一个方程得 y = ${solution.y}。[S${index + 1}]\n`
+        : ''
+      return `${completedAnswer.trim()}\n\n${additionSteps}教材原文给出的最终解：x = ${solution.x}，y = ${solution.y}。[S${index + 1}]`
     }
     return completedAnswer
   }
