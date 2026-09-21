@@ -10,7 +10,7 @@ import sharp = require('sharp')
 import { z } from 'zod'
 import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTestCenterWrongQuestion } from '../learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder'
 import { TestCenterAi } from './test-center.ai'
-import { answersSchema, canWrite, draftSchema, gradesSchema, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from './test-center.domain'
+import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from './test-center.domain'
 
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const revisionSchema = z.number().int().positive()
@@ -119,7 +119,7 @@ export class TestCenterService {
       return this.savePaper(userId, id, { revision: p.revision, title: p.title, draft: { questions: proposed } })
     }
     const result = await this.ai.json('按材料顺序整理试卷，连续模式合并跨页题，独立模式不串图。保留材料与小题、公式，题干支持 Markdown/LaTeX。不猜标准答案，缺失填空字符串并添加 warnings。输出 {questions:[{number,type,material,stem,options:[{label,content}],answer,analysis,rubric,maxCenti,source:{assetId,page,region},answerSource?:{assetId,page,region},warnings:[]}]}。type 仅 single/multiple/boolean/blank/written；分值以百分之一分为单位，未标明分值用100并注明待确认；判断题选项T/F；多选答案用逗号分隔。涉及图形的题添加“需裁剪原图配图”提示。所有题目均需老师核对。', { mode: input.mode, subject: p.subject, source })
-    const draft = parse(draftSchema, { questions: (result.questions || []).map((q: any) => ({ ...q, id: randomUUID(), imageIds: [], warnings: [...(q.warnings || []), '请对照原卷确认识别与答案'] })) })
+    const draft = parse(draftSchema, { questions: (result.questions || []).map((q: any) => ({ ...normalizeRecognitionQuestion(q), id: randomUUID(), imageIds: [], warnings: [...(q.warnings || []), '请对照原卷确认识别与答案'] })) })
     if (draft.questions.some(q => [q.source, q.answerSource].some(ref => ref && !source.some(s => s.assetId === ref.assetId && s.page === ref.page)))) throw new BadRequestException('识别结果的出处不在本次材料中，请重试')
     // Append new recognition results; never erase the teacher's corrected questions.
     const existing = parse(draftSchema, p.draft)
