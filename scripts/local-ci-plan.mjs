@@ -134,10 +134,10 @@ export function plan() {
       reason: '一般修改按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
   }
   const select = candidate => {
-    if (candidate.scope !== 'full') return candidate
     try {
       const partial = taskPartial()
-      if (partial.scope !== 'full') return partial
+      if (partial.scope !== 'full' && (candidate.scope === 'full'
+        || candidate.files.some(file => !partial.files.includes(file)))) return partial
     } catch { /* An unknown task diff cannot narrow full CI. */ }
     return requireExplicitFull(candidate)
   }
