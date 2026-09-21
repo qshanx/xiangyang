@@ -436,6 +436,8 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
     assert.ok(await page.$('.native-coach .home-navigation'))
     assert.equal(await page.$('.native-coach .conversation-sidebar'), null)
     assert.ok(await page.$('.native-coach input[type="file"]'), 'native uploader remains available')
+    await page.setViewport({ width: 390, height: 844 })
+    assert.ok(await page.$eval('.native-coach .composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - 64 && r.left >= 0 && r.right <= innerWidth }))
     await page.click('.home-navigation > button:nth-of-type(2)')
     await page.waitForFunction(() => location.pathname === '/student/wrong-book')
   } finally { await browser.close() }

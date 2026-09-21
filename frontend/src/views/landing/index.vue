@@ -1,8 +1,8 @@
 <template>
   <div class="home-entry">
-    <AiTeacher v-if="nativeReady && page === 'chat'" class="native-coach" :key="nativeKey">
+    <div v-if="nativeReady && page === 'chat'" class="native-coach"><AiTeacher :key="nativeKey">
       <template #navigation><HomeNavigation :logged-in="true" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="router.push('/student/ai-teacher')" @new="nativeKey++" /></template>
-    </AiTeacher>
+    </AiTeacher></div>
     <div v-else class="ai-teacher-page">
       <div class="ai-teacher-layout">
         <HomeNavigation :wrong="page === 'wrong'" :logged-in="auth.isLoggedIn" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="enterWorkspace" @new="startNew" />
