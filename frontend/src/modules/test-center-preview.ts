@@ -1,6 +1,8 @@
 /** Explicit UI preview: synthetic data only, with no calls to production test APIs. */
 const query = new URLSearchParams(window.location.search)
-export const testCenterPreviewEnabled = query.get('preview') !== '0' && import.meta.env.VITE_TEST_CENTER_LIVE_ENABLED !== 'true'
+export const testCenterPreviewEnabled = window.location.pathname === '/prototype/test-center'
+  && query.get('preview') !== '0'
+  && import.meta.env.VITE_TEST_CENTER_LIVE_ENABLED !== 'true'
 const storageKey = 'xy-test-center-ui-preview-v1'
 const id = () => crypto.randomUUID()
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
