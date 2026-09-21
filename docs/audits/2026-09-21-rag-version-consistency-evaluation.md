@@ -34,4 +34,12 @@
 - `node --experimental-strip-types --test test/learning-materials.spec.mjs`：3/3 通过。验证学生端来源卡片将版本标识传给 canonical 文件读取。
 - `npx tsc --noEmit`（`backend`）及 `vue-tsc -b && vite build`（`frontend`）通过。
 
+## 第二轮评审修复
+
+- V1 的版本化原文下载不再把 `storageObjectRef` 当作操作系统路径。它通过私有不可变源存储解析并验证内容寻址对象，返回受根目录约束的绝对路径；控制器仍在发送前执行文件大小与 SHA-256 校验。
+- `readConversationContext()` 在重查文档后只保留回合开始时快照中已有的文档；`retrieve()` 也把有快照的调用限定到快照成员。快照内 `versionId = null` 的旧文档继续可读，快照外的新文档本回合被排除。
+- `node --test --require ts-node/register test/student-versioned-source-file.spec.ts test/rag-version-consistency.spec.ts test/document-version-source-storage.spec.ts test/source-file-ticket.service.spec.ts`：19/19 通过。V1 用真实 `sha256/<前缀>/<哈希>` 文件验证直接下载和票据下载，且撤销授权、请求哈希错误、磁盘内容哈希漂移和对象引用路径逃逸均被拒绝；RAG 用实际“先快照 A、回合中发布 B”的上下文→目录回退路径验证本回合只返回 A，下一回合才纳入 B。
+- `npx tsc --noEmit`（`backend`）通过。
+- 合并前定向回归：`node --test --require ts-node/register` 运行 RAG、嵌入、引用、canonical 原文、V1 原文、票据与源存储用例共 59/59 通过。
+
 本次没有新增数据库迁移，也没有修改或删除 `public` 冻结副本。

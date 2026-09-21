@@ -1,5 +1,5 @@
 import { ConversationContext } from '../rag/conversation-context'
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
@@ -10,6 +10,8 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
+import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 import {
@@ -116,6 +118,8 @@ export class StudentService {
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
+    @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE)
+    private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -353,9 +357,15 @@ export class StudentService {
       },
     })
     if (!version?.source?.storageObjectRef) throw new NotFoundException('该来源对应的教材版本已更新')
+    let trustedPath: string
+    try {
+      trustedPath = (await this.versionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)).trustedPath
+    } catch {
+      throw new NotFoundException('该来源对应的教材版本已更新')
+    }
     return {
       ...document,
-      filePath: version.source.storageObjectRef,
+      filePath: trustedPath,
       fileName: version.sourceFileNameSnapshot,
       fileType: version.sourceFileType,
       fileSizeBytes: version.sourceFileSizeBytes,

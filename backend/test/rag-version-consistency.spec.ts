@@ -106,6 +106,79 @@ test('one conversation keeps background and retrieval on the version selected at
   }
 })
 
+test('a document published after a round snapshot cannot enter context retrieval or directory fallback until the next round', async () => {
+  const previous = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+  process.env.DOCUMENT_VERSION_RETRIEVAL_READ = 'enabled'
+  let publishedB = false
+  const document = (id: number, versionId: number, fileName: string) => ({
+    id, knowledgeBaseId: 2, fileName, fileType: 'pdf', fileHash: `hash-${id}`, currentReadyVersionId: versionId,
+    currentReadyVersion: {
+      id: versionId, status: 'ready', sourceFileNameSnapshot: fileName, sourceFileType: 'pdf', sourceFileHash: `hash-${id}`,
+      retrievalPointer: { embeddingGenerationId: versionId + 10 }, _count: { chunks: 1 },
+    },
+    _count: { chunks: 1 },
+  })
+  const a = () => document(3, 19, 'A教材.pdf')
+  const b = () => document(4, 20, 'B教材.pdf')
+  const queriedVersionIds: number[] = []
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '数学' }) },
+    knowledgeDocument: {
+      findMany: async (args: any) => {
+        const requested = args.where?.id?.in
+        if (requested) {
+          assert.deepEqual(requested, requested.includes(4) ? [3, 4] : [3])
+          return requested.map((id: number) => id === 3 ? a() : b())
+        }
+        return publishedB ? [a(), b()] : [a()]
+      },
+    },
+    documentVersionChunk: {
+      findMany: async ({ where }: any) => {
+        const versionId = where.documentVersionId?.in?.[0] || where.documentVersionId
+        if (versionId === 19) publishedB = true
+        return [{ content: versionId === 19 ? 'A正文' : 'B正文' }]
+      },
+    },
+    documentOutlineVersion: {
+      findMany: async ({ where }: any) => {
+        queriedVersionIds.push(where.documentVersionId)
+        return where.documentVersionId === 19
+          ? [{ chapterLabel: '第一章', chapterTitle: 'A目录' }, { chapterLabel: '第二章', chapterTitle: 'A正文' }]
+          : [{ chapterLabel: '第一章', chapterTitle: 'B目录' }, { chapterLabel: '第二章', chapterTitle: 'B正文' }]
+      },
+    },
+    documentVersionBlock: {
+      findMany: async ({ where }: any) => {
+        assert.ok([19, 20].includes(where.documentVersionId))
+        return []
+      },
+    },
+    documentOutline: { findMany: async () => assert.fail('snapshot version documents must not read legacy outlines') },
+    documentBlock: { findMany: async () => assert.fail('snapshot version documents must not read legacy blocks') },
+  }
+  const service = new RetrievalService(prisma, {
+    areKnowledgeBasesReady: async () => true,
+    isLexicalMode: () => true,
+  } as any, { getOutline: async () => [] } as any)
+  try {
+    const first = await service.readConversationContext('教材目录', [2], [])
+    assert.equal(first.chunks.length, 1)
+    assert.equal(first.chunks[0].documentId, 3)
+    assert.match(first.chunks[0].content, /A目录/)
+    assert.doesNotMatch(first.chunks[0].content, /B目录/)
+    assert.deepEqual(queriedVersionIds, [19, 19])
+
+    queriedVersionIds.length = 0
+    const second = await service.readConversationContext('教材目录', [2], [])
+    assert.deepEqual(second.chunks.map(chunk => chunk.documentId), [3, 4])
+    assert.match(second.chunks.map(chunk => chunk.content).join('\n'), /B目录/)
+  } finally {
+    if (previous === undefined) delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+    else process.env.DOCUMENT_VERSION_RETRIEVAL_READ = previous
+  }
+})
+
 test('version chunk queries push the selected version ID into PostgreSQL', async () => {
   const previous = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
   process.env.DOCUMENT_VERSION_RETRIEVAL_READ = 'enabled'

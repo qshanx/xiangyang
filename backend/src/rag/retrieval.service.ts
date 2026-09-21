@@ -224,11 +224,14 @@ export class RetrievalService {
         const documents = await this.prisma.knowledgeDocument.findMany({
           where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
         })
-        if (documents.length) {
+        const snapshotDocumentIds = documents
+          .map(document => document.id)
+          .filter(documentId => snapshot?.has(documentId))
+        if (snapshotDocumentIds.length) {
           const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
           const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
             ? `${previous}\n追问：${question}` : question
-          chunks = await this.retrieve(query, kbIds, 5, documents.map(document => document.id), undefined, snapshot)
+          chunks = await this.retrieve(query, kbIds, 5, snapshotDocumentIds, undefined, snapshot)
         }
       } else {
         background += '\n本轮语义索引未就绪，只有上述背景可参考。'
@@ -281,6 +284,12 @@ export class RetrievalService {
   ): Promise<ChunkResult[]> {
     if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
     snapshot ??= await this.captureSnapshot(knowledgeBaseIds, documentIds)
+    if (snapshot) {
+      documentIds = documentIds
+        ? documentIds.filter(documentId => snapshot!.has(documentId))
+        : [...snapshot.keys()]
+      if (documentIds.length === 0) return []
+    }
 
     this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=${knowledgeBaseIds.length} documentCount=${documentIds?.length || 0} questionChars=${question.length}`)
 
