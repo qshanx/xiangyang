@@ -326,7 +326,7 @@ export class StudentController {
         conversationRef: `student-v1:${id}`,
       }
       if (query.paginated) {
-        const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) })
+        const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.direction ? { direction: query.direction } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) })
         return { items: await this.overlayTutorFeedback(id, req.user.id, page.messages), nextCursor: page.nextCursor }
       }
       const messages: TutorConversationMessagesProjection['messages'] = []
@@ -406,16 +406,17 @@ export class StudentController {
     }
   }
 
-  private readMessageQuery(raw: unknown): { paginated: false } | { paginated: true; limit: number; cursor?: string } {
+  private readMessageQuery(raw: unknown): { paginated: false } | { paginated: true; limit: number; cursor?: string; direction?: 'older' } {
     if (raw === undefined) return { paginated: false }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) this.invalidMessageQuery()
     const query = raw as Record<string, unknown>
     const keys = Object.keys(query)
     if (keys.length === 0) return { paginated: false }
-    if (keys.some(key => key !== 'cursor' && key !== 'limit')) this.invalidMessageQuery()
+    if (keys.some(key => key !== 'cursor' && key !== 'limit' && key !== 'direction')) this.invalidMessageQuery()
     if (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096)) this.invalidMessageQuery()
+    if (query.direction !== undefined && query.direction !== 'older') this.invalidMessageQuery()
     const limit = query.limit === undefined ? 30 : this.readMessageLimit(query.limit)
-    return { paginated: true, limit, ...(typeof query.cursor === 'string' ? { cursor: query.cursor } : {}) }
+    return { paginated: true, limit, ...(query.direction === 'older' ? { direction: 'older' as const } : {}), ...(typeof query.cursor === 'string' ? { cursor: query.cursor } : {}) }
   }
 
   private readMessageLimit(value: unknown): number {

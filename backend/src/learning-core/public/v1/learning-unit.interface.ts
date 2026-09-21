@@ -214,6 +214,7 @@ export type TutorConversationMessagesQuery = {
   conversationRef: string
   limit: number
   cursor?: string
+  direction?: 'older'
 }
 
 /** Safe V1 compatibility projection; numeric ids are restored only by the HTTP adapter. */
