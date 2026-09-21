@@ -396,7 +396,7 @@
             <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
               <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
                 <div v-if="att.type === 'image'" class="msg-att-img-wrap">
-                  <img :src="att.url" class="msg-att-img" @click="previewImageUrl = att.url" />
+                  <img :src="att.url" class="msg-att-img" @click="openFilePreview(att)" />
                 </div>
                 <div v-else class="msg-att-file" @click="openFilePreview(att)" :title="att.type === 'pdf' ? '打开文件' : '预览内容'">
                   <span class="msg-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -509,7 +509,7 @@
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
           <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
             <div v-if="att.type === 'image'" class="pending-att-img-wrap">
-              <img :src="att.url" class="pending-att-img" @click="previewImageUrl = att.url" />
+              <img :src="att.url" class="pending-att-img" @click="openFilePreview(att)" />
             </div>
             <div v-else class="pending-att-file">
               <span class="pending-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -634,21 +634,21 @@
     </el-dialog>
     <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
-    <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
-      <img :src="previewImageUrl" class="lightbox-img" @click.stop />
-      <button class="lightbox-close" @click="previewImageUrl = ''">✕</button>
+    <div v-if="previewState.kind === 'image'" class="image-lightbox" @click="closePreview">
+      <img :src="previewState.url" class="lightbox-img" @click.stop />
+      <button class="lightbox-close" @click="closePreview">✕</button>
     </div>
 
     <!-- Phase26-A: 文件内容预览弹窗 -->
-    <div v-if="previewDialogVisible" class="preview-dialog-overlay" @click="closePreview">
+    <div v-if="previewState.kind === 'text' || (previewState.kind === 'file' && previewState.status === 'failed')" class="preview-dialog-overlay" @click="closePreview">
       <div class="preview-dialog" @click.stop>
         <div class="preview-dialog-header">
-          <span class="preview-dialog-title">{{ previewTitle }}</span>
+          <span class="preview-dialog-title">{{ previewState.title }}</span>
           <button class="preview-dialog-close" @click="closePreview">✕</button>
         </div>
         <div class="preview-dialog-body">
-          <div v-if="previewLoading" class="preview-loading">加载中...</div>
-          <pre v-else class="preview-text">{{ previewContent }}</pre>
+          <div v-if="previewState.status === 'loading'" class="preview-loading">加载中...</div>
+          <pre v-else class="preview-text">{{ previewState.content }}</pre>
         </div>
       </div>
     </div>
@@ -688,6 +688,7 @@ import { getChatSessions, createChatSession, updateChatSession, deleteChatSessio
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
@@ -1664,50 +1665,22 @@ const currentModelLabel = computed(() => {
 
 // ─── Phase26-A: Attachment state ───
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const previewImageUrl = ref('')
-
-// ─── Phase26-A: 文件预览 ───
-const previewDialogVisible = ref(false)
-const previewTitle = ref('')
-const previewContent = ref('')
-const previewLoading = ref(false)
-
-async function openFilePreview(att: Attachment) {
-  if (att.type === 'image') {
-    previewImageUrl.value = att.url
-    return
-  }
-  if (att.type === 'pdf') {
-    window.open(att.url, '_blank')
-    return
-  }
-  // TXT / DOCX / 其他：加载内容并弹窗
-  previewTitle.value = att.fileName
-  previewDialogVisible.value = true
-  previewLoading.value = true
-  previewContent.value = ''
-  try {
-    // TXT / DOCX / 其他统一走后端 document-preview 端点
-    // 后端会自动处理 UTF-8 / GBK 编码检测和 docx 解析
-    const token = localStorage.getItem('xy-token')
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-    const resp = await fetch(baseUrl + '/student/document-preview?url=' + encodeURIComponent(att.url), {
-      headers: { 'Authorization': 'Bearer ' + token }
-    })
-    const data = await resp.json()
-    const content = data?.data?.content || data?.content || ''
-    previewContent.value = content || '（暂无法预览此文件内容）'
-  } catch (err: any) {
-    previewContent.value = '文件加载失败：' + (err.message || '未知错误')
-  }
-  previewLoading.value = false
-}
-
-function closePreview() {
-  previewDialogVisible.value = false
-  previewContent.value = ''
-  previewTitle.value = ''
-}
+const preview = createCoachPreview({
+  attachment: async (url, signal) => (await request.get('/student/document-preview', { params: { url }, signal })).data,
+  materials: learningMaterialsHttpAdapter,
+  browser: {
+    open: () => {
+      const viewer = window.open('about:blank', '_blank')
+      if (!viewer) return null
+      viewer.opener = null
+      return { navigate: url => { viewer.location.replace(url) }, close: () => viewer.close() }
+    },
+    createURL: blob => URL.createObjectURL(blob), revokeURL: url => URL.revokeObjectURL(url),
+  },
+})
+const previewState = preview.state
+function openFilePreview(attachment: Attachment) { return preview.open({ kind: 'attachment', attachment }) }
+function closePreview() { preview.close() }
 
 function formatSourcePages(source: any) {
   if (!source.pageStart) return ''
@@ -1716,38 +1689,7 @@ function formatSourcePages(source: any) {
     : `第 ${source.pageStart} 页`
 }
 
-async function openSource(source: LearningSourceCitation) {
-  const fileType = String(source.fileType || '').toLowerCase()
-
-  if (fileType.includes('pdf')) {
-    try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, undefined, source.documentVersionId))
-      const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
-      window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
-    } catch (error: any) {
-      ElMessage.error(`教材原文件打开失败：${error.message || '未知错误'}`)
-    }
-    return
-  }
-
-  previewTitle.value = `${source.documentName}${source.chapter ? ` · ${source.chapter}` : ''}`
-  previewDialogVisible.value = true
-  previewLoading.value = true
-  previewContent.value = ''
-  try {
-    const preview = await learningMaterialsHttpAdapter.preview(
-      source.documentRef,
-      source.chunkRef,
-      source.revisionRef,
-    )
-    previewContent.value = preview.content || '该来源暂无可预览的原文块。'
-  } catch (error: any) {
-    previewContent.value = `来源加载失败：${error.message || '未知错误'}`
-  } finally {
-    previewLoading.value = false
-  }
-}
+function openSource(source: LearningSourceCitation) { return preview.open({ kind: 'source', source }) }
 
 // ─── KB state ───
 const showKbSelector = ref(false)
@@ -2593,6 +2535,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  preview.dispose()
   composer.dispose()
   materialSelection.dispose()
   coachSession.dispose()
