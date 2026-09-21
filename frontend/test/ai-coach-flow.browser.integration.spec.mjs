@@ -475,3 +475,49 @@ test('加载更早消息后，题卡草稿仍属于原题并可提交', { skip: 
     assert.match(requests.find(r => r.path.endsWith('/31/messages/stream'))?.body || '', /42/)
   })
 })
+
+test('连接恢复只在页面数据刷新成功后提示，手动重试可恢复', { skip: skipReason, timeout: 25_000 }, async () => {
+  let failModels = true, modelReads = 0
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/student/available-ai-models') return false
+    modelReads++
+    if (!failModels) return false
+    await request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) }); return true
+  } }, async page => {
+    await page.waitForFunction(() => document.querySelector('.retry-btn') && !document.querySelector('.retry-btn').disabled)
+    await page.waitForFunction(() => document.querySelector('.connection-error-banner')?.textContent.includes('页面数据尚未恢复'))
+    assert.ok(modelReads >= 2)
+    assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
+    failModels = false
+    const before = modelReads
+    await page.$eval('.retry-btn', button => { button.click(); button.click() })
+    await page.waitForFunction(() => !document.querySelector('.connection-error-banner'))
+    await page.waitForFunction(() => document.body.textContent.includes('连接与页面数据已恢复'))
+    assert.equal(modelReads, before + 1)
+  })
+})
+
+test('首次健康请求未完成时离开页面，不会在迟到响应后恢复轮询', { skip: skipReason, timeout: 25_000 }, async () => {
+  let first, healthReads = 0
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/health') return false
+    healthReads++
+    if (!first) { first = request; return true }
+    await request.respond({ status: 200, contentType: 'application/json', body: '{}' }); return true
+  } }, async page => {
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+    assert.ok(first)
+    await page.evaluate(() => {
+      for (const name of ['setTimeout','setInterval']) {
+        const original = window[name].bind(window)
+        window[name] = (callback, delay, ...args) => original(callback, delay === 15000 ? 50 : delay, ...args)
+      }
+    })
+    await page.click('.garden-coach-home')
+    await page.waitForFunction(() => !location.pathname.includes('ai-teacher'))
+    await first.respond({ status: 200, contentType: 'application/json', body: '{}' }).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 250))
+    assert.equal(healthReads, 1)
+    assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
+  })
+})
