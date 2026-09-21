@@ -78,7 +78,7 @@
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
-          <button class="logout-btn" @click="completeLogout">退出</button>
+          <button class="logout-btn" @click="handleLogout">退出</button>
         </div>
       </header>
 
@@ -93,8 +93,13 @@
       :method="installPromptMethod"
       mode="reminder"
       @install="handleInstallReminder"
-      @remind-later="handleRemindLater"
-      @never-remind="handleNeverRemind"
+      @dismiss="completePendingLogout"
+    />
+    <InstallShortcutPrompt
+      v-else-if="showInstallGuide && installPromptMethod"
+      :method="installPromptMethod"
+      mode="guide"
+      @dismiss="completePendingLogout"
     />
   </div>
 </template>
@@ -108,6 +113,7 @@ import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
 import { installShortcut } from '@/modules/install-shortcut'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const props = withDefaults(defineProps<{
   userName?: string
@@ -129,8 +135,13 @@ const authStore = useAuthStore()
 const switchingRole = ref(false)
 const focusNavigationExpanded = ref(false)
 const showInstallReminder = ref(false)
-const hasRecordedInstallVisit = ref(false)
+const showInstallGuide = ref(false)
 const installPromptMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => installShortcut?.installMethod.value ?? null)
+type PendingLogout = { id: number; sessionEpoch: number }
+let logoutSequence = 0
+let pendingLogout: PendingLogout | null = null
+let unsubscribeInstalled = () => {}
+let unsubscribeSessionEpoch = () => {}
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -206,40 +217,62 @@ watch(() => route.fullPath, () => {
 
 onMounted(() => {
   viewportQuery.addEventListener('change', handleViewportChange)
-  maybeShowInstallReminder()
+  unsubscribeInstalled = installShortcut?.subscribeInstalled(completePendingLogout) ?? (() => {})
+  unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
+    if (pendingLogout && !isSessionEpochCurrent(pendingLogout.sessionEpoch)) invalidatePendingLogout()
+  })
 })
-onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
+onBeforeUnmount(() => {
+  viewportQuery.removeEventListener('change', handleViewportChange)
+  unsubscribeInstalled()
+  unsubscribeSessionEpoch()
+  invalidatePendingLogout()
+})
 
-watch(installPromptMethod, maybeShowInstallReminder)
-
-function maybeShowInstallReminder() {
-  if (hasRecordedInstallVisit.value || route.path !== '/student/profile' || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
-  hasRecordedInstallVisit.value = true
-  showInstallReminder.value = installShortcut.recordStudentVisit()
+function handleLogout() {
+  if (authStore.activeRole === 'student' && installShortcut?.shouldPromptOnStudentLogout()) {
+    pendingLogout = { id: ++logoutSequence, sessionEpoch: captureSessionEpoch() }
+    installShortcut.markPromptSeen()
+    showInstallReminder.value = true
+    return
+  }
+  const operation = { id: ++logoutSequence, sessionEpoch: captureSessionEpoch() }
+  pendingLogout = operation
+  completeLogout(operation)
 }
 
 async function handleInstallReminder() {
   const controller = installShortcut
+  const operation = pendingLogout
+  if (!operation) return
   if (controller?.installMethod.value === 'native') {
-    const outcome = await controller.requestNativeInstall()
-    if (outcome !== 'accepted') controller.remindLater()
+    await controller.requestNativeInstall()
+    completeLogout(operation)
+    return
   }
   showInstallReminder.value = false
+  if (controller?.installMethod.value) showInstallGuide.value = true
+  else completeLogout(operation)
 }
 
-function handleRemindLater() {
-  installShortcut?.remindLater()
+function completePendingLogout() {
+  if (pendingLogout) completeLogout(pendingLogout)
+}
+
+function completeLogout(operation: PendingLogout) {
+  if (pendingLogout !== operation || !isSessionEpochCurrent(operation.sessionEpoch)) return
+  pendingLogout = null
   showInstallReminder.value = false
-}
-
-function handleNeverRemind() {
-  installShortcut?.stopReminding()
-  showInstallReminder.value = false
-}
-
-function completeLogout() {
+  showInstallGuide.value = false
   authStore.logout()
-  router.push('/login')
+  void router.push('/login')
+}
+
+function invalidatePendingLogout() {
+  pendingLogout = null
+  logoutSequence += 1
+  showInstallReminder.value = false
+  showInstallGuide.value = false
 }
 
 function getRoleHome(role: string): string {
