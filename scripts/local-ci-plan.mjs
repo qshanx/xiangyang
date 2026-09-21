@@ -7,7 +7,7 @@ const ciFiles = new Set([
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
-  'scripts/audit-release-protection.sh',
+  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
@@ -32,22 +32,41 @@ export function isReadAloudVersionOnly(before, after) {
     && before.replace(version, 'const PREPROCESSING_VERSION = VERSION')
       === after.replace(version, 'const PREPROCESSING_VERSION = VERSION')
 }
+const diagramConstants = {
+  'backend/src/rag/llm.service.ts': ['MATH_DIAGRAM_OUTPUT_RULES'],
+  'backend/src/student/wrong-question-coach-instructions.ts': ['WRONG_QUESTION_CHAT_DIAGRAM_PROMPT', 'WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA'],
+}
+export function isDiagramPromptOnly(file, before, after) {
+  const names = diagramConstants[file]
+  if (!names || !before || !after) return false
+  const mask = source => {
+    for (const name of names) {
+      // Match complete non-interpolated template literals, including escaped backticks.
+      // Leave declaration, delimiters and all code outside the literal unchanged.
+      const pattern = new RegExp('(^' + '(?:export )?const ' + name + ' = `)(?:\\\\[\\s\\S]|[^\\\\`$]|\\$(?!\\{))*(`;?(?=\\r?$))', 'gm')
+      if ([...source.matchAll(pattern)].length !== 1) return null
+      source = source.replace(pattern, '$1PROMPT$2')
+    }
+    return source
+  }
+  const masked = mask(before)
+  return masked !== null && masked === mask(after)
+}
 const coachPromptFiles = new Set([
-  'backend/src/rag/llm.service.ts',
-  'backend/src/student/wrong-question-coach-instructions.ts',
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
-export function classify(files, readAloudVersionOnly = false) {
+export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
   const scopes = new Set()
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
     if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
-    // This is a closed allowlist for pure diagram prompt constants and their tests.
-    // Service, persistence, routing and every other student-domain change stay full CI.
-    if (coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
+    // The service path alone is never sufficient to narrow its tests.
+    if (Object.hasOwn(diagramConstants, file) && !diagramOnlyFiles.has(file)) return 'full'
+    if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
     // Never exempt the whole student service: only a verified literal-only diff.
     if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
+    if (file === 'frontend/src/modules/chat-turn.ts') { scopes.add('frontend'); continue }
     if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models|vocabulary)\/|backend\/test\/vocabulary.*\.spec\.ts|frontend\/src\/(modules|router|stores|api|views\/student\/VocabularyCoach\.vue)|frontend\/test\/vocabulary-coach\.browser\.integration\.spec\.mjs)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
     if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
@@ -57,10 +76,10 @@ export function classify(files, readAloudVersionOnly = false) {
   }
   return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
 }
-function components(files, readAloudVersionOnly) {
+function components(files, readAloudVersionOnly, diagramOnlyFiles) {
   const scopes = new Set()
   for (const file of files) {
-    const scope = classify([file], readAloudVersionOnly)
+    const scope = classify([file], readAloudVersionOnly, diagramOnlyFiles)
     if (scope !== 'docs') scopes.add(scope)
   }
   return [...scopes].sort()
@@ -79,8 +98,15 @@ export function changes(base, source) {
       readAloudVersionOnly = isReadAloudVersionOnly(before, readFileSync(readAloudService, 'utf8'))
     } catch { /* Missing/deleted sources cannot narrow the gate. */ }
   }
-  const scope = classify(files, readAloudVersionOnly)
-  return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly) : [scope], base, source, files }
+  const diagramOnlyFiles = new Set()
+  for (const file of files.filter(file => Object.hasOwn(diagramConstants, file))) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      if (isDiagramPromptOnly(file, before, readFileSync(file, 'utf8'))) diagramOnlyFiles.add(file)
+    } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
+  }
+  const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles)
+  return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
 }
 export function plan() {
   const requireExplicitFull = candidate => candidate.scope === 'full'

@@ -94,3 +94,22 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 - 数据库、依赖、公共核心及未知路径标记为 full 并阻断默认入口；只有阿磊明确要求全量 CI 时才能执行。分类白名单由 `local-ci-plan.mjs` 和行为测试维护，不能仅凭聊天判断缩小范围。
 - 禁止无理由强制全量：`--full` 必须同时传 `--reason`，原因写入该次 plan.json。正常小改动不使用该例外。
 - 缺少可信基线时：已知局部范围阻断正式签发，不自动退回 full；诊断仍可运行。没有证明就没有发布成功状态。
+
+
+## 对话任务的 PR 衔接
+
+稳定提交通过默认 CI 后，使用统一入口，避免“签名登记失败，但下一条 PR 命令成功”掩盖错误：
+
+```bash
+bash scripts/verified-pr.sh create "PR 标题" /absolute/path/pr-body.md
+# 仅在已获合并授权时，检出该 PR 的已测分支后执行：
+bash scripts/verified-pr.sh merge 123
+```
+
+创建流程先验证本地证明，再推送当前分支、登记签名、读取并校验远端证明，最后创建 PR；正文须包含“关联 #编号”。合并流程额外要求 PR head 与当前已测提交一致、目标为 main、非草稿且来自本仓库，并包含刚获取的 main，最终以精确 head SHA 调用合并。它不会自动部署或替新合并提交签发证明。发布登记失败可在原提交修复签发环境后重试，无需反复运行相同提交的 CI。
+
+`frontend/src/modules/chat-turn.ts` 是已审查的前端聊天生命周期模块，使用前端测试、构建及核心浏览器回归。其他未知 modules、路由、共享 API 与鉴权仍按原全量规则处理。
+
+图示窄范围不再按整个服务文件放行：仅允许 `llm.service.ts` 的 `MATH_DIAGRAM_OUTPUT_RULES`，以及 `wrong-question-coach-instructions.ts` 的 `WRONG_QUESTION_CHAT_DIAGRAM_PROMPT`、`WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA` 的无插值模板文本变化。声明、其他指令、插值表达式、执行逻辑、新增或删除文件变化均不采用该例外。
+
+2026-09-21 核验：main 分支保护未启用，API 返回套餐限制。统一脚本是本地执行约束，GitHub 网页/API 仍可能绕开它。保护审计现在要求严格的 `local-ci` 必需检查，但代码修复不等于平台功能已启用；#695 继续保留平台限制。

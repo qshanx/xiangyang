@@ -11,6 +11,7 @@ const repo = 'fixture/repo'
 function fixture() {
   return {
     [`repos/${repo}/branches/main/protection`]: {
+      required_status_checks: { strict: true, contexts: ['local-ci'] },
       required_pull_request_reviews: {}, enforce_admins: { enabled: true },
       allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
     },
@@ -64,6 +65,15 @@ test('release protection audit validates tag coverage, bypasses, reviewers and d
   assert.equal(valid.status, 0, valid.stdout + valid.stderr)
 
   const cases = [
+    ['missing required CI check', responses => {
+      delete responses[`repos/${repo}/branches/main/protection`].required_status_checks
+    }],
+    ['a different required check', responses => {
+      responses[`repos/${repo}/branches/main/protection`].required_status_checks.contexts = ['lint']
+    }],
+    ['stale base allowed', responses => {
+      responses[`repos/${repo}/branches/main/protection`].required_status_checks.strict = false
+    }],
     ['a similarly named non-release pattern', responses => {
       responses[`repos/${repo}/rulesets/1`].conditions.ref_name.include = ['refs/tags/not-release-*']
     }],

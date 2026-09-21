@@ -34,3 +34,9 @@
 
 - 仅当阿磊明确批准部分 CI 发布例外时，可使用 `bash scripts/local-ci.sh --partial config,backend,frontend --reason "关联 Issue 与授权说明"`。按实际影响选择组件，必须记录授权与未检查范围，不得自动降级。
 - 此入口实际执行所选组件，证明范围始终为 `partial`；失败、脏工作区或提交变化均不签发证明。默认规划、签名校验、生产备份与迁移门禁不变。
+
+## PR 验证衔接
+
+- 已测任务分支使用 `bash scripts/verified-pr.sh create "标题" 正文文件` 推送、登记可信状态并创建 PR；任何一步失败即停止，禁止用分号连接后续 PR 操作掩盖前一步失败。
+- 已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`；检出并验证 PR 的实际 head，包含最新 main，并用 `--match-head-commit` 锁定合并对象。该入口本身不授予合并或部署授权。
+- 此本地流程不能替代 GitHub 分支保护；平台保护缺失时必须保留限制说明，不能声称服务端已强制 CI。合并提交仍需单独验证并登记，才能部署。
