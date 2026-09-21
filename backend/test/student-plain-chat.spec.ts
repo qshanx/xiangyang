@@ -19,13 +19,19 @@ function createFixture(withKb = false, teacherPrompt?: string) {
     $transaction: async (work: any) => work(prisma),
     chatSession: { findFirst: async () => session, updateMany: async () => ({ count: 1 }), update: async () => session },
     chatMessage: {
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
+      findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
+      updateMany: async ({ where, data }: any) => {
+        const rows = messages.filter(m => m.id === where.id && m.contentType === where.contentType)
+        rows.forEach(m => Object.assign(m, data)); return { count: rows.length }
+      },
       count: async () => messages.length,
       create: async ({ data }: any) => {
         const message = { id: messages.length + 1, createdAt: new Date(), ...data }
         messages.push(message)
         return message
       },
-      findMany: async () => [...messages].reverse().slice(0, 12),
+      findMany: async ({ where }: any) => [...messages].filter(m => m.id !== where?.id?.not && !m.contentType?.startsWith('process_')).reverse().slice(0, 12),
     },
     aiModel: {
       findFirst: async () => ({ id: 7 }),
@@ -200,7 +206,7 @@ for (const streaming of [false, true]) {
   })
 }
 
-test('普通流中途失败不重调模型、不写入半段回答', async () => {
+test('普通流中途失败不重调模型、保存半段但不标成功', async () => {
   const f = createFixture(true)
   f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield '先通分'; throw new Error('disconnected') })() })
   f.llm.answerWithModel = async () => assert.fail('不应自动重试')
@@ -209,7 +215,8 @@ test('普通流中途失败不重调模型、不写入半段回答', async () =>
     for await (const event of f.service.streamMessage(41, 8, '小满', { content: '解释分数' })) events.push(event)
   }, /回答未完成/)
   assert.deepEqual(events, [{ type: 'text_delta', text: '先通分' }])
-  assert.equal(f.messages.length, 0)
+  assert.equal(f.messages.length, 2)
+  assert.equal(f.messages[1].contentType, 'process_failed')
 })
 
 test('停止传到模型并阻止完成落库', async () => {
@@ -222,7 +229,8 @@ test('停止传到模型并阻止完成落库', async () => {
   await assert.rejects(async () => {
     for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '解释分数' }, undefined, abort.signal)) abort.abort()
   }, { name: 'AbortError' })
-  assert.equal(f.messages.length, 0)
+  assert.equal(f.messages.length, 2)
+  assert.equal(f.messages[1].contentType, 'process_stopped')
 })
 
 test('HTTP 断开经 LearningUnit 路由与兼容适配传到普通聊天模型，响应不再写完成事件', async () => {
@@ -246,14 +254,16 @@ test('HTTP 断开经 LearningUnit 路由与兼容适配传到普通聊天模型�
   assert.equal(receivedSignal?.aborted, true)
   assert.equal(response.listenerCount('close'), 0)
   assert.equal(writes.some(item => /event: done|event: error|不应发送/.test(item)), false)
-  assert.equal(f.messages.length, 0)
+  assert.equal(f.messages.length, 2)
+  assert.equal(f.messages[1].contentType, 'process_stopped')
 })
 
-test('只有空白的流式回复返回失败，不保存空回答', async () => {
+test('只有空白的流式回复保存失败过程，不记成功回答', async () => {
   const f = createFixture(true)
   f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield '  ' })() })
   await assert.rejects(async () => { for await (const _ of f.service.streamMessage(41, 8, '小满', { content: '你好' })) {} }, /回答未完成/)
-  assert.equal(f.messages.length, 0)
+  assert.equal(f.messages.length, 2)
+  assert.equal(f.messages[1].contentType, 'process_failed')
 })
 
 for (const streaming of [false, true]) {

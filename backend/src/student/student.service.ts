@@ -1,7 +1,7 @@
 import { ConversationContext } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
@@ -37,7 +37,11 @@ import {
 
 class LearningEvidenceReplayRequired extends Error {}
 
-type LearningUnitMessageDto = SendMessageDto & { contentScope?: ContentScope; taskRef?: string }
+const processTurn = Symbol('persisted conversation process')
+type LearningUnitMessageDto = SendMessageDto & {
+  contentScope?: ContentScope; taskRef?: string
+  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number }
+}
 
 type StudentV1LearningUnitMessage = {
   id: number
@@ -442,7 +446,7 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id)
+      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       try {
         signal?.throwIfAborted()
@@ -463,6 +467,7 @@ export class StudentService {
     } else {
       yield { type: 'text_delta', text: content }
     }
+    signal?.throwIfAborted()
     const responseSources = this.sourceCitations.selectForAnswer(content, sources)
     const persistence = await this.persistLearningUnitTurn({
       sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
@@ -811,7 +816,7 @@ export class StudentService {
     userId: number
     expectedSessionKbIds: string | null
     expectedInstructionVersionId?: number
-    dto: SendMessageDto
+    dto: LearningUnitMessageDto
     studentName?: string
     assistantContent: string
     responseSources: SourceCitation[]
@@ -829,12 +834,14 @@ export class StudentService {
     } = input
     try {
       const turn = await this.prisma.$transaction(async tx => {
-        const nextSeq = (await tx.chatMessage.count({ where: { sessionId } })) + 1
+        const process = dto[processTurn]
+        const nextSeq = process?.sequence ?? (await tx.chatMessage.count({ where: { sessionId } })) + 1
         const claimed = await tx.chatSession.updateMany({
           where: { id: sessionId, userId, selectedKbIds: expectedSessionKbIds,
+            ...(process ? { status: 1 } : {}),
             ...(input.expectedInstructionVersionId !== undefined ? { status: 1, instructionVersionId: input.expectedInstructionVersionId } : {}),
           },
-          data: { totalMessages: nextSeq + 1, updatedAt: new Date() },
+          data: { ...(process ? {} : { totalMessages: nextSeq + 1 }), updatedAt: new Date() },
         })
         if (claimed.count !== 1) {
           throw new ConflictException({
@@ -842,7 +849,9 @@ export class StudentService {
             message: input.expectedInstructionVersionId !== undefined ? '学习目标已变化，请重试' : '当前对话的知识库状态已变化，请刷新页面或新建对话',
           })
         }
-        const userMessage = await tx.chatMessage.create({
+        const userMessage = process
+          ? await tx.chatMessage.findUniqueOrThrow({ where: { id: process.userMessageId } })
+          : await tx.chatMessage.create({
           data: {
             sessionId,
             role: 'user',
@@ -851,7 +860,16 @@ export class StudentService {
             attachments: dto.attachments as any,
           },
         })
-        const assistantMessage = await tx.chatMessage.create({
+        if (process) {
+          const completed = await tx.chatMessage.updateMany({
+            where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
+            data: { content: assistantContent, sources: responseSources as any, contentType: null },
+          })
+          if (completed.count !== 1) throw new ConflictException('本次回答已结束，请重新提问')
+        }
+        const assistantMessage = process
+          ? await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
+          : await tx.chatMessage.create({
           data: {
             sessionId,
             role: 'assistant',
@@ -1054,7 +1072,7 @@ export class StudentService {
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
   private async buildConversationHistory(sessionId: number, excludeMessageId?: number) {
-    const where: any = { sessionId, role: { in: ['user', 'assistant'] } }
+    const where: any = { sessionId, role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }] }
     if (excludeMessageId) {
       where.id = { not: excludeMessageId }
     }
@@ -2068,6 +2086,70 @@ export class StudentService {
   // ═══ Phase24-G.2E: SSE 流式输出 ═══
   // ═══ Phase26: 支持 attachments（图片/文档/表格） ═══
 async *streamMessage(
+    sessionId: number, userId: number, studentName: string | undefined,
+    dto: LearningUnitMessageDto, evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
+  ): AsyncIterable<StudentMessageStreamEvent> {
+    signal?.throwIfAborted()
+    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
+    if (!session) throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
+    this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
+    if (dto.learningMode || dto.taskRef || dto.contentScope) {
+      yield* this.streamMessageCore(sessionId, userId, studentName, dto, evidenceContext, signal)
+      return
+    }
+    const replay = await this.findLearningUnitEvidenceReplay(sessionId, userId, dto, studentName, evidenceContext)
+    if (replay) {
+      yield* this.streamMessageCore(sessionId, userId, studentName, dto, evidenceContext, signal)
+      return
+    }
+    const key = evidenceContext?.idempotencyKey || randomUUID()
+    const hash = this.hashLearningUnitAskInput(dto, studentName)
+    const process = await this.prisma.$transaction(async tx => {
+      // Serialize claims and sequence allocation on the existing conversation owner.
+      const claimed = await tx.chatSession.updateMany({
+        where: { id: sessionId, userId, status: 1, selectedKbIds: session.selectedKbIds },
+        data: { updatedAt: new Date() },
+      })
+      if (claimed.count !== 1) throw new ConflictException('对话状态已变化，请刷新后重试')
+      const existing = await tx.chatMessage.findFirst({ where: { sessionId, requestKey: key } })
+      if (existing) throw new ConflictException(existing.requestHash === hash
+        ? '本次操作已保存，请刷新查看；重新提问会创建新的尝试'
+        : '同一操作标识不能用于不同问题')
+      const last = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
+      const sequence = (last?.sequence || 0) + 1
+      const user = await tx.chatMessage.create({ data: {
+        sessionId, role: 'user', content: dto.content, attachments: dto.attachments as any,
+        sequence, requestKey: key, requestHash: hash,
+      } })
+      const assistant = await tx.chatMessage.create({ data: {
+        sessionId, role: 'assistant', content: '', sequence: sequence + 1, contentType: 'process_pending',
+      } })
+      await tx.chatSession.update({ where: { id: sessionId }, data: { totalMessages: sequence + 1 } })
+      return { userMessageId: user.id, assistantMessageId: assistant.id, sequence }
+    })
+    let content = ''
+    let completed = false
+    try {
+      for await (const event of this.streamMessageCore(sessionId, userId, studentName, { ...dto, [processTurn]: process }, evidenceContext, signal)) {
+        if (event.type === 'text_delta') {
+          content += event.text
+          // Persist before exposing a chunk; disconnect cannot erase a displayed prefix.
+          const saved = await this.prisma.chatMessage.updateMany({
+            where: { id: process.assistantMessageId, contentType: 'process_pending' }, data: { content },
+          })
+          if (saved.count !== 1) throw new ConflictException('对话已结束，请刷新查看')
+        } else completed = true
+        yield event
+      }
+    } finally {
+      if (!completed) await this.prisma.chatMessage.updateMany({
+        where: { id: process.assistantMessageId, contentType: 'process_pending' },
+        data: { contentType: signal?.aborted ? 'process_stopped' : 'process_failed' },
+      })
+    }
+  }
+
+  private async *streamMessageCore(
     sessionId: number,
     userId: number,
     studentName: string | undefined,
@@ -2200,6 +2282,7 @@ async *streamMessage(
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      excludeMessageId: dto[processTurn]?.userMessageId,
       learningRequirements: session.learningRequirements,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })

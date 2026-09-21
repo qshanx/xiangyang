@@ -49,6 +49,12 @@ function createV1ConversationPrisma() {
       update: async () => session,
     },
     chatMessage: {
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
+      findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
+      updateMany: async ({ where, data }: any) => {
+        const rows = messages.filter(m => m.id === where.id && m.contentType === where.contentType)
+        rows.forEach(m => Object.assign(m, data)); return { count: rows.length }
+      },
       count: async () => messages.length,
       create: async ({ data }: any) => {
         const message = { id: messages.length + 1, ...data }

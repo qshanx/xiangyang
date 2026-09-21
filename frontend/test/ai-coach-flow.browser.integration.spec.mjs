@@ -190,7 +190,7 @@ for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
       await page.waitForSelector('.conv-select[aria-pressed="true"]')
       await page.type('.chat-input', '解释提公因式法')
       await page.click('.send-btn')
-      await page.waitForFunction(() => document.body.innerText.includes('请重试。'))
+      await page.waitForFunction(() => document.querySelector('.process-status')?.textContent.includes('回答未完成'))
       assert.equal(await page.$eval('.send-btn', button => button.getAttribute('aria-label')), '发送')
       const sends = requests.filter(r => r.method === 'POST' && /\/messages(?:\/stream)?$/.test(r.path))
       assert.equal(sends.length, 1)

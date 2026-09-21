@@ -5,6 +5,7 @@ import type { AnswerOptions } from './llm.service'
 
 type History = NonNullable<AnswerOptions['historyMessages']>
 type TurnInput = {
+  excludeMessageId?: number
   sessionId: number
   /** Already checked against the current student's access. */
   knowledgeBaseIds: number[]
@@ -30,7 +31,10 @@ export class ConversationContext {
     const ids = [...new Set(input.knowledgeBaseIds)]
     const [rows, bindings] = await Promise.all([
       this.prisma.chatMessage.findMany({
-        where: { sessionId: input.sessionId, role: { in: ['user', 'assistant'] } },
+        where: { sessionId: input.sessionId, role: { in: ['user', 'assistant'] },
+          ...(input.excludeMessageId ? { id: { not: input.excludeMessageId } } : {}),
+          OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 12,
       }),
       ids.length ? this.prisma.knowledgeBaseInstruction.findMany({
