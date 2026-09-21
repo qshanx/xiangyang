@@ -1,0 +1,47 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createCoachPreview } from '../src/views/student/coach-preview.ts'
+import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
+const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return {promise,resolve,reject} }
+const attachment = (name='A',type='txt') => ({kind:'attachment',attachment:{fileName:name,type,url:`/${name}`,size:1,mimeType:'text/plain'}})
+const source = (fileType='docx') => ({kind:'source',source:{documentName:'B',documentRef:'document:2',chunkRef:'chunk:3',revisionRef:`sha256:${'a'.repeat(64)}`,documentVersionId:19,fileType,pageStart:7}})
+function fixture(t) {
+ const calls=[], windows=[], revoked=[]
+ const load=(kind,args)=>{const d=deferred();calls.push({kind,args,...d});return d.promise}
+ const module=createCoachPreview({attachment:(...a)=>load('attachment',a),materials:{preview:(...a)=>load('preview',a),file:(...a)=>load('file',a)},browser:{open:()=>{const w={closed:false,url:'',close(){this.closed=true},navigate(url){this.url=url}};windows.push(w);return w},createURL:()=> 'blob:test',revokeURL:url=>revoked.push(url)}})
+ t.after(module.dispose);return {module,calls,windows,revoked}
+}
+test('close A then open B: stale result neither overwrites B nor ends its loading',async t=>{
+ const {module:m,calls}=fixture(t);const a=m.open(attachment());m.close();assert.equal(calls[0].args[1].aborted,true);const b=m.open(source());calls[0].resolve({content:'A'});await a
+ assert.equal(m.state.value.title,'B');assert.equal(m.state.value.status,'loading');assert.equal(m.state.value.content,'');calls[1].resolve({content:'B'});await b;assert.equal(m.state.value.content,'B')
+})
+test('newest response wins across both readers even when older request fails last',async t=>{
+ const {module:m,calls}=fixture(t);const a=m.open(source()),b=m.open(attachment('new'));calls[1].resolve({content:'new'});await b;calls[0].reject(Error('old'));await a;assert.equal(m.state.value.content,'new');assert.equal(m.state.value.status,'ready')
+})
+for(const event of ['close','identity','dispose'])for(const type of ['docx','pdf'])test(`${event} isolates late ${type} responses`,async t=>{
+ const {module:m,calls,windows,revoked}=fixture(t);const p=m.open(source(type))
+ if(event==='identity')invalidateSessionEpoch();else m[event]()
+ calls[0].resolve(type==='pdf'?new Blob(['pdf']):{content:'old'});await p;if(type==='pdf'){assert.equal(windows[0].closed,true);assert.equal(windows[0].url,'');}assert.equal(m.state.value.kind,'closed');assert.deepEqual(revoked,[])
+})
+test('historical text and PDF preserve version; PDF window reserved before I/O and URL released on disposal',async t=>{
+ const {module:m,calls,windows,revoked}=fixture(t);const text=m.open(source());assert.equal(calls[0].args[4],19);calls[0].resolve({content:'historical'});await text
+ const pdf=m.open(source('pdf'));assert.equal(windows.length,1);assert.equal(calls[1].args[3],19);calls[1].resolve(new Blob(['pdf']));await pdf;assert.equal(windows[0].url,'blob:test#page=7');m.dispose();assert.deepEqual(revoked,['blob:test'])
+})
+for(const status of [403,500])test(`HTTP ${status} is visible as failed; reopening can recover`,async t=>{
+ const {module:m,calls}=fixture(t);const a=m.open(attachment());calls[0].reject({response:{status}});await a;assert.equal(m.state.value.status,'failed');assert.match(m.state.value.content,status===403?/权限/:/500/)
+ const b=m.open(attachment());calls[1].resolve({content:''});await b;assert.equal(m.state.value.status,'ready');assert.match(m.state.value.content,/暂无/)
+})
+test('malformed content is a failure instead of an empty successful preview',async t=>{
+ const {module:m,calls}=fixture(t);const a=m.open(attachment());calls[0].resolve({message:'bad'});await a;assert.equal(m.state.value.status,'failed')
+})
+test('blocked popup reports failure without starting file request',async()=>{
+ const m=createCoachPreview({attachment:async()=>({}),materials:{file:()=>{throw Error('must not call')},preview:async()=>({})},browser:{open:()=>null,createURL:()=>'',revokeURL(){}}})
+ await m.open(source('pdf'));assert.equal(m.state.value.status,'failed');assert.match(m.state.value.content,/新窗口/);m.dispose()
+})
+test('opening an image cancels text work; attachment PDF retains direct URL behavior',async t=>{
+ const {module:m,calls,windows}=fixture(t);const p=m.open(attachment());await m.open(attachment('image','image'));calls[0].resolve({content:'old'});await p;assert.equal(m.state.value.url,'/image');await m.open(attachment('pdf','pdf'));assert.equal(windows[0].url,'/pdf')
+})
+
+test('PDF object URL expires once after ten minutes',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const {module:m,calls,revoked}=fixture(t);const p=m.open(source('pdf'));calls[0].resolve(new Blob(['pdf']));await p;t.mock.timers.tick(600000);assert.deepEqual(revoked,['blob:test']);m.dispose();assert.deepEqual(revoked,['blob:test'])
+})

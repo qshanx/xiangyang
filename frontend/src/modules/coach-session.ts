@@ -9,7 +9,7 @@ type Transport = {
   rename?(id: number, title: string): Promise<unknown>
   remove?(id: number): Promise<unknown>
   clear?(): Promise<{ message?: string }>
-  list(): Promise<Session[]>
+  list(signal?: AbortSignal): Promise<Session[]>
   messages(id: number, page: { limit: number; cursor?: string; direction: 'older' }): Promise<any[] | { items: any[]; nextCursor: string | null }>
   selectModel(sessionId: number, modelId: number): Promise<unknown>
 }
@@ -127,11 +127,11 @@ export function createCoachSession(transport: Transport) {
     return pendingCreation
   }
 
-  async function refresh() {
+  async function refresh(signal?: AbortSignal) {
     const epoch = captureSessionEpoch(), run = ++listRun, version = modelVersion
-    const valid = () => current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value && !listMutationPending.value
+    const valid = () => !signal?.aborted && current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value && !listMutationPending.value
     try {
-      const result = await transport.list()
+      const result = await transport.list(signal)
       if (!valid()) return false
       sessions.value = result
       if (currentSessionId.value && !result.some(item => item.id === currentSessionId.value)) reset()
