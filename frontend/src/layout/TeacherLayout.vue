@@ -88,6 +88,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import '@/styles/management-layout.scss'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import { useBatchGenerateStore } from '@/stores/batchGenerate'

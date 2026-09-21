@@ -66,7 +66,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="doFetch" style="margin-top:16px" />
+        <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="doFetch" style="margin-top:16px" />
       </el-card>
     </template>
 

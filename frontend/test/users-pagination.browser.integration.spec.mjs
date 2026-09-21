@@ -41,7 +41,7 @@ test('用户管理分页实际切换查询页码和用户行，并可返回上�
     await page.evaluate(() => [...document.querySelectorAll('.el-dropdown-menu__item')].find(e => e.textContent.includes('分配角色')).click())
     await page.waitForFunction(() => document.querySelector('.el-dialog__title')?.textContent.includes('分配角色'))
     await page.click('.el-dialog__headerbtn')
-    await page.waitForSelector('.el-overlay', { hidden: true })
+    await page.waitForFunction(() => [...document.querySelectorAll('.el-overlay')].every(e => getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden'))
     await page.setViewport({ width: 390, height: 844 })
     await page.screenshot({ path: '/tmp/xiangyang-users-mobile.png', fullPage: true })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, '手机页面无整体横向溢出')

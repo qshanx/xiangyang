@@ -9,8 +9,8 @@
           <el-form-item label="状态"><el-select v-model="search.status" clearable placeholder="全部" @change="fetchData" style="width:120px"><el-option label="启用" value="active" /><el-option label="禁用" value="inactive" /></el-select></el-form-item>
           <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
         </el-form>
-      </el-card>
       <div class="action-bar"><el-button type="primary" @click="openCreateDialog">+ 新建班级</el-button></div>
+      </el-card>
       <el-card>
         <el-table :data="list" v-loading="loading" border stripe style="width:100%">
           <el-table-column prop="id" label="ID" width="60" align="center" />
@@ -31,7 +31,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+        <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
       </el-card>
     </template>
 
