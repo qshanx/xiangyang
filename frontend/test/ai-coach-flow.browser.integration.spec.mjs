@@ -475,3 +475,127 @@ test('加载更早消息后，题卡草稿仍属于原题并可提交', { skip: 
     assert.match(requests.find(r => r.path.endsWith('/31/messages/stream'))?.body || '', /42/)
   })
 })
+
+test('连接恢复只在页面数据刷新成功后提示，手动重试可恢复', { skip: skipReason, timeout: 25_000 }, async () => {
+  let failModels = true, modelReads = 0
+  const sessionQueries = []
+  await withMockedCoach({ intercept: async request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/student/chat-sessions' && request.method() === 'GET') sessionQueries.push([...url.searchParams.keys()])
+    if (url.pathname !== '/api/student/available-ai-models') return false
+    modelReads++
+    if (!failModels) return false
+    await request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) }); return true
+  } }, async page => {
+    await page.waitForFunction(() => document.querySelector('.retry-btn') && !document.querySelector('.retry-btn').disabled)
+    await page.waitForFunction(() => document.querySelector('.connection-error-banner')?.textContent.includes('页面数据尚未恢复'))
+    assert.ok(modelReads >= 2)
+    assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
+    failModels = false
+    const before = modelReads
+    await page.$eval('.retry-btn', button => { button.click(); button.click() })
+    await page.waitForFunction(() => !document.querySelector('.connection-error-banner'))
+    await page.waitForFunction(() => document.body.textContent.includes('连接与页面数据已恢复'))
+    assert.equal(modelReads, before + 1)
+    assert.ok(sessionQueries.length >= 2)
+    assert.ok(sessionQueries.every(keys => keys.length === 0), 'history includes every subject')
+  })
+})
+
+test('首次健康请求未完成时离开页面，不会在迟到响应后恢复轮询', { skip: skipReason, timeout: 25_000 }, async () => {
+  let first, healthReads = 0
+  await withMockedCoach({ intercept: async request => {
+    if (new URL(request.url()).pathname !== '/api/health') return false
+    healthReads++
+    if (!first) { first = request; return true }
+    await request.respond({ status: 200, contentType: 'application/json', body: '{}' }); return true
+  } }, async page => {
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+    assert.ok(first)
+    await page.evaluate(() => {
+      for (const name of ['setTimeout','setInterval']) {
+        const original = window[name].bind(window)
+        window[name] = (callback, delay, ...args) => original(callback, delay === 15000 ? 50 : delay, ...args)
+      }
+    })
+    await page.click('.garden-coach-home')
+    await page.waitForFunction(() => !location.pathname.includes('ai-teacher'))
+    await first.respond({ status: 200, contentType: 'application/json', body: '{}' }).catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 250))
+    assert.equal(healthReads, 1)
+    assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
+  })
+})
+
+for (const [failure, route] of [['list', '?session=31'], ['messages', '?session=31'], ['list', '?chatSession=31']]) test(`连接恢复继续失败的会话深链：${failure} ${route}`, { skip: skipReason, timeout: 25_000 }, async () => {
+  let failing = true, messageReads = 0
+  await withMockedCoach({ route, messages: [{ id: 31, role: 'assistant', content: '恢复的历史正文' }], intercept: async request => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/student/chat-sessions/31/messages') messageReads++
+    const target = failure === 'list' ? '/api/student/chat-sessions' : '/api/student/chat-sessions/31/messages'
+    if (!failing || request.method() !== 'GET' || path !== target) return false
+    await request.respond({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' }); return true
+  } }, async page => {
+    page.setDefaultTimeout(8_000)
+    await page.waitForFunction(() => document.querySelector('.connection-error-banner')?.textContent.includes('页面数据尚未恢复'))
+    assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
+    if (failure === 'list') assert.equal(messageReads, 0)
+    else await page.waitForFunction(() => document.querySelector('.task-learning-banner')?.textContent.includes('对话未加载成功'))
+    failing = false
+    await page.click('.retry-btn')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('恢复的历史正文'))
+    await page.waitForFunction(() => document.body.textContent.includes('连接与页面数据已恢复'))
+    assert.ok(messageReads > 0)
+    assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('session')), '31')
+  })
+})
+
+test('迟到的连接恢复不抢占新建草稿', { skip: skipReason, timeout: 25_000 }, async () => {
+  let listReads = 0, pending
+  const requests = []
+  await withMockedCoach({ requests, intercept: async request => {
+    if (request.method() !== 'GET' || new URL(request.url()).pathname !== '/api/student/chat-sessions') return false
+    if (++listReads === 1) await request.respond({ status: 503, contentType: 'application/json', body: '{}' })
+    else if (listReads === 2) pending = request
+    else return false
+    return true
+  } }, async page => {
+    page.setDefaultTimeout(8_000)
+    await page.waitForFunction(() => document.querySelector('.retry-btn')?.disabled)
+    while (!pending) await new Promise(resolve => setTimeout(resolve, 20))
+    await page.click('.new-chat-btn')
+    await page.type('.chat-input', '新的草稿')
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('session'))
+    await pending.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 31, title: '旧会话', selectedKbIds: '[]' }] }) })
+    await page.waitForNetworkIdle({ idleTime: 150 })
+    assert.equal(await page.$eval('.chat-input', el => el.value), '新的草稿')
+    assert.equal(requests.filter(r => r.path === '/api/student/chat-sessions/31/messages').length, 0)
+    assert.equal(requests.filter(r => r.method === 'POST' && r.path === '/api/student/chat-sessions').length, 0)
+  })
+})
+
+test('预览关闭后打开历史来源：旧附件不串内容且完整传递文档版本', { skip: skipReason, timeout: 25_000 }, async () => {
+  let oldRequest, readVersion
+  const citation = { citationLabel: 'S1', documentRef: 'document:2', chunkRef: 'chunk:3', revisionRef: `sha256:${'a'.repeat(64)}`, documentVersionId: 19, documentName: '历史教材 B', fileType: 'docx', snippet: '摘录' }
+  await withMockedCoach({ messages: [{ id: 1, role: 'user', content: '问题', attachments: [{ type: 'txt', url: '/a.txt', fileName: 'A.txt', size: 1 }] }, { id: 2, role: 'assistant', content: '回答', sources: [citation] }], intercept: async request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/student/document-preview') { oldRequest = request; return true }
+    if (url.pathname === '/api/student/learning-sources/preview') {
+      readVersion = url.searchParams.get('documentVersionId')
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { documentRef: 'document:2', chunkRef: 'chunk:3', revisionRef: citation.revisionRef, documentName: '历史教材 B', fileType: 'docx', content: 'B 版本原文', truncated: false } }) }); return true
+    }
+    return false
+  } }, async page => {
+    await page.waitForSelector('.msg-att-file'); await page.click('.msg-att-file')
+    await page.waitForSelector('.preview-loading')
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+    assert.ok(oldRequest)
+    await page.click('.preview-dialog-close'); await page.click('.source-section button')
+    await page.waitForFunction(() => document.querySelector('.preview-text')?.textContent === 'B 版本原文')
+    await oldRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { content: 'A 迟到原文' } }) }).catch(() => {})
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    assert.equal(await page.$eval('.preview-dialog-title', el => el.textContent), '历史教材 B')
+    assert.equal(await page.$eval('.preview-text', el => el.textContent), 'B 版本原文')
+    assert.equal(readVersion, '19')
+  })
+})
