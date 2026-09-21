@@ -2,7 +2,7 @@ name: Issue 关闭验收门禁
 
 on:
   issues:
-    types: [closed, edited]
+    types: [closed, reopened, edited]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -25,10 +25,10 @@ jobs:
   verify:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (!github.event.issue.pull_request && github.event.issue.state == 'closed' &&
+      (!github.event.issue.pull_request &&
       (github.event_name == 'issues' || github.event.comment.user.type != 'Bot'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
