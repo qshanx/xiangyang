@@ -703,7 +703,7 @@ import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
-import { subscribeSessionEpoch } from '@/modules/auth-session'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
@@ -714,7 +714,7 @@ import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
+import { decodeLearningCourse, decodeLearningCourseBrowsePage, decodeLearningLesson, type LearningCourseBrowseItem, type LearningCourseDetail, type LearningLesson } from '@/modules/learner-course-journey'
 import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
@@ -1461,7 +1461,7 @@ const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
 const recentOrdinarySessions = computed(() => sessions.value.filter(session => !session.learningProjectId).slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
 const visibleOrdinarySessions = computed(() => showAllOrdinarySessions.value ? recentOrdinarySessions.value : recentOrdinarySessions.value.slice(0, 5))
-const historyViewport = window.matchMedia('(max-width: 768px)')
+const historyViewport = window.matchMedia('(max-width: 768px), (max-width: 900px) and (max-height: 500px)')
 const isHistoryMobile = ref(historyViewport.matches)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
 function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
@@ -2033,10 +2033,10 @@ async function refreshCoachKnowledgeBases() {
   await loadKBs(currentSubject.value)
 }
 
-async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
+async function createScopedCoachConversation(title: string, knowledgeBase: any, isCurrent = () => true): Promise<boolean> {
   // A routed knowledge-point entry may arrive while unrelated UI loading state
   // is settling; it still owns no conversation and must be allowed to create one.
-  if (isCreatingSession.value || currentSessionId.value) return false
+  if (!isCurrent() || isCreatingSession.value || currentSessionId.value) return false
   try {
     const session = await coachSession.create(`scoped:${draftKey()}`, {
       title,
@@ -2059,18 +2059,59 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
 }
 
 async function enterTextbookConversation(knowledgeBase: any) {
+  invalidateRoutedCoachEntry()
   const created = await createScopedCoachConversation(getKbDisplayName(knowledgeBase), knowledgeBase)
   if (!created) return
   focusCoachComposer()
 }
 
-async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any) {
-  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase)
-  if (!created) return false
+async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any, isCurrent = () => true) {
+  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase, isCurrent)
+  if (!created || !isCurrent()) return false
   userInput.value = `我想学习知识点「${topic.displayName}」（所属课时：${topic.lessonTitle}）。请基于当前教材，从这个知识点开始引导我。`
   await sendMessage()
   return true
 }
+
+function lessonCoachInstruction(lesson: LearningLesson) {
+  const content = lesson.content.trim()
+  const excerpt = content.length > 1600 ? `${content.slice(0, 1600)}\n\n（课文较长，以上为前半部分。）` : content
+  return `本次对话围绕课时「${lesson.title}」。请作为学习教练，先用一个简短问题带学生进入学习；后续根据学生回答循序讲解，不要把普通对话当作测评完成。\n\n课文内容：\n${excerpt || '本课正文暂未提供，请先询问学生想从哪里开始学习。'}`
+}
+
+function lessonCoachOpening(lesson: LearningLesson) {
+  return `我想学习课时「${lesson.title}」，请从一个简短问题开始带我学习。`
+}
+
+async function enterLessonContextConversation(lessonRef: string, isCurrent: () => boolean): Promise<boolean> {
+  const lesson = decodeLearningLesson(await learnerCourseJourneyApi.lesson(lessonRef))
+  if (!isCurrent()) return false
+  const session = await coachSession.create(`lesson:${lessonRef}`, {
+    title: `学习：${lesson.title}`,
+    subject: routeCoachSubject.value || lesson.courseName || currentSubject.value || '课程学习',
+    grade: currentGrade.value || '未设置年级',
+    learningRequirements: lessonCoachInstruction(lesson),
+    ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+  })
+  if (!session || !isCurrent()) return false
+  isNewSessionDraft.value = false
+  selectedKBs.value = []
+  showKbSelector.value = false
+  userInput.value = lessonCoachOpening(lesson)
+  await nextTick()
+  if (!isCurrent()) return false
+  await sendMessage()
+  return true
+}
+
+// The route entry owns work from its first read, before session creation begins.
+let routedCoachEntryRun = 0, routedCoachDisposed = false
+function invalidateRoutedCoachEntry() { ++routedCoachEntryRun; routedCoachEntryState.value = 'idle' }
+watch(() => route.fullPath, () => {
+  if (routedCoachEntryState.value === 'resolving' && isCreatingSession.value) coachSession.reset()
+  invalidateRoutedCoachEntry()
+}, { flush: 'sync' })
+const stopRoutedCoachSession = subscribeSessionEpoch(invalidateRoutedCoachEntry)
 
 async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const contentRef = routeCoachContentRef.value
@@ -2078,6 +2119,8 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const lessonRef = routeCoachLessonRef.value
   if ((!contentRef || !knowledgePointRef) && !lessonRef) return false
   if (isCreatingSession.value || currentSessionId.value) return false
+  const run = ++routedCoachEntryRun, epoch = captureSessionEpoch()
+  const isCurrent = () => !routedCoachDisposed && run === routedCoachEntryRun && isSessionEpochCurrent(epoch)
   routedCoachEntryState.value = 'resolving'
   try {
     let resolved: { knowledgeBase: any; topic: CoachTopicOption } | undefined
@@ -2106,11 +2149,30 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
         }
       }
     }
+    if (!isCurrent()) return false
+    if (!resolved && lessonRef && route.query.lessonCoach === 'five-step') {
+      const entered = await enterLessonContextConversation(lessonRef, isCurrent)
+      if (!isCurrent()) return false
+      if (entered) {
+        const query = { ...route.query }
+        delete query.contentRef
+        delete query.knowledgePointRef
+        delete query.lessonRef
+        delete query.lessonCoach
+        delete query.subject
+        await router.replace({ query })
+        routedCoachEntryState.value = 'idle'
+      } else {
+        routedCoachEntryState.value = 'failed'
+      }
+      return entered
+    }
     if (!resolved) {
       routedCoachEntryState.value = 'unavailable'
       return false
     }
-    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase)
+    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase, isCurrent)
+    if (!isCurrent()) return false
     if (entered) {
       const query = { ...route.query }
       delete query.contentRef
@@ -2124,7 +2186,7 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
     }
     return entered
   } catch {
-    routedCoachEntryState.value = 'failed'
+    if (isCurrent()) routedCoachEntryState.value = 'failed'
     return false
   }
 }
@@ -2193,6 +2255,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (!await allowConversationNavigation()) return
+  invalidateRoutedCoachEntry()
   ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft()
@@ -2220,6 +2283,7 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
+  invalidateRoutedCoachEntry()
   ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
@@ -2241,6 +2305,7 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
   if (createSessionRequest) return createSessionRequest
+  invalidateRoutedCoachEntry()
   createSessionRequest = (async () => {
     mobileHistoryOpen.value = false
     invalidateGoalSuggestion()
@@ -2501,6 +2566,7 @@ onMounted(async () => {
     await loadProjects()
     await loadKBs(currentSubject.value)
     const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
+    if (routedCoachDisposed) return
     if (!enteredKnowledgePoint) await loadSessions()
   }
   if (!selectedModelId.value && availableModels.value.length > 0) {
@@ -2520,6 +2586,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  routedCoachDisposed = true
+  invalidateRoutedCoachEntry()
+  stopRoutedCoachSession()
   preview.dispose()
   composer.dispose()
   materialSelection.dispose()
@@ -2807,7 +2876,7 @@ onUnmounted(() => {
 /* 过宽表格在当前消息气泡内横向滚动 */
 .msg-text { overflow-x: auto; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-page { height: 100%; min-height: 0; overflow: hidden; }
   .ai-teacher-layout { height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
   .conversation-sidebar { width: 100%; max-height: 160px; flex: 0 0 auto; }
@@ -3153,7 +3222,7 @@ onUnmounted(() => {
 .mobile-history-toggle,
 .mobile-history-backdrop { display: none; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-layout { position: relative; }
   .conversation-sidebar {
     width: 100%;
@@ -3525,7 +3594,7 @@ onUnmounted(() => {
   .conversation-sidebar .conversation-list { padding-top: 16px; }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .conversation-sidebar { width: 100%; }
   .conversation-sidebar .sidebar-header { padding: 8px 12px; }
   .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }

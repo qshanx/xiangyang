@@ -52,7 +52,13 @@ test('知识点深链在学科列表为空时仍只创建一次对应会话', { 
   const requests = []
   await withMockedCoach({ subjects: [], sessions: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6', requests }, async page => {
     await page.waitForFunction(() => document.body.innerText.includes('请问是否要进行昨日内容小测？'), { timeout: 8_000 })
-    assert.equal(requests.filter(item => item.method === 'POST' && item.path === '/api/student/chat-sessions').length, 1)
+    const creates = requests.filter(item => item.method === 'POST' && item.path === '/api/student/chat-sessions')
+    assert.equal(creates.length, 1)
+    const payload = JSON.parse(creates[0].body)
+    assert.equal(payload.title, '提公因式法')
+    assert.equal(payload.subject, '数学')
+    assert.deepEqual(payload.kbIds, [11])
+    assert.equal(requests.filter(item => item.path.endsWith('/messages/stream')).length, 1)
     assert.equal(requests.filter(item => item.path === '/api/student/knowledge-bases/11/learning-scope').length > 0, true)
     assert.equal(requests.find(item => item.path.endsWith('/messages/stream'))?.body.includes('我想学习知识点「提公因式法」'), true)
     await page.waitForFunction(() => !/lessonRef|subject/.test(new URL(location.href).search))
