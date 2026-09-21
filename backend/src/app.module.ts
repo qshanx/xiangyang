@@ -1,3 +1,4 @@
+import { HomeCoachModule } from './home-coach/home-coach.module'
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { CommonModule } from './common/common.module'
@@ -41,7 +42,7 @@ import { TestCenterModule } from './test-center/test-center.module'
     GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
     ParentLearningProjectionNestModule,
     TeacherLearningProjectionNestModule,
-    VocabularyLearningModule, McpModule, TestCenterModule,
+    VocabularyLearningModule, McpModule, HomeCoachModule, TestCenterModule,
   ],
   controllers: [AppController],
 })
