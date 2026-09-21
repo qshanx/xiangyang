@@ -39,6 +39,7 @@ async function withFiveStepPage(options, verify) {
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
+    if (options.intercept?.(request, { url, path, state, response })) return
     if (!path.startsWith('/api/')) return void request.continue()
     if (path === '/api/auth/me') return void response(request, 200, { activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/five-step') && request.method() === 'GET') return void response(request, 200, state.currentProgress)
@@ -160,12 +161,6 @@ test('引导学习在加载、空结果、失败重试和全部完成时始终�
     assert.match(await page.$eval('.fs-guided-head', element => element.innerText), /返回课程\s+三角形专题/)
   })
 
-  await withFiveStepPage({ relations: { knowledgePoints: [], revision: 1, progress: [], history: [] } }, async ({ page }) => {
-    await page.waitForSelector('.fs-retry')
-    await page.click('.fs-thread-back')
-    await page.waitForFunction(() => location.pathname === '/student/learning-courses')
-  })
-
   await withFiveStepPage({ failRelations: true }, async ({ page, state }) => {
     await page.waitForSelector('.fs-retry')
     assert.match(await page.$eval('.five-step-page', element => element.innerText), /模拟失败/)
@@ -178,5 +173,86 @@ test('引导学习在加载、空结果、失败重试和全部完成时始终�
     await page.waitForSelector('.fs-history')
     await page.click('.fs-primary')
     await page.waitForFunction(() => document.body.innerText.includes('题型例题'))
+  })
+})
+
+for (const switchDraft of [false, true]) test(switchDraft ? '课文读取期间改选新草稿，旧课时不得创建、发送或覆盖草稿' : '没有结构化知识点的课时自动进入带课文上下文的 AI 教练', { skip, timeout: 25_000 }, async () => {
+  let releaseLesson
+  const prompts = []
+  const instructions = []
+  await withFiveStepPage({
+    relations: { knowledgePoints: [], revision: 1, progress: [], history: [] },
+    intercept(request, { path, response, state }) {
+      if (path === '/api/student/account') {
+        response(request, 200, { enrollment: { gradeName: '初二' } })
+        return true
+      }
+      if (path === '/api/student/available-ai-models') { response(request, 200, []); return true }
+      if (path === '/api/student/learning-projects') { response(request, 200, []); return true }
+      if (path === '/api/student/learning-materials') { response(request, 200, []); return true }
+      if (path === '/api/student/chat-sessions' && request.method() === 'GET') {
+        response(request, 200, state.chatSession ? [state.chatSession] : [])
+        return true
+      }
+      if (path === '/api/student/learning-lessons/lesson%3A1') {
+        releaseLesson = () => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', timestamp: '2026-09-20T00:00:00.000Z', data: {
+          schemaVersion: 1, lesson: {
+            lessonRef: 'lesson:1', courseRef: 'course:1', title: '自然特征与农业', content: '本课讨论自然条件怎样影响农业。',
+            durationMinutes: 40, lessonSourceVersion: 'a'.repeat(64), progressVersion: 'b'.repeat(64), courseName: '地理', chapterTitle: '农业',
+            completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 },
+          },
+        } }) })
+        if (!switchDraft) void releaseLesson()
+        return true
+      }
+      if (path === '/api/student/chat-sessions' && request.method() === 'POST') {
+        instructions.push(JSON.parse(request.postData() || '{}').learningRequirements)
+        state.chatSession = { id: 41, title: '学习：自然特征与农业', subject: '地理', grade: '初二', selectedModelId: null, selectedKbIds: '[]', totalMessages: 0, status: 1, updatedAt: '2026-09-20T00:00:00.000Z', selectedModel: null }
+        response(request, 200, state.chatSession)
+        return true
+      }
+      if (path === '/api/student/chat-sessions/41/messages') { response(request, 200, []); return true }
+      if (path === '/api/student/chat-sessions/41/messages/stream') {
+        prompts.push(JSON.parse(request.postData() || '{}').content)
+        request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"我们先从自然条件怎样影响农业开始。"}\n\nevent: done\ndata: {}\n\n' })
+        return true
+      }
+      return false
+    },
+  }, async ({ page }) => {
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
+    if (switchDraft) {
+      await page.waitForSelector('.ordinary-scope-button')
+      await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+      assert.equal(typeof releaseLesson, 'function', 'fixture must hold the actual lesson read')
+      await page.click('.ordinary-scope-button')
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
+      await page.type('.chat-input', '新的 B 草稿')
+      await releaseLesson()
+      await page.waitForNetworkIdle({ idleTime: 200 })
+      assert.equal(instructions.length, 0, 'late lesson must not create a conversation')
+      assert.equal(prompts.length, 0, 'late lesson must not send its opening')
+      assert.equal(await page.$eval('.chat-input', el => el.value), '新的 B 草稿')
+      assert.equal(new URL(page.url()).searchParams.has('session'), false)
+      assert.doesNotMatch(await page.$eval('.messages-area', el => el.innerText), /自然特征与农业/)
+      return
+    }
+    await page.waitForFunction(() => document.body.innerText.includes('我们先从自然条件怎样影响农业开始。'))
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
+    assert.equal(new URL(page.url()).searchParams.has('lessonCoach'), false, '完成五步学习入口识别后不保留内部跳转标记')
+    for (const viewport of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
+      await page.setViewport(viewport)
+      const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+      assert.equal(pageWidth <= viewport.width, true, `AI 教练在手机竖屏和横屏都不能出现页面横向溢出：${JSON.stringify({ viewport, pageWidth })}`)
+      if (viewport.width > viewport.height) {
+        assert.equal(await page.$eval('.mobile-history-toggle', element => getComputedStyle(element).display !== 'none'), true, '窄横屏必须保留可打开的会话历史入口')
+      }
+    }
+    assert.equal(prompts.length, 1, '进入课时后应自动发起首轮对话')
+    assert.match(prompts[0], /自然特征与农业/)
+    assert.doesNotMatch(prompts[0], /本课讨论自然条件怎样影响农业/, '课文上下文不能伪装成学生发言')
+    assert.equal(instructions.length, 1)
+    assert.match(instructions[0], /本课讨论自然条件怎样影响农业/)
+    assert.doesNotMatch(await page.$eval('.messages-area', element => element.innerText), /本课讨论自然条件怎样影响农业/, '课文上下文不能直接铺在对话界面')
   })
 })

@@ -78,8 +78,6 @@ test('AI coach attaches a whole textbook or directly starts one routed knowledge
   assert.doesNotMatch(textbookEntry, /sendMessage\(/)
   assert.match(coach, /route\.query\.contentRef/)
   assert.match(coach, /route\.query\.knowledgePointRef/)
-  assert.match(coach, /enterKnowledgePointConversation\(resolved\.topic, resolved\.knowledgeBase\)/)
-  assert.match(knowledgePointEntry, /createScopedCoachConversation\(topic\.displayName, knowledgeBase\)/)
   assert.match(knowledgePointEntry, /await sendMessage\(\)/)
   assert.match(coach, /subject: currentSubject\.value/)
   assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)

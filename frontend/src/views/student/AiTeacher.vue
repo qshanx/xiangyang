@@ -341,8 +341,8 @@
       </section>
 
       <div v-if="activeCoachSurface === 'dialogue' && connectionError" class="connection-error-banner">
-        ⚠️ 网络连接异常，正在尝试重新连接...
-        <button class="retry-btn" @click="retryConnection">立即重试</button>
+        ⚠️ {{ connectionState.failure === 'network' ? '网络连接暂不可用' : '页面数据尚未恢复' }}
+        <button class="retry-btn" :disabled="connectionState.status === 'checking' || connectionState.status === 'recovering'" @click="retryConnection">{{ connectionState.status === 'checking' || connectionState.status === 'recovering' ? '正在重试…' : '立即重试' }}</button>
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
@@ -396,7 +396,7 @@
             <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
               <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
                 <div v-if="att.type === 'image'" class="msg-att-img-wrap">
-                  <img :src="att.url" class="msg-att-img" @click="previewImageUrl = att.url" />
+                  <img :src="att.url" class="msg-att-img" @click="openFilePreview(att)" />
                 </div>
                 <div v-else class="msg-att-file" @click="openFilePreview(att)" :title="att.type === 'pdf' ? '打开文件' : '预览内容'">
                   <span class="msg-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -509,7 +509,7 @@
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
           <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
             <div v-if="att.type === 'image'" class="pending-att-img-wrap">
-              <img :src="att.url" class="pending-att-img" @click="previewImageUrl = att.url" />
+              <img :src="att.url" class="pending-att-img" @click="openFilePreview(att)" />
             </div>
             <div v-else class="pending-att-file">
               <span class="pending-att-icon">{{ getFileIcon(att.type) }}</span>
@@ -634,21 +634,21 @@
     </el-dialog>
     <LearningProjectEditor v-if="projectEditor" :project="projectEditor.project" :focus="projectEditor.focus" :materials="availableKBs" @close="projectEditor=null" @saved="savedLearningProject" />
     <!-- Phase26-A: 图片预览灯箱 -->
-    <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
-      <img :src="previewImageUrl" class="lightbox-img" @click.stop />
-      <button class="lightbox-close" @click="previewImageUrl = ''">✕</button>
+    <div v-if="previewState.kind === 'image'" class="image-lightbox" @click="closePreview">
+      <img :src="previewState.url" class="lightbox-img" @click.stop />
+      <button class="lightbox-close" @click="closePreview">✕</button>
     </div>
 
     <!-- Phase26-A: 文件内容预览弹窗 -->
-    <div v-if="previewDialogVisible" class="preview-dialog-overlay" @click="closePreview">
+    <div v-if="previewState.kind === 'text' || (previewState.kind === 'file' && previewState.status === 'failed')" class="preview-dialog-overlay" @click="closePreview">
       <div class="preview-dialog" @click.stop>
         <div class="preview-dialog-header">
-          <span class="preview-dialog-title">{{ previewTitle }}</span>
+          <span class="preview-dialog-title">{{ previewState.title }}</span>
           <button class="preview-dialog-close" @click="closePreview">✕</button>
         </div>
         <div class="preview-dialog-body">
-          <div v-if="previewLoading" class="preview-loading">加载中...</div>
-          <pre v-else class="preview-text">{{ previewContent }}</pre>
+          <div v-if="previewState.status === 'loading'" class="preview-loading">加载中...</div>
+          <pre v-else class="preview-text">{{ previewState.content }}</pre>
         </div>
       </div>
     </div>
@@ -684,10 +684,12 @@ import { createCoachComposer } from '@/modules/coach-composer'
 import { createCoachMaterialSelection, normalizeKbIds, parseSessionKbIds } from '@/modules/coach-material-selection'
 import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
+import { createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { createCoachConnection } from './coach-connection'
+import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
@@ -701,7 +703,7 @@ import 'katex/dist/katex.min.css'
 import { renderRichInline, renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
-import { subscribeSessionEpoch } from '@/modules/auth-session'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
@@ -712,7 +714,7 @@ import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
+import { decodeLearningCourse, decodeLearningCourseBrowsePage, decodeLearningLesson, type LearningCourseBrowseItem, type LearningCourseDetail, type LearningLesson } from '@/modules/learner-course-journey'
 import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
@@ -1347,7 +1349,7 @@ const conversationInstructionDraft = ref('')
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
-  list: async () => (await getChatSessions()).data || [],
+  list: async signal => (await request.get('/student/chat-sessions', { signal })).data || [],
   rename: (id, title) => updateChatSession(id, { title }),
   remove: id => deleteChatSession(id),
   clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
@@ -1459,7 +1461,7 @@ const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
 const recentOrdinarySessions = computed(() => sessions.value.filter(session => !session.learningProjectId).slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
 const visibleOrdinarySessions = computed(() => showAllOrdinarySessions.value ? recentOrdinarySessions.value : recentOrdinarySessions.value.slice(0, 5))
-const historyViewport = window.matchMedia('(max-width: 768px)')
+const historyViewport = window.matchMedia('(max-width: 768px), (max-width: 900px) and (max-height: 500px)')
 const isHistoryMobile = ref(historyViewport.matches)
 const newChatInSidebar = computed(() => isHistoryMobile.value ? mobileHistoryOpen.value : desktopHistoryOpen.value)
 function resetHistoryOnResize() { isHistoryMobile.value = historyViewport.matches; mobileHistoryOpen.value = false }
@@ -1598,57 +1600,36 @@ const renameTitle = ref('')
 const stopGoalSuggestionSession = subscribeSessionEpoch(() => invalidateGoalSuggestion())
 
 // ─── Connection state & health check ───
-const connectionError = ref(false)
-let healthCheckTimer: ReturnType<typeof setInterval> | null = null
-
-async function startHealthCheck() {
-  const check = async () => {
-    try {
-      const res = await fetch('/api/health')
-      if (res.ok) {
-        if (connectionError.value) {
-          connectionError.value = false
-          ElMessage.success('网络连接已恢复')
-          await loadAvailableModels()
-          await loadSubjects()
-          {
-            await loadKBs(currentSubject.value)
-            await loadSessions()
-          }
-        }
-      } else if (!connectionError.value) {
-        connectionError.value = true
-      }
-    } catch {
-      if (!connectionError.value) {
-        connectionError.value = true
-      }
-    }
-  }
-  await check()
-  healthCheckTimer = setInterval(check, 15000)
-}
-
-function stopHealthCheck() {
-  if (healthCheckTimer) {
-    clearInterval(healthCheckTimer)
-    healthCheckTimer = null
-  }
-}
-
-async function retryConnection() {
-  connectionError.value = false
-  ElMessage.info('正在重新连接...')
-  await loadAvailableModels()
-  await loadSubjects()
-  {
-    await loadKBs(currentSubject.value)
-    await loadSessions()
-  }
-  if (!connectionError.value) {
-    ElMessage.success('连接已恢复')
-  }
-}
+const dataLoadError = ref(false)
+let conversationNavigationVersion = 0
+const connection = createCoachConnection({
+  probe: async signal => (await fetch('/api/health', { signal })).ok,
+  recover: async signal => {
+    const navigation = conversationNavigationVersion, path = route.fullPath
+    const stillSelected = () => !signal.aborted && navigation === conversationNavigationVersion && path === route.fullPath
+    if (!await loadAvailableModels(signal) || signal.aborted) return false
+    await loadSubjects()
+    if (signal.aborted || !await loadKBs(currentSubject.value, signal) || signal.aborted) return false
+    if (!await coachSession.refresh(signal) || signal.aborted) return false
+    if (!stillSelected()) return false
+    const target = currentSessionId.value || (!isNewSessionDraft.value && !hasRoutedCoachTarget.value
+      ? Number(route.query.session) || (route.query.chatSession === String(restoreSessionId) ? restoreSessionId : null) : null)
+    if (target && (!currentSessionId.value || sessionHistoryState.value === 'failed')) {
+      if (!sessions.value.some(session => session.id === target)) return false
+      await switchSession(target, true)
+      if (signal.aborted || currentSessionId.value !== target || sessionHistoryState.value !== 'ready') return false
+    } else if (sessionHistoryState.value !== 'ready') return false
+    dataLoadError.value = false
+    return true
+  },
+})
+const connectionState = connection.state
+const connectionError = computed(() => dataLoadError.value || connectionState.value.failure !== null)
+watch(dataLoadError, failed => { if (failed && connectionState.value.status !== 'idle') void connection.start(true) })
+watch(() => connectionState.value.recoveries, () => ElMessage.success('连接与页面数据已恢复'))
+function startHealthCheck() { return connection.start(dataLoadError.value) }
+function stopHealthCheck() { connection.dispose() }
+function retryConnection() { return connection.retry() }
 
 // ─── Model selector ───
 const availableModels = ref<any[]>([])
@@ -1664,50 +1645,22 @@ const currentModelLabel = computed(() => {
 
 // ─── Phase26-A: Attachment state ───
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const previewImageUrl = ref('')
-
-// ─── Phase26-A: 文件预览 ───
-const previewDialogVisible = ref(false)
-const previewTitle = ref('')
-const previewContent = ref('')
-const previewLoading = ref(false)
-
-async function openFilePreview(att: Attachment) {
-  if (att.type === 'image') {
-    previewImageUrl.value = att.url
-    return
-  }
-  if (att.type === 'pdf') {
-    window.open(att.url, '_blank')
-    return
-  }
-  // TXT / DOCX / 其他：加载内容并弹窗
-  previewTitle.value = att.fileName
-  previewDialogVisible.value = true
-  previewLoading.value = true
-  previewContent.value = ''
-  try {
-    // TXT / DOCX / 其他统一走后端 document-preview 端点
-    // 后端会自动处理 UTF-8 / GBK 编码检测和 docx 解析
-    const token = localStorage.getItem('xy-token')
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-    const resp = await fetch(baseUrl + '/student/document-preview?url=' + encodeURIComponent(att.url), {
-      headers: { 'Authorization': 'Bearer ' + token }
-    })
-    const data = await resp.json()
-    const content = data?.data?.content || data?.content || ''
-    previewContent.value = content || '（暂无法预览此文件内容）'
-  } catch (err: any) {
-    previewContent.value = '文件加载失败：' + (err.message || '未知错误')
-  }
-  previewLoading.value = false
-}
-
-function closePreview() {
-  previewDialogVisible.value = false
-  previewContent.value = ''
-  previewTitle.value = ''
-}
+const preview = createCoachPreview({
+  attachment: async (url, signal) => (await request.get('/student/document-preview', { params: { url }, signal })).data,
+  materials: learningMaterialsHttpAdapter,
+  browser: {
+    open: () => {
+      const viewer = window.open('about:blank', '_blank')
+      if (!viewer) return null
+      viewer.opener = null
+      return { navigate: url => { viewer.location.replace(url) }, close: () => viewer.close() }
+    },
+    createURL: blob => URL.createObjectURL(blob), revokeURL: url => URL.revokeObjectURL(url),
+  },
+})
+const previewState = preview.state
+function openFilePreview(attachment: Attachment) { return preview.open({ kind: 'attachment', attachment }) }
+function closePreview() { preview.close() }
 
 function formatSourcePages(source: any) {
   if (!source.pageStart) return ''
@@ -1716,38 +1669,7 @@ function formatSourcePages(source: any) {
     : `第 ${source.pageStart} 页`
 }
 
-async function openSource(source: LearningSourceCitation) {
-  const fileType = String(source.fileType || '').toLowerCase()
-
-  if (fileType.includes('pdf')) {
-    try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, undefined, source.documentVersionId))
-      const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
-      window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
-    } catch (error: any) {
-      ElMessage.error(`教材原文件打开失败：${error.message || '未知错误'}`)
-    }
-    return
-  }
-
-  previewTitle.value = `${source.documentName}${source.chapter ? ` · ${source.chapter}` : ''}`
-  previewDialogVisible.value = true
-  previewLoading.value = true
-  previewContent.value = ''
-  try {
-    const preview = await learningMaterialsHttpAdapter.preview(
-      source.documentRef,
-      source.chunkRef,
-      source.revisionRef,
-    )
-    previewContent.value = preview.content || '该来源暂无可预览的原文块。'
-  } catch (error: any) {
-    previewContent.value = `来源加载失败：${error.message || '未知错误'}`
-  } finally {
-    previewLoading.value = false
-  }
-}
+function openSource(source: LearningSourceCitation) { return preview.open({ kind: 'source', source }) }
 
 // ─── KB state ───
 const showKbSelector = ref(false)
@@ -2035,9 +1957,12 @@ async function loadStudentGrade() {
     currentGrade.value = ''
   }
 }
-async function loadAvailableModels() {
-  try { const res = await request.get('/student/available-ai-models'); availableModels.value = res.data || [] }
-  catch { availableModels.value = []; connectionError.value = true }
+async function loadAvailableModels(signal?: AbortSignal) {
+  try {
+    const res = await request.get('/student/available-ai-models', { signal })
+    if (signal?.aborted) return false
+    availableModels.value = res.data || []; return true
+  } catch { if (!signal?.aborted) { availableModels.value = []; dataLoadError.value = true }; return false }
 }
 async function selectModel(modelId: number) {
   const model = availableModels.value.find(item => item.id === modelId)
@@ -2091,27 +2016,27 @@ const filteredCoachKBs = computed(() => {
   return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
 })
 let kbLoadRun = 0
-async function loadKBs(_subject?: string) {
+async function loadKBs(_subject?: string, signal?: AbortSignal) {
   const current = ++kbLoadRun
   kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
   try {
-    const res = await request.get('/student/learning-materials')
-    if (current !== kbLoadRun) return
+    const res = await request.get('/student/learning-materials', { signal })
+    if (current !== kbLoadRun || signal?.aborted) return false
     availableKBs.value = (res.data.materials || []).map((m:any) => ({ id: Number(m.contentRef.split(':')[1]), name: m.title, subjectName: m.subject, gradeName: m.grade, textbookName: m.textbook, studentUsable: true }))
-    kbLoadState.value = 'loaded'
+    kbLoadState.value = 'loaded'; return true
   } catch {
-    if (current !== kbLoadRun) return
-    availableKBs.value = []; kbLoadState.value = 'failed'; connectionError.value = true
+    if (current !== kbLoadRun || signal?.aborted) return false
+    availableKBs.value = []; kbLoadState.value = 'failed'; dataLoadError.value = true; return false
   }
 }
 async function refreshCoachKnowledgeBases() {
   await loadKBs(currentSubject.value)
 }
 
-async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
+async function createScopedCoachConversation(title: string, knowledgeBase: any, isCurrent = () => true): Promise<boolean> {
   // A routed knowledge-point entry may arrive while unrelated UI loading state
   // is settling; it still owns no conversation and must be allowed to create one.
-  if (isCreatingSession.value || currentSessionId.value) return false
+  if (!isCurrent() || isCreatingSession.value || currentSessionId.value) return false
   try {
     const session = await coachSession.create(`scoped:${draftKey()}`, {
       title,
@@ -2127,25 +2052,66 @@ async function createScopedCoachConversation(title: string, knowledgeBase: any):
     showKbSelector.value = false
     return true
   } catch {
-    connectionError.value = true
+    dataLoadError.value = true
     ElMessage.error('进入 AI 教练对话失败，请重试')
     return false
   }
 }
 
 async function enterTextbookConversation(knowledgeBase: any) {
+  invalidateRoutedCoachEntry()
   const created = await createScopedCoachConversation(getKbDisplayName(knowledgeBase), knowledgeBase)
   if (!created) return
   focusCoachComposer()
 }
 
-async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any) {
-  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase)
-  if (!created) return false
+async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any, isCurrent = () => true) {
+  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase, isCurrent)
+  if (!created || !isCurrent()) return false
   userInput.value = `我想学习知识点「${topic.displayName}」（所属课时：${topic.lessonTitle}）。请基于当前教材，从这个知识点开始引导我。`
   await sendMessage()
   return true
 }
+
+function lessonCoachInstruction(lesson: LearningLesson) {
+  const content = lesson.content.trim()
+  const excerpt = content.length > 1600 ? `${content.slice(0, 1600)}\n\n（课文较长，以上为前半部分。）` : content
+  return `本次对话围绕课时「${lesson.title}」。请作为学习教练，先用一个简短问题带学生进入学习；后续根据学生回答循序讲解，不要把普通对话当作测评完成。\n\n课文内容：\n${excerpt || '本课正文暂未提供，请先询问学生想从哪里开始学习。'}`
+}
+
+function lessonCoachOpening(lesson: LearningLesson) {
+  return `我想学习课时「${lesson.title}」，请从一个简短问题开始带我学习。`
+}
+
+async function enterLessonContextConversation(lessonRef: string, isCurrent: () => boolean): Promise<boolean> {
+  const lesson = decodeLearningLesson(await learnerCourseJourneyApi.lesson(lessonRef))
+  if (!isCurrent()) return false
+  const session = await coachSession.create(`lesson:${lessonRef}`, {
+    title: `学习：${lesson.title}`,
+    subject: routeCoachSubject.value || lesson.courseName || currentSubject.value || '课程学习',
+    grade: currentGrade.value || '未设置年级',
+    learningRequirements: lessonCoachInstruction(lesson),
+    ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+  })
+  if (!session || !isCurrent()) return false
+  isNewSessionDraft.value = false
+  selectedKBs.value = []
+  showKbSelector.value = false
+  userInput.value = lessonCoachOpening(lesson)
+  await nextTick()
+  if (!isCurrent()) return false
+  await sendMessage()
+  return true
+}
+
+// The route entry owns work from its first read, before session creation begins.
+let routedCoachEntryRun = 0, routedCoachDisposed = false
+function invalidateRoutedCoachEntry() { ++routedCoachEntryRun; routedCoachEntryState.value = 'idle' }
+watch(() => route.fullPath, () => {
+  if (routedCoachEntryState.value === 'resolving' && isCreatingSession.value) coachSession.reset()
+  invalidateRoutedCoachEntry()
+}, { flush: 'sync' })
+const stopRoutedCoachSession = subscribeSessionEpoch(invalidateRoutedCoachEntry)
 
 async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const contentRef = routeCoachContentRef.value
@@ -2153,6 +2119,8 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const lessonRef = routeCoachLessonRef.value
   if ((!contentRef || !knowledgePointRef) && !lessonRef) return false
   if (isCreatingSession.value || currentSessionId.value) return false
+  const run = ++routedCoachEntryRun, epoch = captureSessionEpoch()
+  const isCurrent = () => !routedCoachDisposed && run === routedCoachEntryRun && isSessionEpochCurrent(epoch)
   routedCoachEntryState.value = 'resolving'
   try {
     let resolved: { knowledgeBase: any; topic: CoachTopicOption } | undefined
@@ -2181,11 +2149,30 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
         }
       }
     }
+    if (!isCurrent()) return false
+    if (!resolved && lessonRef && route.query.lessonCoach === 'five-step') {
+      const entered = await enterLessonContextConversation(lessonRef, isCurrent)
+      if (!isCurrent()) return false
+      if (entered) {
+        const query = { ...route.query }
+        delete query.contentRef
+        delete query.knowledgePointRef
+        delete query.lessonRef
+        delete query.lessonCoach
+        delete query.subject
+        await router.replace({ query })
+        routedCoachEntryState.value = 'idle'
+      } else {
+        routedCoachEntryState.value = 'failed'
+      }
+      return entered
+    }
     if (!resolved) {
       routedCoachEntryState.value = 'unavailable'
       return false
     }
-    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase)
+    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase, isCurrent)
+    if (!isCurrent()) return false
     if (entered) {
       const query = { ...route.query }
       delete query.contentRef
@@ -2199,7 +2186,7 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
     }
     return entered
   } catch {
-    routedCoachEntryState.value = 'failed'
+    if (isCurrent()) routedCoachEntryState.value = 'failed'
     return false
   }
 }
@@ -2232,7 +2219,7 @@ async function loadSessions() {
       return
     }
   } catch {
-    if (sessions.value.length === 0) connectionError.value = true
+    if (sessions.value.length === 0) dataLoadError.value = true
   }
 }
 
@@ -2268,6 +2255,8 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (!await allowConversationNavigation()) return
+  invalidateRoutedCoachEntry()
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft()
   const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
@@ -2284,16 +2273,18 @@ async function switchSession(id: number, preserveRouteContext = false) {
   try {
     const result = await history
     if (currentSessionId.value !== id) return
-    if (result.error) connectionError.value = true
+    if (result.error) dataLoadError.value = true
     if (result.loaded) scrollToBottom(true)
   } catch {
-    if (currentSessionId.value === id) connectionError.value = true
+    if (currentSessionId.value === id) dataLoadError.value = true
   }
 }
 async function startNewSessionDraft(project?: LearningProject, preserveConversationInstruction = false) {
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
+  invalidateRoutedCoachEntry()
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
@@ -2314,6 +2305,7 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
 async function createNewSession(): Promise<boolean> {
   if (currentSessionId.value) return true
   if (createSessionRequest) return createSessionRequest
+  invalidateRoutedCoachEntry()
   createSessionRequest = (async () => {
     mobileHistoryOpen.value = false
     invalidateGoalSuggestion()
@@ -2336,7 +2328,7 @@ async function createNewSession(): Promise<boolean> {
       await router.replace({ query: { ...route.query, project: undefined, session: String(session.id) } })
       return true
     } catch (error: any) {
-      connectionError.value = true
+      dataLoadError.value = true
       if (activeLearningProjectId.value) await loadProjects()
       ElMessage.error(error.response?.data?.message || '创建对话失败，请检查网络连接')
       return false
@@ -2574,6 +2566,7 @@ onMounted(async () => {
     await loadProjects()
     await loadKBs(currentSubject.value)
     const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
+    if (routedCoachDisposed) return
     if (!enteredKnowledgePoint) await loadSessions()
   }
   if (!selectedModelId.value && availableModels.value.length > 0) {
@@ -2593,6 +2586,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  routedCoachDisposed = true
+  invalidateRoutedCoachEntry()
+  stopRoutedCoachSession()
+  preview.dispose()
   composer.dispose()
   materialSelection.dispose()
   coachSession.dispose()
@@ -2879,7 +2876,7 @@ onUnmounted(() => {
 /* 过宽表格在当前消息气泡内横向滚动 */
 .msg-text { overflow-x: auto; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-page { height: 100%; min-height: 0; overflow: hidden; }
   .ai-teacher-layout { height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
   .conversation-sidebar { width: 100%; max-height: 160px; flex: 0 0 auto; }
@@ -3225,7 +3222,7 @@ onUnmounted(() => {
 .mobile-history-toggle,
 .mobile-history-backdrop { display: none; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .ai-teacher-layout { position: relative; }
   .conversation-sidebar {
     width: 100%;
@@ -3597,7 +3594,7 @@ onUnmounted(() => {
   .conversation-sidebar .conversation-list { padding-top: 16px; }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
   .conversation-sidebar { width: 100%; }
   .conversation-sidebar .sidebar-header { padding: 8px 12px; }
   .conversation-sidebar.mobile-open .conversation-list { display: block; overflow-y: auto; }
