@@ -1164,14 +1164,22 @@ export class OutlineService {
   /**
    * 获取指定文档的结构化目录。
    */
-  async getOutline(docId: number): Promise<OutlineEntry[]> {
+  async getOutline(docId: number, documentVersionId?: number | null): Promise<OutlineEntry[]> {
     const [outlines, chunkBindings] = await Promise.all([
-      this.prisma.documentOutline.findMany({
+      documentVersionId ? this.prisma.documentOutlineVersion.findMany({
+        where: { documentVersionId, documentVersion: { documentId: docId } },
+        include: { sections: { orderBy: { sortOrder: 'asc' } } },
+        orderBy: { sortOrder: 'asc' },
+      }) : this.prisma.documentOutline.findMany({
         where: { documentId: docId },
         include: { sections: { orderBy: { sortOrder: 'asc' } } },
         orderBy: { sortOrder: 'asc' },
       }),
-      this.prisma.knowledgeChunk.findMany({
+      documentVersionId ? this.prisma.documentVersionChunk.findMany({
+        where: { documentVersionId, documentVersion: { documentId: docId } },
+        orderBy: { chunkIndex: 'asc' },
+        select: { metadata: true },
+      }) : this.prisma.knowledgeChunk.findMany({
         where: { documentId: docId },
         orderBy: { chunkIndex: 'asc' },
         select: { metadata: true },
