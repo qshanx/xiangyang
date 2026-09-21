@@ -1,17 +1,150 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import test from 'node:test'
+import { sendChatTurn, ChatTurnTimeoutError } from '../src/modules/chat-turn.ts'
 
-const source = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+const encode = text => new TextEncoder().encode(text)
+function stream(...frames) {
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (const frame of frames) controller.enqueue(encode(frame))
+      controller.close()
+    },
+  }))
+}
+function fixture(response) {
+  const controller = new AbortController()
+  const calls = [], texts = []
+  const input = {
+    signal: controller.signal,
+    stream: async request => { calls.push(['stream', request]); return response },
+    fallback: async request => { calls.push(['fallback', request]); return { content: '已保存的完整回答' } },
+    onText: text => texts.push(text),
+    onFallback: () => calls.push(['recover']),
+  }
+  return { controller, calls, texts, input }
+}
 
-test('student AI stream has a hard response deadline and always clears the pending placeholder', () => {
-  assert.match(source, /import \{[^}]*reactive[^}]*\} from 'vue'/)
-  assert.match(source, /const assistantMessage = reactive<Record<string, unknown>>\(\{/)
-  assert.match(source, /content: sendingKbIds\.length > 0 \? '正在检索教材并生成回答…' : '正在生成回答…'/)
-  assert.match(source, /responseDeadline = setTimeout\([\s\S]*}, 75000\)/)
-  assert.match(source, /responseDeadline = setTimeout\([\s\S]*assistantMessage\.content = '回答请求已超时，请重新提问。'[\s\S]*isLoading\.value = false/)
-  assert.doesNotMatch(source, /await reader\.read\(\)[\s\S]{0,120}armSseTimeout\(\)/)
-  assert.match(source, /catch \(err\) \{\s*if \(streamTimedOut\)/)
-  assert.match(source, /clearResponseDeadline\(\)[\s\S]*falling back/)
-  assert.match(source, /timeout: 60000/)
+test('split CRLF frames complete only on done and preserve answer metadata', async () => {
+  const f = fixture(stream(': keepalive\r\n\r\ndata: {"t":"回答"}\r', '\n\r\nevent: done\r\ndata: {"answerRef":"answer:1","sources":[]}\r\n\r\n'))
+  assert.deepEqual(await sendChatTurn(f.input), { content: '回答', answerRef: 'answer:1', sources: [] })
+  assert.deepEqual(f.texts, ['回答'])
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
 })
+
+for (const text of ['', 'data: {"t":"半截回答"}\n\n']) {
+  test(`EOF without done recovers using the original identity (${text ? 'partial' : 'empty'})`, async () => {
+    const f = fixture(stream(text))
+    assert.equal((await sendChatTurn(f.input)).content, '已保存的完整回答')
+    assert.deepEqual(f.calls.map(c => c[0]), ['stream', 'recover', 'fallback'])
+    assert.equal(f.calls[0][1].headers['Idempotency-Key'], f.calls[2][1].headers['Idempotency-Key'])
+    assert.ok(f.calls[0][1].headers['Idempotency-Key'])
+  })
+}
+
+test('distinct user turns have distinct identities', async () => {
+  const f = fixture(stream())
+  await sendChatTurn(f.input)
+  f.input.stream = async request => { f.calls.push(['stream', request]); return stream() }
+  await sendChatTurn(f.input)
+  const ids = f.calls.filter(c => c[0] === 'stream').map(c => c[1].headers['Idempotency-Key'])
+  assert.notEqual(ids[0], ids[1])
+})
+
+test('ordinary chat without a recovery Adapter rejects incomplete streams without resending', async () => {
+  const f = fixture(stream('data: {"t":"部分回答"}\n\n'))
+  delete f.input.fallback
+  await assert.rejects(sendChatTurn(f.input), /未确认保存完成/)
+  assert.deepEqual(f.texts, ['部分回答'])
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
+})
+
+test('done terminates a still-open connection without waiting for EOF', async () => {
+  let cancelled = false
+  const f = fixture(new Response(new ReadableStream({
+    start(c) { c.enqueue(encode('data: {"t":"完成"}\n\nevent: done\ndata: {}\n\n')) },
+    cancel() { cancelled = true },
+  })))
+  assert.equal((await sendChatTurn(f.input)).content, '完成')
+  assert.equal(cancelled, true)
+})
+
+test('abort of a pending read cancels the stream and never starts recovery', async () => {
+  let cancelled = false
+  const f = fixture(new Response(new ReadableStream({ cancel() { cancelled = true } })))
+  const pending = sendChatTurn(f.input)
+  await Promise.resolve()
+  f.controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(cancelled, true)
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
+})
+
+test('already-aborted turns do not make requests', async () => {
+  const f = fixture(stream())
+  f.controller.abort()
+  await assert.rejects(sendChatTurn(f.input), { name: 'AbortError' })
+  assert.deepEqual(f.calls, [])
+})
+
+test('hard deadline settles even when transport ignores AbortSignal', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(null)
+  f.input.stream = async () => new Promise(() => {})
+  const pending = sendChatTurn(f.input)
+  const rejected = assert.rejects(pending, ChatTurnTimeoutError)
+  t.mock.timers.tick(75000)
+  await rejected
+  assert.deepEqual(f.calls, [])
+})
+
+test('fallback has its own deadline and is attempted only once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(null)
+  let entered
+  const started = new Promise(resolve => { entered = resolve })
+  f.input.stream = async () => { throw new Error('network') }
+  f.input.fallback = async request => { f.calls.push(['fallback', request]); entered(); return new Promise(() => {}) }
+  const pending = sendChatTurn(f.input)
+  const rejected = assert.rejects(pending, ChatTurnTimeoutError)
+  await started
+  t.mock.timers.tick(60000)
+  await rejected
+  assert.deepEqual(f.calls.map(c => c[0]), ['recover', 'fallback'])
+})
+
+test('receiving partial text does not extend the hard deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let writer, cancelled = false, sawText
+  const progress = new Promise(resolve => { sawText = resolve })
+  const f = fixture(new Response(new ReadableStream({
+    start(c) { writer = c }, cancel() { cancelled = true },
+  })))
+  f.input.onText = text => { f.texts.push(text); sawText() }
+  const pending = sendChatTurn(f.input)
+  const rejected = assert.rejects(pending, ChatTurnTimeoutError)
+  t.mock.timers.tick(70000)
+  writer.enqueue(encode('data: {"t":"部分回答"}\n\n'))
+  await progress
+  t.mock.timers.tick(5000)
+  await rejected
+  assert.deepEqual(f.texts, ['部分回答'])
+  assert.equal(cancelled, true)
+  assert.deepEqual(f.calls.map(c => c[0]), ['stream'])
+})
+
+test('failed recovery preserves the error and does not retry again', async () => {
+  const f = fixture(stream())
+  const failure = new Error('unavailable')
+  let attempts = 0
+  f.input.fallback = async () => { attempts++; throw failure }
+  await assert.rejects(sendChatTurn(f.input), error => error === failure)
+  assert.equal(attempts, 1)
+})
+
+for (const frame of ['event: error\ndata: {"message":"失败"}\n\n', 'data: not-json\n\n', 'event: done\ndata: null\n\n']) {
+  test(`error or invalid protocol invokes recovery: ${frame.trim()}`, async () => {
+    const f = fixture(stream(frame))
+    assert.equal((await sendChatTurn(f.input)).content, '已保存的完整回答')
+    assert.deepEqual(f.calls.map(c => c[0]), ['stream', 'recover', 'fallback'])
+  })
+}

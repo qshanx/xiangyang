@@ -685,6 +685,7 @@ import { getChatSessions, createChatSession, updateChatSession, deleteChatSessio
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -2549,172 +2550,68 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   const isActiveOperation = () => goalSuggestionResource.isActive(operation)
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
 
-  // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
-  // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  let fullContent = ''
-  let streamCompleted = false
-  const cancelReader = () => { void reader?.cancel().catch(() => undefined) }
-  operation.signal.addEventListener('abort', cancelReader, { once: true })
-  let streamTimedOut = false
-  let responseDeadline: ReturnType<typeof setTimeout> | undefined
-  const clearResponseDeadline = () => {
-    if (responseDeadline) clearTimeout(responseDeadline)
-    responseDeadline = undefined
+  const body = {
+    content, attachments, kbIds: sendingKbIds,
+    ...(learningMode ? { learningMode } : {}),
+    ...(learningTarget ? { learningTarget } : {}),
   }
-  responseDeadline = setTimeout(() => {
-    streamTimedOut = true
-    delete assistantMessage.streaming
-    assistantMessage.content = '回答请求已超时，请重新提问。'
-    if (fullContent) assistantMessage.content = `${fullContent}\n\n（回答未完成：请求超时，请重试。）`
-    if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
-      isLoading.value = false
-      scrollToBottom(false)
-    }
-    goalSuggestionResource.abort()
-    void reader?.cancel().catch(() => undefined)
-  }, 75000)
-
+  let fullContent = ''
   try {
-    const token = localStorage.getItem('xy-token');
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-    const url = baseUrl + '/student/chat-sessions/' + sendingSessionId + '/messages/stream';
-
-    const response = await fetch(url, {
-      method: 'POST',
+    const msg = await sendChatTurn({
       signal: operation.signal,
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({
-        content,
-        attachments,
-        kbIds: sendingKbIds,
-        ...(learningMode ? { learningMode } : {}),
-        ...(learningTarget ? { learningTarget } : {}),
-      }),
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error('SSE not available (status=' + response.status + ')');
-    }
-
-    reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!isCurrentOperation()) return
-      buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split('\n\n');
-      buffer = parts.pop() || '';
-      for (const part of parts) {
-        if (part.startsWith('event: error')) {
-          // A failed turn is not completion; ordinary chat does not silently send it again.
-          const dataMatch = part.match(/data:\s*(.*)/);
-          const errorMsg = dataMatch ? dataMatch[1] : '未知错误';
-          throw new Error('SSE error: ' + errorMsg);
-        } else if (part.startsWith('event: done')) {
-          streamCompleted = true
-          const dataMatch = part.match(/data:\s*(.*)/);
-          if (dataMatch) {
-            try {
-              const donePayload = JSON.parse(dataMatch[1]);
-              if (!isCurrentOperation()) return
-              assistantMessage.sources = decodeLearningSourceCitations(donePayload.sources)
-              if (typeof donePayload.answerRef === 'string') assistantMessage.answerRef = donePayload.answerRef
-              const suggestion = isLearningRoundReleased.value
-                ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
-                : null
-              if (suggestion) assistantMessage.goalSuggestion = suggestion
-            } catch {}
-          }
-        } else if (part.startsWith('data: ')) {
-          const dataStr = part.slice(6).trim();
-          if (dataStr === '{}') continue;
-          try {
-            const parsed = JSON.parse(dataStr);
-            if (parsed.t) {
-              fullContent += parsed.t;
-              if (!isCurrentOperation()) return
-              assistantMessage.content = fullContent;
-              scrollToBottom(false);
-            }
-          } catch (e) {
-            fullContent += dataStr;
-            if (!isCurrentOperation()) return
-            assistantMessage.content = fullContent;
-            scrollToBottom(false);
-          }
-        }
-      }
-    }
-
-    if (streamTimedOut) throw new Error('SSE stream timed out')
+      stream: ({ headers, signal }) => fetch(
+        `${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`,
+        {
+          method: 'POST', signal,
+          headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          body: JSON.stringify(body),
+        },
+      ),
+      fallback: learningMode ? async ({ headers, signal }) => {
+        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
+        return (response as any).data
+      } : undefined,
+      onText: text => {
+        if (!isCurrentOperation()) return
+        fullContent = text
+        assistantMessage.content = text
+        scrollToBottom(false)
+      },
+      onFallback: () => {
+        if (isCurrentOperation()) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
+      },
+    })
     if (!isCurrentOperation()) return
-    if (!streamCompleted) throw new Error('SSE ended without completion')
-    assistantMessage.content = fullContent
+    assistantMessage.content = msg.content
+    assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
+    if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
+    assistantMessage.debug = msg.debug || null
+    const suggestion = isLearningRoundReleased.value
+      ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
+      : null
+    if (suggestion) assistantMessage.goalSuggestion = suggestion
+    // Generation is complete; optional read-aloud identity must not keep this turn pending.
     delete assistantMessage.streaming
-    await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, fullContent)
-  } catch (err) {
-    if (streamTimedOut) return
+    void attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, msg.content,
+      () => isCurrentOperation() && sendingMessages.includes(assistantMessage))
+    scrollToBottom(false)
+  } catch (error) {
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
-      delete assistantMessage.streaming
       assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
-      return
-    }
-    clearResponseDeadline()
-    delete assistantMessage.streaming
-    if (!learningMode) {
-      assistantMessage.content = fullContent
-        ? `${fullContent}\n\n（回答未完成，请重试。）`
-        : '当前老师暂时无法回答，请重试。'
-      scrollToBottom(false)
-      return
-    }
-    console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
-    delete assistantMessage.streaming
-    assistantMessage.content = '流式响应较慢，正在切换备用方式…'
-
-    try {
-      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
-        content,
-        attachments,
-        kbIds: sendingKbIds,
-        ...(learningMode ? { learningMode } : {}),
-        ...(learningTarget ? { learningTarget } : {}),
-      }, { signal: operation.signal, timeout: 60000 })
-      if (!isCurrentOperation()) return
-      const msg = (res as any).data || {};
-      assistantMessage.content = msg.content || ''
-      assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
-      if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
-      assistantMessage.debug = msg.debug || null
-      const suggestion = isLearningRoundReleased.value
-        ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
-        : null
-      if (suggestion) assistantMessage.goalSuggestion = suggestion
-      await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, String(assistantMessage.content || ''))
-      scrollToBottom(false);
-    } catch (e2) {
-      if (!isActiveOperation()) return
-      if (operation.signal.aborted) {
-        assistantMessage.content = '回答请求已取消。'
-        return
-      }
-      console.error('[sendMessage] Fallback also failed:', (e2 as any)?.message || e2);
-      const errorData = (e2 as any)?.response?.data
+    } else if (error instanceof ChatTurnTimeoutError) {
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成：请求超时，请重试。）` : '回答请求已超时，请重新提问。'
+    } else if (!learningMode) {
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成，请重试。）` : '当前老师暂时无法回答，请重试。'
+    } else {
+      const errorData = (error as any)?.response?.data
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
         ? errorData.message
-        : '抱歉，暂时无法回复，请稍后再试。';
-      scrollToBottom(false);
+        : '抱歉，暂时无法回复，请稍后再试。'
     }
+    scrollToBottom(false)
   } finally {
-    operation.signal.removeEventListener('abort', cancelReader)
-    await reader?.cancel().catch(() => undefined)
-    reader?.releaseLock()
-    clearResponseDeadline()
+    delete assistantMessage.streaming
     if (isActiveOperation()) { isLoading.value = false; void loadSessions() }
   }
 }
@@ -2754,9 +2651,10 @@ onBeforeRouteLeave(confirmDraftLeave)
 onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
 
-async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string) {
+async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string, isCurrent: () => boolean) {
   try {
     const response = await getChatMessages(sessionId)
+    if (!isCurrent() || message.content !== content || message.streaming) return
     const latest = Array.isArray(response.data) ? response.data.at(-1) : undefined
     if (latest?.role === 'assistant' && latest.content === content && Number.isSafeInteger(latest.id) && latest.createdAt) {
       message.id = latest.id
