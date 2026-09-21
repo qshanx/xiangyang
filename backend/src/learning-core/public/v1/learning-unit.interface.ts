@@ -20,6 +20,8 @@ export type LearningSourceCitation = {
   knowledgeBaseName?: string
   documentRef: string
   chunkRef?: string
+  /** Immutable RAG version that produced this citation, when versioned reads are enabled. */
+  documentVersionId?: number
   documentName?: string
   fileType?: string
   fileHash?: string
