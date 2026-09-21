@@ -383,18 +383,35 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const width of [1440, 390]) {
-      const page = await browser.newPage()
+      const context = await browser.createBrowserContext()
+      const page = await context.newPage()
       await page.setViewport({ width, height: 900 })
       const messages = []
+      let loggedIn = false, resumeReadFailed = false, pendingReply
       await page.setRequestInterception(true)
       page.on('request', request => {
         const path = new URL(request.url()).pathname
         if (!path.startsWith('/api/')) return void request.continue()
-        if (path === '/api/home-coach/trial' && request.method() === 'POST') {
-          messages.push({ role: 'user', content: JSON.parse(request.postData()).question }, { role: 'assistant', content: '**分数**表示整体的一部分。' })
+        const respond = (status, data) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
+        if (path === '/api/auth/login') {
+          if (JSON.parse(request.postData()).password !== 'synthetic-correct') return void respond(401, null)
+          loggedIn = true
+          return void respond(200, { accessToken: 'synthetic-home-member', activeRole: 'student', availableRoles: ['student'] })
         }
-        const data = path === '/api/home-coach/trial' ? { messages, remaining: 3 - messages.length / 2 } : []
-        void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+        if (path === '/api/auth/me') return void respond(200, { activeRole: 'student', availableRoles: ['student'] })
+        if (path === '/api/home-coach/continue') {
+          assert.ok(loggedIn && request.headers().authorization === 'Bearer synthetic-home-member')
+          if (!resumeReadFailed && request.method() === 'GET') { resumeReadFailed = true; return void respond(503, null) }
+        }
+        if ((path === '/api/home-coach/trial' || path === '/api/home-coach/continue') && request.method() === 'POST') {
+          pendingReply = () => {
+            messages.push({ role: 'user', content: JSON.parse(request.postData()).question }, { role: 'assistant', content: '**分数**表示整体的一部分。' })
+            void respond(200, { messages, remaining: Math.max(0, 3 - messages.length / 2) })
+          }
+          return
+        }
+        const data = path.startsWith('/api/home-coach/') ? { messages, remaining: Math.max(0, 3 - messages.length / 2) } : []
+        void respond(200, data)
       })
       await page.goto(process.env.TEST_BASE_URL)
       await page.waitForSelector('.chat-input:not([disabled])')
@@ -409,15 +426,47 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       for (let i = 0; i < 3; i++) {
         await page.type('.chat-input', `问题${i}`)
         await page.click('[aria-label="发送"]')
+        await page.waitForFunction(n => document.querySelectorAll('.message-row.user').length === n, {}, i + 1)
+        assert.equal(await page.$('.welcome-message'), null, 'question appears before model response')
+        while (!pendingReply) await new Promise(resolve => setTimeout(resolve, 10))
+        pendingReply(); pendingReply = undefined
         await page.waitForFunction(n => document.querySelectorAll('.message-row.assistant').length === n, {}, i + 1)
       }
-      await page.waitForSelector('.login-prompt')
+      assert.equal(await page.$('.el-dialog'), null, 'third reply does not interrupt with login')
       await page.type('.chat-input', '待继续的问题')
       await page.click('[aria-label="发送"]')
-      await page.waitForFunction(() => location.pathname === '/login')
-      assert.equal(await page.evaluate(() => sessionStorage.getItem('home-coach-draft')), '待继续的问题')
-      assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'continue')
-      await page.close()
+      await page.waitForSelector('#login-account', { visible: true })
+      assert.equal(new URL(page.url()).pathname, '/')
+      await page.click('.el-dialog__headerbtn')
+      await page.waitForSelector('#login-account', { hidden: true })
+      assert.equal(await page.$eval('.chat-input', el => el.value), '待继续的问题')
+      await page.click('[aria-label="发送"]')
+      await page.waitForSelector('#login-account', { visible: true })
+      await page.type('#login-account', 'synthetic-student')
+      await page.type('#login-password', 'synthetic-wrong')
+      await page.click('.btn-login')
+      await page.waitForSelector('#login-error')
+      assert.equal(new URL(page.url()).pathname, '/', 'invalid credentials stay in the dialog')
+      await page.$eval('#login-password', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.type('#login-password', 'synthetic-correct')
+      await page.click('.btn-login')
+      await page.waitForSelector('.entry-error button')
+      await page.waitForSelector('#login-account', { hidden: true })
+      assert.equal(await page.$$eval('.message-row.assistant', es => es.length), 3)
+      assert.equal(await page.$eval('.chat-input', el => el.value), '待继续的问题')
+      assert.equal(await page.$eval('[aria-label="发送"]', el => el.disabled), true)
+      await page.click('.entry-error button')
+      await page.waitForFunction(() => !document.querySelector('[aria-label="发送"]').disabled)
+      assert.equal(await page.$('.native-coach'), null, 'login preserves the same conversation surface')
+      await page.click('[aria-label="发送"]')
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.user').length === 4)
+      while (!pendingReply) await new Promise(resolve => setTimeout(resolve, 10))
+      pendingReply(); pendingReply = undefined
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.assistant').length === 4)
+      await page.reload()
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.assistant').length === 4)
+      assert.equal(await page.$eval('.chat-input', el => el.value), '')
+      await context.close()
     }
     const page = await browser.newPage()
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-home-native'))
