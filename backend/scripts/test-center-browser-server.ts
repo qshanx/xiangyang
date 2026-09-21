@@ -8,6 +8,7 @@ import { TestCenterService } from '../src/test-center/test-center.service'
 import { TestCenterAi } from '../src/test-center/test-center.ai'
 import { StudentTestCenterController, TeacherTestCenterController } from '../src/test-center/test-center.controller'
 import { TransformInterceptor } from '../src/common/interceptors/transform.interceptor'
+import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { randomUUID } from 'node:crypto'
 const url = process.env.TEST_CENTER_DATABASE_URL!
@@ -22,7 +23,7 @@ async function main(){
  const excluded=await db.user.create({data:{username:`browser-excluded-${suffix}`,password:'fixture',name:'不派发学生'}})
  const grade=await db.grade.create({data:{code:`b-${suffix}`,name:'验收年级'}})
  await db.class.create({data:{name:'浏览器验收班',gradeId:grade.id,teachers:{create:{teacherId:teacher.id}},students:{create:[{studentId:student.id},{studentId:excluded.id}]}}})
- const app=await NestFactory.create(FixtureModule,{logger:['error']});app.setGlobalPrefix('api')
+ const app=await NestFactory.create(FixtureModule,{logger:['error']});app.setGlobalPrefix('api');app.useGlobalFilters(new AllExceptionsFilter())
  app.use((req:any,res:any,next:any)=>{const role=req.headers.authorization==='Bearer teacher-fixture'?'teacher':req.headers.authorization==='Bearer student-fixture'?'student':null;if(!role){res.status(401).json({message:'fixture identity required'});return}req.user={id:role==='teacher'?teacher.id:student.id,activeRole:role,roles:[role]};next()})
  app.useGlobalGuards(new ActiveRoleGuard(app.get(Reflector)));app.useGlobalInterceptors(new TransformInterceptor())
  await app.listen(55440,'127.0.0.1');writeFileSync('/tmp/xiangyang-test-center-browser-fixture.json',JSON.stringify({teacherId:teacher.id,studentId:student.id,excludedId:excluded.id}))
