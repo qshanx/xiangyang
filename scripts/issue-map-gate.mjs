@@ -94,14 +94,15 @@ export async function syncMaps({ api, repository, map, number, assess, approvers
   await map.refreshNative(number)
   for (const p of extraParents) map.add(p, number)
   const targets = new Set(await map.ancestors(number))
-  if (map.children.get(number)?.size) targets.add(number)
+  const existing = await api('LIST', `/repos/${repository}/issues/${number}/comments`)
+  if (map.children.get(number)?.size || existing.some(c => ownBot(c) && c.body?.startsWith(mapMarker))) targets.add(number)
   for (const parent of targets) {
     const rows = await childRows({ api, repository, map, number: parent, assess, approvers })
     const blockers = rows.filter(r => !r.passed)
     const current = await api('GET', `/repos/${repository}/issues/${parent}`)
     if (current.pull_request) throw new Error(`总单 #${parent} 是PR`)
     if (current.state === 'closed' && current.state_reason !== 'not_planned' && blockers.length) await api('PATCH', `/repos/${repository}/issues/${parent}`, { state: 'open' })
-    const body = `${mapMarker}\n自动任务地图：共 ${rows.length} 项；已验收完成 ${rows.filter(r => r.status === '已验收完成').length} 项；已确认取消 ${rows.filter(r => r.status === '已确认取消/不做').length} 项；待处理 ${blockers.length} 项。\n\n${rows.map(r => `- #${r.number}：${r.status}`).join('\n')}\n\n${blockers.length ? '仍有未完成或缺验收的子任务；已关闭的交付总单会重新打开。' : '子任务检查通过；总单仍需自身完整路径验收和人工确认，不自动关闭。'}\n仅统计原生父子任务、维护者明确任务清单及显式 parents，不把普通关联当作子任务。不改写需求正文。`
+    const body = `${mapMarker}\n自动任务地图：共 ${rows.length} 项；已验收完成 ${rows.filter(r => r.status === '已验收完成').length} 项；已确认取消 ${rows.filter(r => r.status === '已确认取消/不做').length} 项；待处理 ${blockers.length} 项。\n\n${rows.map(r => `- #${r.number}：${r.status}`).join('\n')}\n\n${!rows.length ? '当前没有可识别的子任务关系；已清除旧汇总，不据此认定总单全部完成。' : blockers.length ? '仍有未完成或缺验收的子任务；已关闭的交付总单会重新打开。' : '子任务检查通过；总单仍需自身完整路径验收和人工确认，不自动关闭。'}\n仅统计原生父子任务、维护者明确任务清单及显式 parents，不把普通关联当作子任务。不改写需求正文。`
     const comments = await api('LIST', `/repos/${repository}/issues/${parent}/comments`)
     const previous = comments.find(c => ownBot(c) && c.body?.startsWith(mapMarker))
     if (previous?.body === body) continue

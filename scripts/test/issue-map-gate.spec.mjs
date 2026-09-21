@@ -79,3 +79,6 @@ test('graph API failure cannot accept a closed issue',async()=>{
 test('read-only map preflight never edits parent or child',async()=>{
  const f=fixture();f.issues.get(1).body='- [ ] #2';f.accepted(1);const r=await runGate({api:f.api,repository:repo,number:1,approvers:['qshanx'],verifyCI:async()=>{},mapChecks:true,dryRun:true});assert.match(r.errors.join(),/子任务 #2/);assert.equal(f.writes.length,0)
 })
+test('removing a legacy task list clears stale map instead of retaining old blockers',async()=>{
+ const f=fixture();f.issues.get(1).body='- [ ] #2';await syncMaps(await f.args(1));f.issues.get(1).body='该关系已撤销';await syncMaps(await f.args(1));const body=f.comments.get(1).find(c=>c.body.startsWith(mapMarker)).body;assert.match(body,/共 0 项/);assert.match(body,/不据此认定/);assert.doesNotMatch(body,/- #2/)
+})
