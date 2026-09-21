@@ -27,9 +27,12 @@ test('publish requires complete reviewed questions and unique response identitie
 })
 test('recognition accepts numeric question numbers and null optional text fields', () => {
   const source = { assetId: randomUUID(), page: 1, region: null }
-  const recognized = normalizeRecognitionQuestion({ ...q, number: 1, material: null, source })
+  const recognized = normalizeRecognitionQuestion({ ...q, number: 1, material: null, answer: null, analysis: null, rubric: null, source })
   const result = draftSchema.parse({ questions: [recognized] })
   assert.equal(result.questions[0].number, '1')
   assert.equal(result.questions[0].material, '')
+  assert.equal(result.questions[0].answer, '')
+  assert.equal(result.questions[0].analysis, '')
+  assert.equal(result.questions[0].rubric, '')
   assert.equal(result.questions[0].source?.region, '')
 })

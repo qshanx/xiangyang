@@ -21,9 +21,19 @@ export function normalizeRecognitionQuestion(value: unknown): Record<string, unk
     ...question,
     number: normalizeRecognitionText(question.number),
     material: normalizeRecognitionText(question.material),
+    stem: normalizeRecognitionText(question.stem),
+    answer: normalizeRecognitionText(question.answer),
+    analysis: normalizeRecognitionText(question.analysis),
+    rubric: normalizeRecognitionText(question.rubric),
+    options: Array.isArray(question.options) ? question.options.map(normalizeRecognitionOption) : question.options,
     source: normalizeRecognitionSource(question.source),
     answerSource: normalizeRecognitionSource(question.answerSource),
   }
+}
+function normalizeRecognitionOption(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const option = value as Record<string, unknown>
+  return { ...option, label: normalizeRecognitionText(option.label), content: normalizeRecognitionText(option.content) }
 }
 function normalizeRecognitionText(value: unknown) {
   return value === null ? '' : typeof value === 'number' ? String(value) : value
