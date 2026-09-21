@@ -18,7 +18,7 @@ test('project switching protects drafts and failed history prevents sending', ()
   assert.match(source, /sessionHistoryState\.value !== 'ready'/)
   assert.match(source, /learningProjectVersion = draftProjectVersion\.value/)
   // Retry identity is verified through module behavior in coach-session-creation.spec.mjs.
-  assert.match(source, /operation\.signal\.removeEventListener\('abort', cancelReader\)/)
+  // Stream cancellation is verified through sendChatTurn in student-ai-stream-timeout.spec.mjs.
 })
 
 test('conversation instruction starts with an editable, grade-neutral coach template', () => {
