@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { ServiceUnavailableException } from '@nestjs/common'
 import { TestCenterAi } from '../src/test-center/test-center.ai'
+import { ModelCompletionError } from '../src/rag/llm.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 test('未指定识图模型时优先使用已验证的默认模型', async () => {
@@ -36,6 +37,30 @@ test('图片模型上游失败时返回可重试的服务错误', async () => {
   await assert.rejects(() => ai.image(Buffer.from('image'), 'image/png'), (error: unknown) => {
     assert.ok(error instanceof ServiceUnavailableException)
     assert.match((error as Error).message, /图片识别服务暂不可用/)
+    return true
+  })
+})
+
+test('图片模型限流和凭据错误会返回可操作的提示', async () => {
+  const model: any = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash', maxTokensLimit: 12000 }
+  const db: any = { aiModel: { findFirst: async () => model } }
+  let upstreamStatus = 429
+  const llm: any = { completeWithModelMessages: async () => { throw new ModelCompletionError('upstream_http', 'provider failure', upstreamStatus) } }
+  const ai = new TestCenterAi(db, llm, {} as any, new ChatGatewayRouting(false, {}))
+  await assert.rejects(() => ai.image(Buffer.from('image'), 'image/png'), (error: unknown) => {
+    assert.ok(error instanceof ServiceUnavailableException)
+    const response = (error as ServiceUnavailableException).getResponse() as any
+    assert.match(response.message, /服务繁忙/)
+    assert.equal(response.retryable, true)
+    assert.equal(response.retryAfterSeconds, 60)
+    return true
+  })
+  upstreamStatus = 401
+  await assert.rejects(() => ai.image(Buffer.from('image'), 'image/png'), (error: unknown) => {
+    assert.ok(error instanceof ServiceUnavailableException)
+    const response = (error as ServiceUnavailableException).getResponse() as any
+    assert.match(response.message, /凭据不可用/)
+    assert.equal(response.retryable, false)
     return true
   })
 })
