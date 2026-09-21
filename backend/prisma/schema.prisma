@@ -60,6 +60,12 @@ model VocabularyEntry {
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
   readAloudAudio ReadAloudAudio[]
+  testCenterPapers TestCenterPaper[] @relation("TestCenterPaperTeacher")
+  testCenterTasks TestCenterTask[] @relation("TestCenterTaskTeacher")
+  testCenterAttempts TestCenterAttempt[] @relation("TestCenterAttemptStudent")
+  testCenterReviews TestCenterAttempt[] @relation("TestCenterAttemptReviewer")
+  testCenterAssets TestCenterAsset[] @relation("TestCenterAssetOwner")
+  testCenterAudits TestCenterAudit[] @relation("TestCenterAuditActor")
   id           Int      @id @default(autoincrement())
   username     String   @unique @db.VarChar(50)
   password     String   @db.VarChar(255)
@@ -772,6 +778,7 @@ model KnowledgePoint {
 
 /// 班级 — 教师管理学生的基本单元
 model Class {
+  testCenterTasks TestCenterTask[]
   id          Int      @id @default(autoincrement())
   name        String   @db.VarChar(100) // 三年级1班
   gradeId     Int      @map("grade_id")
@@ -5168,5 +5175,115 @@ model HomeCoachBudget {
   expiresAt DateTime @map("expires_at")
   @@index([expiresAt])
   @@map("home_coach_budget")
+  @@schema("public")
+}
+
+/// Teacher-authored tests do not require a course or knowledge point.
+model TestCenterPaper {
+  id        String   @id @default(uuid()) @db.Uuid
+  teacherId Int      @map("teacher_id")
+  title     String   @db.VarChar(200)
+  subject   String   @db.VarChar(20)
+  state     String   @default("draft") @db.VarChar(20)
+  revision  Int      @default(1)
+  draft     Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  teacher   User @relation("TestCenterPaperTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  assets    TestCenterAsset[]
+  versions  TestCenterVersion[]
+  @@index([teacherId, updatedAt])
+  @@map("test_center_papers")
+  @@schema("public")
+}
+
+model TestCenterVersion {
+  id        String @id @default(uuid()) @db.Uuid
+  paperId   String @map("paper_id") @db.Uuid
+  revision  Int
+  snapshot  Json
+  createdAt DateTime @default(now()) @map("created_at")
+  paper     TestCenterPaper @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  tasks     TestCenterTask[]
+  @@unique([paperId, revision])
+  @@map("test_center_versions")
+  @@schema("public")
+}
+
+model TestCenterTask {
+  id          String @id @default(uuid()) @db.Uuid
+  teacherId   Int @map("teacher_id")
+  classId     Int @map("class_id")
+  versionId   String @map("version_id") @db.Uuid
+  requestKey  String @map("request_key") @db.Uuid
+  deadline    DateTime?
+  withdrawnAt DateTime? @map("withdrawn_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  teacher     User @relation("TestCenterTaskTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  class       Class @relation(fields: [classId], references: [id], onDelete: Restrict)
+  version     TestCenterVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  attempts    TestCenterAttempt[]
+  @@unique([teacherId, requestKey])
+  @@index([teacherId, createdAt])
+  @@map("test_center_tasks")
+  @@schema("public")
+}
+
+model TestCenterAttempt {
+  id              String @id @default(uuid()) @db.Uuid
+  taskId          String @map("task_id") @db.Uuid
+  studentId       Int @map("student_id")
+  state           String @default("assigned") @db.VarChar(20)
+  revision        Int @default(1)
+  answers         Json
+  preliminary     Json?
+  gradingState    String @default("waiting") @map("grading_state") @db.VarChar(20)
+  gradingStartedAt DateTime? @map("grading_started_at")
+  finalGrades     Json? @map("final_grades")
+  totalCenti      Int? @map("total_centi")
+  startedAt       DateTime? @map("started_at")
+  submittedAt     DateTime? @map("submitted_at")
+  reviewedAt      DateTime? @map("reviewed_at")
+  reviewerId      Int? @map("reviewer_id")
+  student         User @relation("TestCenterAttemptStudent", fields: [studentId], references: [id], onDelete: Restrict)
+  reviewer        User? @relation("TestCenterAttemptReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  task            TestCenterTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assets          TestCenterAsset[]
+  @@unique([taskId, studentId])
+  @@index([studentId, state])
+  @@map("test_center_attempts")
+  @@schema("public")
+}
+
+/// Private bytes are served only through ownership- and recipient-checked endpoints.
+model TestCenterAsset {
+  id        String @id @default(uuid()) @db.Uuid
+  paperId   String? @map("paper_id") @db.Uuid
+  attemptId String? @map("attempt_id") @db.Uuid
+  ownerId   Int @map("owner_id")
+  kind      String @db.VarChar(20)
+  name      String @db.VarChar(200)
+  mime      String @db.VarChar(80)
+  bytes     Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  owner     User @relation("TestCenterAssetOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  paper     TestCenterPaper? @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  attempt   TestCenterAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  @@index([paperId, createdAt])
+  @@index([attemptId])
+  @@map("test_center_assets")
+  @@schema("public")
+}
+
+model TestCenterAudit {
+  id        String @id @default(uuid()) @db.Uuid
+  actorId   Int @map("actor_id")
+  entityId  String @map("entity_id") @db.Uuid
+  action    String @db.VarChar(40)
+  detail    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  actor     User @relation("TestCenterAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([entityId, createdAt])
+  @@map("test_center_audits")
   @@schema("public")
 }

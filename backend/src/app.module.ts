@@ -32,6 +32,7 @@ import { ParentLearningProjectionNestModule } from './parent/parent-learning-pro
 import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-projection.nest-module'
 import { VocabularyLearningModule } from './vocabulary/vocabulary-learning.module'
 import { McpModule } from './mcp/mcp.module'
+import { TestCenterModule } from './test-center/test-center.module'
 
 @Module({
   imports: [
@@ -41,7 +42,7 @@ import { McpModule } from './mcp/mcp.module'
     GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
     ParentLearningProjectionNestModule,
     TeacherLearningProjectionNestModule,
-    VocabularyLearningModule, McpModule, HomeCoachModule,
+    VocabularyLearningModule, McpModule, HomeCoachModule, TestCenterModule,
   ],
   controllers: [AppController],
 })
