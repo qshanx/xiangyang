@@ -3,9 +3,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const source = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
-test('learning projects use all-subject history and retain legacy saved links', () => {
-  assert.match(source, /await getChatSessions\(\)/)
-  assert.doesNotMatch(source, /await getChatSessions\(currentSubject/)
+test('learning projects retain legacy saved links', () => {
+  // All-subject history is verified by the connection browser recovery test.
   assert.doesNotMatch(source, /aria-label="切换学科"/)
   assert.match(source, /route\.query\.chatSession/)
   assert.match(source, /Number\(route\.query\.session\)/)

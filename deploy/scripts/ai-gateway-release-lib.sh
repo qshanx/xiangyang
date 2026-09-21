@@ -15,13 +15,16 @@ read_chat_backend() {
 
 prepare_legacy_rollback_manifest() {
   local legacy_release="$1"
-  [[ -f "$legacy_release/runtime.env" ]] && return
-  install -d -m 700 "$legacy_release/deploy/templates" "$legacy_release/deploy/scripts"
-  install -m 600 "$release_dir/runtime.env" "$legacy_release/runtime.env"
-  install -m 644 "$release_dir/deploy/templates/ai-gateway-docker-compose.yml" "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml"
-  install -m 755 "$release_dir/deploy/scripts/read-ai-gateway-env.mjs" "$legacy_release/deploy/scripts/read-ai-gateway-env.mjs"
-  install -m 755 "$release_dir/deploy/scripts/verify-ai-gateway-model.sh" "$legacy_release/deploy/scripts/verify-ai-gateway-model.sh"
-  install -m 644 "$release_dir/deploy/scripts/speech-probe-failure.mjs" "$legacy_release/deploy/scripts/speech-probe-failure.mjs"
+  # A new release cannot reconstruct an older release's effective configuration.
+  # Refuse before switching current rather than inventing a rollback manifest.
+  local required
+  for required in runtime.env deploy/templates/ai-gateway-docker-compose.yml \
+    deploy/scripts/read-ai-gateway-env.mjs deploy/scripts/verify-ai-gateway-model.sh; do
+    if [[ ! -r "$legacy_release/$required" ]]; then
+      echo "旧网关发布缺少可核对的回滚清单: ${legacy_release}/${required}；请先从该旧版本及实际配置恢复清单" >&2
+      return 1
+    fi
+  done
 }
 
 start_gateway() {
