@@ -30,10 +30,12 @@ export type ContentRetrievalScope = {
   pageEnd?: number
 }
 
-type RetrievalSnapshot = ReadonlyMap<number, {
+export type RetrievalSnapshot = ReadonlyMap<number, {
   versionId: number | null
   embeddingGenerationId: number | null
   fileName: string
+  fileType: string
+  fileHash: string
   knowledgeBaseId: number
   chunkCount: number
 }>
@@ -218,7 +220,7 @@ export class RetrievalService {
     let background = await this.readConversationBackground(kbIds, snapshot)
     let chunks: ChunkResult[] = []
     try {
-      if (await this.embedder.areKnowledgeBasesReady(kbIds)) {
+      if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
         const documents = await this.prisma.knowledgeDocument.findMany({
           where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
         })
@@ -413,22 +415,25 @@ export class RetrievalService {
       }
       this.logger.warn(`[RAG_OUTLINE_VERIFY] outline_query_fallback=true`)
       // ★ Fallback: 直接查大纲表（绕过buildOutlineResult的3章限制）
-      const versionIds = docIds.flatMap(id => snapshot?.get(id)?.versionId ? [snapshot.get(id)!.versionId!] : [])
-      const allOutlines = versionIds.length
-        ? await this.prisma.documentOutlineVersion.findMany({
-          where: { documentVersionId: { in: versionIds } },
-          orderBy: [{ documentVersionId: 'asc' }, { sortOrder: 'asc' }],
-        })
-        : await this.prisma.documentOutline.findMany({
-          where: { documentId: { in: docIds } },
-          orderBy: [{ documentId: 'asc' }, { sortOrder: 'asc' }],
-        })
-      if (allOutlines.length >= 2) {
-        const lines = allOutlines.map(o => (o.chapterLabel || '') + ' ' + (o.chapterTitle || '')).filter(Boolean)
-        this.logger.log(`[RAG_OUTLINE_VERIFY] outline_fallback_from_db: ${lines.length} chapters`)
+      const fallbackResults = (await Promise.all(docIds.map(async documentId => {
+        const selection = snapshot?.get(documentId)
+        const outlines = selection?.versionId
+          ? await this.prisma.documentOutlineVersion.findMany({
+            where: { documentVersionId: selection.versionId }, orderBy: { sortOrder: 'asc' },
+          })
+          : await this.prisma.documentOutline.findMany({
+            where: { documentId }, orderBy: { sortOrder: 'asc' },
+          })
+        if (outlines.length < 2) return null
+        const lines = outlines.map(o => `${o.chapterLabel || ''} ${o.chapterTitle || ''}`.trim()).filter(Boolean)
         const text = ['【教材目录 — 从正文中提取的章节列表】', '以下章节已确认存在于该教材中:', '', ...lines].join('\n')
-        return [{ chunkId: 0, documentId: docIds[0], fileName: tocFileName, content: text, score: 999999, knowledgeBaseId: knowledgeBaseIds[0] }]
-      }
+        return {
+          chunkId: 0, documentId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+          fileName: selection?.fileName || docsById.get(documentId)?.fileName || tocFileName,
+          content: text, score: 999999, knowledgeBaseId: selection?.knowledgeBaseId || knowledgeBaseIds[0],
+        } as ChunkResult
+      }))).filter((result): result is ChunkResult => Boolean(result))
+      if (fallbackResults.length > 0) return fallbackResults
     }
 
     const effectiveDocumentIds = await this.selectDocumentsForContentReference(
@@ -747,11 +752,11 @@ export class RetrievalService {
         ...(documentIds?.length ? { id: { in: documentIds } } : {}),
       },
       select: {
-        id: true, fileName: true, knowledgeBaseId: true, currentReadyVersionId: true,
+        id: true, fileName: true, fileType: true, fileHash: true, knowledgeBaseId: true, currentReadyVersionId: true,
         _count: { select: { chunks: true } },
         currentReadyVersion: {
           select: {
-            id: true, status: true, sourceFileNameSnapshot: true,
+            id: true, status: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
             _count: { select: { chunks: true } },
             retrievalPointer: { select: { embeddingGenerationId: true } },
           },
@@ -767,6 +772,8 @@ export class RetrievalService {
         versionId: version?.id ?? null,
         embeddingGenerationId: version?.retrievalPointer?.embeddingGenerationId ?? null,
         fileName: version?.sourceFileNameSnapshot || document.fileName,
+        fileType: version?.sourceFileType || document.fileType,
+        fileHash: version?.sourceFileHash || document.fileHash,
         knowledgeBaseId: document.knowledgeBaseId,
         chunkCount: version?._count.chunks ?? document._count.chunks,
       }]
@@ -1155,7 +1162,8 @@ export class RetrievalService {
       return {
         chunkId: -candidate.document.id,
         documentId: candidate.document.id,
-        fileName: candidate.document.fileName,
+        ...(snapshot?.get(candidate.document.id)?.versionId ? { documentVersionId: snapshot.get(candidate.document.id)!.versionId! } : {}),
+        fileName: snapshot?.get(candidate.document.id)?.fileName || candidate.document.fileName,
         content: `【教材章节定位】${sectionPath} (${candidate.sectionCode})，PDF 第 ${candidate.pageStart} 页`,
         score: 999997,
         knowledgeBaseId: candidate.document.knowledgeBaseId,
@@ -1232,8 +1240,9 @@ export class RetrievalService {
       if (outline.length === 0) continue
       outlineFound = true
 
-      const docInfo = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId }, select: { fileName: true } })
-      const docName = docInfo?.fileName?.replace(/\.pdf$/, '').replace(/【教材】/, '') || `doc#${docId}`
+      const snapshotFileName = snapshot?.get(docId)?.fileName
+      const docInfo = snapshotFileName ? null : await this.prisma.knowledgeDocument.findUnique({ where: { id: docId }, select: { fileName: true } })
+      const docName = (snapshotFileName || docInfo?.fileName)?.replace(/\.pdf$/, '').replace(/【教材】/, '') || `doc#${docId}`
       if (docIds.length > 1) docLines.push(`\n\n📘 ${docName}\n`)
       const numberedRootCount = outline.filter(item =>
         this.isFormalRootLabel(item.chapterLabel, item.sections?.length || 0),
@@ -1317,16 +1326,27 @@ export class RetrievalService {
     if (outlineFound) {
       const outlineText = ['【教材目录 — 从PDF正文中提取的完整章节列表】', '以下章节已确认存在于该教材中:\n', ...docLines].join('\n')
       this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=DocumentOutline docs=${docIds.length} total_chapters=${totalChapters} total_sections=${totalSections} outline_chars=${outlineText.length}`)
-      return { chunkId: 0, documentId: docIds[0], fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+      const documentId = docIds[0]
+      const selection = snapshot?.get(documentId)
+      return {
+        chunkId: 0, documentId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+        fileName: selection?.fileName || fileName, content: outlineText, score: 999999,
+        knowledgeBaseId: selection?.knowledgeBaseId || kbId,
+      }
     }
 
     // Fallback: build from blocks
     for (const docId of docIds) {
-      const blocks = await this.prisma.documentBlock.findMany({
-        where: { documentId: docId, blockType: { in: ['chapter', 'section'] } },
-        orderBy: { blockIndex: 'asc' },
-        select: { blockType: true, content: true },
-      })
+      const selection = snapshot?.get(docId)
+      const blocks = selection?.versionId
+        ? await this.prisma.documentVersionBlock.findMany({
+          where: { documentVersionId: selection.versionId, blockType: { in: ['chapter', 'section'] } },
+          orderBy: { blockIndex: 'asc' }, select: { blockType: true, content: true },
+        })
+        : await this.prisma.documentBlock.findMany({
+          where: { documentId: docId, blockType: { in: ['chapter', 'section'] } },
+          orderBy: { blockIndex: 'asc' }, select: { blockType: true, content: true },
+        })
       const lines: string[] = []
       for (const b of blocks) {
         const text = this.cleanOutlineTitle(b.content)
@@ -1338,7 +1358,11 @@ export class RetrievalService {
       if (lines.length >= 2) {
         const outlineText = ['【教材目录】', ...lines].join('\n')
         this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=blocks docId=${docId} chapters=${lines.length}`)
-        return { chunkId: 0, documentId: docId, fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+        return {
+          chunkId: 0, documentId: docId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+          fileName: selection?.fileName || fileName, content: outlineText, score: 999999,
+          knowledgeBaseId: selection?.knowledgeBaseId || kbId,
+        }
       }
     }
     return null

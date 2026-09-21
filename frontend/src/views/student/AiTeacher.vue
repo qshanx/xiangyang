@@ -1748,7 +1748,7 @@ async function openSource(source: LearningSourceCitation) {
 
   if (fileType.includes('pdf')) {
     try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef))
+      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, undefined, source.documentVersionId))
       const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
       window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)

@@ -2,7 +2,7 @@
 
 ## 结论
 
-一次 AI 教练对话在开始时固定每份教材的当前 ready 版本和其当前向量生成批次。背景、目录、正文检索和引用都只读取这份快照；同一轮中即使有新版本被提升，也不会混入新旧内容。
+一次 AI 教练对话在开始时固定每份教材的当前 ready 版本和其当前向量生成批次。背景、目录、正文检索、就绪判断、引用和学生端原文打开都使用这份快照；同一轮中即使有新版本被提升，也不会混入新旧内容。
 
 ## 覆盖场景
 
@@ -10,6 +10,10 @@
 - 只有版本分块和版本向量的知识库可判定为语义索引就绪。
 - 对话开始后 ready 指针变化时，本轮继续读取开始时选定的版本；下一轮才读取新版本。
 - 版本分块查询限定为快照中的 `documentVersionId`；向量查询限定为对应的 `(documentVersionId, embeddingGenerationId)` 对。
+- 目录结构缺失时，版本化教材只从 `document_version_blocks` 回退；版本中没有目录内容会明确未命中，绝不读取旧 `document_blocks`。
+- 版本目录结果携带文档版本、文件名、文件哈希；多教材目录按文档分别返回，引用页码从同一版本的内容与大纲解析。
+- 语义就绪判断复用对话快照，且版本向量同时按模型别名、维度和 `ready` 状态过滤。
+- 学生端来源卡片、访问票据和文件读取都携带 `documentVersionId`；文件服务从不可变版本 source 打开对应文件，并在首字节前再次做授权与哈希校验。
 
 ## 检索成本评估
 
@@ -17,9 +21,17 @@
 
 因此，对单份拥有 H 个历史 ready 版本的教材，版本分块和向量候选读取从与 H 成正比收敛为 1 份当前版本。该结论来自查询谓词与回归断言，不把本机小样本耗时表述为线上吞吐量基准。
 
-## 验证
+## 初始修复验证
 
 - 先运行新增的 4 个失败用例，分别复现引用串表、纯版本向量未就绪、单轮混读和历史版本未下推。
 - 修复后：RAG 相关定向回归 99/99 通过。
 - `bash backend/scripts/test-rag-schema-cutover.sh`：empty 与 stage1 两种迁移起点均通过，并在临时 PostgreSQL 中验证 `rag` 实表读取和 `public` 冻结副本。
 - `bash scripts/local-ci.sh --check backend`：后端 2,103 测试，2,084 通过、43 条条件跳过、0 失败；RAG 质量与案例门禁通过。
+
+## 评审补验
+
+- `node --test --require ts-node/register test/rag-version-consistency.spec.ts test/embedding.service.spec.ts test/source-citation.service.spec.ts test/content-catalog-source-file-owner.spec.ts test/student-learning-material-catalog-http.spec.ts test/source-file-ticket.service.spec.ts`：49/49 通过。覆盖版本目录到引用的文件哈希和页码、目录不回退旧表、快照就绪判定、模型不匹配拒绝、版本文件 HTTP 打开、撤销授权和哈希不匹配拒绝、访问票据绑定版本。
+- `node --experimental-strip-types --test test/learning-materials.spec.mjs`：3/3 通过。验证学生端来源卡片将版本标识传给 canonical 文件读取。
+- `npx tsc --noEmit`（`backend`）及 `vue-tsc -b && vite build`（`frontend`）通过。
+
+本次没有新增数据库迁移，也没有修改或删除 `public` 冻结副本。

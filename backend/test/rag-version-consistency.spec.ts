@@ -80,13 +80,20 @@ test('one conversation keeps background and retrieval on the version selected at
     documentOutline: { findMany: async () => [{ chapterLabel: '第一章', chapterTitle: '旧目录' }] },
     documentOutlineVersion: { findMany: async () => [{ chapterLabel: '第一章', chapterTitle: `版本${current}目录` }] },
     knowledgeChunk: { findMany: async () => [] },
-    documentVersionChunk: { findMany: async ({ where }: any) => {
-      const versionId = where.documentVersionId?.in?.[0] ?? current
-      current = 20
-      return [{ id: 7, documentVersionId: versionId, chunkIndex: 0, content: `版本${versionId}正文`, metadata: {}, documentVersion: { id: versionId, documentId: 3, document: document() } }]
-    } },
+    documentVersionChunk: {
+      count: async ({ where }: any) => {
+        assert.deepEqual(where, { documentVersionId: { in: [19] } })
+        return 1
+      },
+      findMany: async ({ where }: any) => {
+        const versionId = where.documentVersionId?.in?.[0] ?? current
+        current = 20
+        return [{ id: 7, documentVersionId: versionId, chunkIndex: 0, content: `版本${versionId}正文`, metadata: {}, documentVersion: { id: versionId, documentId: 3, document: document() } }]
+      },
+    },
   }
-  const service = new RetrievalService(prisma, { isLexicalMode: () => true, areKnowledgeBasesReady: async () => true } as any, {} as any)
+  const embedder = new EmbeddingService(prisma, undefined, { provider: 'lexical', model: 'lexical-bigram-v1', dimension: 1 })
+  const service = new RetrievalService(prisma, embedder, {} as any)
   try {
     const result = await service.readConversationContext('正文', [2], [])
     assert.match(result.background, /版本19正文/)
@@ -112,6 +119,84 @@ test('version chunk queries push the selected version ID into PostgreSQL', async
       versionId: 19, embeddingGenerationId: 29, fileName: '教材.pdf', knowledgeBaseId: 2, chunkCount: 1,
     }]]))
     assert.deepEqual(received.where.documentVersionId, { in: [19] })
+  } finally {
+    if (previous === undefined) delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+    else process.env.DOCUMENT_VERSION_RETRIEVAL_READ = previous
+  }
+})
+
+test('directory fallback reads and cites only the selected immutable version', async () => {
+  const snapshot = new Map([[3, {
+    versionId: 19, embeddingGenerationId: 29, fileName: '新版教材.pdf', fileType: 'pdf', fileHash: 'version-hash', knowledgeBaseId: 2, chunkCount: 2,
+  }]])
+  const retrievalPrisma: any = {
+    documentVersionBlock: { findMany: async () => [
+      { blockType: 'chapter', content: '第一章 新版目录' },
+      { blockType: 'chapter', content: '第二章 新版正文' },
+    ] },
+    documentBlock: { findMany: async () => assert.fail('versioned directory fallback must not query legacy blocks') },
+  }
+  const retrieval = new RetrievalService(retrievalPrisma, {} as any, { getOutline: async () => [] } as any)
+  const result = await (retrieval as any).buildOutlineResult([3], '旧版教材.pdf', 2, '教材目录', snapshot)
+  assert.equal(result.documentVersionId, 19)
+  assert.equal(result.fileName, '新版教材.pdf')
+  assert.match(result.content, /新版目录/)
+
+  const citationPrisma: any = {
+    knowledgeDocumentVersion: { findFirst: async () => ({
+      id: 19, documentId: 3, status: 'ready', sourceFileNameSnapshot: '新版教材.pdf', sourceFileType: 'pdf', sourceFileHash: 'version-hash',
+      document: { id: 3, knowledgeBaseId: 2, knowledgeBase: { id: 2, name: '数学' } },
+    }) },
+    documentVersionChunk: { findMany: async () => [] },
+    documentOutlineVersion: { findMany: async () => [{ documentVersionId: 19, chapterLabel: '第一章', chapterTitle: '新版目录', pageStart: 5, pageEnd: 20 }] },
+    documentVersionContent: { findMany: async () => [{ pageNumber: 3, content: '目录 第一章 新版目录 第二章 新版正文' }] },
+    documentVersionBlock: { findMany: async () => [] },
+  }
+  const [citation] = await new SourceCitationService(citationPrisma).resolve([result])
+  assert.equal(citation.documentVersionId, 19)
+  assert.equal(citation.fileHash, 'version-hash')
+  assert.equal(citation.documentName, '新版教材.pdf')
+  assert.equal(citation.pageStart, 3)
+})
+
+test('a selected version with no structured directory never falls back to legacy blocks', async () => {
+  const retrieval = new RetrievalService({
+    documentVersionBlock: { findMany: async () => [] },
+    documentBlock: { findMany: async () => assert.fail('legacy block must remain unreachable') },
+  } as any, {} as any, { getOutline: async () => [] } as any)
+  const result = await (retrieval as any).buildOutlineResult([3], '教材.pdf', 2, '教材目录', new Map([[3, {
+    versionId: 19, embeddingGenerationId: 29, fileName: '教材.pdf', fileType: 'pdf', fileHash: 'h', knowledgeBaseId: 2, chunkCount: 0,
+  }]]))
+  assert.equal(result, null)
+})
+
+test('snapshot readiness keeps the selected vectors and requires the active embedding generation model', async () => {
+  const previous = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
+  process.env.DOCUMENT_VERSION_RETRIEVAL_READ = 'enabled'
+  try {
+    const snapshot = new Map([[3, {
+      versionId: 19, embeddingGenerationId: 29, fileName: '教材.pdf', fileType: 'pdf', fileHash: 'h', knowledgeBaseId: 2, chunkCount: 2,
+    }]])
+    let pointerLookups = 0
+    const service = new EmbeddingService({
+      knowledgeDocument: { findMany: async () => { pointerLookups++; return [] } },
+      documentVersionChunk: { count: async () => 2 },
+      documentEmbeddingVector: { count: async ({ where }: any) => {
+        assert.deepEqual(where, {
+          OR: [{ documentVersionId: 19, embeddingGenerationId: 29 }], dimension: 2,
+          embeddingGeneration: { modelAlias: 'new-model', dimension: 2, status: 'ready' },
+        })
+        return 0
+      } },
+    } as any, undefined, { provider: 'dashscope', apiKey: 'test', model: 'new-model', dimension: 2 })
+    assert.equal(await service.areKnowledgeBasesReady([2], snapshot), false)
+    assert.equal(pointerLookups, 0)
+
+    const matching = new EmbeddingService({
+      documentVersionChunk: { count: async () => 2 },
+      documentEmbeddingVector: { count: async ({ where }: any) => where.embeddingGeneration.modelAlias === 'new-model' ? 2 : 0 },
+    } as any, undefined, { provider: 'dashscope', apiKey: 'test', model: 'new-model', dimension: 2 })
+    assert.equal(await matching.areKnowledgeBasesReady([2], snapshot), true)
   } finally {
     if (previous === undefined) delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
     else process.env.DOCUMENT_VERSION_RETRIEVAL_READ = previous

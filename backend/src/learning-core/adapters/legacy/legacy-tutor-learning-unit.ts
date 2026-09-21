@@ -26,6 +26,7 @@ type LegacySource = {
   knowledgeBaseName?: string
   documentId: number
   chunkId?: number
+  documentVersionId?: number
   documentName?: string
   fileName?: string
   fileType?: string
@@ -344,6 +345,9 @@ export class LegacyTutorLearningUnit {
       documentRef,
       ...(chunkRef && readCanonicalNumericLearningRef(chunkRef, 'chunk') !== null
         ? { chunkRef }
+        : {}),
+      ...(Number.isSafeInteger(source.documentVersionId) && source.documentVersionId! > 0
+        ? { documentVersionId: source.documentVersionId }
         : {}),
       ...(source.documentName || source.fileName
         ? { documentName: source.documentName || source.fileName }

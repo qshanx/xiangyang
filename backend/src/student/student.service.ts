@@ -330,7 +330,7 @@ export class StudentService {
     return uniqueIds.filter(id => activeIds.has(id))
   }
 
-  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string) {
+  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: documentId },
       include: { knowledgeBase: { select: { id: true, name: true, isActive: true } } },
@@ -338,12 +338,33 @@ export class StudentService {
     if (!document || document.knowledgeBase.isActive !== 1) throw new NotFoundException('来源不存在')
     const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
     if (!accessibleIds.has(document.knowledgeBaseId)) throw new NotFoundException('来源不存在')
-    if (expectedFileHash && document.fileHash !== expectedFileHash) throw new NotFoundException('该来源对应的教材版本已更新')
-    return document
+    if (!documentVersionId) {
+      if (expectedFileHash && document.fileHash !== expectedFileHash) throw new NotFoundException('该来源对应的教材版本已更新')
+      return document
+    }
+    const version = await (this.prisma as any).knowledgeDocumentVersion.findFirst({
+      where: {
+        id: documentVersionId, documentId, status: 'ready',
+        ...(expectedFileHash ? { sourceFileHash: expectedFileHash } : {}),
+      },
+      select: {
+        sourceFileNameSnapshot: true, sourceFileType: true, sourceFileSizeBytes: true, sourceFileHash: true,
+        source: { select: { storageObjectRef: true } },
+      },
+    })
+    if (!version?.source?.storageObjectRef) throw new NotFoundException('该来源对应的教材版本已更新')
+    return {
+      ...document,
+      filePath: version.source.storageObjectRef,
+      fileName: version.sourceFileNameSnapshot,
+      fileType: version.sourceFileType,
+      fileSizeBytes: version.sourceFileSizeBytes,
+      fileHash: version.sourceFileHash,
+    }
   }
 
-  async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string) {
-    const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash)
+  async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number) {
+    const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash, documentVersionId)
     return {
       filePath: document.filePath,
       fileName: document.fileName,

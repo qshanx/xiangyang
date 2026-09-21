@@ -6,6 +6,7 @@ import {
   type EmbeddingPort,
   type EmbeddingTextType as GatewayEmbeddingTextType,
 } from '../learning-core/ports/embedding.port'
+import type { RetrievalSnapshot } from './retrieval.service'
 
 export type EmbeddingTextType = 'query' | 'document'
 export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical' | 'gateway'
@@ -63,9 +64,10 @@ export class EmbeddingService {
     return this.config.provider === 'lexical'
   }
 
-  async areKnowledgeBasesReady(kbIds: number[]): Promise<boolean> {
+  async areKnowledgeBasesReady(kbIds: number[], snapshot?: RetrievalSnapshot): Promise<boolean> {
     const uniqueIds = [...new Set(kbIds)]
     if (uniqueIds.length === 0) return false
+    if (snapshot) return this.areSnapshotKnowledgeBasesReady(uniqueIds, snapshot)
     if (this.versionedReadEnabled()) return this.areVersionedKnowledgeBasesReady(uniqueIds)
     if (this.isLexicalMode()) {
       const legacyChunkCount = await this.prisma.knowledgeChunk.count({
@@ -143,7 +145,10 @@ export class EmbeddingService {
         : Promise.resolve(0),
       !this.isLexicalMode() && vectorPairs.length > 0
         ? this.prisma.documentEmbeddingVector.count({
-          where: { OR: vectorPairs, dimension: this.config.dimension },
+          where: {
+            OR: vectorPairs, dimension: this.config.dimension,
+            embeddingGeneration: { modelAlias: this.config.model, dimension: this.config.dimension, status: 'ready' },
+          },
         })
         : Promise.resolve(0),
     ])
@@ -151,6 +156,38 @@ export class EmbeddingService {
       || (legacyChunkCount > 0 && (this.isLexicalMode() || legacyEmbeddingCount === legacyChunkCount))
     const versionReady = versionIds.length === 0
       || (versionChunkCount > 0 && (this.isLexicalMode() || versionVectorCount === versionChunkCount))
+    return legacyReady && versionReady
+  }
+
+  /** A learner round must validate exactly the versions selected at its start. */
+  private async areSnapshotKnowledgeBasesReady(kbIds: number[], snapshot: RetrievalSnapshot): Promise<boolean> {
+    const selected = [...snapshot.entries()]
+      .filter(([, value]) => kbIds.includes(value.knowledgeBaseId))
+    if (selected.length === 0) return false
+    const versioned = selected.filter(([, value]) => value.versionId !== null)
+    const legacyDocumentIds = selected.filter(([, value]) => value.versionId === null).map(([documentId]) => documentId)
+    const versionIds = versioned.map(([, value]) => value.versionId!).filter(Number.isSafeInteger)
+    const vectorPairs = versioned.flatMap(([, value]) => Number.isSafeInteger(value.embeddingGenerationId)
+      ? [{ documentVersionId: value.versionId!, embeddingGenerationId: value.embeddingGenerationId! }]
+      : [])
+    if (!this.isLexicalMode() && vectorPairs.length !== versioned.length) return false
+    const [legacyChunkCount, legacyEmbeddingCount, versionChunkCount, versionVectorCount] = await Promise.all([
+      legacyDocumentIds.length ? this.prisma.knowledgeChunk.count({ where: { documentId: { in: legacyDocumentIds } } }) : Promise.resolve(0),
+      !this.isLexicalMode() && legacyDocumentIds.length
+        ? this.prisma.knowledgeEmbedding.count({ where: { embeddingModel: this.config.model, dimension: this.config.dimension, chunk: { documentId: { in: legacyDocumentIds } } } })
+        : Promise.resolve(0),
+      versionIds.length ? this.prisma.documentVersionChunk.count({ where: { documentVersionId: { in: versionIds } } }) : Promise.resolve(0),
+      !this.isLexicalMode() && vectorPairs.length
+        ? this.prisma.documentEmbeddingVector.count({
+          where: {
+            OR: vectorPairs, dimension: this.config.dimension,
+            embeddingGeneration: { modelAlias: this.config.model, dimension: this.config.dimension, status: 'ready' },
+          },
+        })
+        : Promise.resolve(0),
+    ])
+    const legacyReady = legacyDocumentIds.length === 0 || (legacyChunkCount > 0 && (this.isLexicalMode() || legacyEmbeddingCount === legacyChunkCount))
+    const versionReady = versionIds.length === 0 || (versionChunkCount > 0 && (this.isLexicalMode() || versionVectorCount === versionChunkCount))
     return legacyReady && versionReady
   }
 
