@@ -1,6 +1,6 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
-import { LlmService } from '../rag/llm.service'
+import { LlmService, ModelCompletionError } from '../rag/llm.service'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { CHAT_COMPLETION_PORT, ChatCompletionPort, ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 
@@ -8,6 +8,16 @@ import { CHAT_COMPLETION_PORT, ChatCompletionPort, ChatCompletionMessage } from 
 export class TestCenterAi {
   constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly llm: LlmService,
     @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort, private readonly routing: ChatGatewayRouting) {}
+  private unavailable(stage: string, error: unknown) {
+    if (error instanceof ServiceUnavailableException) return error
+    if (error instanceof ModelCompletionError && [401, 403].includes(error.upstreamStatus || 0)) {
+      return new ServiceUnavailableException({ message: `${stage}模型凭据不可用，请管理员在 AI 模型中重新测试后重试；原始材料和草稿已保留`, retryable: false })
+    }
+    if (error instanceof ModelCompletionError && error.upstreamStatus === 429) {
+      return new ServiceUnavailableException({ message: `${stage}服务繁忙，请稍后重试；原始材料和草稿已保留`, retryable: true, retryAfterSeconds: 60 })
+    }
+    return new ServiceUnavailableException(`${stage}服务暂不可用，请稍后重试；原始材料和草稿已保留`)
+  }
   async json(instruction: string, data: unknown): Promise<any> {
     const configured = Number(process.env.TEST_CENTER_TEXT_MODEL_ID) || undefined
     const model = await this.db.aiModel.findFirst({ where: { isActive: 1, ...(configured ? { id: configured } : { allowStudentSelect: 1 }), ...(this.routing.enabled ? {} : { connectionStatus: 1 }) }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
@@ -20,10 +30,7 @@ export class TestCenterAi {
       result = this.routing.enabled
         ? (await this.chat.complete({ modelAlias: alias!, messages, maxTokens: Math.min(16000, model.maxTokensLimit), temperature: 0.1, topP: 1 })).content
         : await this.llm.completeWithModelMessages(model.id, messages, Math.min(16000, model.maxTokensLimit), 0.1)
-    } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error
-      throw new ServiceUnavailableException('试卷结构化服务暂不可用，请稍后重试；原始材料和草稿已保留')
-    }
+    } catch (error) { throw this.unavailable('试卷结构化', error) }
     try { return JSON.parse(result.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) }
     catch { throw new ServiceUnavailableException('AI 返回结构不完整，请重试；原始材料和草稿仍保留') }
   }
@@ -44,9 +51,6 @@ export class TestCenterAi {
       return this.routing.enabled
         ? (await this.chat.complete({ modelAlias: alias!, messages, maxTokens: Math.min(12000, model.maxTokensLimit), temperature: 0.1, topP: 1 })).content
         : await this.llm.completeWithModelMessages(model.id, messages, Math.min(12000, model.maxTokensLimit), 0.1)
-    } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error
-      throw new ServiceUnavailableException('图片识别服务暂不可用，请稍后重试；原始材料和草稿已保留')
-    }
+    } catch (error) { throw this.unavailable('图片识别', error) }
   }
 }
