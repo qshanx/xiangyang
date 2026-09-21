@@ -41,6 +41,9 @@ test('test center: private authoring, immutable dispatch, online answers, review
     assert.equal(recognizedQuestion.number, '1')
     assert.equal(recognizedQuestion.material, '')
     assert.equal(recognizedQuestion.source.region, '')
+    assert.equal(recognizedQuestion.answer, '')
+    assert.equal(recognizedQuestion.answerSource, undefined)
+    assert.ok(recognizedQuestion.warnings.includes('未找到对应答案材料，请补充标准答案'))
     const q: TestQuestion = { id: randomUUID(), number: '1', type: 'single', stem: '1+1=?', material: '', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], answer: 'A', analysis: '加法', rubric: '', maxCenti: 500, imageIds: [figure.id], warnings: [] }
     const written: TestQuestion = { ...q, id: randomUUID(), number: '2', type: 'written', stem: '说明加法过程', options: [], answer: '将两个1合起来', maxCenti: 500 }
     const p = await service.savePaper(teacher.id, original.id, { revision: recognized.revision, title: original.title, draft: { questions: [q, written] } })
