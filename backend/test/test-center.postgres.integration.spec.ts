@@ -13,7 +13,12 @@ test('test center: private authoring, immutable dispatch, online answers, review
   const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/test_center_test')
   const db = new PrismaClient({ datasources: { db: { url } } })
   const suffix = randomUUID().slice(0, 8)
-  const ai = { json: async () => ({ earnedCenti: 250, comment: '过程有部分正确，待老师复核' }), image: async () => '学生手写过程' }
+  const ai = {
+    json: async (_instruction: string, input: any) => input.source
+      ? { questions: [{ number: 1, type: 'single', material: null, stem: '1+1=?', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], answer: 'A', analysis: '加法', rubric: '', maxCenti: 500, source: { assetId: input.source[0].assetId, page: 1, region: null }, warnings: [] }] }
+      : { earnedCenti: 250, comment: '过程有部分正确，待老师复核' },
+    image: async () => '学生手写过程',
+  }
   const service = new TestCenterService(db, ai as any)
   try {
     const teacher = await db.user.create({ data: { username: `tc-t-${suffix}`, password: 'test-only', name: '测试老师' } })
@@ -31,9 +36,14 @@ test('test center: private authoring, immutable dispatch, online answers, review
     await assert.rejects(service.asset(student.id, 'student', source.id))
     const figure = await service.crop(teacher.id, original.id, { assetId: source.id, page: 1, left: 0, top: 0, width: 1, height: 1 })
     await assert.rejects(service.asset(student.id, 'student', figure.id))
+    const recognized = await service.recognize(teacher.id, original.id, { revision: original.revision, assetIds: [source.id], mode: 'continuous' })
+    const recognizedQuestion = (recognized.draft as any).questions[0]
+    assert.equal(recognizedQuestion.number, '1')
+    assert.equal(recognizedQuestion.material, '')
+    assert.equal(recognizedQuestion.source.region, '')
     const q: TestQuestion = { id: randomUUID(), number: '1', type: 'single', stem: '1+1=?', material: '', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], answer: 'A', analysis: '加法', rubric: '', maxCenti: 500, imageIds: [figure.id], warnings: [] }
     const written: TestQuestion = { ...q, id: randomUUID(), number: '2', type: 'written', stem: '说明加法过程', options: [], answer: '将两个1合起来', maxCenti: 500 }
-    const p = await service.savePaper(teacher.id, original.id, { revision: original.revision, title: original.title, draft: { questions: [q, written] } })
+    const p = await service.savePaper(teacher.id, original.id, { revision: recognized.revision, title: original.title, draft: { questions: [q, written] } })
     await assert.rejects(service.savePaper(teacher.id, p.id, { revision: original.revision, title: p.title, draft: { questions: [q] } }), /已更新/)
     const version = await service.confirm(teacher.id, p.id, { revision: p.revision })
     const snapshot = version.snapshot as any

@@ -13,6 +13,36 @@ export const questionSchema = z.object({
 })
 export const draftSchema = z.object({ questions: z.array(questionSchema).max(200) })
 export type TestQuestion = z.infer<typeof questionSchema>
+/** AI output can represent a printed question number as a number and blank fields as null. */
+export function normalizeRecognitionQuestion(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const question = value as Record<string, unknown>
+  return {
+    ...question,
+    number: normalizeRecognitionText(question.number),
+    material: normalizeRecognitionText(question.material),
+    stem: normalizeRecognitionText(question.stem),
+    answer: normalizeRecognitionText(question.answer),
+    analysis: normalizeRecognitionText(question.analysis),
+    rubric: normalizeRecognitionText(question.rubric),
+    options: Array.isArray(question.options) ? question.options.map(normalizeRecognitionOption) : question.options,
+    source: normalizeRecognitionSource(question.source),
+    answerSource: normalizeRecognitionSource(question.answerSource),
+  }
+}
+function normalizeRecognitionOption(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const option = value as Record<string, unknown>
+  return { ...option, label: normalizeRecognitionText(option.label), content: normalizeRecognitionText(option.content) }
+}
+function normalizeRecognitionText(value: unknown) {
+  return value === null ? '' : typeof value === 'number' ? String(value) : value
+}
+function normalizeRecognitionSource(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const source = value as Record<string, unknown>
+  return { ...source, region: normalizeRecognitionText(source.region) }
+}
 export const answerSchema = z.object({ questionId: z.string().uuid(), text: z.string().max(30000), imageIds: z.array(z.string().uuid()).max(6) })
 export const answersSchema = z.array(answerSchema).max(200)
 export const gradesSchema = z.array(z.object({ questionId: z.string().uuid(), earnedCenti: z.number().int().min(0), comment: z.string().max(20000), recognizedText: z.string().max(30000).optional() })).max(200)
