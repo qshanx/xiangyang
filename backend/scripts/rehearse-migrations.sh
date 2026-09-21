@@ -2,11 +2,16 @@
 # Only creates and destroys its own loopback PostgreSQL cluster; no caller DB URL.
 set -euo pipefail
 backend=$(cd "$(dirname "$0")/.." && pwd)
+audit=${1:?Usage: bash scripts/rehearse-migrations.sh NEW_OUTPUT_DIRECTORY}
+# Reserve a new directory atomically: never mix this run with earlier evidence.
+mkdir -p "$(dirname "$audit")"
+if ! mkdir "$audit"; then
+  echo 'Output directory must not already exist; choose a new audit directory.' >&2
+  exit 2
+fi
+audit=$(cd "$audit" && pwd)
 prisma=${PRISMA_BIN:-$backend/node_modules/.bin/prisma}
 prisma=$(cd "$(dirname "$prisma")" && pwd)/$(basename "$prisma")
-audit=${1:?Usage: bash scripts/rehearse-migrations.sh OUTPUT_DIRECTORY}
-mkdir -p "$audit"
-audit=$(cd "$audit" && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/xiangyang-migration-rehearsal.XXXXXX")
 cleanup() {
   if [[ -f "$root/postgres.log" ]]; then cp "$root/postgres.log" "$audit/postgres.txt"; fi
