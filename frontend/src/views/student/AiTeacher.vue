@@ -1600,13 +1600,24 @@ const stopGoalSuggestionSession = subscribeSessionEpoch(() => invalidateGoalSugg
 
 // ─── Connection state & health check ───
 const dataLoadError = ref(false)
+let conversationNavigationVersion = 0
 const connection = createCoachConnection({
   probe: async signal => (await fetch('/api/health', { signal })).ok,
   recover: async signal => {
+    const navigation = conversationNavigationVersion, path = route.fullPath
+    const stillSelected = () => !signal.aborted && navigation === conversationNavigationVersion && path === route.fullPath
     if (!await loadAvailableModels(signal) || signal.aborted) return false
     await loadSubjects()
     if (signal.aborted || !await loadKBs(currentSubject.value, signal) || signal.aborted) return false
     if (!await coachSession.refresh(signal) || signal.aborted) return false
+    if (!stillSelected()) return false
+    const target = currentSessionId.value || (!isNewSessionDraft.value && !hasRoutedCoachTarget.value
+      ? Number(route.query.session) || (restoringConversation ? restoreSessionId : null) : null)
+    if (target && (!currentSessionId.value || sessionHistoryState.value === 'failed')) {
+      if (!sessions.value.some(session => session.id === target)) return false
+      await switchSession(target, true)
+      if (signal.aborted || currentSessionId.value !== target || sessionHistoryState.value !== 'ready') return false
+    } else if (sessionHistoryState.value !== 'ready') return false
     dataLoadError.value = false
     return true
   },
@@ -2240,6 +2251,7 @@ async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
   if (!await allowConversationNavigation()) return
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft()
   const history = coachSession.open(id).then(loaded => ({ loaded, error: false }), () => ({ loaded: false, error: true }))
@@ -2266,6 +2278,7 @@ async function startNewSessionDraft(project?: LearningProject, preserveConversat
   vocabularyPreviewOpen.value = false
   if (contextMutationPending()) return
   if (isCreatingSession.value || !await allowConversationNavigation()) return
+  ++conversationNavigationVersion
   replySelection.value = null
   saveComposerDraft(); coachSession.reset()
   activeLearningProjectId.value = project?.id ?? null
