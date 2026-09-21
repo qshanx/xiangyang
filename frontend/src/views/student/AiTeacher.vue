@@ -346,7 +346,8 @@
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
-        <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
+        <button v-if="coachSession.hasOlderHistory.value" type="button" class="load-earlier" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="loadEarlierMessages">{{ coachSession.olderHistoryState.value === 'loading' ? '正在加载…' : coachSession.olderHistoryState.value === 'failed' ? '加载失败，点击重试' : '加载更早消息' }}</button>
+        <div v-for="(msg, i) in messages" :key="msg.id ? 'saved-' + msg.id : 'local-' + i" class="message-row" :class="msg.role">
           <div class="msg-avatar" aria-hidden="true">{{ msg.role === 'assistant' ? 'AI' : '我' }}</div>
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
@@ -430,7 +431,7 @@
               </button>
             </div>
             <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
-            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
+            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
               <span v-else-if="msg.feedbackUnavailable" class="answer-feedback-thanks">反馈暂不可用，请稍后刷新</span>
@@ -458,7 +459,7 @@
               </button>
             </section>
             <div class="msg-row-actions" v-if="msg.role === 'user' && editingMessageId === null && !parseAiCoachAnswer(msg.content)">
-              <button type="button" class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
+              <button type="button" class="msg-action-btn" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
               <summary>调试信息</summary>
@@ -679,6 +680,8 @@ const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { createCoachComposer } from '@/modules/coach-composer'
+import { createCoachMaterialSelection, normalizeKbIds, parseSessionKbIds } from '@/modules/coach-material-selection'
 import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
@@ -969,22 +972,7 @@ async function bindLearningRoundKnowledgeBases(target: { contentRefs: readonly s
     ElMessage.error('当前知识点绑定的教材暂不可用，请联系管理员检查课程资料。')
     return false
   }
-  try {
-    const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-    const messageCount = Math.max(
-      messages.value.length,
-      Number(currentSession?.totalMessages || 0),
-      Number(currentSession?._count?.messages || 0),
-    )
-    if (!currentSessionId.value || messageCount > 0) {
-      await createSessionForKnowledgeBases(targetKnowledgeBases)
-      return true
-    }
-    return await applyKnowledgeBaseSelection(targetKnowledgeBases)
-  } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '教材知识库绑定失败，请重试。')
-    return false
-  }
+  return requestKnowledgeBaseSelection(targetKnowledgeBases, 'learning-round')
 }
 
 async function completeStartedLearningRound() {
@@ -1357,22 +1345,24 @@ const savingConversationInstruction = ref(false)
 const conversationInstructionDraft = ref('')
 // undefined means inherit the active project's default; null explicitly clears it for a new conversation.
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
-const draftProjectVersion = ref<number>()
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
   list: async () => (await getChatSessions()).data || [],
   rename: (id, title) => updateChatSession(id, { title }),
   remove: id => deleteChatSession(id),
   clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
-  messages: async id => {
-    const response = await getChatMessages(id)
-    return Array.isArray(response.data)
-      ? response.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
-      : []
+  messages: async (id, page) => {
+    const response = await getChatMessages(id, page)
+    const data = response.data
+    const decode = (items: any[]) => items.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+    return Array.isArray(data) ? decode(data) : { ...data, items: decode(data.items) }
   },
   selectModel: (id, modelId) => request.put('/student/chat-sessions/' + id + '/model', { modelId }),
 })
 const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
+function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
+const composer = createCoachComposer({ scope: draftKey, upload: async file => (await uploadFile(file)).data })
+const { text: userInput, attachments: pendingAttachments, books: selectedKBs, version: draftProjectVersion, isUploading } = composer
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
     ElMessage.info('请等待上传或教材、模型切换完成')
@@ -1380,18 +1370,11 @@ function contextMutationPending() {
   }
   return false
 }
-const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
-function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
-function saveComposerDraft() {
-  composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
-}
+function saveComposerDraft() { composer.save() }
 function restoreComposerDraft() {
-  const draft = composerDrafts.get(draftKey())
-  userInput.value = draft?.text || ''; pendingAttachments.value = [...(draft?.attachments || [])]
-  if (!currentSessionId.value && draft) {
-    if (activeLearningProject.value && draft.version !== activeLearningProject.value.version) {
-      ElMessage.info('项目已更新，已保留草稿文字并同步最新教材与学习要求')
-    } else { selectedKBs.value = [...draft.books]; draftProjectVersion.value = draft.version }
+  const project = activeLearningProject.value
+  if (composer.restore(project ? { books: selectedKBs.value, version: project.version } : undefined)) {
+    ElMessage.info('项目已更新，已保留草稿文字并同步最新教材与学习要求')
   }
 }
 async function loadProjects() {
@@ -1401,11 +1384,10 @@ async function loadProjects() {
 }
 function savedLearningProject(project: LearningProject) {
   learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
-  const draft = composerDrafts.get(`project:${project.id}`)
-  if (draft) {
-    draft.books = project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false })
-    draft.version = project.version
-  }
+  composer.updateProject(project.id, {
+    books: project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false }),
+    version: project.version,
+  })
   projectEditor.value = null
   void startNewSessionDraft(project, true)
 }
@@ -1493,7 +1475,6 @@ function handleHistoryKeydown(event: KeyboardEvent) {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
-const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
@@ -1542,7 +1523,7 @@ type CoachTopicOption = {
   knowledgePointRef: string
   displayName: string
 }
-const coachAnswerDrafts = reactive<Record<string, string>>({})
+const coachAnswerDrafts = reactive(new Map<object, string>())
 
 function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
   return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
@@ -1558,18 +1539,14 @@ function coachFillPlaceholder(message: any) {
   return question?.type === 'fill_blank' ? question.placeholder || '请输入答案' : '请输入答案'
 }
 
-function coachAnswerKey(index: number, message: any) {
-  return `${index}:${coachQuestionForMessage(message)?.id || 'unknown'}`
-}
-
 function coachAnswerDraft(index: number, message: any) {
   const id=coachQuestionForMessage(message)?.id
   const saved=messages.value.slice(index+1).filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content||'')).find(a=>a?.questionId===id)
-  return saved?.answer || coachAnswerDrafts[coachAnswerKey(index, message)] || ''
+  return saved?.answer || coachAnswerDrafts.get(message) || ''
 }
 
-function setCoachAnswerDraft(index: number, message: any, answer: string) {
-  coachAnswerDrafts[coachAnswerKey(index, message)] = answer
+function setCoachAnswerDraft(_index: number, message: any, answer: string) {
+  coachAnswerDrafts.set(message, answer)
 }
 
 function isAiCoachQuestionAnswered(index: number, questionId?: string) {
@@ -1582,7 +1559,7 @@ function isAiCoachQuestionAnswered(index: number, questionId?: string) {
 
 async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
   if (!question || isAiCoachQuestionAnswered(index, question.id)) return
-  const answer = coachAnswerDrafts[`${index}:${question.id}`]?.trim()
+  const answer = coachAnswerDrafts.get(messages.value[index])?.trim()
   if (!answer) return
   userInput.value = buildAiCoachAnswerMessage(question, answer)
   await sendMessage()
@@ -1686,9 +1663,7 @@ const currentModelLabel = computed(() => {
 })
 
 // ─── Phase26-A: Attachment state ───
-const pendingAttachments = ref<Attachment[]>([])
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const isUploading = ref(false)
 const previewImageUrl = ref('')
 
 // ─── Phase26-A: 文件预览 ───
@@ -1777,9 +1752,7 @@ async function openSource(source: LearningSourceCitation) {
 // ─── KB state ───
 const showKbSelector = ref(false)
 const availableKBs = ref<any[]>([])
-const selectedKBs = ref<any[]>([])
 const draftSelectedKBs = ref<any[]>([])
-const kbSwitchPending = ref(false)
 const expandedGroups = ref<Set<string>>(new Set())
 
 // ─── 消息编辑 ───
@@ -1848,20 +1821,6 @@ const groupedKBs = computed(() => {
 })
 
 function isKbSelected(id: number) { return draftSelectedKBs.value.some(k => k.id === id) }
-function normalizeKbIds(ids: number[]) {
-  return [...new Set(ids.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
-}
-function parseSessionKbIds(value: string | null | undefined) {
-  try {
-    const parsed = value ? JSON.parse(value) : []
-    return Array.isArray(parsed) ? normalizeKbIds(parsed) : []
-  } catch {
-    return []
-  }
-}
-function sameKbIds(left: number[], right: number[]) {
-  return left.length === right.length && left.every((id, index) => id === right[index])
-}
 function toggleKb(kb: any) {
   const idx = draftSelectedKBs.value.findIndex(k => k.id === kb.id)
   if (idx >= 0) { draftSelectedKBs.value.splice(idx, 1); return }
@@ -1918,102 +1877,54 @@ function closeKbSelector() {
 function removeDraftKb(id: number) {
   draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
 }
-async function createSessionForKnowledgeBases(nextKBs: any[]) {
-  const payload: any = {
-    subject: currentSubject.value,
-    grade: currentGrade.value,
-    kbIds: normalizeKbIds(nextKBs.map(kb => kb.id)),
-  }
-  if (selectedModelId.value) payload.modelId = selectedModelId.value
-  if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
-  if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
-  const session = await coachSession.create(`materials:${currentSessionId.value}`, payload)
-  if (!session) return false
-  currentSubject.value = session.subject || ''
-  isNewSessionDraft.value = false
-  const persistedIds = parseSessionKbIds(session.selectedKbIds)
-  selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-  await router.replace({ query: { ...route.query, session: String(session.id) } })
-  ElMessage.success('已为新知识库新建对话，旧记录已保留')
-  return true
-}
-
-async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return false
-  }
-  if (kbSwitchPending.value) return false
-  kbSwitchPending.value = true
-  closeKbSelector()
-  if (!currentSessionId.value) {
-    selectedKBs.value = nextKBs
-    kbSwitchPending.value = false
-    return true
-  }
-
-  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
-  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
-  if (sameKbIds(currentIds, nextIds)) {
-    kbSwitchPending.value = false
-    return true
-  }
-
-  const messageCount = Math.max(
-    messages.value.length,
-    Number(currentSession?.totalMessages || 0),
-    Number(currentSession?._count?.messages || 0),
-  )
+const materialSelection = createCoachMaterialSelection({
+  context: () => ({
+    sessionId: currentSessionId.value,
+    session: sessions.value.find(session => session.id === currentSessionId.value),
+    messageCount: messages.value.length,
+    busy: isLoading.value || isCreatingSession.value || coachSession.listMutationPending.value,
+    payload: {
+      subject: currentSubject.value, grade: currentGrade.value,
+      ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+      ...(activeLearningProject.value ? { learningProjectId: activeLearningProject.value.id, learningProjectVersion: activeLearningProject.value.version } : {}),
+      ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
+    },
+  }),
+  update: async (id, kbIds) => { const response = await updateChatSession(id, { kbIds }); return response.data || response },
+  create: (scope, payload) => coachSession.create(scope, payload as any),
+  confirmNewConversation: async () => {
+    try {
+      await ElMessageBox.confirm('切换后将创建新对话，当前对话和历史记录会保留。', '确认切换知识库',
+        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' })
+      return true
+    } catch { return false }
+  },
+})
+const kbSwitchPending = materialSelection.pending
+async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection' | 'learning-round' = 'selection'): Promise<boolean> {
+  if (isLoading.value) { ElMessage.warning('请等待当前回答完成后再切换知识库'); return false }
   try {
-    if (messageCount > 0) {
-      return await createSessionForKnowledgeBases(nextKBs)
+    const result = await materialSelection.select(nextKBs.map(kb => kb.id), purpose)
+    if (!result) return false
+    closeKbSelector()
+    selectedKBs.value = result.kbIds.map(id => availableKBs.value.find(kb => kb.id === id) || { id, name: '教材暂不可用', studentUsable: false })
+    const persisted = result.session
+    if (persisted) {
+      currentSubject.value = persisted.subject || ''
+      if (result.kind === 'created') {
+        isNewSessionDraft.value = false
+        await router.replace({ query: { ...route.query, session: String(persisted.id) } })
+        ElMessage.success('已为新知识库新建对话，旧记录已保留')
+      } else {
+        const current = sessions.value.find(session => session.id === persisted.id)
+        if (current) { current.selectedKbIds = JSON.stringify(result.kbIds); current.subject = currentSubject.value }
+      }
     }
-    const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
-    const persistedSession = res.data || res
-    const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
-    selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-    currentSubject.value = persistedSession.subject || ''
-    if (currentSession) { currentSession.selectedKbIds = JSON.stringify(persistedIds); currentSession.subject = currentSubject.value }
     return true
   } catch (error: any) {
-    if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
-      try {
-        await createSessionForKnowledgeBases(nextKBs)
-        return true
-      } catch (createError: any) {
-        ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
-      }
-      return false
-    }
     ElMessage.error(error?.response?.data?.message || '知识库切换失败')
     return false
-  } finally {
-    kbSwitchPending.value = false
   }
-}
-
-async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
-  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
-  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
-  const messageCount = Math.max(
-    messages.value.length,
-    Number(currentSession?.totalMessages || 0),
-    Number(currentSession?._count?.messages || 0),
-  )
-  if (currentSessionId.value && !sameKbIds(currentIds, nextIds) && messageCount > 0) {
-    try {
-      await ElMessageBox.confirm(
-        '切换后将创建新对话，当前对话和历史记录会保留。',
-        '确认切换知识库',
-        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' },
-      )
-    } catch {
-      return false
-    }
-  }
-  return applyKnowledgeBaseSelection(nextKBs)
 }
 
 async function confirmKbSelection() {
@@ -2057,23 +1968,7 @@ async function handleDrop(e: DragEvent) {
 }
 
 async function uploadFiles(files: File[]) {
-  isUploading.value = true
-  for (const file of files) {
-    try {
-      const res = await uploadFile(file)
-      const data = res.data
-      pendingAttachments.value.push({
-        type: data.type,
-        url: data.url,
-        fileName: data.fileName,
-        mimeType: data.mimeType,
-        size: data.size,
-      })
-    } catch (err: any) {
-      ElMessage.error(`上传失败: ${file.name} — ${err?.response?.data?.message || err.message || '未知错误'}`)
-    }
-  }
-  isUploading.value = false
+  for (const failure of await composer.upload(files)) ElMessage.error(`上传失败: ${failure.fileName} — ${failure.message}`)
 }
 
 function removeAttachment(index: number) {
@@ -2355,6 +2250,20 @@ async function allowConversationNavigation(): Promise<boolean> {
   } catch { return false }
   finally { navigationConfirmationPending = false }
 }
+async function loadEarlierMessages() {
+  const element = messagesRef.value, sessionId = currentSessionId.value
+  const previousHeight = element?.scrollHeight || 0, previousTop = element?.scrollTop || 0
+  const editing = editingMessageId.value === null ? null : messages.value[editingMessageId.value]
+  replySelection.value = null
+  try {
+    if (!await coachSession.loadOlder() || currentSessionId.value !== sessionId) return
+    if (editing && editingMessageId.value !== null) editingMessageId.value = messages.value.indexOf(editing)
+    replySelection.value = null
+    await nextTick()
+    if (element && currentSessionId.value === sessionId) element.scrollTo({ top: previousTop + element.scrollHeight - previousHeight, behavior: 'instant' })
+  } catch { /* The history module keeps loaded messages and exposes a retry state. */ }
+}
+
 async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
@@ -2420,7 +2329,7 @@ async function createNewSession(): Promise<boolean> {
       const scope = draftKey()
       const session = await coachSession.create(scope, payload)
       if (!session) return false
-      composerDrafts.delete(scope)
+      composer.forget(scope)
       currentSubject.value = session.subject || ''
       isNewSessionDraft.value = false
       showKbSelector.value = false
@@ -2461,6 +2370,7 @@ async function deleteSession(id: number) {
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
     const result = await coachSession.remove(id)
+    if (result) composer.forget(`session:${id}`)
     if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
@@ -2473,6 +2383,7 @@ async function clearAllSessions() {
   try {
     const d = await coachSession.clear()
     if (!d) return
+    composer.forgetSessions()
     selectedKBs.value = []
     ElMessage.success(d.message || '已清空所有对话')
   } catch (e: any) {
@@ -2520,7 +2431,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
   const attachments = hasAttachments ? sendAttachments.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
-  if (!edited) { pendingAttachments.value = []; userInput.value = '' }
+  if (!edited) composer.clearCurrent()
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
@@ -2621,11 +2532,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
 function hasUnsentDraft(): boolean {
   if (userInput.value.trim() || pendingAttachments.value.length || isUploading.value) return true
   if (editingMessageId.value !== null && editContent.value !== messages.value[editingMessageId.value]?.content) return true
-  for (const [key, draft] of composerDrafts) {
-    // The live composer is authoritative; its cached snapshot may predate a send or clear.
-    if (key !== draftKey() && (draft.text.trim() || draft.attachments.length)) return true
-  }
-  return false
+  return composer.hasUnsent()
 }
 
 function protectDraftBeforeUnload(event: BeforeUnloadEvent) {
@@ -2686,6 +2593,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  composer.dispose()
+  materialSelection.dispose()
   coachSession.dispose()
   ++kbLoadRun
   stopHealthCheck()

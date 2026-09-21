@@ -14,7 +14,7 @@ test('learning projects use all-subject history and retain legacy saved links', 
   assert.match(source, /startNewSessionDraft\(activeLearningProject\)/)
 })
 test('project switching protects drafts and failed history prevents sending', () => {
-  assert.match(source, /composerDrafts = new Map/)
+  // Draft isolation is covered through the composer module Interface.
   assert.match(source, /sessionHistoryState\.value !== 'ready'/)
   assert.match(source, /learningProjectVersion = draftProjectVersion\.value/)
   // Retry identity is verified through module behavior in coach-session-creation.spec.mjs.
