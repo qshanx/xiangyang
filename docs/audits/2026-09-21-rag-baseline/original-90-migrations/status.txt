@@ -1,0 +1,6 @@
+Prisma schema loaded from ../../../../../../var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/xiangyang-migration-rehearsal.zbRXj6/schema.prisma
+Datasource "db": PostgreSQL database "after", schema "public" at "127.0.0.1:49303"
+
+90 migrations found in prisma/migrations
+
+Database schema is up to date!

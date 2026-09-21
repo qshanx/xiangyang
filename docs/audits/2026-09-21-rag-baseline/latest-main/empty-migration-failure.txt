@@ -1,0 +1,20 @@
+Prisma schema loaded from ../../../var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/xiangyang-migration-rehearsal.SWrmqW/schema.prisma
+Datasource "db": PostgreSQL database "before", schemas "public, rag" at "127.0.0.1:60428"
+
+102 migrations found in prisma/migrations
+
+Applying migration `20260702010009_add_study_tasks_daily`
+Error: P3018
+
+A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
+
+Migration name: 20260702010009_add_study_tasks_daily
+
+Database error code: 42P01
+
+Database error:
+ERROR: relation "users" does not exist
+
+DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42P01), message: "relation \"users\" does not exist", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("namespace.c"), line: Some(437), routine: Some("RangeVarGetRelidExtended") }
+
+

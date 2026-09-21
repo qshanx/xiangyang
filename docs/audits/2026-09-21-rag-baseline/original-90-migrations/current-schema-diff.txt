@@ -1,0 +1,725 @@
+-- DropForeignKey
+ALTER TABLE "class_teaching_review_jobs" DROP CONSTRAINT "class_teaching_review_jobs_class_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "class_teaching_review_jobs" DROP CONSTRAINT "class_teaching_review_jobs_teacher_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "class_teaching_review_ranges" DROP CONSTRAINT "class_teaching_review_ranges_class_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_embedding_generations" DROP CONSTRAINT "document_embedding_generations_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_embedding_vectors" DROP CONSTRAINT "document_embedding_vectors_document_version_id_chunk_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_embedding_vectors" DROP CONSTRAINT "document_embedding_vectors_document_version_id_embedding_g_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_embedding_vectors" DROP CONSTRAINT "document_embedding_vectors_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_outline_versions" DROP CONSTRAINT "document_outline_versions_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_section_versions" DROP CONSTRAINT "document_section_versions_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_section_versions" DROP CONSTRAINT "document_section_versions_document_version_id_outline_vers_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_backfill_audit_items" DROP CONSTRAINT "document_version_backfill_audit_items_audit_run_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_backfill_audit_items" DROP CONSTRAINT "document_version_backfill_audit_items_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_blocks" DROP CONSTRAINT "document_version_blocks_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_chunks" DROP CONSTRAINT "document_version_chunks_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_contents" DROP CONSTRAINT "document_version_contents_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_retrieval_pointers" DROP CONSTRAINT "document_version_retrieval_po_document_version_id_embeddin_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_retrieval_pointers" DROP CONSTRAINT "document_version_retrieval_pointers_document_version_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_source_reservations" DROP CONSTRAINT "document_version_source_reservations_creator_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_source_reservations" DROP CONSTRAINT "document_version_source_reservations_document_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_source_reservations" DROP CONSTRAINT "document_version_source_reservations_kb_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_sources" DROP CONSTRAINT "document_version_sources_version_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_write_receipts" DROP CONSTRAINT "document_version_write_receipts_actor_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_write_receipts" DROP CONSTRAINT "document_version_write_receipts_document_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_write_receipts" DROP CONSTRAINT "document_version_write_receipts_kb_fkey";
+
+-- DropForeignKey
+ALTER TABLE "document_version_write_receipts" DROP CONSTRAINT "document_version_write_receipts_reservation_document_fkey";
+
+-- DropForeignKey
+ALTER TABLE "guardian_relation_events" DROP CONSTRAINT "guardian_relation_events_relation_state_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "guardian_relation_states" DROP CONSTRAINT "guardian_relation_states_child_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "guardian_relation_states" DROP CONSTRAINT "guardian_relation_states_parent_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "knowledge_document_versions" DROP CONSTRAINT "knowledge_document_versions_creator_fkey";
+
+-- DropForeignKey
+ALTER TABLE "knowledge_document_versions" DROP CONSTRAINT "knowledge_document_versions_document_fkey";
+
+-- DropForeignKey
+ALTER TABLE "knowledge_documents" DROP CONSTRAINT "knowledge_documents_ready_pointer_fkey";
+
+-- DropForeignKey
+ALTER TABLE "lesson_five_step_learnings" DROP CONSTRAINT "lesson_five_step_learnings_course_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "lesson_five_step_learnings" DROP CONSTRAINT "lesson_five_step_learnings_learner_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "lesson_five_step_learnings" DROP CONSTRAINT "lesson_five_step_learnings_lesson_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_private_notes" DROP CONSTRAINT "teacher_task_private_notes_author_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_private_notes" DROP CONSTRAINT "teacher_task_private_notes_learner_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_publications" DROP CONSTRAINT "teacher_task_publications_cancelled_by_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_publications" DROP CONSTRAINT "teacher_task_publications_class_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_publications" DROP CONSTRAINT "teacher_task_publications_teacher_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_scope_resolutions" DROP CONSTRAINT "teacher_task_scope_resolutions_class_fkey";
+
+-- DropForeignKey
+ALTER TABLE "teacher_task_scope_resolutions" DROP CONSTRAINT "teacher_task_scope_resolutions_teacher_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_attempts" DROP CONSTRAINT "vocabulary_attempts_entry_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_attempts" DROP CONSTRAINT "vocabulary_attempts_learner_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_attempts" DROP CONSTRAINT "vocabulary_attempts_learning_state_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_audio_feedbacks" DROP CONSTRAINT "vocabulary_audio_feedbacks_entry_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_audio_feedbacks" DROP CONSTRAINT "vocabulary_audio_feedbacks_learner_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_learning_states" DROP CONSTRAINT "vocabulary_learning_states_entry_id_fkey";
+
+-- DropForeignKey
+ALTER TABLE "vocabulary_learning_states" DROP CONSTRAINT "vocabulary_learning_states_learner_id_fkey";
+
+-- AlterTable
+ALTER TABLE "document_version_blocks" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "document_version_retrieval_pointers" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "document_version_write_receipts" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "family_agreements" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "learner_activity_identities" ALTER COLUMN "public_id" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "learning_calendar_revisions" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "learning_round_stream_attempts" ALTER COLUMN "created_at" SET DATA TYPE TIMESTAMP(3),
+ALTER COLUMN "updated_at" DROP DEFAULT,
+ALTER COLUMN "updated_at" SET DATA TYPE TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "learning_round_stream_journal" ALTER COLUMN "created_at" SET DATA TYPE TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "lesson_five_step_learnings" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "paper_assessment_batch_items" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "paper_assessment_batches" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "reviewed_whole_paper_attempts" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "reviewed_whole_paper_items" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "reviewed_whole_paper_publication_receipts" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "student_learning_projects" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "task_feedback" DROP COLUMN "task_title",
+ADD COLUMN     "taskTitle" VARCHAR(200);
+
+-- AlterTable
+ALTER TABLE "teacher_paper_batch_permits" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_follow_up_checkpoints" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_follow_up_cycles" ALTER COLUMN "assessment_question_refs" SET DEFAULT ARRAY[]::VARCHAR(160)[],
+ALTER COLUMN "retest_question_refs" SET DEFAULT ARRAY[]::VARCHAR(160)[],
+ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_follow_up_jobs" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_follow_up_projections" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_follow_up_reconcile_jobs" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "teacher_task_scope_resolutions" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "tutor_answer_identities" ALTER COLUMN "public_id" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "tutor_response_feedback_revisions" ALTER COLUMN "public_id" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "tutor_response_feedbacks" ALTER COLUMN "public_id" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "vocabulary_entries" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "vocabulary_learning_states" ALTER COLUMN "updated_at" DROP DEFAULT;
+
+-- CreateIndex
+CREATE INDEX "learning_round_stream_attempts_round_id_state_idx" ON "learning_round_stream_attempts"("round_id", "state");
+
+-- CreateIndex
+CREATE INDEX "reviewed_whole_paper_items_attempt_id_item_ordinal_idx" ON "reviewed_whole_paper_items"("attempt_id", "item_ordinal");
+
+-- RenameForeignKey
+ALTER TABLE "learner_question_attempt_knowledge_points" RENAME CONSTRAINT "learner_question_attempt_knowledge_points_knowledge_point_id_fk" TO "learner_question_attempt_knowledge_points_knowledge_point__fkey";
+
+-- RenameForeignKey
+ALTER TABLE "learning_assessment_command_receipts" RENAME CONSTRAINT "learning_assessment_command_receipts_assessment_fkey" TO "learning_assessment_command_receipts_assessment_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "learning_assessments" RENAME CONSTRAINT "learning_assessments_round_fkey" TO "learning_assessments_learning_round_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "lesson_five_step_learning_events" RENAME CONSTRAINT "lesson_five_step_learning_events_learning_id_fkey" TO "lesson_five_step_learning_events_lesson_five_step_learning_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "paper_assessment_batch_items" RENAME CONSTRAINT "paper_assessment_batch_items_batch_fkey" TO "paper_assessment_batch_items_batch_id_assessment_kind_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "question_set_version_item_rag_evidence" RENAME CONSTRAINT "question_set_version_item_rag_evidence_binding_id_fkey" TO "question_set_version_item_rag_evidence_course_content_scop_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "question_set_version_item_rag_evidence" RENAME CONSTRAINT "question_set_version_item_rag_evidence_document_version_block_f" TO "question_set_version_item_rag_evidence_document_version_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "question_set_version_item_rag_evidence" RENAME CONSTRAINT "question_set_version_item_rag_evidence_item_id_fkey" TO "question_set_version_item_rag_evidence_question_set_versio_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_items" RENAME CONSTRAINT "reviewed_whole_paper_items_attempt_fkey" TO "reviewed_whole_paper_items_attempt_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_manual_revisions" RENAME CONSTRAINT "reviewed_whole_paper_manual_revisions_attempt_owner_fkey" TO "reviewed_whole_paper_manual_revisions_attempt_id_privacy_o_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_ocr_page_blocks" RENAME CONSTRAINT "reviewed_whole_paper_ocr_page_blocks_attempt_owner_fkey" TO "reviewed_whole_paper_ocr_page_blocks_attempt_id_privacy_ow_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_publication_receipts" RENAME CONSTRAINT "reviewed_whole_paper_publication_receipts_attempt_fkey" TO "reviewed_whole_paper_publication_receipts_attempt_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_publication_receipts" RENAME CONSTRAINT "reviewed_whole_paper_publication_receipts_revision_fkey" TO "reviewed_whole_paper_publication_receipts_attempt_id_revis_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "reviewed_whole_paper_revisions" RENAME CONSTRAINT "reviewed_whole_paper_revisions_attempt_fkey" TO "reviewed_whole_paper_revisions_attempt_id_privacy_owner_re_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "student_uploaded_wrong_question_training_sets" RENAME CONSTRAINT "student_uploaded_wrong_question_training_sets_wrong_question_id" TO "student_uploaded_wrong_question_training_sets_wrong_questi_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_paper_batch_permit_learners" RENAME CONSTRAINT "teacher_paper_batch_permit_learners_permit_fkey" TO "teacher_paper_batch_permit_learners_permit_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_follow_up_command_receipts" RENAME CONSTRAINT "teacher_task_follow_up_command_receipts_cycle_fkey" TO "teacher_task_follow_up_command_receipts_cycle_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_follow_up_projections" RENAME CONSTRAINT "teacher_task_follow_up_projections_target_fkey" TO "teacher_task_follow_up_projections_target_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_knowledge_targets" RENAME CONSTRAINT "teacher_task_knowledge_targets_target_fkey" TO "teacher_task_knowledge_targets_target_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_private_notes" RENAME CONSTRAINT "teacher_task_private_notes_publication_fkey" TO "teacher_task_private_notes_publication_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_private_notes" RENAME CONSTRAINT "teacher_task_private_notes_same_publication_supersede_fkey" TO "teacher_task_private_notes_supersedes_note_id_publication__fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_targets" RENAME CONSTRAINT "teacher_task_targets_daily_task_learner_fkey" TO "teacher_task_targets_daily_task_id_learner_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "teacher_task_targets" RENAME CONSTRAINT "teacher_task_targets_publication_fkey" TO "teacher_task_targets_publication_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "tutor_answer_identities" RENAME CONSTRAINT "tutor_answer_identities_v1_message_id_session_id_fkey" TO "tutor_answer_identities_v1_message_id_v1_session_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "tutor_answer_identities" RENAME CONSTRAINT "tutor_answer_identities_v2_message_id_session_id_fkey" TO "tutor_answer_identities_v2_message_id_v2_session_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "tutor_response_feedback_submit_receipts" RENAME CONSTRAINT "tutor_response_feedback_submit_receipts_answer_identity_id_lear" TO "tutor_response_feedback_submit_receipts_answer_identity_id_fkey";
+
+-- RenameForeignKey
+ALTER TABLE "tutor_response_feedbacks" RENAME CONSTRAINT "tutor_response_feedbacks_current_revision_fkey" TO "tutor_response_feedbacks_id_current_revision_version_fkey";
+
+-- AddForeignKey
+ALTER TABLE "knowledge_documents" ADD CONSTRAINT "knowledge_documents_current_ready_version_document_id_curr_fkey" FOREIGN KEY ("current_ready_version_document_id", "current_ready_version_id") REFERENCES "knowledge_document_versions"("document_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_source_reservations" ADD CONSTRAINT "document_version_source_reservations_knowledge_base_id_fkey" FOREIGN KEY ("knowledge_base_id") REFERENCES "knowledge_bases"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_source_reservations" ADD CONSTRAINT "document_version_source_reservations_document_id_fkey" FOREIGN KEY ("document_id") REFERENCES "knowledge_documents"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_source_reservations" ADD CONSTRAINT "document_version_source_reservations_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_write_receipts" ADD CONSTRAINT "document_version_write_receipts_knowledge_base_id_fkey" FOREIGN KEY ("knowledge_base_id") REFERENCES "knowledge_bases"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_write_receipts" ADD CONSTRAINT "document_version_write_receipts_actor_id_fkey" FOREIGN KEY ("actor_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_write_receipts" ADD CONSTRAINT "document_version_write_receipts_reservation_id_document_id_fkey" FOREIGN KEY ("reservation_id", "document_id") REFERENCES "document_version_source_reservations"("id", "document_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_write_receipts" ADD CONSTRAINT "document_version_write_receipts_document_id_fkey" FOREIGN KEY ("document_id") REFERENCES "knowledge_documents"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "knowledge_document_versions" ADD CONSTRAINT "knowledge_document_versions_document_id_fkey" FOREIGN KEY ("document_id") REFERENCES "knowledge_documents"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "knowledge_document_versions" ADD CONSTRAINT "knowledge_document_versions_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_sources" ADD CONSTRAINT "document_version_sources_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_contents" ADD CONSTRAINT "document_version_contents_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_blocks" ADD CONSTRAINT "document_version_blocks_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_chunks" ADD CONSTRAINT "document_version_chunks_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_outline_versions" ADD CONSTRAINT "document_outline_versions_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_section_versions" ADD CONSTRAINT "document_section_versions_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_section_versions" ADD CONSTRAINT "document_section_versions_document_version_id_outline_vers_fkey" FOREIGN KEY ("document_version_id", "outline_version_id") REFERENCES "document_outline_versions"("document_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_embedding_generations" ADD CONSTRAINT "document_embedding_generations_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_embedding_vectors" ADD CONSTRAINT "document_embedding_vectors_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_embedding_vectors" ADD CONSTRAINT "document_embedding_vectors_document_version_id_embedding_g_fkey" FOREIGN KEY ("document_version_id", "embedding_generation_id") REFERENCES "document_embedding_generations"("document_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_embedding_vectors" ADD CONSTRAINT "document_embedding_vectors_document_version_id_chunk_id_fkey" FOREIGN KEY ("document_version_id", "chunk_id") REFERENCES "document_version_chunks"("document_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_retrieval_pointers" ADD CONSTRAINT "document_version_retrieval_pointers_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_retrieval_pointers" ADD CONSTRAINT "document_version_retrieval_pointers_document_version_id_em_fkey" FOREIGN KEY ("document_version_id", "embedding_generation_id") REFERENCES "document_embedding_generations"("document_version_id", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_backfill_audit_items" ADD CONSTRAINT "document_version_backfill_audit_items_audit_run_id_fkey" FOREIGN KEY ("audit_run_id") REFERENCES "document_version_backfill_audit_runs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "document_version_backfill_audit_items" ADD CONSTRAINT "document_version_backfill_audit_items_document_version_id_fkey" FOREIGN KEY ("document_version_id") REFERENCES "knowledge_document_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_learning_states" ADD CONSTRAINT "vocabulary_learning_states_learner_id_fkey" FOREIGN KEY ("learner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_learning_states" ADD CONSTRAINT "vocabulary_learning_states_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "vocabulary_entries"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_attempts" ADD CONSTRAINT "vocabulary_attempts_learner_id_fkey" FOREIGN KEY ("learner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_attempts" ADD CONSTRAINT "vocabulary_attempts_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "vocabulary_entries"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_attempts" ADD CONSTRAINT "vocabulary_attempts_learning_state_id_fkey" FOREIGN KEY ("learning_state_id") REFERENCES "vocabulary_learning_states"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_audio_feedbacks" ADD CONSTRAINT "vocabulary_audio_feedbacks_learner_id_fkey" FOREIGN KEY ("learner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vocabulary_audio_feedbacks" ADD CONSTRAINT "vocabulary_audio_feedbacks_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "vocabulary_entries"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_automation_cursors_class_id_period_type_t" RENAME TO "class_teaching_review_automation_cursors_class_id_period_ty_key";
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_automation_cursors_status_lease_until_id_" RENAME TO "class_teaching_review_automation_cursors_status_lease_until_idx";
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_ranges_class_id_local_start_local_end_tim" RENAME TO "class_teaching_review_ranges_class_id_local_start_local_end_key";
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_teacher_notifications_notification_ref_ke" RENAME TO "class_teaching_review_teacher_notifications_notification_re_key";
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_teacher_notifications_teacher_ref_review_" RENAME TO "class_teaching_review_teacher_notifications_teacher_ref_rev_key";
+
+-- RenameIndex
+ALTER INDEX "class_teaching_review_teacher_notifications_teacher_ref_status_" RENAME TO "class_teaching_review_teacher_notifications_teacher_ref_sta_idx";
+
+-- RenameIndex
+ALTER INDEX "collaboration_reminders_sender_kind_sender_id_idempotency_key_k" RENAME TO "collaboration_reminders_sender_kind_sender_id_idempotency_k_key";
+
+-- RenameIndex
+ALTER INDEX "collaboration_reminders_sender_kind_sender_id_learner_id_sent_a" RENAME TO "collaboration_reminders_sender_kind_sender_id_learner_id_se_idx";
+
+-- RenameIndex
+ALTER INDEX "course_content_scope_binding_idempotencies_actor_key" RENAME TO "course_content_scope_binding_idempotencies_actor_id_idempot_key";
+
+-- RenameIndex
+ALTER INDEX "course_content_scope_bindings_document_version_idx" RENAME TO "course_content_scope_bindings_document_version_id_idx";
+
+-- RenameIndex
+ALTER INDEX "course_content_scope_bindings_lesson_status_idx" RENAME TO "course_content_scope_bindings_lesson_id_status_idx";
+
+-- RenameIndex
+ALTER INDEX "curriculum_source_bundles_knowledge_base_id_content_fingerprint" RENAME TO "curriculum_source_bundles_knowledge_base_id_content_fingerp_key";
+
+-- RenameIndex
+ALTER INDEX "document_embedding_generation_document_version_id_generatio_key" RENAME TO "document_embedding_generations_document_version_id_generati_key";
+
+-- RenameIndex
+ALTER INDEX "document_embedding_generation_document_version_id_idempoten_key" RENAME TO "document_embedding_generations_document_version_id_idempote_key";
+
+-- RenameIndex
+ALTER INDEX "document_version_backfill_audit_it_audit_run_id_document_id_key" RENAME TO "document_version_backfill_audit_items_audit_run_id_document_key";
+
+-- RenameIndex
+ALTER INDEX "document_version_cleanup_audits_ref_status_idx" RENAME TO "document_version_cleanup_audits_document_version_ref_status_idx";
+
+-- RenameIndex
+ALTER INDEX "document_version_source_reservations_id_document_key" RENAME TO "document_version_source_reservations_id_document_id_key";
+
+-- RenameIndex
+ALTER INDEX "document_version_source_reservations_kb_hash_key" RENAME TO "document_version_source_reservations_knowledge_base_id_sour_key";
+
+-- RenameIndex
+ALTER INDEX "document_version_write_receipts_entry_identity_key" RENAME TO "document_version_write_receipts_entry_kind_canonical_identi_key";
+
+-- RenameIndex
+ALTER INDEX "document_version_write_receipts_kb_hash_idx" RENAME TO "document_version_write_receipts_knowledge_base_id_source_sh_idx";
+
+-- RenameIndex
+ALTER INDEX "knowledge_document_processing_jobs_status_next_attempt_at_id_id" RENAME TO "knowledge_document_processing_jobs_status_next_attempt_at_i_idx";
+
+-- RenameIndex
+ALTER INDEX "knowledge_document_versions_document_generation_key" RENAME TO "knowledge_document_versions_document_id_generation_key";
+
+-- RenameIndex
+ALTER INDEX "knowledge_document_versions_document_idempotency_key" RENAME TO "knowledge_document_versions_document_id_idempotency_key_key";
+
+-- RenameIndex
+ALTER INDEX "knowledge_document_versions_document_status_idx" RENAME TO "knowledge_document_versions_document_id_status_idx";
+
+-- RenameIndex
+ALTER INDEX "knowledge_point_lesson_reassignments_actor_key" RENAME TO "knowledge_point_lesson_reassignments_actor_id_idempotency_k_key";
+
+-- RenameIndex
+ALTER INDEX "knowledge_point_lesson_reassignments_point_created_idx" RENAME TO "knowledge_point_lesson_reassignments_knowledge_point_id_cre_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_activity_identities_learner_id_kind_occurred_at_public_" RENAME TO "learner_activity_identities_learner_id_kind_occurred_at_pub_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_activity_identities_learner_id_occurred_at_public_id_id" RENAME TO "learner_activity_identities_learner_id_occurred_at_public_i_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_knowledge_point_snapshots_knowledge_point_calculated_at" RENAME TO "learner_knowledge_point_snapshots_knowledge_point_id_calcul_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_knowledge_point_snapshots_learner_knowledge_point_calcu" RENAME TO "learner_knowledge_point_snapshots_learner_id_knowledge_poin_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_question_attempt_knowledge_points_attempt_id_knowledge_" RENAME TO "learner_question_attempt_knowledge_points_attempt_id_knowle_key";
+
+-- RenameIndex
+ALTER INDEX "learner_question_attempt_knowledge_points_knowledge_point_id_at" RENAME TO "learner_question_attempt_knowledge_points_knowledge_point_i_idx";
+
+-- RenameIndex
+ALTER INDEX "learner_question_attempts_learner_question_submitted_at_idx" RENAME TO "learner_question_attempts_learner_id_question_id_submitted__idx";
+
+-- RenameIndex
+ALTER INDEX "learner_question_attempts_learner_submitted_at_idx" RENAME TO "learner_question_attempts_learner_id_submitted_at_idx";
+
+-- RenameIndex
+ALTER INDEX "learning_event_outbox_replay_idx" RENAME TO "learning_event_outbox_event_type_aggregate_ref_state_versio_idx";
+
+-- RenameIndex
+ALTER INDEX "learning_event_outbox_status_parked_idx" RENAME TO "learning_event_outbox_status_parked_at_id_idx";
+
+-- RenameIndex
+ALTER INDEX "learning_round_stream_attempts_chat_session_id_replay_status_id" RENAME TO "learning_round_stream_attempts_chat_session_id_replay_statu_idx";
+
+-- RenameIndex
+ALTER INDEX "learning_round_stream_journal_round_id_idempotency_key_event_id" RENAME TO "learning_round_stream_journal_round_id_idempotency_key_even_idx";
+
+-- RenameIndex
+ALTER INDEX "learning_rounds_learner_id_source_lesson_id_knowledge_point_id_" RENAME TO "learning_rounds_learner_id_source_lesson_id_knowledge_point_idx";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batch_items_batch_learner_key" RENAME TO "paper_assessment_batch_items_batch_id_learner_ref_key";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batch_items_batch_ordinal_key" RENAME TO "paper_assessment_batch_items_batch_id_ordinal_key";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batch_items_batch_phase_ordinal_idx" RENAME TO "paper_assessment_batch_items_batch_id_orchestration_phase_o_idx";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batches_expiry_id_idx" RENAME TO "paper_assessment_batches_expires_at_id_idx";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batches_id_privacy_owner_key" RENAME TO "paper_assessment_batches_id_privacy_owner_ref_key";
+
+-- RenameIndex
+ALTER INDEX "paper_assessment_batches_operator_updated_idx" RENAME TO "paper_assessment_batches_operator_ref_updated_at_idx";
+
+-- RenameIndex
+ALTER INDEX "periodic_learning_summaries_learner_id_type_local_start_local_e" RENAME TO "periodic_learning_summaries_learner_id_type_local_start_loc_key";
+
+-- RenameIndex
+ALTER INDEX "periodic_learning_summary_jobs_learner_id_local_start_local_end" RENAME TO "periodic_learning_summary_jobs_learner_id_local_start_local_idx";
+
+-- RenameIndex
+ALTER INDEX "periodic_learning_summary_ranges_learner_id_type_local_start_lo" RENAME TO "periodic_learning_summary_ranges_learner_id_type_local_star_key";
+
+-- RenameIndex
+ALTER INDEX "periodic_summary_automation_cursors_learner_id_period_type_time" RENAME TO "periodic_summary_automation_cursors_learner_id_period_type__key";
+
+-- RenameIndex
+ALTER INDEX "periodic_summary_refresh_intents_applied_generation_requested_g" RENAME TO "periodic_summary_refresh_intents_applied_generation_request_idx";
+
+-- RenameIndex
+ALTER INDEX "periodic_summary_student_notifications_learner_id_generated_at_" RENAME TO "periodic_summary_student_notifications_learner_id_generated_idx";
+
+-- RenameIndex
+ALTER INDEX "question_set_version_item_rag_evidence_knowledge_point_document" RENAME TO "question_set_version_item_rag_evidence_knowledge_point_id_d_idx";
+
+-- RenameIndex
+ALTER INDEX "questions_review_status_knowledge_point_id_chapter_id_difficult" RENAME TO "questions_review_status_knowledge_point_id_chapter_id_diffi_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_attempts_id_privacy_owner_key" RENAME TO "reviewed_whole_paper_attempts_id_privacy_owner_ref_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_attempts_learner_state_updated_idx" RENAME TO "reviewed_whole_paper_attempts_learner_ref_state_updated_at_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_attempts_operator_state_updated_idx" RENAME TO "reviewed_whole_paper_attempts_operator_ref_state_updated_at_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_attempts_state_expiry_id_idx" RENAME TO "reviewed_whole_paper_attempts_state_expires_at_id_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_items_attempt_ref_key" RENAME TO "reviewed_whole_paper_items_attempt_id_item_ref_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_items_attempt_state_ordinal_idx" RENAME TO "reviewed_whole_paper_items_attempt_id_state_item_ordinal_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_manual_revisions_attempt_owner_revision_id" RENAME TO "reviewed_whole_paper_manual_revisions_attempt_id_privacy_ow_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_manual_revisions_attempt_revision_key" RENAME TO "reviewed_whole_paper_manual_revisions_attempt_id_revision_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_manual_revisions_attempt_source_version_ke" RENAME TO "reviewed_whole_paper_manual_revisions_attempt_id_source_att_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_manual_revisions_ref_key" RENAME TO "reviewed_whole_paper_manual_revisions_revision_ref_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_publication_receipts_attempt_idempotency_k" RENAME TO "reviewed_whole_paper_publication_receipts_attempt_id_idempo_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_publication_receipts_status_updated_id_idx" RENAME TO "reviewed_whole_paper_publication_receipts_status_updated_at_idx";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_revisions_attempt_id_key" RENAME TO "reviewed_whole_paper_revisions_attempt_id_id_key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_revisions_attempt_privacy_owner_key" RENAME TO "reviewed_whole_paper_revisions_attempt_id_id_privacy_owner__key";
+
+-- RenameIndex
+ALTER INDEX "reviewed_whole_paper_revisions_attempt_revision_key" RENAME TO "reviewed_whole_paper_revisions_attempt_id_revision_key";
+
+-- RenameIndex
+ALTER INDEX "student_uploaded_wrong_question_drafts_user_id_status_expires_a" RENAME TO "student_uploaded_wrong_question_drafts_user_id_status_expir_idx";
+
+-- RenameIndex
+ALTER INDEX "system_class_roster_eligibility_receipts_class_id_created_at_id" RENAME TO "system_class_roster_eligibility_receipts_class_id_created_a_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permit_learners_permit_learner_key" RENAME TO "teacher_paper_batch_permit_learners_permit_id_learner_ref_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permit_learners_permit_ordinal_idx" RENAME TO "teacher_paper_batch_permit_learners_permit_id_ordinal_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permit_learners_permit_ordinal_key" RENAME TO "teacher_paper_batch_permit_learners_permit_id_ordinal_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permits_actor_status_expiry_idx" RENAME TO "teacher_paper_batch_permits_actor_ref_status_expires_at_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permits_id_actor_key" RENAME TO "teacher_paper_batch_permits_id_actor_ref_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_paper_batch_permits_status_expiry_id_idx" RENAME TO "teacher_paper_batch_permits_status_expires_at_id_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_checkpoints_cycle_projector_key" RENAME TO "teacher_task_follow_up_checkpoints_cycle_ref_projector_vers_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_checkpoints_last_event_idx" RENAME TO "teacher_task_follow_up_checkpoints_last_event_id_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_command_receipts_cycle_key" RENAME TO "teacher_task_follow_up_command_receipts_cycle_id_command_ke_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_cycles_target_point_attempt_key" RENAME TO "teacher_task_follow_up_cycles_teacher_task_target_ref_knowl_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_cycles_target_state_idx" RENAME TO "teacher_task_follow_up_cycles_teacher_task_target_ref_state_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_inbox_aggregate_version_idx" RENAME TO "teacher_task_follow_up_inbox_aggregate_ref_source_state_ver_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_inbox_event_projector_key" RENAME TO "teacher_task_follow_up_inbox_event_id_projector_version_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_jobs_cycle_step_key" RENAME TO "teacher_task_follow_up_jobs_cycle_ref_attempt_number_step_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_jobs_status_available_idx" RENAME TO "teacher_task_follow_up_jobs_status_available_at_id_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_projections_effect_updated_idx" RENAME TO "teacher_task_follow_up_projections_effect_updated_at_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_projections_target_point_key" RENAME TO "teacher_task_follow_up_projections_target_id_knowledge_poin_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_reconcile_jobs_cycle_gap_key" RENAME TO "teacher_task_follow_up_reconcile_jobs_cycle_ref_projector_v_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_follow_up_reconcile_jobs_status_available_idx" RENAME TO "teacher_task_follow_up_reconcile_jobs_status_available_at_i_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_knowledge_targets_lesson_binding_idx" RENAME TO "teacher_task_knowledge_targets_lesson_ref_binding_ref_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_knowledge_targets_target_point_key" RENAME TO "teacher_task_knowledge_targets_target_id_knowledge_point_re_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_private_notes_id_publication_key" RENAME TO "teacher_task_private_notes_id_publication_id_key";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_private_notes_publication_learner_created_idx" RENAME TO "teacher_task_private_notes_publication_id_learner_id_create_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_publications_class_status_scheduled_idx" RENAME TO "teacher_task_publications_class_id_publication_status_sched_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_question_previews_teacher_id_class_id_created_at_i" RENAME TO "teacher_task_question_previews_teacher_id_class_id_created__idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_scope_resolutions_teacher_class_status_expires_idx" RENAME TO "teacher_task_scope_resolutions_teacher_id_class_id_status_e_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_targets_learner_created_idx" RENAME TO "teacher_task_targets_learner_id_created_at_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_targets_publication_daily_task_idx" RENAME TO "teacher_task_targets_publication_id_daily_task_id_idx";
+
+-- RenameIndex
+ALTER INDEX "teacher_task_targets_publication_learner_key" RENAME TO "teacher_task_targets_publication_id_learner_id_key";
+
+-- RenameIndex
+ALTER INDEX "tutor_response_feedback_review_receipts_reviewer_id_idempotency" RENAME TO "tutor_response_feedback_review_receipts_reviewer_id_idempot_key";
+
+-- RenameIndex
+ALTER INDEX "tutor_response_feedback_submit_receipts_learner_id_idempotency_" RENAME TO "tutor_response_feedback_submit_receipts_learner_id_idempote_key";
+
+-- RenameIndex
+ALTER INDEX "vocabulary_audio_feedbacks_entry_rating_created_idx" RENAME TO "vocabulary_audio_feedbacks_entry_id_rating_created_at_idx";
+
+-- RenameIndex
+ALTER INDEX "wrong_question_lifecycle_receipts_wrong_question_id_idempotency" RENAME TO "wrong_question_lifecycle_receipts_wrong_question_id_idempot_key";
+
