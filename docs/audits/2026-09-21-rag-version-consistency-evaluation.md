@@ -42,4 +42,9 @@
 - `npx tsc --noEmit`（`backend`）通过。
 - 合并前定向回归：`node --test --require ts-node/register` 运行 RAG、嵌入、引用、canonical 原文、V1 原文、票据与源存储用例共 59/59 通过。
 
+## 发布门禁回归修复
+
+- 完整 CI 发现版本化读取开关关闭时的回归：上下文重查文档后不应按不存在的快照过滤，否则连续追问不会触发检索。现已改为仅在快照存在时限制快照成员。
+- `node --test --require ts-node/register test/conversation-background.spec.ts test/rag-version-consistency.spec.ts`：14/14 通过；覆盖开关关闭时的连续追问，以及开关开启后的版本快照边界。
+
 本次没有新增数据库迁移，也没有修改或删除 `public` 冻结副本。

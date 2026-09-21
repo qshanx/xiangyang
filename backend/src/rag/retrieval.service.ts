@@ -226,7 +226,7 @@ export class RetrievalService {
         })
         const snapshotDocumentIds = documents
           .map(document => document.id)
-          .filter(documentId => snapshot?.has(documentId))
+          .filter(documentId => !snapshot || snapshot.has(documentId))
         if (snapshotDocumentIds.length) {
           const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
           const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
