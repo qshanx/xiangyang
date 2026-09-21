@@ -3,6 +3,7 @@
 # 在网关所在主机内执行真实最小模型请求。模型密钥只从受限 .env 读取，
 # 不传给 GitHub Actions，也不写入日志或进程参数。
 set -Eeuo pipefail
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 env_file=""
 runtime_env=""
@@ -59,6 +60,19 @@ probe_timeout="${AI_GATEWAY_MODEL_PROBE_TIMEOUT_SECONDS:-25}"
   exit 2
 }
 
+retry_all_errors=false
+if curl --help all 2>/dev/null | grep -Fq -- '--retry-all-errors'; then
+  retry_all_errors=true
+fi
+
+curl_with_retries() {
+  if [[ "$retry_all_errors" == true ]]; then
+    curl --retry 5 --retry-all-errors --retry-delay 2 "$@"
+  else
+    curl --retry 5 --retry-delay 2 "$@"
+  fi
+}
+
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "$temp_dir"' EXIT
 header_file="$temp_dir/header"
@@ -69,12 +83,9 @@ umask 077
 printf 'Authorization: Bearer %s\n' "$GATEWAY_SECRET" > "$header_file"
 printf '%s\n' '{"messages":[{"role":"user","content":"Reply with exactly OK."}],"max_tokens":4,"temperature":0,"stream":false}' > "$payload_file"
 
-status="$(curl --silent --show-error \
+status="$(curl_with_retries --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
-  --retry 5 \
-  --retry-all-errors \
-  --retry-delay 2 \
   --output "$response_file" \
   --write-out '%{http_code}' \
   --request POST \
@@ -117,12 +128,9 @@ audio_payload_file="$temp_dir/audio-payload.json"
 audio_response_file="$temp_dir/audio-response.bin"
 audio_header_file="$temp_dir/audio-headers"
 printf '{"model":"%s","input":"My brother watches TV after dinner.","locale":"en-GB"}\n' "$tts_alias" > "$audio_payload_file"
-audio_status="$(curl --silent --show-error \
+audio_status="$(curl_with_retries --silent --show-error \
   --connect-timeout 5 \
   --max-time "$probe_timeout" \
-  --retry 5 \
-  --retry-all-errors \
-  --retry-delay 2 \
   --dump-header "$audio_header_file" \
   --output "$audio_response_file" \
   --write-out '%{http_code}' \
@@ -136,7 +144,8 @@ audio_status="$(curl --silent --show-error \
 }
 
 if [[ ! "$audio_status" =~ ^2[0-9][0-9]$ ]] || [[ ! -s "$audio_response_file" ]] || ! grep -qi '^content-type: audio/' "$audio_header_file"; then
-  echo "AI 网关英文朗读探针失败（HTTP $audio_status；响应已脱敏丢弃）" >&2
+  echo "AI 网关英文朗读探针失败（HTTP $audio_status；响应正文不输出）" >&2
+  node "$script_dir/speech-probe-failure.mjs" "$audio_response_file" >&2
   exit 1
 fi
 

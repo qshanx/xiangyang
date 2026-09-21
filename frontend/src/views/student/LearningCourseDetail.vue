@@ -20,7 +20,7 @@ import { decodeLearningCourse, type LearningCourseDetail } from '@/modules/learn
 const route = useRoute(); const router = useRouter(); const state = ref<'loading' | 'loaded' | 'failed'>('loading'); const course = ref<LearningCourseDetail>()
 function courseRef() { return typeof route.params.courseRef === 'string' ? route.params.courseRef : '' }
 async function load() { state.value = 'loading'; course.value = undefined; try { course.value = decodeLearningCourse(await learnerCourseJourneyApi.course(courseRef())); state.value = 'loaded' } catch { state.value = 'failed' } }
-function openLesson(lessonRef: string) { void router.push({ name: 'StudentLessonFiveStep', params: { lessonRef } }) }
+function openLesson(lessonRef: string) { void router.push({ name: 'StudentLesson', params: { id: lessonRef.split(':')[1] } }) }
 watch(courseRef, load); onMounted(load)
 </script>
 

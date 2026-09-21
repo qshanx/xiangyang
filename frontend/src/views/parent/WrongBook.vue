@@ -1,6 +1,6 @@
 <template>
   <main class="wrong-book">
-    <header><div><h2>📕 错题概览</h2><p>仅展示学科与知识点的订正摘要，不包含题目和作答内容。</p></div><button @click="refresh">刷新</button></header>
+    <header><div><h2>📕 错题概览</h2></div><button @click="refresh">刷新</button></header>
     <section v-if="childrenState.status === 'loading'" class="state">正在读取可查看孩子…</section>
     <section v-else-if="childrenState.status === 'failed'" class="state">暂无可查看孩子。<button @click="refresh">重试</button></section>
     <section v-else-if="childrenState.result.learners.length === 0" class="state">暂无可查看孩子</section>
@@ -9,8 +9,8 @@
       <section v-if="summaryState.status === 'loading'" class="state">正在读取错题摘要…</section>
       <section v-else-if="summaryState.status !== 'loaded' || summaryState.result?.freshness === 'unavailable'" class="state">数据暂不可用。<button @click="summary.refresh">重试</button></section>
       <template v-else-if="summaryState.result.subjects.length === 0"><section class="state">没有错题</section></template>
-      <template v-else><p class="hint">{{ summaryState.result.child.displayName }}的错题摘要 · 知识点统计可重叠</p><nav class="subjects" aria-label="选择学科"><button v-for="subject in summaryState.result.subjects" :key="subject.subject" :class="{active: subject.subject === selectedSubject}" @click="selectedSubject = subject.subject">{{ subject.subject }}</button></nav><article v-if="activeSubject" class="subject"><h3>{{ activeSubject.subject }}</h3><p>待订正 {{ activeSubject.pendingCorrection }} · 已订正 {{ activeSubject.corrected }} · 未分类 {{ activeSubject.unclassifiedWrong }}</p><div class="points"><div v-for="point in activeSubject.knowledgePoints" :key="point.name" class="point"><strong>{{ point.name }}</strong><span>待订正 {{ point.pendingCorrection }} · 已订正 {{ point.corrected }}</span></div></div></article></template>
-      <p v-if="presentation?.kind === 'shared_self'" class="shared">请到学生端复习。<button @click="goStudent">去学生端复习</button></p><p v-else class="shared">请与孩子在学生端复习。</p>
+      <template v-else><p class="hint">{{ summaryState.result.child.displayName }} · 错题摘要</p><nav class="subjects" aria-label="选择学科"><button v-for="subject in summaryState.result.subjects" :key="subject.subject" :class="{active: subject.subject === selectedSubject}" @click="selectedSubject = subject.subject">{{ subject.subject }}</button></nav><article v-if="activeSubject" class="subject"><h3>{{ activeSubject.subject }}</h3><p>待订正 {{ activeSubject.pendingCorrection }} · 已订正 {{ activeSubject.corrected }} · 未分类 {{ activeSubject.unclassifiedWrong }}</p><div class="points"><div v-for="point in activeSubject.knowledgePoints" :key="point.name" class="point"><strong>{{ point.name }}</strong><span>待订正 {{ point.pendingCorrection }} · 已订正 {{ point.corrected }}</span></div></div></article></template>
+      <p v-if="presentation?.kind === 'shared_self'" class="shared"><button @click="goStudent">去学生端复习</button></p><p v-else class="shared">请与孩子在学生端复习。</p>
     </template>
   </main>
 </template>

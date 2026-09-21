@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="课时固定题库" description="为每个课时的知识点生成固定题库（每知识点 4 选择 + 3 填空 + 1 简答），供学生五步学习流程使用" />
 
   <el-card class="search-bar">
     <el-form :inline="true">
@@ -51,7 +50,6 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
-import PageHeader from '@/components/PageHeader.vue'
 
 type KpStatus = {
   knowledgePointId: number

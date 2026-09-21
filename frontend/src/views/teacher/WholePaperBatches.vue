@@ -1,6 +1,5 @@
 <template>
   <main class="page">
-    <PageHeader title="整卷试卷" description="使用当前已授权课程与名册，逐名上传待复核试卷。" />
     <section class="card" aria-label="创建整卷试卷批次">
       <h2>创建批次</h2>
       <p>{{ scopeLabel }} · {{ learnerRefs.length }} 名当前授权学生。创建后按成员逐份上传试卷。</p>
@@ -17,7 +16,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue'
-import PageHeader from '@/components/PageHeader.vue'
 import { createReviewedWholePaperBatch, getReviewedWholePaperBatch, uploadReviewedWholePaperBatchItem } from '@/api/teacher-paper-assessment-batches'
 import { createTeacherWholePaperBatchResource } from '@/modules/teacher-whole-paper-batch'
 

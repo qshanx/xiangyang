@@ -13,6 +13,7 @@ function newWordQuota(query: Partial<ScopeQuery>) { if (query.newWordQuota === u
 @Controller('student/vocabulary')
 export class StudentVocabularyController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
+  @Get('overview') overview(@Req() req: any) { return this.vocabulary.overviewForLearner(req.user.id) }
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
   @Get('timing') timing(@Req() req: any) { return this.vocabulary.todayTiming(req.user.id) }
   @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query), newWordQuota(query)) }

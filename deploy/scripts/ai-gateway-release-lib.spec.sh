@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 test_root="$(mktemp -d)"
+test_root="$(cd "$test_root" && pwd -P)"
 trap 'rm -rf "$test_root"' EXIT
 
 release_dir="$test_root/releases/new-release"
@@ -23,6 +24,7 @@ make_release() {
   cp "$PROJECT_DIR/deploy/templates/ai-gateway-docker-compose.yml" "$release/deploy/templates/ai-gateway-docker-compose.yml"
   cp "$PROJECT_DIR/deploy/scripts/read-ai-gateway-env.mjs" "$release/deploy/scripts/read-ai-gateway-env.mjs"
   cp "$PROJECT_DIR/deploy/scripts/verify-ai-gateway-model.sh" "$release/deploy/scripts/verify-ai-gateway-model.sh"
+  cp "$PROJECT_DIR/deploy/scripts/speech-probe-failure.mjs" "$release/deploy/scripts/speech-probe-failure.mjs"
 }
 
 make_release "$release_dir" direct
@@ -31,7 +33,12 @@ install -d "$DEPLOY_PATH/shared"
 printf '%s\n' 'GATEWAY_SECRET=test-secret' 'AI_GATEWAY_CHAT_BACKEND="LiteLLM"' 'LITELLM_SERVICE_KEY=test-service-key' > "$shared_env"
 
 docker() {
-  printf 'docker %s|%s\n' "$AI_GATEWAY_RELEASE_DIR" "$*" >> "$calls"
+  local resolved
+  resolved=$(cd "$AI_GATEWAY_RELEASE_DIR" && pwd -P)
+  [[ "$AI_GATEWAY_RUNTIME_ENV" == "$AI_GATEWAY_RELEASE_DIR/runtime.env" ]]
+  [[ "$*" == *"--file $AI_GATEWAY_RELEASE_DIR/deploy/templates/ai-gateway-docker-compose.yml"* ]]
+  printf 'docker %s|%s|runtime=%s|template=%s\n' "$resolved" "$*" \
+    "$(cat "$AI_GATEWAY_RUNTIME_ENV")" "$(cksum < "$AI_GATEWAY_RELEASE_DIR/deploy/templates/ai-gateway-docker-compose.yml")" >> "$calls"
 }
 
 mv() {
@@ -48,7 +55,10 @@ curl() {
 }
 
 bash() {
-  printf 'model-probe %s\n' "$*" >> "$calls"
+  local resolved
+  resolved=$(cd "$(dirname "$1")/../.." && pwd -P)
+  printf 'model-probe %s|%s|runtime=%s\n' "$resolved" "$*" "$(cat "$resolved/runtime.env")" >> "$calls"
+  return "${probe_status:-0}"
 }
 
 source "$PROJECT_DIR/deploy/scripts/ai-gateway-release-lib.sh"
@@ -56,8 +66,20 @@ source "$PROJECT_DIR/deploy/scripts/ai-gateway-release-lib.sh"
 start_gateway "$previous_release"
 verify_gateway "$previous_release"
 grep -F "docker $previous_release|compose" "$calls" >/dev/null
-! grep -F -- '--profile litellm' "$calls" >/dev/null
-grep -F "model-probe $previous_release/deploy/scripts/verify-ai-gateway-model.sh --env-file $shared_env --runtime-env $previous_release/runtime.env --port $APP_PORT" "$calls" >/dev/null
+if grep -F -- '--profile litellm' "$calls" >/dev/null; then exit 1; fi
+if grep -F -- '--retry-all-errors' "$calls" >/dev/null; then exit 1; fi
+grep -F "model-probe $previous_release|$previous_release/deploy/scripts/verify-ai-gateway-model.sh --env-file $shared_env --runtime-env $previous_release/runtime.env --port $APP_PORT" "$calls" >/dev/null
+
+# The actual release entry point uses start_gateway: only the versioned manifest
+# selects the profile, even when shared environment values disagree.
+: > "$calls"
+printf 'AI_GATEWAY_CHAT_BACKEND="LiteLLM"\n' > "$release_dir/runtime.env"
+printf '%s\n' 'AI_GATEWAY_CHAT_BACKEND=direct' 'LITELLM_SERVICE_KEY=test-service-key' > "$shared_env"
+start_gateway "$release_dir"
+grep -F -- '--profile litellm' "$calls" >/dev/null
+# Make template identity visibly different so rollback cannot reuse the new one.
+printf '\n# previous release template\n' >> "$previous_release/deploy/templates/ai-gateway-docker-compose.yml"
+: > "$calls"
 
 ln -s "$release_dir" "$DEPLOY_PATH/current"
 switched=1
@@ -68,15 +90,62 @@ set +e
 )
 rollback_status=$?
 set -e
-[[ "$rollback_status" -eq 1 ]]
-[[ "$(readlink "$DEPLOY_PATH/current")" == "$previous_release" ]]
+[[ "$rollback_status" -eq 1 ]] || exit 1
+[[ "$(readlink "$DEPLOY_PATH/current")" == "$previous_release" ]] || exit 1
 grep -F "docker $previous_release|compose" "$calls" >/dev/null
-grep -F "model-probe $previous_release/deploy/scripts/verify-ai-gateway-model.sh" "$calls" >/dev/null
+grep -F "model-probe $previous_release|" "$calls" >/dev/null
+grep -F 'runtime=AI_GATEWAY_CHAT_BACKEND=direct' "$calls" >/dev/null
+grep -F "template=$(cksum < "$previous_release/deploy/templates/ai-gateway-docker-compose.yml")" "$calls" >/dev/null
+if grep -F -- '--profile litellm' "$calls" >/dev/null; then exit 1; fi
+[[ "$(grep -c '^docker ' "$calls")" -eq 1 ]] || exit 1
+[[ "$(grep -c '^model-probe ' "$calls")" -eq 1 ]] || exit 1
+
+# Failure of the rollback model probe must be distinguished from successful recovery.
+: > "$calls"
+probe_status=23
+set +e
+( false; rollback )
+rollback_status=$?
+set -e
+[[ "$rollback_status" -eq 70 ]] || exit 1
+grep -F "model-probe $previous_release|" "$calls" >/dev/null
+probe_status=0
 
 legacy_release="$test_root/releases/legacy-release"
 install -d "$legacy_release"
-prepare_legacy_rollback_manifest "$legacy_release"
-[[ -f "$legacy_release/runtime.env" ]]
-[[ -f "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml" ]]
+if prepare_legacy_rollback_manifest "$legacy_release"; then
+  echo 'missing legacy configuration must fail before release switching' >&2
+  exit 1
+fi
+[[ ! -e "$legacy_release/runtime.env" ]] || exit 1
+[[ ! -e "$legacy_release/deploy" ]] || exit 1
+[[ "$(readlink "$DEPLOY_PATH/current")" == "$previous_release" ]] || exit 1
+legacy_manifest=$(cat "$previous_release/runtime.env")
+prepare_legacy_rollback_manifest "$previous_release"
+[[ "$(cat "$previous_release/runtime.env")" == "$legacy_manifest" ]] || exit 1
+
+# Startup connection resets must be retried even on older curl. A persistent
+# failure must stop before invoking a model probe, including during rollback.
+curl_attempts=0
+sleep() { :; }
+curl() {
+  curl_attempts=$((curl_attempts + 1))
+  (( curl_attempts >= 3 ))
+}
+verify_gateway "$previous_release"
+[[ "$curl_attempts" -eq 3 ]] || exit 1
+
+: > "$calls"
+curl_attempts=0
+curl() {
+  curl_attempts=$((curl_attempts + 1))
+  return 56
+}
+if verify_gateway "$previous_release"; then
+  echo 'unhealthy gateway must fail verification' >&2
+  exit 1
+fi
+[[ "$curl_attempts" -eq 6 ]] || exit 1
+if grep -F 'model-probe' "$calls" >/dev/null; then exit 1; fi
 
 echo 'ai-gateway release rollback contract passed'

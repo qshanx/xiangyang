@@ -37,6 +37,14 @@ databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍�
     const entry = entries[0]
     const service = new VocabularyLearningService(prisma as any, unavailableChat as any)
 
+    const overview = await service.overviewForLearner(learner.id)
+    assert.deepEqual(overview.scopes.find(item => item.edition === scope.edition), {
+      grade: scope.grade, edition: scope.edition, volume: scope.volume,
+      dueCount: 0, unfinishedCount: 12, pausedCount: 0,
+    })
+    assert.equal(await prisma.vocabularyLearningState.count({ where: { learnerId: learner.id } }), 0)
+    assert.equal(await prisma.vocabularyLearningRound.count({ where: { learnerId: learner.id } }), 0)
+
     const card: any = await service.startRound(learner.id, scope, 5)
     const result: any = await service.answer(learner.id, card.taskId, card.direction, '骑行', false, `request:${suffix}`)
 

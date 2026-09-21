@@ -25,6 +25,8 @@ backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
+backend_env_mutated=0
+rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
 
 backup_path() {
   local source="$1"
@@ -58,6 +60,14 @@ stage_frontend_dist() {
 rollback() {
   local exit_code=$?
   trap - ERR
+  if [[ -f "$rag_maintenance_marker" ]]; then
+    echo "RAG 切换维护中：禁止回退旧应用，保持停服并向前修复。恢复点: $backup_dir" >&2
+    pm2 stop "$BACKEND_PM2_NAME" || true
+    exit "$exit_code"
+  fi
+  if (( backend_env_mutated == 1 )); then
+    restore_path "$backup_dir/backend.env" "$backend_dir/.env"
+  fi
   if (( switched == 1 )); then
     echo "发布失败，回滚应用文件: $backup_dir" >&2
     restore_path "$backup_dir/backend-dist" "$backend_dir/dist"
@@ -93,6 +103,18 @@ if [[ ! -f "$backend_dir/.env" ]]; then
   install -m 600 "$env_backup" "$backend_dir/.env"
   echo "已从最近恢复点重建生产配置。"
 fi
+
+# The domestic business service sees only the Gateway's local address and its
+# access secret. DashScope credentials stay in the Gateway-owned restricted
+# file, so neither PM2 nor the business release needs provider credentials.
+domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
+backup_path "$backend_dir/.env" "$backup_dir/backend.env"
+node "$PROJECT_DIR/deploy/scripts/ensure-domestic-ai-gateway-env.cjs" "$domestic_gateway_env"
+bash "$PROJECT_DIR/deploy/scripts/deploy-target.sh" domestic-ai-gateway "$DEPLOY_SHA"
+backend_env_mutated=1
+node "$PROJECT_DIR/deploy/scripts/sync-domestic-ai-gateway-backend-env.cjs" \
+  "$domestic_gateway_env" "$backend_dir/.env"
+
 ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 
 (
@@ -165,7 +187,16 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
+    "$release_dir/backend" "$backup_dir/database.dump" \
+    "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
+  cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
+  if [[ ! -f "$cleanup_marker" ]]; then
+    node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
+      "$backup_dir/database.dump" "$backup_dir/release-test-account-cleanup.json"
+    install -m 600 /dev/null "$cleanup_marker"
+  fi
   VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
 )
 
@@ -358,18 +389,9 @@ if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >
   false
 fi
 
-# The browser sends V1 messages through SSE first and then falls back to a
-# normal POST. Health alone cannot catch a failure in that persisted chat path.
-# Keep this after the public health check but before success is announced so a
-# failed acceptance run uses the existing application-file rollback trap.
-acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
-(
-  cd "$release_dir/backend"
-  node scripts/run-ai-coach-release-smoke.js \
-    --base-url "$acceptance_base_url" \
-    --report "$backup_dir/ai-coach-release-smoke-report.json"
-)
+# Production release checks are read-only; do not register acceptance users.
 
+rm -f "$rag_maintenance_marker"
 trap - ERR
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2

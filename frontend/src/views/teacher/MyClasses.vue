@@ -1,6 +1,5 @@
 <template>
   <main class="my-classes-page">
-    <PageHeader title="我的班级" description="新建班级，并直接把已有学生加入班级。" />
 
     <section class="card toolbar">
       <p>新建班级后，你会自动成为班主任；学生加入后即可向全班派发任务。</p>
@@ -47,7 +46,6 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
 
 type Student = { id: number; name: string; username: string }

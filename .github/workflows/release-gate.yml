@@ -1,10 +1,10 @@
-name: 上线 AI 教练真实验收
+name: 生产只读健康检查
 
 on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: "需要执行真实 AI 教练验收的 main 分支 40 位 commit SHA"
+        description: "需要检查生产健康状态的 main 分支 40 位 commit SHA"
         required: true
         type: string
 
@@ -43,7 +43,7 @@ jobs:
 
 
   release-gate:
-    name: 真实 AI 教练验收
+    name: 生产只读健康检查
     needs: validate
     runs-on: ubuntu-latest
     environment: production
@@ -53,34 +53,8 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.sha }}
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
-            ocr-service/package-lock.json
-
-      - name: 安装后端依赖
-        run: |
-          (cd backend && npm ci)
-
-      - name: 执行真实 AI 教练验收
+      - name: 检查生产健康状态
         env:
-          XIANGYANG_ACCEPTANCE_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
-          RELEASE_ARTIFACT_DIR: ${{ github.workspace }}/.runtime/release-gate
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
         run: |
-          mkdir -p "$RELEASE_ARTIFACT_DIR"
-          curl --fail --silent --show-error "$XIANGYANG_ACCEPTANCE_BASE_URL/api/health"
-          node backend/scripts/run-ai-coach-release-smoke.js \
-            --base-url "$XIANGYANG_ACCEPTANCE_BASE_URL" \
-            --report "$RELEASE_ARTIFACT_DIR/ai-coach-release-smoke-report.json"
-
-      - name: 保存验收报告
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ai-coach-release-gate-report-${{ needs.validate.outputs.sha }}
-          path: .runtime/release-gate
-          if-no-files-found: warn
+          curl --fail --silent --show-error --retry 2 "$PRODUCTION_BASE_URL/api/health"

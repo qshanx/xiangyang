@@ -1,6 +1,5 @@
 <template>
   <main class="task-page">
-    <PageHeader title="任务回收" description="查看已授权任务的完成与跟进状态。" />
     <section v-if="workspaceState.status === 'loading' || state.status === 'loading'" class="state-card"><el-skeleton :rows="4" animated /></section>
     <section v-else-if="workspaceState.status === 'failed' || state.status === 'failed'" class="state-card"><h2>任务回收暂时无法加载</h2><p>不会展示此前班级或任务的信息。</p><el-button type="primary" @click="refresh">重新加载</el-button></section>
     <section v-else-if="workspaceState.status === 'empty'" class="state-card"><h2>你目前没有可查看的班级</h2><p>请联系学校确认班级授权。</p></section>
@@ -17,7 +16,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import { getTeacherTaskRecovery } from '@/api/teacher-task-v2'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createTeacherTaskRecoveryResource } from '@/modules/teacher-task-v2'

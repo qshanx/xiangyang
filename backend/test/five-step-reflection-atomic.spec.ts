@@ -31,9 +31,19 @@ function fixture() {
     learningRound: { findFirst: async () => get().round },
     reflectionCard: {
       findFirst: async ({ where }: any) => get().cards.find((card: any) => Object.entries(where).every(([key, value]: any) =>
-        key === 'createdAt' ? card.createdAt >= value.gte : card[key] === value,
+        key === 'createdAt' ? card.createdAt >= value.gte
+          : key === 'OR' ? value.some((condition: any) => Object.entries(condition).every(([nestedKey, nestedValue]: any) =>
+            nestedKey === 'createdAt' ? card.createdAt >= nestedValue.gte : card[nestedKey] === nestedValue,
+          ))
+            : value === null ? card[key] == null : card[key] === value,
       )) ?? null,
       create: async ({ data }: any) => { const card = { id: get().cards.length + 1, ...data }; get().cards.push(card); return card },
+      update: async ({ where, data }: any) => {
+        const card = get().cards.find((item: any) => item.id === where.id)
+        if (!card) throw new Error('reflection card missing')
+        Object.assign(card, data)
+        return card
+      },
     },
     reflectionRecord: {
       findMany: async ({ where }: any) => get().records.filter((record: any) => record.reflectionCardId === where.reflectionCardId),
@@ -60,7 +70,7 @@ function fixture() {
     fail: (value: boolean) => { failRecord = value },
     before: (fn: () => void) => { beforeTransaction = fn },
     save: (value = input) => service.saveReflection(value),
-    completeEvidence: () => store.transaction(tx => tx.hasLessonReflection({ learnerId: 11, lessonId: 21 })),
+    completeEvidence: () => store.transaction(tx => tx.hasLessonReflection({ learnerId: 11, lessonId: 21, learningId: state.learning.id })),
   }
 }
 
@@ -68,6 +78,7 @@ test('reflection: both writes succeed, trimmed answers persist and revision is u
   const f = fixture(); assert.equal((await f.save()).status, 'completed')
   assert.equal(f.state().cards.length, 1); assert.equal(f.state().records.length, 1)
   assert.deepEqual(f.state().records[0].answers, answers)
+  assert.equal(f.state().cards[0].lessonFiveStepLearningId, 7)
   assert.equal(f.state().learning.revision, 5)
   assert.equal(f.claims[0].where.learnerId, 11)
   assert.equal(await f.completeEvidence(), true)
@@ -87,7 +98,24 @@ test('reflection: old empty card is incomplete and retry repairs it', async () =
   assert.equal(await f.completeEvidence(), false)
   await f.save()
   assert.equal(f.state().cards.length, 1); assert.equal(f.state().records.length, 1)
+  assert.equal(f.state().cards[0].lessonFiveStepLearningId, 7)
   assert.equal(await f.completeEvidence(), true)
+})
+
+test('reflection: an exact attempt card wins when both unbound title formats exist', async () => {
+  const f = fixture()
+  f.state().cards.push(
+    { id: 1, userId: 11, title: legacyTitle, status: 1, createdAt: new Date('2026-09-17T00:01:00.000Z') },
+    { id: 2, userId: 11, title, status: 1, createdAt: new Date('2026-09-17T00:02:00.000Z') },
+  )
+  f.state().records.push({ id: 1, reflectionCardId: 1, answers: { ...answers, nextAction: '旧卡内容' } })
+
+  const saved = await f.save()
+
+  assert.equal(saved.reflectionRef, 'reflection-card:2')
+  assert.equal(f.state().cards[0].lessonFiveStepLearningId, undefined)
+  assert.equal(f.state().cards[1].lessonFiveStepLearningId, 7)
+  assert.equal(f.state().records.at(-1).reflectionCardId, 2)
 })
 
 test('reflection: a malformed existing answer record is not completion evidence', async () => {
@@ -128,6 +156,13 @@ test('reflection: a different round cannot satisfy this five-step attempt', asyn
   f.state().cards.push({ id: 1, userId: 11, title: '轮次反思', sourceRoundId: 31, status: 1 })
   f.state().records.push({ reflectionCardId: 1, answers: { learned: '比例关系', uncertain: '单位' } })
   assert.equal(await f.completeEvidence(), false, 'a different learning round has no proof it belongs to this five-step attempt')
+})
+
+test('reflection: a new five-step card does not claim the coach reflection source round', async () => {
+  const f = fixture(); f.state().round = { id: 31 }
+  await f.save()
+  assert.equal(f.state().cards[0].sourceRoundId, undefined)
+  assert.equal(f.state().cards[0].lessonFiveStepLearningId, 7)
 })
 
 test('reflection: a legacy five-step card from this attempt remains valid after upgrade', async () => {

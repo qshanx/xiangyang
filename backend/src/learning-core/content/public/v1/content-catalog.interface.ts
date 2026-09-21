@@ -101,6 +101,7 @@ export type LearningSourceAvailability = {
 export type LearningSourcePreviewQuery = {
   requesterRef: string
   documentRef: string
+  documentVersionId?: number
   /**
    * An optional stable parsed chunk reference. Without one, ContentCatalog
    * selects the document's first parsed chunk deterministically.
@@ -130,6 +131,7 @@ export type LearningSourceByteRange =
 export type ContentSourceFileQuery = {
   requesterRef: string
   documentRef: string
+  documentVersionId?: number
   revisionRef: string
   range: LearningSourceByteRange
 }

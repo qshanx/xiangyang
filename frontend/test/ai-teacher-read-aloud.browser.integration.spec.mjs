@@ -8,13 +8,35 @@ const skipReason = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL a
 test('AI coach keeps one stable English read-aloud control across async responses and DOM updates', { skip: skipReason, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const requests = []
+  const browserConsole = []
+  const controls = { audio: 'success', blocks: 'success' }
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
+    page.on('console', message => browserConsole.push(message.text()))
     await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(() => {
+      const nativeSetTimeout = window.setTimeout.bind(window)
+      window.setTimeout = (callback, delay, ...args) => nativeSetTimeout(callback, delay === 30_000 ? 2_000 : delay, ...args)
       Object.defineProperty(HTMLMediaElement.prototype, 'paused', { configurable: true, get() { return this.__readAloudPaused ?? true } })
       HTMLMediaElement.prototype.play = function () {
+        if (window.__deferNextReadAloudPlay) {
+          window.__deferNextReadAloudPlay = false
+          return new Promise((resolve, reject) => {
+            window.__resolveDeferredReadAloudPlay = () => {
+              this.__readAloudPaused = false
+              this.dispatchEvent(new Event('play'))
+              resolve()
+            }
+            window.__rejectDeferredReadAloudPlay = () => reject(new DOMException('Delayed playback failed', 'NotAllowedError'))
+          })
+        }
+        if (window.__failNextReadAloudPlay) {
+          const errorName = window.__failNextReadAloudPlay
+          window.__failNextReadAloudPlay = false
+          window.__readAloudPlayFailures = (window.__readAloudPlayFailures || 0) + 1
+          return Promise.reject(new DOMException('Playback failed', errorName))
+        }
         this.__readAloudPaused = false
         this.dispatchEvent(new Event('play'))
         return Promise.resolve()
@@ -26,7 +48,7 @@ test('AI coach keeps one stable English read-aloud control across async response
       localStorage.setItem('xy-token', 'read-aloud-browser-test')
     })
     await page.setRequestInterception(true)
-    page.on('request', request => void mockApi(request, requests))
+    page.on('request', request => void mockApi(request, requests, controls))
     await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
     try {
       await page.waitForSelector('.inline-read-aloud', { timeout: 5_000 })
@@ -34,35 +56,157 @@ test('AI coach keeps one stable English read-aloud control across async response
       throw new Error(`read-aloud controls did not render: ${JSON.stringify({ requests, text: await page.$eval('body', body => body.innerText.slice(0, 600)) })}`)
     }
     assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 2)
+    assert.ok(await page.$('.conversation-help .prompts .read-aloud-toggle'), 'sentence-only replies expose 读一读 in the follow-up shortcuts')
+    assert.equal(await page.$eval('.read-aloud-options', element => element.previousElementSibling?.textContent?.trim()), '换个例子')
+    assert.ok(await page.$eval('.read-aloud-options', element => Math.abs(element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().top) < 8), '读一读 sits on the same desktop row as 换个例子')
     const desktop = await page.$eval('.inline-read-aloud', button => ({
       width: getComputedStyle(button).width,
       height: getComputedStyle(button).height,
       svgWidth: getComputedStyle(button.querySelector('svg')).width,
     }))
     assert.deepEqual(desktop, { width: '40px', height: '40px', svgWidth: '18px' })
-
     await clickReadAloud(page, 0)
-    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-loading'))
+    try {
+      await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-loading'), { timeout: 3_000 })
+    } catch {
+      throw new Error(`first read-aloud did not enter loading: ${JSON.stringify({ requests, buttons: await page.$$eval('.inline-read-aloud', buttons => buttons.map(button => ({ label: button.getAttribute('aria-label'), className: button.className }))) })}`)
+    }
+    assert.equal(await page.$eval('.inline-read-aloud', button => button.textContent?.trim()), '正在准备语音…')
     await clickReadAloud(page, 0)
     assert.equal(countAudioRequests(requests), 1, 'a loading button does not start a second synthesis')
 
     await clickReadAloud(page, 1)
-    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'))
+    try {
+      await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'), { timeout: 3_000 })
+    } catch {
+      throw new Error(`second read-aloud did not play: ${JSON.stringify({ requests, browserConsole, buttons: await page.$$eval('.inline-read-aloud', buttons => buttons.map(button => ({ label: button.getAttribute('aria-label'), className: button.className, text: button.textContent }))) })}`)
+    }
     assert.equal(await page.$eval('.inline-read-aloud:first-of-type', button => button.classList.contains('is-playing')), false)
     const beforePause = countAudioRequests(requests)
     await clickReadAloud(page, 1)
     await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.getAttribute('aria-label') === '继续朗读这一句')
     assert.equal(countAudioRequests(requests), beforePause, 'the recreated button pauses instead of re-synthesizing')
 
+    controls.audio = 'success'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.getAttribute('aria-label') === '继续朗读这一句')
+    await page.evaluate(() => { window.__deferNextReadAloudPlay = true })
+    await clickReadAloud(page, 0)
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'))
+    const beforeStalePlaybackFailure = browserConsole.filter(message => message.includes('read_aloud_playback_failed')).length
+    await page.evaluate(() => window.__rejectDeferredReadAloudPlay?.())
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons[1]?.classList.contains('is-playing')), true, 'a stale playback rejection must not stop the newer audio')
+    assert.equal(browserConsole.filter(message => message.includes('read_aloud_playback_failed')).length, beforeStalePlaybackFailure, 'a stale playback rejection is not reported as the active playback failure')
+
+    await clickReadAloud(page, 1)
+    await page.evaluate(() => { window.__deferNextReadAloudPlay = true })
+    await clickReadAloud(page, 1)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    await page.evaluate(() => window.__resolveDeferredReadAloudPlay?.())
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons[0]?.classList.contains('is-playing')), true, 'a stale playback success must not replace the newer audio')
+
+    controls.audio = 'timeout'
+    const beforeTimeout = countAudioRequests(requests)
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.getAttribute('aria-label') === '重试朗读这一句')
+    assert.equal(countAudioRequests(requests), beforeTimeout + 1)
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons[1]?.textContent?.trim()), '重试')
+
+    controls.audio = 'rate-limit-once-a'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
+      return button?.textContent?.trim() === '稍后重试' && button.hasAttribute('disabled')
+    })
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.classList.contains('is-playing'))
+    const beforeCooldownBypass = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 200)))
+    assert.equal(countAudioRequests(requests), beforeCooldownBypass, 'switching paragraphs does not bypass the first paragraph Retry-After')
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
+      return button?.getAttribute('aria-label') === '朗读这一句' && !button.hasAttribute('disabled')
+    }, { timeout: 2_000 })
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-loading'))
+    assert.equal(countAudioRequests(requests), beforeCooldownBypass + 1, 'the paragraph can synthesize again after its cooldown expires')
+
+    controls.audio = 'success'
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    const beforePlaybackRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.evaluate(() => { window.__failNextReadAloudPlay = 'NotAllowedError' })
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.getAttribute('aria-label') === '重试朗读这一句')
+    assert.equal(countAudioRequests(requests), beforePlaybackRetry, 'a blocked playback retries the retained audio without synthesizing again')
+
+    await page.evaluate(() => { window.__failNextReadAloudPlay = 'NotSupportedError' })
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => window.__readAloudPlayFailures === 2)
+    const beforeCorruptRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    assert.equal(countAudioRequests(requests), beforeCorruptRetry + 1, 'an unsupported media error discards audio and synthesizes again')
+
+    controls.audio = 'unsupported-format'
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => {
+      const button = document.querySelectorAll('.inline-read-aloud')[1]
+      return button?.textContent?.trim() === '暂不可用' && button.hasAttribute('disabled')
+    })
+    const beforeUnsupportedRetry = countAudioRequests(requests)
+    await clickReadAloud(page, 1)
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    assert.equal(countAudioRequests(requests), beforeUnsupportedRetry, 'unsupported audio does not offer repeated synthesis retries')
+    controls.audio = 'not-configured'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.inline-read-aloud')
+      return button?.textContent?.trim() === '暂不可用' && button.hasAttribute('disabled')
+    })
+    controls.audio = 'success'
+
     await page.setViewport({ width: 390, height: 844 })
     const mobileSize = await page.waitForFunction(() => {
       const button = document.querySelector('.inline-read-aloud')
       if (!window.matchMedia('(max-width: 768px)').matches || !button) return false
       const style = getComputedStyle(button)
-      if (style.width !== '44px' || style.height !== '44px') return false
-      return { width: style.width, height: style.height }
+      if (Number.parseFloat(style.width) < 44 || style.height !== '44px') return false
+      return { minimumWidth: true, height: style.height }
     })
-    assert.deepEqual(await mobileSize.jsonValue(), { width: '44px', height: '44px' })
+    assert.deepEqual(await mobileSize.jsonValue(), { minimumWidth: true, height: '44px' })
+
+    controls.blocks = 'failed'
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.inline-read-aloud-retry')
+    assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 0)
+    controls.blocks = 'success'
+    await page.click('.inline-read-aloud-retry')
+    await page.waitForSelector('.inline-read-aloud')
+
+    controls.blocks = 'stale-once'
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.inline-read-aloud')
+    assert.equal(await page.$$eval('.inline-read-aloud-retry', buttons => buttons.length), 0, 'stale block discovery refreshes instead of entering a failed retry loop')
+
+    controls.audio = 'success'
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.classList.contains('is-playing'))
+    await clickReadAloud(page, 0)
+    await page.evaluate(() => { window.__deferNextReadAloudPlay = true })
+    await clickReadAloud(page, 0)
+    const beforeUnmountFailure = browserConsole.filter(message => message.includes('read_aloud_playback_failed')).length
+    await page.evaluate(() => document.querySelector('#app').__vue_app__.unmount())
+    await page.evaluate(() => window.__rejectDeferredReadAloudPlay?.())
+    await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    assert.equal(browserConsole.filter(message => message.includes('read_aloud_playback_failed')).length, beforeUnmountFailure, 'an unmounted player ignores a delayed playback rejection')
   } finally {
     await browser.close()
   }
@@ -80,12 +224,13 @@ async function clickReadAloud(page, index) {
   }, index)
 }
 
-async function mockApi(request, requests) {
+async function mockApi(request, requests, controls) {
   const url = new URL(request.url())
   if (!url.pathname.startsWith('/api/')) return request.continue()
   const path = url.pathname
   const method = request.method()
-  requests.push({ path, method })
+  const postData = request.postData()
+  requests.push({ path, method, body: postData ? JSON.parse(postData) : undefined })
   const json = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
   if (path === '/api/auth/me') return json({ activeRole: 'student', availableRoles: ['student'] })
   if (path === '/api/student/account') return json({
@@ -99,22 +244,176 @@ async function mockApi(request, requests) {
   if (path === '/api/student/chat-sessions' && method === 'GET') return json([{ id: 31, title: '普通对话', subject: '', updatedAt: '2026-09-19T08:00:00.000Z', selectedKbIds: '[]', selectedModel: { id: 1 } }])
   if (path === '/api/student/chat-sessions/31/messages') return json([{
     id: 81, role: 'assistant', createdAt: '2026-09-19T08:00:00.000Z',
-    content: 'She goes to school every day.\n\nHe stays at home.',
+    content: controls.chineseOnly ? '这是中文解释，不需要朗读。' : controls.wordOnly ? 'apple' : 'She goes to school every day.\n\nHe stays at home.' + (controls.extras ? '\n\n短语：every day。\n\n主语：he / she / it。\n\napple' : ''),
   }])
-  if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') return json({
+  if (path === '/api/student/chat-sessions/31/read-aloud-blocks/81') {
+    if (controls.blocks === 'failed') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unavailable' }) })
+    if (controls.blocks === 'stale-once') {
+      controls.blocks = 'success'
+      return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_content_stale' }) })
+    }
+    return json({
+    prepareAudio: controls.prepare === true,
     contentVersion: '2026-09-19T08:00:00.000Z',
-    blocks: [
+    blocks: controls.chineseOnly ? [] : controls.wordOnly ? [{ id: 'english-block:0', displayText: 'apple', text: 'apple' }] : [
       { id: 'english-block:0', displayText: 'She goes to school every day.', text: 'She goes to school every day.' },
       { id: 'english-block:1', displayText: 'He stays at home.', text: 'He stays at home.' },
+      ...(controls.extras ? [
+        { id: 'english-block:2', displayText: '短语：every day。', text: 'every day' },
+        { id: 'english-block:3', displayText: '主语：he / she / it。', text: 'he she it' },
+        { id: 'english-block:4', displayText: 'apple', text: 'apple' },
+      ] : []),
     ],
-  })
+    })
+  }
   if (path === '/api/student/chat-sessions/31/read-aloud' && method === 'POST') {
+    if (controls.audio === 'timeout') return new Promise(() => {})
+    if (controls.audio === 'rate-limit') return request.respond({ status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_rate_limited', retryable: true, retryAfterSeconds: 1 }) })
+    if (controls.audio === 'not-configured') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_not_configured', retryable: false }) })
+    if (controls.audio === 'unsupported-format') return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_unsupported_format', retryable: false }) })
     const body = JSON.parse(request.postData() || '{}')
+    if (body.readableBlockRef === 'english-block:2' && controls.phraseReady) await controls.phraseReady
+    if (controls.audio === 'rate-limit-once-a' && body.readableBlockRef === 'english-block:0') {
+      controls.audio = 'success'
+      return request.respond({ status: 429, headers: { 'Retry-After': '1' }, contentType: 'application/json', body: JSON.stringify({ errorCode: 'read_aloud_rate_limited', retryable: true, retryAfterSeconds: 1 }) })
+    }
     if (body.readableBlockRef === 'english-block:0') {
+      if (controls.firstReady) await controls.firstReady
       await new Promise(resolve => setTimeout(resolve, 120))
     }
-    return request.respond({ status: 200, contentType: 'audio/mpeg', body: Buffer.from([1, 2, 3]) })
+    return request.respond({ status: 200, contentType: 'audio/wav', body: silentWav() })
   }
   if (path === '/api/health') return json({})
   return json([])
 }
+
+function silentWav() {
+  const output = Buffer.alloc(46)
+  output.write('RIFF', 0)
+  output.writeUInt32LE(38, 4)
+  output.write('WAVEfmt ', 8)
+  output.writeUInt32LE(16, 16)
+  output.writeUInt16LE(1, 20)
+  output.writeUInt16LE(1, 22)
+  output.writeUInt32LE(8_000, 24)
+  output.writeUInt32LE(16_000, 28)
+  output.writeUInt16LE(2, 32)
+  output.writeUInt16LE(16, 34)
+  output.write('data', 36)
+  output.writeUInt32LE(2, 40)
+  output.writeInt16LE(0, 44)
+  return output
+}
+
+
+test('latest reply prepares audio in order, joins an early click, and replays without another request', { skip: skipReason, timeout: 15_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  let releaseFirst
+  const controls = { prepare: true, audio: 'success', blocks: 'success', firstReady: new Promise(resolve => { releaseFirst = resolve }) }
+  const requests = []
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'read-aloud-browser-test')
+      window.__plays = 0
+      HTMLMediaElement.prototype.play = function () { window.__plays += 1; this.dispatchEvent(new Event('play')); return Promise.resolve() }
+      HTMLMediaElement.prototype.pause = function () {}
+    })
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, requests, controls))
+    await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    assert.equal(countAudioRequests(requests), 1, 'first paragraph starts without a click; later paragraphs wait')
+    assert.equal(await page.evaluate(() => window.__plays), 0, 'preparation must not autoplay')
+    await clickReadAloud(page, 0)
+    assert.equal(countAudioRequests(requests), 1, 'click joins preparation')
+    releaseFirst()
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[1]?.textContent.includes('可播放'))
+    assert.equal(countAudioRequests(requests), 2)
+    assert.equal(await page.evaluate(() => window.__plays), 1)
+    await clickReadAloud(page, 1)
+    await page.waitForFunction(() => window.__plays === 2)
+    await clickReadAloud(page, 0)
+    await page.waitForFunction(() => window.__plays === 3)
+    assert.equal(countAudioRequests(requests), 2, 'replay reuses prepared audio')
+    if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT })
+    controls.firstReady = new Promise(resolve => { releaseFirst = resolve })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    assert.equal(countAudioRequests(requests), 3)
+    await page.evaluate(() => document.querySelector('#app').__vue_app__.unmount())
+    releaseFirst()
+    await new Promise(resolve => setTimeout(resolve, 250))
+    assert.equal(countAudioRequests(requests), 3, 'leaving stops subsequent background paragraphs')
+  } finally { releaseFirst(); await browser.close() }
+})
+
+test('AI coach defaults to sentences and lets students explicitly reveal short words without preparing them', { skip: skipReason, timeout: 20000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const requests = []
+  let releasePhrase
+  const controls = { extras: true, prepare: true, audio: 'success', blocks: 'success', phraseReady: new Promise(resolve => { releasePhrase = resolve }) }
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width: 390, height: 844 })
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'read-aloud-browser-test')
+      window.__plays = 0
+      HTMLMediaElement.prototype.play = function () { window.__plays++; this.dispatchEvent(new Event('play')); return Promise.resolve() }
+      HTMLMediaElement.prototype.pause = function () { window.__pauses = (window.__pauses || 0) + 1 }
+    })
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, requests, controls))
+    await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 2 && [...document.querySelectorAll('.inline-read-aloud')].every(button => button.textContent.includes('可播放')))
+    assert.equal(countAudioRequests(requests), 2, 'only default sentences are prepared, not hidden words')
+    assert.equal(await page.evaluate(() => window.__plays), 0)
+    await page.waitForSelector('.read-aloud-toggle')
+    assert.ok(await page.$eval('.read-aloud-toggle', button => button.getBoundingClientRect().height >= 44))
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), 'mobile shortcut remains visible above the composer')
+    assert.ok(await page.$('.conversation-help .prompts .read-aloud-toggle'))
+    if (process.env.READ_ALOUD_SIMPLE_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SIMPLE_SCREENSHOT })
+    await page.focus('.read-aloud-toggle')
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 5)
+    assert.equal(countAudioRequests(requests), 2, 'revealing short phrases does not synthesize them')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await clickReadAloud(page, 2)
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud')[2].textContent.includes('正在准备语音'))
+    assert.equal(requests.filter(request => request.path.endsWith('/read-aloud')).at(-1).body.readableBlockRef, 'english-block:2')
+    await page.click('.read-aloud-toggle')
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 2)
+    releasePhrase()
+    assert.equal(await page.evaluate(() => window.__plays), 0, 'collapsing pending manual playback must cancel it')
+    await page.click('.read-aloud-toggle')
+    await page.waitForFunction(() => document.querySelectorAll('.inline-read-aloud').length === 5)
+    await clickReadAloud(page, 2)
+    await page.waitForFunction(() => window.__plays === 1)
+    await page.click('.read-aloud-toggle')
+    assert.equal(await page.$('.inline-read-aloud.is-playing'), null)
+    assert.ok(await page.evaluate(() => window.__pauses > 0))
+    await page.click('.read-aloud-toggle')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.read-aloud-toggle[aria-expanded="false"]')
+    assert.equal((await page.$$('.inline-read-aloud')).length, 2)
+    controls.wordOnly = true
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.read-aloud-toggle')
+    assert.equal((await page.$$('.inline-read-aloud')).length, 0, 'a single word is only offered on demand')
+    const beforeWord = countAudioRequests(requests)
+    await page.click('.read-aloud-toggle')
+    await page.waitForSelector('.inline-read-aloud')
+    assert.equal(countAudioRequests(requests), beforeWord)
+    await clickReadAloud(page, 0)
+    await page.waitForSelector('.inline-read-aloud.is-playing')
+    assert.equal(countAudioRequests(requests), beforeWord + 1)
+    controls.chineseOnly = true
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.body.textContent.includes('这是中文解释，不需要朗读。'))
+    assert.equal(await page.$('.read-aloud-toggle'), null, 'Chinese-only replies do not add irrelevant controls')
+    assert.equal(await page.$('.inline-read-aloud'), null)
+  } finally { releasePhrase(); await browser.close() }
+})

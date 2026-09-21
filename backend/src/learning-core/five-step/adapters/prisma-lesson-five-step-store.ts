@@ -151,24 +151,35 @@ export class PrismaLessonFiveStepStore implements LessonFiveStepStore {
           }
         })
       },
-      hasLessonReflection: async ({ learnerId, lessonId }) => {
+      hasLessonReflection: async ({ learnerId, lessonId, learningId }) => {
         const hasAnswers = async (cardId: number) => {
           const records = await prisma.reflectionRecord.findMany({ where: { reflectionCardId: cardId }, select: { answers: true } })
           return records.some(record => hasCompleteFiveStepReflectionAnswers(record.answers))
         }
         const learning = await prisma.lessonFiveStepLearning.findFirst({
-          where: { learnerId, lessonId }, orderBy: { attempt: 'desc' }, select: { attempt: true, createdAt: true },
+          where: { id: learningId, learnerId, lessonId }, select: { id: true, attempt: true, createdAt: true },
         })
         if (!learning) return false
         const fiveStepCard = await prisma.reflectionCard.findFirst({
-          where: { userId: learnerId, status: 1, title: `课时五步反思·lesson:${lessonId}:attempt:${learning.attempt}` },
+          where: { userId: learnerId, status: 1, lessonFiveStepLearningId: learning.id },
           select: { id: true },
         })
         if (fiveStepCard) return hasAnswers(fiveStepCard.id)
+        const unboundAttemptCard = await prisma.reflectionCard.findFirst({
+          where: {
+            userId: learnerId,
+            status: 1,
+            lessonFiveStepLearningId: null,
+            title: `课时五步反思·lesson:${lessonId}:attempt:${learning.attempt}`,
+          },
+          select: { id: true },
+        })
+        if (unboundAttemptCard) return hasAnswers(unboundAttemptCard.id)
         const legacyFiveStepCard = await prisma.reflectionCard.findFirst({
           where: {
             userId: learnerId,
             status: 1,
+            lessonFiveStepLearningId: null,
             title: `课时五步反思·lesson:${lessonId}`,
             createdAt: { gte: learning.createdAt },
           },

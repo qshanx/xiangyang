@@ -1,6 +1,54 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify } from '../local-ci-plan.mjs'
+import { classify, isReadAloudVersionOnly, isDiagramPromptOnly } from '../local-ci-plan.mjs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const readAloudPath = 'backend/src/student/student-read-aloud.service.ts'
+const oldSource = "const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1'\nfunction authorize() { return true }\n"
+const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
+
+test('read-aloud exception allows only one version literal and retains every other byte', () => {
+  assert.equal(isReadAloudVersionOnly(oldSource, newSource), true)
+  assert.equal(isReadAloudVersionOnly(oldSource.replace("voice-v1'", "voice-v1' // keep"), newSource.replace("emily-gb-v2'", "emily-gb-v2' // keep")), true)
+  assert.equal(isReadAloudVersionOnly(oldSource, newSource.replace("emily-gb-v2'", "emily-gb-v2' // changed")), false)
+  for (const after of [newSource.replace('true', 'false'), newSource + 'run()\n', '', newSource + newSource, newSource.replace("'visible-english-v1:emily-gb-v2'", 'getVersion()')]) {
+    assert.equal(isReadAloudVersionOnly(oldSource, after), false)
+  }
+  assert.equal(isReadAloudVersionOnly('', newSource), false)
+  assert.equal(classify([readAloudPath]), 'full', 'path alone cannot authorize the exception')
+  assert.equal(classify([readAloudPath], true), 'read-aloud')
+  assert.equal(classify([readAloudPath, 'backend/src/auth/auth.service.ts'], true), 'full')
+  assert.equal(classify(['backend/test/read-aloud-audio-store.spec.ts']), 'read-aloud')
+  assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.domestic.env', 'prototypes/ai-gateway-prototype/.env.example']), 'config')
+  assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.unknown.env']), 'full')
+})
+
+test('planner verifies the complete working tree diff against the real baseline', () => {
+  const root = mkdtempSync(join(tmpdir(), 'read-aloud-plan-'))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  env.GIT_CONFIG_GLOBAL = '/dev/null'
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env, encoding: 'utf8' }).trim()
+  const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
+  const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], { cwd: root, env, encoding: 'utf8' }))
+  try {
+    mkdirSync(join(root, 'backend/src/student'), { recursive: true })
+    writeFileSync(join(root, readAloudPath), oldSource)
+    git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'baseline')
+    writeFileSync(join(root, readAloudPath), newSource)
+    assert.equal(plan().scope, 'read-aloud')
+    mkdirSync(join(root, 'frontend/src'), { recursive: true })
+    writeFileSync(join(root, 'frontend/src/Test.vue'), '<template />')
+    assert.deepEqual(plan().components, ['frontend', 'read-aloud'])
+    writeFileSync(join(root, readAloudPath), newSource.replace('true', 'false'))
+    assert.equal(plan().scope, 'full', 'an extra authorization edit must not inherit the literal exemption')
+    rmSync(join(root, readAloudPath))
+    assert.equal(plan().scope, 'full', 'deletion must fail closed')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
@@ -15,7 +63,7 @@ test('diagram prompt-only changes select the constrained prompt gate', () => {
     'backend/src/student/wrong-question-coach-instructions.ts',
     'backend/test/llm-stream-empty-response.spec.ts',
     'backend/test/wrong-question-learning-map-ai.spec.ts',
-  ]), 'coach-prompts')
+  ], false, new Set(['backend/src/rag/llm.service.ts', 'backend/src/student/wrong-question-coach-instructions.ts'])), 'coach-prompts')
 })
 test('vocabulary changes require the complete learner journey gate', () => {
   for (const file of [
@@ -25,6 +73,81 @@ test('vocabulary changes require the complete learner journey gate', () => {
     'frontend/test/vocabulary-coach.browser.integration.spec.mjs',
   ]) assert.equal(classify([file]), 'full', file)
 })
-test('shared, schema, dependency, mixed and unknown changes fall back to full', () => {
-  for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt'], ['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']]) assert.equal(classify(paths), 'full', paths.join(','))
+test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {
+  for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
+  assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
+})
+
+test('reviewed release probe scripts select configuration without widening unknown deployment files', () => {
+  const files = [
+    'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
+    'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
+    'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
+  ]
+  assert.equal(classify(files), 'config')
+  assert.equal(classify([...files, 'backend/prisma/schema.prisma']), 'full')
+  assert.equal(classify(['deploy/scripts/new-release-command.sh']), 'full')
+})
+
+const llmPath = 'backend/src/rag/llm.service.ts'
+test('diagram exception checks literal contents, never trusts the service path', () => {
+  const before = 'const MATH_DIAGRAM_OUTPUT_RULES = `old\\` diagram`\nfunction request() { return true }\n'
+  const after = before.replace('old', 'new')
+  assert.equal(isDiagramPromptOnly(llmPath, before, after), true)
+  for (const changed of [after.replace('true', 'false'), after.replace('new', '${execute()}'), after + 'request()\n', '', after + after]) {
+    assert.equal(isDiagramPromptOnly(llmPath, before, changed), false)
+  }
+  assert.equal(isDiagramPromptOnly(llmPath, '', after), false)
+  assert.equal(isDiagramPromptOnly('backend/src/student/student.service.ts', before, after), false)
+  assert.equal(classify([llmPath]), 'full')
+  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'full')
+  assert.equal(classify([llmPath], false, new Set([llmPath])), 'coach-prompts')
+  assert.equal(classify([llmPath, 'backend/src/auth/auth.service.ts'], false, new Set([llmPath])), 'full')
+})
+
+test('reviewed chat lifecycle module uses frontend gate without exempting shared contracts', () => {
+  assert.equal(classify(['frontend/src/modules/chat-turn.ts', 'frontend/src/views/student/AiTeacher.vue']), 'frontend')
+  for (const path of ['frontend/src/modules/auth-session.ts', 'frontend/src/modules/unknown.ts', 'frontend/src/api/student.ts', 'frontend/src/router/index.ts']) {
+    assert.equal(classify(['frontend/src/modules/chat-turn.ts', path]), 'full')
+  }
+})
+
+test('actual diagram sources narrow only named literals and preserve surrounding instructions', () => {
+  for (const [file, oldText] of [
+    [llmPath, '▎数学题图示'],
+    ['backend/src/student/wrong-question-coach-instructions.ts', '【聊天图示】'],
+  ]) {
+    const before = readFileSync(file, 'utf8')
+    assert.equal(isDiagramPromptOnly(file, before, before.replace(oldText, '已修改图示提示')), true, file)
+    assert.equal(isDiagramPromptOnly(file, before, before.replace(oldText, '${run()}')), false)
+    assert.equal(isDiagramPromptOnly(file, before, before + '\nexecute()\n'), false)
+  }
+})
+
+test('planner validates prompt changes against Git, including untracked and deleted services', () => {
+  const root = mkdtempSync(join(tmpdir(), 'diagram-plan-'))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  env.GIT_CONFIG_GLOBAL = '/dev/null'
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd:root, env, encoding:'utf8' }).trim()
+  const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
+  const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], {cwd:root, env, encoding:'utf8'}))
+  const original = 'const MATH_DIAGRAM_OUTPUT_RULES = `old`\nfunction request() { return true }\n'
+  try {
+    mkdirSync(join(root, 'backend/src/rag'), {recursive:true})
+    writeFileSync(join(root, llmPath), original)
+    git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'baseline')
+    writeFileSync(join(root, llmPath), original.replace('old', 'new'))
+    assert.equal(plan().scope, 'coach-prompts')
+    git('add', '.')
+    writeFileSync(join(root, llmPath), original.replace('old', 'new').replace('true', 'false'))
+    assert.equal(plan().scope, 'full', 'unstaged logic cannot hide behind a staged prompt change')
+    rmSync(join(root, llmPath))
+    assert.equal(plan().scope, 'full')
+    git('reset', '--hard', 'HEAD')
+    git('rm', llmPath); git('commit', '-qm', 'remove service')
+    mkdirSync(join(root, 'backend/src/rag'), {recursive:true})
+    writeFileSync(join(root, llmPath), original)
+    assert.equal(plan().scope, 'full', 'a new untracked service has no literal-only baseline')
+  } finally { rmSync(root, {recursive:true, force:true}) }
 })

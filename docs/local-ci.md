@@ -17,23 +17,42 @@ bash scripts/setup-local-ci.sh
 
 安装器按 package-lock 安装 backend/frontend/ocr-service 依赖，在当前 worktree 设置钩子，并串联原先的 pre-commit/pre-push 保护。现有主分支集成规则继续生效。新建 worktree 后需要单独运行安装器。
 
+## 修复与开发时的快速检查
+
+修复过程中先复现失败用例，再执行受影响组件检查；不要每改一处就强制全量。组件诊断失败立即停止，不签发或覆盖发布成功证明，也不能替代推送门禁。可在未提交工作区运行，且不需要联网查找 CI 基准。
+
+```bash
+bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
+bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
+bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
+bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
+bash scripts/local-ci.sh --check read-aloud # 朗读服务、缓存、HTTP 契约及后端构建
+```
+
+还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
+
 ## 日常使用
 
 ```bash
 bash scripts/local-ci.sh
 ```
 
-默认根据已通过 `local-ci` 的祖先提交选择检查范围，覆盖基准之后的所有改动。最多回查 10 个主线祖先；网络不可用、没有可信基准或无法分类时执行全量。
+默认先复用同仓库各 worktree 已完成的本地成功证明，保存到共享 Git 目录的 `local-ci-proofs/`。证明记录提交 SHA、代码树、Node、系统及主机信息；仅执行到一半的日志和 `--check` 结果不能成为基线。工作区删除或尚未推送远端不会丢失已保存的证明。
+
+按完整代码树差异（含暂存、未暂存和未跟踪文件）选择范围，因此 rebase/合并只改变 SHA、代码未变时也能复用。相同 SHA 的失败或取消会撤销其证明，并要求覆盖上次失败范围；运行器退出、进程清理和最终检查完成后才能保存新证明。
+
+没有适用本地证明时，再最多回查 10 个主线祖先的远端成功状态；标准组件的跨组件改动依次执行每个受影响组件的部分检查。共享核心、依赖、数据库和未知改动会阻断默认入口，只有阿磊明确要求全量 CI 时才运行完整门禁。已判定为局部修改但本地、远端都无可信基准时，按本任务相对 main 的差异执行部分 CI，记录 `baselineVerified: false` 和未检查范围，不静默升级全量。
 
 - 文档：仓库安全及格式检查。
 - CI 配置：脚本契约、部署门禁、YAML 和 Shell 语法检查。
 - 单一前端、后端、OCR 或网关改动：执行对应组件检查，前端包含浏览器检查。
 - 错题教练图示提示词及其限定测试：运行 Prisma 生成、两组提示词专项测试和后端编译。该范围只接受预先列出的纯指令常量；服务、数据、路由或其他学生端文件仍执行全量。
-- 数据库、依赖、公共模块、跨组件或未知文件：全量回归。
+- 朗读音色缓存版本：只有 `student-read-aloud.service.ts` 的 `PREPROCESSING_VERSION` 单个字符串值变化（其余文件字节完全一致）才允许 `read-aloud` 专项；新增、删除文件或同时修改其他逻辑仍要求原门禁。专项覆盖 AI 教练、错题本、持久缓存、HTTP 错误契约、网关适配器和后端编译。对应的五个测试文件采用闭合白名单。音色网关代码仍运行 gateway；受版本管理的国内音色配置和示例配置运行 config。本次跨层改动组合执行 config、frontend、gateway、read-aloud，不是全量验证或真实供应商验收。
+- 数据库、依赖、公共模块和未知文件：阻断默认入口，待阿磊明确要求全量 CI 后执行完整回归；跨标准组件改动依次执行各受影响组件检查。
 
 ```bash
 bash scripts/local-ci.sh --plan # 查看范围，不执行测试
-bash scripts/local-ci.sh --full # 强制完整回归，忽略已有通过记录
+bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例外；原因写入报告
 ```
 
 同一干净提交与 Node 版本已有通过记录时直接复用。依赖安装按锁文件、package.json、Node/npm 版本和操作系统缓存；依赖目录缺失或安装锁变化会重新安装。GitHub 状态描述记录实际检查范围，不把组件检查标成全量。
@@ -51,13 +70,15 @@ git push
 bash scripts/publish-local-ci.sh
 ```
 
-登记脚本只向 GitHub 写当前 SHA 的 `local-ci=success` 元数据，不上传日志、环境文件或数据。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 重新测试与登记。
+登记脚本向 GitHub 写当前 SHA 的 `local-ci=success` 和 Ed25519 签名证明，不上传日志、环境文件或数据。证明绑定仓库、提交、Git tree、范围、受控 runner、签发人和有效期；配置及威胁边界见 [`security/issue-695-local-ci-trust.md`](security/issue-695-local-ci-trust.md)。同一 SHA 以 GitHub 返回的最新 `local-ci` 状态为准；新的等待、失败或错误状态会撤销历史成功，重跑通过后必须重新登记签名成功状态。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 重新测试与登记。
 
-本地钩子和 commit status 是仓库维护者工作流约束，不是防恶意提交的安全隔离：有仓库写权限的人可绕过钩子或写状态；生产 Environment 审批仍应按现有规则保留。
+本地钩子仍是开发工作流约束；commit status 只有携带受信 Ed25519 证明时才可进入发布门禁。直接修改主分支、发布工作流或可信公钥仍需由 GitHub 分支规则与 production Environment 审批阻断，当前平台缺口记录在 #695 安全文档中。
 
 ## 维护
 
-并发运行被 `.runtime/local-ci/lock` 阻止。强制杀死进程后如有残留，先确认没有测试/临时数据库进程，再移除空 lock 目录重试。
+同一用户、同一临时目录下的新版 CI 通过 `xiangyang-ci-<uid>.lock` 跨 worktree 排队，每 15 秒报告等待。取消时回收测试进程组后才释放锁；锁拥有者异常退出或子进程未清理时保留锁并报错，先确认没有测试/临时数据库进程，再清理锁。工作区自身仍保留 `.runtime/local-ci/lock`。
+
+已启动的旧版 CI 和绕过入口直接执行的命令不会自动加入队列。升级脚本后应等旧任务退出，再使用新入口，不要主动杀掉其他任务。
 
 卸载只恢复当前 worktree 原来的钩子路径（先检查记录的路径）：
 
@@ -66,3 +87,39 @@ git config --get xiangyang.previousHooksPath
 # 项目已启用 extensions.worktreeConfig：
 git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooksPath)"
 ```
+
+## 强制执行规范
+
+- 默认入口与 pre-push 自动按规划运行：文档→docs，CI 配置→config，独立前端→frontend，独立后端→backend，OCR→ocr，网关→gateway；跨标准组件改动→partial。
+- 数据库、依赖、公共核心及未知路径标记为 full 并阻断默认入口；只有阿磊明确要求全量 CI 时才能执行。分类白名单由 `local-ci-plan.mjs` 和行为测试维护，不能仅凭聊天判断缩小范围。
+- 禁止无理由强制全量：`--full` 必须同时传 `--reason`，原因写入该次 plan.json。正常小改动不使用该例外。
+- 缺少可信基线时：已知局部范围运行部分 CI，仅签发已完成组件的证明；未知范围仍阻断。未完成测试不得登记成功状态。
+
+
+## 对话任务的 PR 衔接
+
+稳定提交通过默认 CI 后，使用统一入口，避免“签名登记失败，但下一条 PR 命令成功”掩盖错误：
+
+```bash
+bash scripts/verified-pr.sh create "PR 标题" /absolute/path/pr-body.md
+# 仅在已获合并授权时，检出该 PR 的已测分支后执行：
+bash scripts/verified-pr.sh merge 123
+```
+
+创建流程先验证本地证明，再推送当前分支、登记签名、读取并校验远端证明，最后创建 PR；正文须包含“关联 #编号”。合并流程额外要求 PR head 与当前已测提交一致、目标为 main、非草稿且来自本仓库，并包含刚获取的 main，最终以精确 head SHA 调用合并。它不会自动部署或替新合并提交签发证明。发布登记失败可在原提交修复签发环境后重试，无需反复运行相同提交的 CI。
+
+`frontend/src/modules/chat-turn.ts` 是已审查的前端聊天生命周期模块，使用前端测试、构建及核心浏览器回归。其他未知 modules、路由、共享 API 与鉴权仍按原全量规则处理。
+
+图示窄范围不再按整个服务文件放行：仅允许 `llm.service.ts` 的 `MATH_DIAGRAM_OUTPUT_RULES`，以及 `wrong-question-coach-instructions.ts` 的 `WRONG_QUESTION_CHAT_DIAGRAM_PROMPT`、`WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA` 的无插值模板文本变化。声明、其他指令、插值表达式、执行逻辑、新增或删除文件变化均不采用该例外。
+
+2026-09-21 核验：main 分支保护未启用，API 返回套餐限制。统一脚本是本地执行约束，GitHub 网页/API 仍可能绕开它。保护审计现在要求严格的 `local-ci` 必需检查，但代码修复不等于平台功能已启用；#695 继续保留平台限制。
+
+
+## 一般修改默认部分 CI（2026-09-21）
+
+阿磊已明确“一般修改只需要走部分CI”。这项持续授权覆盖影响明确的一般修改，不再逐次确认。默认入口优先复用可信成功证明；若旧证明引入与本任务无关的上游核心差异，或没有可信证明，则按本任务相对 main 的实际差异选择组件，并将证明标为 partial、计划标记 `baselineVerified: false`。这只证明所列组件通过，不表示未检查组件或整个 main 已通过。纯文档保留 docs 检查。
+
+数据库、依赖、公共核心、未知范围以及当前提交已经失败或取消的检查范围不能借此缩小。显式全量仍使用 `--full --reason`。本次 CI 流程修复属于 config，采用部分配置检查后提交 PR，不运行业务全量、不自动合并或部署。
+
+
+仅 config/docs 的检查使用独立的短任务锁，彼此串行；业务全量与前端、后端、浏览器等组件仍使用原重任务锁。config 与任何业务组件混合时仍进入重队列。每个 worktree 的本地锁继续防止同时安装或运行测试。此调整避免小型配置检查被多轮业务全量长期阻塞，不允许两个业务全量并发。

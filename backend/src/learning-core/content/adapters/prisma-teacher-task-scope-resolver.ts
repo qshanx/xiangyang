@@ -59,7 +59,7 @@ class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutio
   async resolveVersionedContent(selection: Extract<ResolveTeacherTaskScopeCommand['contentSelection'], { kind: 'versioned' }>): Promise<TeacherTaskVersionedContent | undefined> {
     const version = await this.tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: selection.documentVersionRef }, select: { id: true, versionRef: true, status: true, sourceFileNameSnapshot: true, document: { select: { id: true } } } })
     if (!version || version.status !== 'ready') return undefined
-    await this.tx.$queryRawUnsafe('SELECT id FROM knowledge_document_versions WHERE id = $1 FOR SHARE', version.id)
+    await this.tx.$queryRawUnsafe('SELECT id FROM rag.knowledge_document_versions WHERE id = $1 FOR SHARE', version.id)
     const outline = selection.outlineVersionRef ? await this.tx.documentOutlineVersion.findUnique({ where: { outlineRef: selection.outlineVersionRef }, select: { id: true, outlineRef: true, documentVersionId: true } }) : undefined
     if (selection.outlineVersionRef && (!outline || outline.documentVersionId !== version.id)) return undefined
     const section = selection.sectionVersionRef ? await this.tx.documentSectionVersion.findUnique({ where: { sectionRef: selection.sectionVersionRef }, select: { sectionRef: true, documentVersionId: true, outlineVersionId: true } }) : undefined
@@ -73,7 +73,7 @@ class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutio
     const document = await this.tx.knowledgeDocument.findUnique({ where: { id: documentId }, select: { id: true, currentReadyVersion: { select: { id: true, versionRef: true, status: true, sourceFileNameSnapshot: true } } } })
     const version = document?.currentReadyVersion
     if (!document || !version || version.status !== 'ready') return undefined
-    await this.tx.$queryRawUnsafe('SELECT id FROM knowledge_document_versions WHERE id = $1 FOR SHARE', version.id)
+    await this.tx.$queryRawUnsafe('SELECT id FROM rag.knowledge_document_versions WHERE id = $1 FOR SHARE', version.id)
     const oldOutline = selection.outlineRef ? await this.tx.documentOutline.findUnique({ where: { id: numberRef(selection.outlineRef, 'document-outline') }, select: { documentId: true, chapterNo: true } }) : undefined
     const oldSection = selection.sectionRef ? await this.tx.documentSection.findUnique({ where: { id: numberRef(selection.sectionRef, 'document-section') }, select: { sectionNo: true, outline: { select: { documentId: true, chapterNo: true } } } }) : undefined
     const legacyOutline = oldOutline ?? oldSection?.outline

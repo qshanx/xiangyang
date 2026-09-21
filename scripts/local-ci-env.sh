@@ -5,12 +5,13 @@ for candidate in /opt/homebrew/opt/postgresql@16/bin /opt/homebrew/opt/postgresq
   if [[ -d "$candidate" ]]; then export PATH="$candidate:$PATH"; fi
 done
 binaries="node npm git curl"
-case "${LOCAL_CI_SCOPE:-full}" in full|backend) binaries="$binaries pg_ctl initdb createdb psql" ;; esac
+components=",${LOCAL_CI_COMPONENTS:-${LOCAL_CI_SCOPE:-full}},"
+if [[ "$components" == *,full,* || "$components" == *,backend,* || "$components" == *,coach-prompts,* ]]; then binaries="$binaries pg_ctl initdb createdb psql"; fi
 for binary in $binaries; do
   command -v "$binary" >/dev/null || { echo "缺少 $binary；请安装 Node 22 / PostgreSQL 后重试。" >&2; exit 1; }
 done
 [[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]] || { echo '本地 CI 要求 Node 22。' >&2; exit 1; }
-if [[ "${LOCAL_CI_SCOPE:-full}" == full || "${LOCAL_CI_SCOPE:-full}" == frontend ]]; then
+if [[ "$components" == *,full,* || "$components" == *,frontend,* ]]; then
 if [[ -z "${CHROME_EXECUTABLE_PATH:-}" ]]; then
   if [[ -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]]; then
     export CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'

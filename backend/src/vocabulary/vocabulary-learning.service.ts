@@ -17,6 +17,43 @@ const MAX_DAILY_REVIEW_TASKS = 10
 export class VocabularyLearningService {
   constructor(private readonly prisma: any, @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort) {}
 
+  /** 首页读取进度，不创建词汇轮次；两个作答方向按词条去重计数。 */
+  async overviewForLearner(learnerId: number) {
+    const entries = await this.prisma.vocabularyEntry.findMany({
+      where: this.studentFacingContent(),
+      select: { id: true, grade: true, edition: true, volume: true },
+    })
+    const entryIds = entries.map((entry: any) => entry.id)
+    const [states, directions] = await Promise.all([
+      this.prisma.vocabularyLearningState.findMany({
+        where: { learnerId, entryId: { in: entryIds } },
+        select: { entryId: true, firstDirectionDone: true, reverseDirectionDone: true },
+      }),
+      this.prisma.vocabularyDirectionState.findMany({
+        where: { learnerId, entryId: { in: entryIds } },
+        select: { entryId: true, dueAt: true, pausedAt: true },
+      }),
+    ])
+    const byEntry = new Map<string, any>(states.map((state: any) => [state.entryId, state]))
+    const now = Date.now()
+    const due = new Set(directions.filter((state: any) => state.dueAt && new Date(state.dueAt).getTime() <= now).map((state: any) => state.entryId))
+    const paused = new Set(directions.filter((state: any) => state.pausedAt).map((state: any) => state.entryId))
+    const scopes = new Map<string, Pick<Scope, 'grade' | 'edition' | 'volume'> & { dueCount: number; unfinishedCount: number; pausedCount: number }>()
+    for (const entry of entries) {
+      const key = JSON.stringify([entry.grade, entry.edition, entry.volume])
+      let item = scopes.get(key)
+      if (!item) {
+        item = { grade: entry.grade, edition: entry.edition, volume: entry.volume, dueCount: 0, unfinishedCount: 0, pausedCount: 0 }
+        scopes.set(key, item)
+      }
+      if (due.has(entry.id)) item.dueCount++
+      if (paused.has(entry.id)) item.pausedCount++
+      const state = byEntry.get(entry.id)
+      if (!state?.firstDirectionDone || !state?.reverseDirectionDone) item.unfinishedCount++
+    }
+    return { scopes: [...scopes.values()] }
+  }
+
   async listPublishedScopes(learnerId?: number) {
     const rows = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(), select: { id: true, grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }] })
     const states = learnerId === undefined ? [] : await this.prisma.vocabularyLearningState.findMany({ where: { learnerId, entryId: { in: rows.map((row: any) => row.id) } } })

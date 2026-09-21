@@ -119,6 +119,46 @@ test('proxyFetch preserves binary response headers through an HTTP proxy', async
   }
 })
 
+test('task cancellation closes a proxy response even while bytes keep arriving', { timeout: 5000 }, async () => {
+  const proxy = createServer()
+  let connectedSocket: any
+  let chunks = 0
+  let ready!: () => void
+  const flowing = new Promise<void>(resolve => { ready = resolve })
+  proxy.on('connect', (_request, socket) => {
+    connectedSocket = socket
+    socket.on('error', () => {})
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+    socket.once('data', () => {
+      socket.write('HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n')
+      const interval = setInterval(() => {
+        socket.write('1\r\nx\r\n')
+        if (++chunks === 3) ready()
+      }, 10)
+      socket.once('close', () => clearInterval(interval))
+    })
+  })
+  await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = proxy.address()
+    assert.ok(address && typeof address !== 'string')
+    const controller = new AbortController()
+    const pending = proxyFetch('http://speech-provider.invalid/v1/audio/speech', {
+      proxyUrl: `http://127.0.0.1:${address.port}`, timeout: 1000, signal: controller.signal,
+    })
+    const rejected = assert.rejects(pending, (error: any) => error.name === 'AbortError')
+    await flowing
+    const closed = new Promise<void>(resolve => connectedSocket.once('close', () => resolve()))
+    controller.abort()
+    await rejected
+    await closed
+    assert.ok(chunks >= 3)
+  } finally {
+    connectedSocket?.destroy()
+    await new Promise<void>(resolve => proxy.close(() => resolve()))
+  }
+})
+
 test('stream timeout survives headers and external cancellation reaches upstream', async () => {
  const server=createServer((_req,res)=>{res.writeHead(200);res.write('first')})
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
