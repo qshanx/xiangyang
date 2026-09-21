@@ -20,7 +20,9 @@ async function main() {
     console.log(JSON.stringify({ success: true, recognizedCharacters: text.length, questionCount: structured.questions?.length, evidence: '/tmp/xiangyang-test-center-real-ai-result.json' }))
   } catch (error: any) {
     // Upstream errors may include endpoint details; only emit the safe classification.
-    console.log(JSON.stringify({ success: false, kind: error.constructor?.name || 'Error', code: error.failure || error.code || null, status: error.upstreamStatus || error.status || null }))
+    const response = typeof error.getResponse === 'function' ? error.getResponse() : null
+    const message = typeof response === 'string' ? response : response?.message || error.message || null
+    console.log(JSON.stringify({ success: false, kind: error.constructor?.name || 'Error', code: error.failure || error.code || null, status: error.upstreamStatus || error.status || null, message }))
     process.exitCode = 1
   } finally { await app.close() }
 }
