@@ -28,3 +28,11 @@ test('学生测试列表不展示重复的页面说明区', async () => {
   assert.doesNotMatch(student, /按自己的节奏完成测试，交卷后等待老师复核/)
   assert.doesNotMatch(student, /<h1>测试中心<\/h1>/)
 })
+test('教师上传会展示进度并自动进入逐题核对', async () => {
+  const teacher = await source('views/teacher/TestManagement.vue')
+  assert.match(teacher, /正在上传 \$\{Math\.round\(event\.loaded \/ event\.total \* 100\)\}%/)
+  assert.match(teacher, /正在识别题目…/)
+  assert.match(teacher, /补充答案页（可选）/)
+  assert.match(teacher, /每题答案只来自答案页/)
+  assert.doesNotMatch(teacher, /AI 识别选中材料/)
+})
