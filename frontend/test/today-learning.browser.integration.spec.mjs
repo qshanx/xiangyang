@@ -59,7 +59,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
  try {
   const page=await browser.newPage();await page.setViewport({width:1280,height:900})
   await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','synthetic-course-coach'))
-  let session=null,failSwitch=false;const history=[],writes=[]
+  let session=null,failSwitch=false,failOpeningRead=true;const history=[],writes=[],replies=new Map()
   await page.setRequestInterception(true)
   page.on('request',req=>{
    const path=new URL(req.url()).pathname;if(!path.startsWith('/api/'))return void req.continue()
@@ -71,7 +71,7 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
    if(path==='/api/student/knowledge-bases/7/learning-scope')data=[]
    if(path==='/api/student/learning-lessons/lesson%3A407/coach-context')data={lessonRef:'lesson:407',materials:[{contentRef:'knowledge-base:7',subject:'生物',grade:'高二'}]}
    if(path==='/api/student/chat-sessions'){
-    if(req.method()==='POST')session={id:42,selectedKbIds:JSON.stringify(body.kbIds),learningRequirements:body.learningRequirements}
+    if(req.method()==='POST')session={id:42,title:body.title,selectedKbIds:JSON.stringify(body.kbIds),learningRequirements:body.learningRequirements}
     data=req.method()==='GET'?(session?[session]:[]):session
    }
    if(path==='/api/student/chat-sessions/42'&&req.method()==='PATCH'){
@@ -81,22 +81,43 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
    if(path==='/api/student/chat-sessions/42/messages'){
     if(req.method()==='POST'){
      const userMessage={id:history.length+1,role:'user',content:body.content},assistantMessage={id:history.length+2,role:'assistant',content:'请用一个例子解释载体的作用。'}
-     history.push(userMessage,assistantMessage);data={userMessage,assistantMessage}
-    }else data=history
+     const key=req.headers()['idempotency-key']
+     if(replies.has(key))data=replies.get(key)
+     else {history.push(userMessage,assistantMessage);data={role:'assistant',content:assistantMessage.content,sources:[]};replies.set(key,data)}
+    }else if(history.length&&failOpeningRead){status=503;failOpeningRead=false}else data=history
    }
    void req.respond({status,contentType:'application/json',body:JSON.stringify({code:status,data,message:status===200?'ok':'切换失败'})})
   })
   await page.goto(base+'/student/lesson/407',{waitUntil:'domcontentloaded'})
+  await page.waitForSelector('[role="alert"]')
+  assert.equal((await page.$$('.coach-modes button')).length,4)
   await page.waitForSelector('.composer textarea');await page.type('.composer textarea','载体像信封')
+  await page.click('.error button');await page.waitForSelector('.message.assistant')
+  assert.equal(session.title,'基因工程')
+  assert.equal((await page.$$('.message.user')).length,0)
+  assert.match(writes.find(w=>w.path.endsWith('/messages')).body.content,/生物.*基因工程/)
+  assert.equal(history.length,2);assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,2)
+  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封')
   await page.click('.coach-modes button:nth-child(2)')
   await page.waitForFunction(()=>document.querySelector('.coach-modes button:nth-child(2)')?.getAttribute('aria-current')==='step')
-  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal(await page.$('.message'),null)
-  await page.click('.composer button');await page.waitForSelector('.message.assistant')
-  assert.equal(history.length,2);assert.deepEqual(writes.find(w=>w.path.endsWith('/messages')).body.kbIds,[7])
+  assert.equal(await page.$eval('textarea',e=>e.value),'载体像信封');assert.equal((await page.$$('.message')).length,1)
+  await page.click('.composer button');await page.waitForFunction(()=>document.querySelectorAll('.message.assistant').length===2)
+  assert.equal(history.length,4);assert.deepEqual(writes.find(w=>w.path.endsWith('/messages')).body.kbIds,[7])
   failSwitch=true;await page.click('.coach-modes button:nth-child(3)');await page.waitForSelector('[role="alert"]')
-  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2费曼（可选）');assert.equal(history.length,2)
+  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2分段讲述');assert.equal(history.length,4)
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('.message.assistant')
-  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2费曼（可选）')
+  assert.equal(await page.$eval('.coach-modes .active',e=>e.textContent),'2分段讲述')
+  assert.equal(history.length,4)
+  assert.equal((await page.$$('.message.user')).length,1)
+  assert.equal(writes.filter(w=>w.path.endsWith('/messages')).length,3)
+  failSwitch=false
+  await page.type('.composer textarea','保留草稿')
+  for(const n of [3,4,1]) {
+   await page.click(`.coach-modes button:nth-child(${n})`)
+   await page.waitForFunction(n=>document.querySelectorAll('.coach-modes button')[n-1]?.getAttribute('aria-current')==='step',{},n)
+   assert.equal(await page.$eval('textarea',e=>e.value),'保留草稿')
+   assert.equal(history.length,4)
+  }
   assert.equal(writes.filter(w=>w.path==='/api/student/chat-sessions').length,1)
   assert.ok(writes.filter(w=>w.method==='PATCH').every(w=>Object.keys(w.body).join(',')==='learningRequirements'))
   await page.setViewport({width:390,height:844});assert.equal(await page.$eval('.composer textarea',e=>e.getBoundingClientRect().width>0),true)

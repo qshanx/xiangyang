@@ -106,6 +106,8 @@ type ContentCatalogStore = {
       metadata: unknown
     } | null>
   }
+  knowledgeDocumentVersion?: { findFirst(args: unknown): Promise<any> }
+  documentVersionChunk?: { findFirst(args: unknown): Promise<any> }
 }
 
 export class PrismaContentCatalog implements ContentCatalog {
@@ -491,30 +493,39 @@ export class PrismaContentCatalog implements ContentCatalog {
   async readSourcePreview(query: LearningSourcePreviewQuery): Promise<LearningSourcePreview> {
     if (!isCanonicalContentRequesterRef(query?.requesterRef)
       || this.readDocumentId(query?.documentRef) === null
+      || (query?.documentVersionId !== undefined && (!Number.isSafeInteger(query.documentVersionId) || query.documentVersionId < 1))
       || (query?.chunkRef !== undefined && this.readChunkId(query.chunkRef) === null)
       || !this.isRevisionRef(query?.revisionRef)) {
       throw new LearningCoreError('invalid_command', 'Learning source preview query is invalid')
     }
     const documentId = this.readDocumentId(query.documentRef)!
     const chunkId = query.chunkRef === undefined ? undefined : this.readChunkId(query.chunkRef)!
-    const document = await this.readPreviewableDocument(documentId)
+    const versioned = query.documentVersionId === undefined
+      ? null
+      : await this.readVersionedSource(documentId, query.documentVersionId, 'preview')
+    const document = versioned || await this.readPreviewableDocument(documentId)
     await this.requireSourceAccess(query.requesterRef, document.knowledgeBase.id)
     this.requireRevision(query.revisionRef, document.fileHash)
 
-    let chunk: Awaited<ReturnType<ContentCatalogStore['knowledgeChunk']['findFirst']>>
+    let chunk: any
     try {
-      chunk = await this.store.knowledgeChunk.findFirst({
-        where: { documentId, ...(chunkId === undefined ? {} : { id: chunkId }) },
-        orderBy: { chunkIndex: 'asc' },
-        select: { id: true, documentId: true, content: true, metadata: true },
-      })
+      chunk = versioned
+        ? await (this.store as any).documentVersionChunk?.findFirst({
+          where: { documentVersionId: versioned.id, ...(chunkId === undefined ? {} : { id: chunkId }) },
+          orderBy: { chunkIndex: 'asc' }, select: { id: true, documentVersionId: true, content: true, metadata: true },
+        })
+        : await this.store.knowledgeChunk.findFirst({
+          where: { documentId, ...(chunkId === undefined ? {} : { id: chunkId }) },
+          orderBy: { chunkIndex: 'asc' }, select: { id: true, documentId: true, content: true, metadata: true },
+        })
     } catch {
       throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
     }
     if (!chunk) {
       throw new LearningCoreError('not_found', 'Learning source is not available')
     }
-    if (!Number.isSafeInteger(chunk.id) || chunk.id < 1 || !Number.isSafeInteger(chunk.documentId) || chunk.documentId !== documentId) {
+    if (!Number.isSafeInteger(chunk.id) || chunk.id < 1
+      || (versioned ? chunk.documentVersionId !== versioned.id : (!Number.isSafeInteger(chunk.documentId) || chunk.documentId !== documentId))) {
       throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
     }
     if (chunkId !== undefined && chunk.id !== chunkId) {
@@ -528,7 +539,9 @@ export class PrismaContentCatalog implements ContentCatalog {
     }
 
     // Do not reuse the earlier authorization/document snapshot after content read.
-    const current = await this.readPreviewableDocument(documentId)
+    const current = versioned
+      ? await this.readVersionedSource(documentId, versioned.id, 'preview')
+      : await this.readPreviewableDocument(documentId)
     await this.requireSourceAccess(query.requesterRef, current.knowledgeBase.id)
     this.requireRevision(query.revisionRef, current.fileHash)
     if (current.knowledgeBase.id !== document.knowledgeBase.id) {
@@ -554,12 +567,16 @@ export class PrismaContentCatalog implements ContentCatalog {
   async openSourceFile(query: ContentSourceFileQuery): Promise<LearningSourceFile> {
     if (!isCanonicalContentRequesterRef(query?.requesterRef)
       || this.readDocumentId(query?.documentRef) === null
+      || (query?.documentVersionId !== undefined && (!Number.isSafeInteger(query.documentVersionId) || query.documentVersionId < 1))
       || !this.isRevisionRef(query?.revisionRef)
       || !this.isSourceRange(query?.range)) {
       throw new LearningCoreError('invalid_command', 'Learning source file query is invalid')
     }
     const documentId = this.readDocumentId(query.documentRef)!
-    const document = await this.readFileSourceDocument(documentId)
+    const versioned = query.documentVersionId === undefined
+      ? null
+      : await this.readVersionedSource(documentId, query.documentVersionId, 'file')
+    const document = versioned || await this.readFileSourceDocument(documentId)
     const persistedFileType = this.safeFileType(document.fileType)
     if (persistedFileType === 'unknown') {
       throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
@@ -574,7 +591,9 @@ export class PrismaContentCatalog implements ContentCatalog {
         expectedFileType: persistedFileType,
         range: query.range,
         beforeFirstByte: async () => {
-          const current = await this.readFileSourceDocument(documentId)
+          const current = versioned
+            ? await this.readVersionedSource(documentId, versioned.id, 'file')
+            : await this.readFileSourceDocument(documentId)
           await this.requireSourceAccess(query.requesterRef, current.knowledgeBase.id)
           this.requireRevision(query.revisionRef, current.fileHash)
           if (current.knowledgeBase.id !== document.knowledgeBase.id
@@ -662,6 +681,50 @@ export class PrismaContentCatalog implements ContentCatalog {
       throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
     }
     return document
+  }
+
+  private async readVersionedSource(documentId: number, documentVersionId: number, purpose: 'preview' | 'file') {
+    const versions = (this.store as any).knowledgeDocumentVersion
+    if (!versions?.findFirst) throw new LearningCoreError('dependency_unavailable', `Learning source ${purpose} is unavailable`)
+    let version: any
+    try {
+      version = await versions.findFirst({
+        where: { id: documentVersionId, documentId, status: 'ready' },
+        select: {
+          id: true, documentId: true, sourceFileNameSnapshot: true, sourceFileType: true,
+          sourceFileSizeBytes: true, sourceFileHash: true,
+          source: { select: { storageObjectRef: true } },
+          document: { select: {
+            qualityStatus: true, chunkStatus: true,
+            knowledgeBase: { select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true, totalChunks: true } },
+          } },
+        },
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', `Learning source ${purpose} is unavailable`)
+    }
+    if (!version?.source?.storageObjectRef || !version.document || !this.isPreviewableDocument({
+      id: documentId, fileName: version.sourceFileNameSnapshot, fileType: version.sourceFileType,
+      filePath: version.source.storageObjectRef, fileSizeBytes: version.sourceFileSizeBytes,
+      fileHash: version.sourceFileHash, qualityStatus: version.document.qualityStatus,
+      chunkStatus: version.document.chunkStatus, knowledgeBase: version.document.knowledgeBase,
+    } as any) || !/^[a-f0-9]{64}$/.test(version.sourceFileHash)) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    if (purpose === 'file' && (!Number.isSafeInteger(version.sourceFileSizeBytes) || version.sourceFileSizeBytes < 0 || this.safeFileType(version.sourceFileType) === 'unknown')) {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
+    }
+    return {
+      id: version.id,
+      fileName: version.sourceFileNameSnapshot,
+      fileType: version.sourceFileType,
+      filePath: version.source.storageObjectRef,
+      fileSizeBytes: version.sourceFileSizeBytes,
+      fileHash: version.sourceFileHash,
+      qualityStatus: version.document.qualityStatus,
+      chunkStatus: version.document.chunkStatus,
+      knowledgeBase: version.document.knowledgeBase,
+    }
   }
 
   private requireRevision(revisionRef: string, fileHash: string) {

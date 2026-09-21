@@ -93,7 +93,7 @@ function withSingleCasFailure(prisma: PrismaClient, target: 'version' | 'receipt
             if (method !== 'updateMany') return original
             return async (args: unknown) => {
               const table = target === 'version' ? 'knowledge_document_versions' : 'document_version_write_receipts'
-              await (transaction as any).$executeRawUnsafe(`UPDATE "${table}" SET "state_version" = "state_version" + 1 WHERE "id" = $1`, id)
+              await (transaction as any).$executeRawUnsafe(`UPDATE rag."${table}" SET "state_version" = "state_version" + 1 WHERE "id" = $1`, id)
               return original.call(delegate, args)
             }
           },

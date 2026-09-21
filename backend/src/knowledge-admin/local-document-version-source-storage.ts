@@ -236,7 +236,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     }
   }
 
-  async openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }> {
+  async resolveImmutablePath(storageObjectRef: string): Promise<{ trustedPath: string; sizeBytes: number }> {
     const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     const target = await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
     const stat = await fs.lstat(target)
@@ -245,7 +245,12 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     if (!this.isInside(sourceRoot, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_ESCAPE')
     const sourceHash = storageObjectRef.split('/')[2]
     await this.verifyImmutableTarget(actual, { sha256: sourceHash, sizeBytes: stat.size })
-    return { stream: createReadStream(actual, { autoClose: true }), sizeBytes: stat.size }
+    return { trustedPath: actual, sizeBytes: stat.size }
+  }
+
+  async openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }> {
+    const { trustedPath, sizeBytes } = await this.resolveImmutablePath(storageObjectRef)
+    return { stream: createReadStream(trustedPath, { autoClose: true }), sizeBytes }
   }
 
   private readMaxBytes() {

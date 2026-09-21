@@ -30,7 +30,15 @@ DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema "$reg
   -f prisma/migrations/20260828110000_add_document_versioning_b1/migration.sql \
   -f prisma/migrations/20260828120000_add_document_version_root_compatibility_projection/migration.sql >/dev/null
 # Add later fields required by the current generated client. Never regenerate the client here.
-DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss >/dev/null
+node - "$regression_root/pre-rag.prisma" <<'JS'
+const fs = require('fs');
+const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
+  .replace(/^\s*@@schema\([^\n]*\)\n/gm, '')
+  .replace(/^\s*schemas = .*\n/gm, '')
+  .replace(/^\s*previewFeatures = \["multiSchema"\]\n/gm, '');
+fs.writeFileSync(process.argv[2], source);
+JS
+DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema "$regression_root/pre-rag.prisma" --skip-generate --accept-data-loss >/dev/null
 # Prisma represents these as indexes/different relation names. Restore the exact
 # migration-owned constraints after db push, including the composite same-root FK.
 "$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
@@ -38,6 +46,7 @@ ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versio
 ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versions_document_idempotency_key UNIQUE (document_id, idempotency_key);
 ALTER TABLE knowledge_documents ADD CONSTRAINT knowledge_documents_ready_pointer_fkey FOREIGN KEY (current_ready_version_document_id, current_ready_version_id) REFERENCES knowledge_document_versions(document_id, id) ON DELETE RESTRICT;
 SQL
+PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260920220000_activate_rag_schema/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"

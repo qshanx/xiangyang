@@ -1,42 +1,44 @@
 <template>
-<div class="teacher-page">
-  <PageHeader title="用户管理" description="管理系统用户、角色与权限" />
-
-    <el-card class="search-bar">
-      <el-form :inline="true">
-        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="用户名/姓名/手机号" clearable @keyup.enter="fetchData" /></el-form-item>
-        <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
-      </el-form>
-    </el-card>
-    <div class="action-bar"><el-button type="primary" @click="openCreate">+ 新增用户</el-button></div>
-    <el-card>
-      <el-table :data="list" v-loading="loading" border stripe style="width:100%">
-        <el-table-column prop="id" label="ID" width="60" align="center" />
-        <el-table-column prop="username" label="用户名" width="120" />
-        <el-table-column prop="name" label="姓名" width="120" />
-        <el-table-column prop="phone" label="手机号" width="130" />
-        <el-table-column label="角色" width="180">
-          <template #default="{row}">
-            <el-tag v-for="r in (row.roles||[])" :key="r.id" size="small" style="margin:1px">{{ r.role.displayName }}</el-tag>
-          </template>
+<div class="teacher-page users-page">
+    <section class="users-panel" aria-label="用户列表">
+      <div class="users-toolbar">
+        <el-form :inline="true" class="user-search" @submit.prevent="searchUsers">
+          <el-form-item><el-input v-model="search.keyword" aria-label="搜索用户" placeholder="搜索姓名、手机号或用户名" clearable @clear="searchUsers" /></el-form-item>
+          <el-form-item><el-button native-type="submit">查询</el-button></el-form-item>
+        </el-form>
+        <el-button type="primary" @click="openCreate">新增用户</el-button>
+      </div>
+      <el-table :data="list" v-loading="loading" class="users-table" style="width:100%" empty-text="没有找到匹配的用户">
+        <el-table-column prop="id" label="ID" width="56" />
+        <el-table-column label="用户" min-width="180">
+          <template #default="{ row }"><div class="user-identity"><strong :title="row.name">{{ row.name }}</strong><span :title="row.username">{{ row.username }}</span></div></template>
         </el-table-column>
-        <el-table-column label="状态" width="80" align="center">
-          <template #default="{row}"><el-tag :type="row.status === 1 ? 'success' : row.status === 0 ? 'warning' : 'info'" size="small">{{ row.status === 1 ? '启用' : row.status === 0 ? '禁用' : '已删除' }}</el-tag></template>
+        <el-table-column prop="phone" label="手机号" width="136" />
+        <el-table-column label="角色" min-width="140">
+          <template #default="{ row }"><div class="user-roles"><span v-for="r in (row.roles || [])" :key="r.id" class="user-role">{{ r.role.displayName }}</span></div></template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="170" />
-        <el-table-column label="操作" width="280" align="center">
-          <template #default="{row}">
-            <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button type="primary" link size="small" @click="openRoles(row)">角色</el-button>
-            <el-button :type="row.status === 1 ? 'warning' : 'success'" link size="small" @click="toggleStatus(row)">{{ row.status === 1 ? '禁用' : '启用' }}</el-button>
-            <el-button type="danger" link size="small" @click="handleDelete(row)" v-if="row.status !== -1">删除</el-button>
-          </template>
+        <el-table-column label="状态" width="80">
+          <template #default="{ row }"><span class="user-status" :class="{ active: row.status === 1 }"><i aria-hidden="true" />{{ row.status === 1 ? '启用' : row.status === 0 ? '禁用' : '已删除' }}</span></template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="160"><template #default="{ row }"><span class="user-date">{{ formatCreatedAt(row.createdAt) }}</span></template></el-table-column>
+        <el-table-column label="操作" width="138" fixed="right">
+          <template #default="{ row }"><div class="user-actions">
+            <el-button link @click="openEdit(row)">编辑</el-button>
+            <el-dropdown trigger="click">
+              <el-button link :aria-label="'更多操作：' + row.name">更多 <span aria-hidden="true">⌄</span></el-button>
+              <template #dropdown><el-dropdown-menu>
+                <el-dropdown-item @click="openRoles(row)">分配角色</el-dropdown-item>
+                <el-dropdown-item @click="toggleStatus(row)">{{ row.status === 1 ? '禁用账号' : '启用账号' }}</el-dropdown-item>
+                <el-dropdown-item v-if="row.status !== -1" divided class="user-delete" @click="handleDelete(row)">删除用户</el-dropdown-item>
+              </el-dropdown-menu></template>
+            </el-dropdown>
+          </div></template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
-    </el-card>
+      <div class="users-footer"><span class="user-count">共 {{ p.total }} 位用户</span><el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="sizes,prev,pager,next" @change="fetchData" /></div>
+    </section>
 
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑用户' : '新增用户'" width="560px">
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑用户' : '新增用户'" width="min(560px, calc(100vw - 32px))">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="用户名" prop="username"><el-input v-model="form.username" :disabled="isEdit" /></el-form-item>
         <el-form-item label="密码" v-if="!isEdit" prop="password"><el-input v-model="form.password" type="password" /></el-form-item>
@@ -65,7 +67,7 @@
       <template #footer><el-button @click="dialogVisible=false">取消</el-button><el-button type="primary" @click="handleSubmit" :loading="saving">确认</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="rolesDialogVisible" title="分配角色" width="400px">
+    <el-dialog v-model="rolesDialogVisible" title="分配角色" width="min(400px, calc(100vw - 32px))">
       <p style="margin-bottom:12px;font-size:13px;color:var(--color-text-regular)">为「{{ rolesUserName }}」分配角色</p>
       <el-checkbox-group v-model="selectedRoleIds">
         <el-checkbox v-for="r in allRoles" :key="r.id" :label="r.id" style="display:flex;margin-bottom:8px">{{ r.displayName }}</el-checkbox>
@@ -76,7 +78,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
@@ -101,6 +102,13 @@ const isCurrentStudent = ref(false)
 const classList = ref<any[]>([])
 const showPasswordReset = ref(false)
 
+function formatCreatedAt(value: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+}
+
 async function loadClasses() {
   try { const r = await request.get('/classes', { params: { pageSize: 200 } }); classList.value = (r.data?.list || []).map((c: any) => ({ id: c.id, name: c.name, gradeName: c.gradeName || '' })) } catch { classList.value = [] }
 }
@@ -109,6 +117,11 @@ onMounted(() => { fetchData(); loadRoles() })
 
 async function loadRoles() {
   try { const r = await request.get('/roles'); allRoles.value = r.data || [] } catch {}
+}
+
+function searchUsers() {
+  p.page = 1
+  fetchData()
 }
 
 async function fetchData() {
@@ -188,7 +201,36 @@ async function saveRoles() {
 </script>
 
 <style scoped>
-.users-page {  }
-.search-bar { margin-bottom: 16px; }
-.action-bar { margin-bottom: 16px; }
+.users-page { min-width: 0; }
+.users-panel { background: var(--color-bg-card, #fff); border: 1px solid var(--color-border, #dfeecb); border-radius: 14px; overflow: hidden; }
+.users-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--color-border-light, #eaf4da); }
+.user-search { display: flex; flex: 1; gap: 8px; min-width: 0; }
+.user-search :deep(.el-form-item) { margin: 0; }
+.user-search :deep(.el-form-item:first-child) { width: min(340px, 100%); }
+.users-table { --el-table-header-bg-color: #f7f9f4; --el-table-tr-bg-color: #fff; --el-table-row-hover-bg-color: #f7faf3; }
+.users-table :deep(.el-table__cell) { padding: 8px 0; background: #fff; }
+.users-table :deep(th.el-table__cell) { background: #f7f9f4; padding: 10px 0; font-size: 12px; }
+.users-table :deep(.cell) { padding: 0 16px; }
+.user-identity { display: grid; gap: 2px; min-width: 0; }
+.user-identity strong { font-size: 14px; line-height: 20px; font-weight: 600; }
+.user-identity span { font-size: 12px; line-height: 16px; color: var(--color-text-secondary, #55694f); }
+.user-identity strong, .user-identity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+.user-role { padding: 1px 7px; border: 1px solid var(--color-border-light, #eaf4da); border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--color-text-regular, #40573a); }
+.user-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; color: var(--color-text-secondary, #55694f); }
+.user-status i { width: 5px; height: 5px; border-radius: 50%; background: #889181; }
+.user-status.active i { background: #5e9a0e; }
+.user-date { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-text-secondary, #55694f); white-space: nowrap; }
+.user-actions { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.user-actions :deep(.el-button) { font-size: 13px; color: var(--color-text-regular, #40573a); padding: 6px 0; }
+.user-delete { color: var(--el-color-danger); }
+.users-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
+.user-count { font-size: 12px; color: var(--color-text-secondary, #55694f); white-space: nowrap; }
+@media (max-width: 600px) {
+  .users-toolbar { flex-wrap: wrap; padding: 14px; gap: 12px; }
+  .user-search { flex-basis: 100%; }
+  .user-search :deep(.el-form-item:first-child) { flex: 1; }
+  .users-footer { padding: 12px; gap: 8px; flex-wrap: wrap; }
+  .users-footer :deep(.el-pagination) { --el-pagination-button-width: 28px; }
+}
 </style>

@@ -1,8 +1,9 @@
 <template>
 <div class="ai-teacher-page" :class="{ 'history-collapsed': !desktopHistoryOpen }" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
   <div class="ai-teacher-layout">
-    <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
-    <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
+    <slot name="navigation" />
+    <div v-if="!$slots.navigation && mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
+    <div v-if="!$slots.navigation" ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <router-link class="garden-coach-brand" to="/student/dashboard"><img :src="coachLogo" alt="" /><span><strong>向阳学习</strong></span></router-link>
       <div class="sidebar-header">
         <button v-if="newChatInSidebar" type="button" class="new-chat-btn sidebar-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /><span>{{ isCreatingSession ? '正在创建…' : '新建对话' }}</span></button>
@@ -61,8 +62,8 @@
     <div v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
-          <button ref="historyToggle" type="button" class="mobile-history-toggle" aria-label="查看最近对话" :aria-expanded="mobileHistoryOpen" aria-controls="mobile-conversation-drawer" @click="mobileHistoryOpen = true"><Expand aria-hidden="true" /></button>
-          <button type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
+          <button v-if="!$slots.navigation" ref="historyToggle" type="button" class="mobile-history-toggle" aria-label="查看最近对话" :aria-expanded="mobileHistoryOpen" aria-controls="mobile-conversation-drawer" @click="mobileHistoryOpen = true"><Expand aria-hidden="true" /></button>
+          <button v-if="!$slots.navigation" type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
           <span class="chat-header-icon" aria-hidden="true">AI</span>
           <div>
             <div class="chat-header-title">{{ activeLearningProject?.name || '普通对话' }} · Seven老师</div>
@@ -345,7 +346,8 @@
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
-        <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
+        <button v-if="coachSession.hasOlderHistory.value" type="button" class="load-earlier" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="loadEarlierMessages">{{ coachSession.olderHistoryState.value === 'loading' ? '正在加载…' : coachSession.olderHistoryState.value === 'failed' ? '加载失败，点击重试' : '加载更早消息' }}</button>
+        <div v-for="(msg, i) in messages" :key="msg.id ? 'saved-' + msg.id : 'local-' + i" class="message-row" :class="msg.role">
           <div class="msg-avatar" aria-hidden="true">{{ msg.role === 'assistant' ? 'AI' : '我' }}</div>
           <div class="msg-bubble">
             <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
@@ -429,7 +431,7 @@
               </button>
             </div>
             <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
-            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
+            <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
               <span v-else-if="msg.feedbackUnavailable" class="answer-feedback-thanks">反馈暂不可用，请稍后刷新</span>
@@ -457,7 +459,7 @@
               </button>
             </section>
             <div class="msg-row-actions" v-if="msg.role === 'user' && editingMessageId === null && !parseAiCoachAnswer(msg.content)">
-              <button type="button" class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
+              <button type="button" class="msg-action-btn" :disabled="coachSession.olderHistoryState.value === 'loading'" @click="startEdit(i, msg.content)" title="编辑问题" aria-label="编辑问题"><EditPen aria-hidden="true" /></button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
               <summary>调试信息</summary>
@@ -497,7 +499,11 @@
           :disabled="sessionHistoryState !== 'ready' || isCreatingSession || kbSwitchPending"
           :has-draft="Boolean(userInput.trim())"
           @choose="fillConversationPrompt"
-        />
+        >
+          <template v-if="hasReadAloudContent" #actions>
+            <ReadAloudOptions :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
+          </template>
+        </CoachConversationHelp>
         <div class="composer-shell">
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -664,6 +670,8 @@
 
 
 <script setup lang="ts">
+import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
+import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
@@ -672,14 +680,18 @@ const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
 const isVocabularyDemoPreview = import.meta.env.DEV && props.vocabularyDemoPreview === true
 const vocabularyPreviewOpen = ref(false)
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { createCoachComposer } from '@/modules/coach-composer'
+import { createCoachMaterialSelection, normalizeKbIds, parseSessionKbIds } from '@/modules/coach-material-selection'
 import { createCoachSession } from '@/modules/coach-session'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
+import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
+import { welcomeTasks } from './coachWelcomeTasks'
 import coachLogo from '@/assets/brand/logo-mark.png'
 import { coachModelLabel } from '@/modules/coach-model-label'
 import LearningSidebarMenu from './components/LearningSidebarMenu.vue'
@@ -960,22 +972,7 @@ async function bindLearningRoundKnowledgeBases(target: { contentRefs: readonly s
     ElMessage.error('当前知识点绑定的教材暂不可用，请联系管理员检查课程资料。')
     return false
   }
-  try {
-    const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-    const messageCount = Math.max(
-      messages.value.length,
-      Number(currentSession?.totalMessages || 0),
-      Number(currentSession?._count?.messages || 0),
-    )
-    if (!currentSessionId.value || messageCount > 0) {
-      await createSessionForKnowledgeBases(targetKnowledgeBases)
-      return true
-    }
-    return await applyKnowledgeBaseSelection(targetKnowledgeBases)
-  } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '教材知识库绑定失败，请重试。')
-    return false
-  }
+  return requestKnowledgeBaseSelection(targetKnowledgeBases, 'learning-round')
 }
 
 async function completeStartedLearningRound() {
@@ -1348,22 +1345,24 @@ const savingConversationInstruction = ref(false)
 const conversationInstructionDraft = ref('')
 // undefined means inherit the active project's default; null explicitly clears it for a new conversation.
 const pendingConversationInstruction = ref<string | null | undefined>(undefined)
-const draftProjectVersion = ref<number>()
 const coachSession = createCoachSession({
   create: async (payload, requestId) => (await createChatSession(payload, requestId)).data,
   list: async () => (await getChatSessions()).data || [],
   rename: (id, title) => updateChatSession(id, { title }),
   remove: id => deleteChatSession(id),
   clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
-  messages: async id => {
-    const response = await getChatMessages(id)
-    return Array.isArray(response.data)
-      ? response.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
-      : []
+  messages: async (id, page) => {
+    const response = await getChatMessages(id, page)
+    const data = response.data
+    const decode = (items: any[]) => items.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+    return Array.isArray(data) ? decode(data) : { ...data, items: decode(data.items) }
   },
   selectModel: (id, modelId) => request.put('/student/chat-sessions/' + id + '/model', { modelId }),
 })
 const { sessions, currentSessionId, messages, selectedModelId, sessionHistoryState, modelSwitchPending } = coachSession
+function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
+const composer = createCoachComposer({ scope: draftKey, upload: async file => (await uploadFile(file)).data })
+const { text: userInput, attachments: pendingAttachments, books: selectedKBs, version: draftProjectVersion, isUploading } = composer
 function contextMutationPending() {
   if (isUploading.value || kbSwitchPending.value || modelSwitchPending.value) {
     ElMessage.info('请等待上传或教材、模型切换完成')
@@ -1371,18 +1370,11 @@ function contextMutationPending() {
   }
   return false
 }
-const composerDrafts = new Map<string, { text: string; attachments: any[]; books: any[]; version?: number }>()
-function draftKey() { return currentSessionId.value ? `session:${currentSessionId.value}` : `project:${activeLearningProjectId.value}` }
-function saveComposerDraft() {
-  composerDrafts.set(draftKey(), { text: userInput.value, attachments: [...pendingAttachments.value], books: [...selectedKBs.value], version: draftProjectVersion.value })
-}
+function saveComposerDraft() { composer.save() }
 function restoreComposerDraft() {
-  const draft = composerDrafts.get(draftKey())
-  userInput.value = draft?.text || ''; pendingAttachments.value = [...(draft?.attachments || [])]
-  if (!currentSessionId.value && draft) {
-    if (activeLearningProject.value && draft.version !== activeLearningProject.value.version) {
-      ElMessage.info('项目已更新，已保留草稿文字并同步最新教材与学习要求')
-    } else { selectedKBs.value = [...draft.books]; draftProjectVersion.value = draft.version }
+  const project = activeLearningProject.value
+  if (composer.restore(project ? { books: selectedKBs.value, version: project.version } : undefined)) {
+    ElMessage.info('项目已更新，已保留草稿文字并同步最新教材与学习要求')
   }
 }
 async function loadProjects() {
@@ -1392,11 +1384,10 @@ async function loadProjects() {
 }
 function savedLearningProject(project: LearningProject) {
   learningProjects.value = [project, ...learningProjects.value.filter(p => p.id !== project.id)]
-  const draft = composerDrafts.get(`project:${project.id}`)
-  if (draft) {
-    draft.books = project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false })
-    draft.version = project.version
-  }
+  composer.updateProject(project.id, {
+    books: project.kbIds.map(id => availableKBs.value.find(k => k.id === id) || { id, name: '教材暂不可用', studentUsable: false }),
+    version: project.version,
+  })
   projectEditor.value = null
   void startNewSessionDraft(project, true)
 }
@@ -1484,367 +1475,19 @@ function handleHistoryKeydown(event: KeyboardEvent) {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
 }
-const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 
-type ReadAloudDirectiveValue = {
-  message: { id?: unknown; createdAt?: unknown }
-  blocks: ReadAloudBlock[]
-  failed: boolean
-  enabled: boolean
-}
-
-type ReadAloudBlock = {
-  id: string
-  displayText: string
-  text: string
-}
-
-let activeReadAudio: HTMLAudioElement | undefined
-let activeReadUrl: string | undefined
-let activeReadAudioCleanup: (() => void) | undefined
-let readAloudController: AbortController | undefined
-const readAloudRetryUntil = new Map<string, number>()
-const readAloudRetryTimers = new Map<string, number>()
-let readAloudRequestId = 0
-let readAloudMounted = true
-type ReadAloudStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error' | 'cooldown' | 'blocked'
-type ReadAloudFailureCode = 'read_aloud_content_stale' | 'read_aloud_rate_limited' | 'read_aloud_timeout' | 'read_aloud_unavailable' | 'read_aloud_not_configured' | 'read_aloud_unsupported_format'
-const readAloudState = reactive<{ key: string; status: ReadAloudStatus }>({ key: '', status: 'idle' })
-const readAloudBlocks = reactive(new Map<string, ReadAloudBlock[]>())
-const readAloudBlockFailures = reactive(new Set<string>())
-const readAloudBlockLoads = new Map<string, Promise<void>>()
-const READ_ALOUD_REQUEST_TIMEOUT_MS = 30_000
-
-const vReadAloud = {
-  mounted(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
-  updated(element: HTMLElement, binding: { value: ReadAloudDirectiveValue }) { decorateReadAloudParagraphs(element, binding.value) },
-}
-
-function decorateReadAloudParagraphs(element: HTMLElement, value: ReadAloudDirectiveValue) {
-  element.querySelectorAll('.inline-read-aloud, .inline-read-aloud-retry').forEach(button => button.remove())
-  const messageId = Number(value.message?.id)
-  const contentVersion = readAloudContentVersion(value.message?.createdAt)
-  if (!value.enabled || !Number.isSafeInteger(messageId) || messageId <= 0 || !contentVersion) return
-
-  const rendered = [...element.querySelectorAll<HTMLElement>('p, li')]
-  const claimed = new Set<number>()
-  for (const block of value.blocks) {
-    const paragraphIndex = rendered.findIndex((item, index) => !claimed.has(index) && normalizeReadAloudText(item.textContent || '') === normalizeReadAloudText(block.displayText))
-    if (paragraphIndex < 0) continue
-    claimed.add(paragraphIndex)
-    const paragraph = rendered[paragraphIndex]
-    if (!paragraph) continue
-    const key = readAloudKey(messageId, block.id, contentVersion)
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'inline-read-aloud'
-    button.dataset.readAloudKey = key
-    button.title = '朗读这一句'
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="inline-read-aloud-label"></span>'
-    syncReadAloudButton(button, key)
-    button.addEventListener('click', () => void playReadAloud({ key, sessionId: currentSessionId.value, messageId, blockRef: block.id, contentVersion }))
-    paragraph.append(button)
-  }
-  if (value.failed) {
-    const retry = document.createElement('button')
-    retry.type = 'button'
-    retry.className = 'inline-read-aloud-retry'
-    retry.textContent = '重新加载朗读'
-    retry.addEventListener('click', () => void loadReadAloudBlocks(value.message as Record<string, unknown>, currentSessionId.value, true))
-    element.append(retry)
-  }
-}
-
-function readAloudBlocksFor(message: Record<string, unknown>) {
-  const messageId = Number(message.id)
-  const contentVersion = readAloudContentVersion(message.createdAt)
-  if (!Number.isSafeInteger(messageId) || !contentVersion) return []
-  return readAloudBlocks.get(readAloudBlockCacheKey(messageId, contentVersion)) || []
-}
-
-function readAloudBlocksFailedFor(message: Record<string, unknown>) {
-  const messageId = Number(message.id)
-  const contentVersion = readAloudContentVersion(message.createdAt)
-  return Number.isSafeInteger(messageId) && Boolean(contentVersion) && readAloudBlockFailures.has(readAloudBlockCacheKey(messageId, contentVersion!))
-}
-
-function normalizeReadAloudText(value: string) {
-  return value.replace(/\s+/g, '').trim()
-}
-
-function readAloudContentVersion(value: unknown) {
-  if (typeof value !== 'string' && !(value instanceof Date)) return undefined
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
-}
-
-function readAloudBlockCacheKey(messageId: number, contentVersion: string) {
-  return String(messageId) + ':' + contentVersion
-}
-
-function readAloudKey(messageId: number, blockRef: string, contentVersion: string) {
-  return readAloudBlockCacheKey(messageId, contentVersion) + ':' + blockRef
-}
-
-function syncReadAloudButton(button: HTMLButtonElement, key: string) {
-  const activeStatus = readAloudState.key === key ? readAloudState.status : 'idle'
-  const status = activeStatus === 'idle' && isReadAloudCoolingDown(key) ? 'cooldown' : activeStatus
-  button.classList.toggle('is-loading', status === 'loading')
-  button.classList.toggle('is-playing', status === 'playing')
-  button.classList.toggle('is-paused', status === 'paused')
-  button.classList.toggle('is-error', status === 'error' || status === 'cooldown' || status === 'blocked')
-  button.disabled = status === 'loading' || status === 'cooldown' || status === 'blocked'
-  const label = button.querySelector<HTMLElement>('.inline-read-aloud-label')
-  if (label) label.textContent = status === 'loading' ? '生成中' : status === 'error' ? '重试' : status === 'cooldown' ? '稍后重试' : status === 'blocked' ? '暂不可用' : ''
-  button.setAttribute('aria-label', status === 'loading' ? '正在准备朗读' : status === 'playing' ? '暂停朗读这一句' : status === 'paused' ? '继续朗读这一句' : status === 'error' ? '重试朗读这一句' : status === 'cooldown' ? '朗读请求较多，请稍后重试' : status === 'blocked' ? '英文朗读暂不可用' : '朗读这一句')
-}
-
-function syncReadAloudButtons() {
-  document.querySelectorAll<HTMLButtonElement>('.inline-read-aloud').forEach(button => syncReadAloudButton(button, button.dataset.readAloudKey || ''))
-}
-
-function setReadAloudState(key = '', status: ReadAloudStatus = 'idle') {
-  readAloudState.key = key
-  readAloudState.status = status
-  syncReadAloudButtons()
-}
-
-function setReadAloudCooldown(key: string, retryAfterSeconds = 3) {
-  const delay = Math.min(Math.max(retryAfterSeconds, 1), 3600) * 1000
-  const existingTimer = readAloudRetryTimers.get(key)
-  if (existingTimer !== undefined) window.clearTimeout(existingTimer)
-  readAloudRetryUntil.set(key, Date.now() + delay)
-  setReadAloudState(key, 'cooldown')
-  const timer = window.setTimeout(() => {
-    readAloudRetryTimers.delete(key)
-    readAloudRetryUntil.delete(key)
-    if (readAloudState.key === key && readAloudState.status === 'cooldown') setReadAloudState(key, 'error')
-    else syncReadAloudButtons()
-  }, delay)
-  readAloudRetryTimers.set(key, timer)
-}
-
-function isReadAloudCoolingDown(key: string) {
-  const retryUntil = readAloudRetryUntil.get(key)
-  if (!retryUntil) return false
-  if (retryUntil > Date.now()) return true
-  readAloudRetryUntil.delete(key)
-  return false
-}
-
-function disposeReadAloudCooldowns() {
-  readAloudRetryTimers.forEach(timer => window.clearTimeout(timer))
-  readAloudRetryTimers.clear()
-  readAloudRetryUntil.clear()
-}
-
-function releaseReadAloudAudio() {
-  activeReadAudioCleanup?.()
-  activeReadAudioCleanup = undefined
-  activeReadAudio = undefined
-  if (activeReadUrl) URL.revokeObjectURL(activeReadUrl)
-  activeReadUrl = undefined
-}
-
-function stopReadAloud() {
-  readAloudRequestId += 1
-  readAloudController?.abort()
-  readAloudController = undefined
-  const audio = activeReadAudio
-  releaseReadAloudAudio()
-  audio?.pause()
-  setReadAloudState()
-}
-
-async function playReadAloud(input: { key: string; sessionId: number | null; messageId: number; blockRef: string; contentVersion: string }) {
-  if (!input.sessionId) return
-  if (readAloudState.key === input.key && activeReadAudio) {
-    const audio = activeReadAudio
-    if (audio.paused) await startReadAloudPlayback(audio, input.key, readAloudRequestId)
-    else audio.pause()
-    return
-  }
-  if (isReadAloudCoolingDown(input.key)) return
-  if (readAloudState.key === input.key && ['loading', 'cooldown', 'blocked'].includes(readAloudState.status)) return
-  stopReadAloud()
-  const requestId = ++readAloudRequestId
-  const controller = new AbortController()
-  readAloudController = controller
-  let timedOut = false
-  const timeout = window.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, READ_ALOUD_REQUEST_TIMEOUT_MS)
-  setReadAloudState(input.key, 'loading')
-  try {
-    const token = localStorage.getItem('xy-token')
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-    const response = await fetch(baseUrl + '/student/chat-sessions/' + String(input.sessionId) + '/read-aloud', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Request-ID': crypto.randomUUID(),
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      },
-      body: JSON.stringify({
-        sourceType: 'assistant_message',
-        sourceRef: 'chat-message:' + String(input.messageId),
-        readableBlockRef: input.blockRef,
-        contentVersion: input.contentVersion,
-      }),
-    })
-    if (!response.ok) throw await readAloudFailure(response)
-    const blob = await response.blob()
-    window.clearTimeout(timeout)
-    if (readAloudController === controller) readAloudController = undefined
-    if (!readAloudMounted || requestId !== readAloudRequestId || currentSessionId.value !== input.sessionId) return
-    activeReadUrl = URL.createObjectURL(blob)
-    const audio = new Audio(activeReadUrl)
-    activeReadAudio = audio
-    const onPlay = () => {
-      if (requestId === readAloudRequestId && activeReadAudio === audio) setReadAloudState(input.key, 'playing')
-    }
-    const onPause = () => {
-      if (requestId === readAloudRequestId && activeReadAudio === audio && !audio.ended) setReadAloudState(input.key, 'paused')
-    }
-    const onEnded = () => {
-      if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
-      releaseReadAloudAudio()
-      setReadAloudState()
-    }
-    const onError = () => {
-      if (requestId !== readAloudRequestId || activeReadAudio !== audio) return
-      releaseReadAloudAudio()
-      setReadAloudState(input.key, 'error')
-      ElMessage.warning('音频无法播放，请重试生成')
-    }
-    audio.addEventListener('play', onPlay)
-    audio.addEventListener('pause', onPause)
-    audio.addEventListener('ended', onEnded, { once: true })
-    audio.addEventListener('error', onError, { once: true })
-    activeReadAudioCleanup = () => {
-      audio.removeEventListener('play', onPlay)
-      audio.removeEventListener('pause', onPause)
-      audio.removeEventListener('ended', onEnded)
-      audio.removeEventListener('error', onError)
-    }
-    await startReadAloudPlayback(audio, input.key, requestId)
-  } catch (error) {
-    if (requestId !== readAloudRequestId || (controller.signal.aborted && !timedOut)) return
-    releaseReadAloudAudio()
-    const failure = error instanceof ReadAloudFailure ? error : undefined
-    console.warn(JSON.stringify({ event: 'read_aloud_client_failed', code: timedOut ? 'client_timeout' : failure?.code || 'client_failure' }))
-    if (timedOut || failure?.code === 'read_aloud_timeout') {
-      setReadAloudState(input.key, 'error')
-      ElMessage.warning('朗读生成时间较长，请重试')
-    }
-    else if (failure?.code === 'read_aloud_content_stale') {
-      setReadAloudState()
-      ElMessage.warning('内容已更新，正在重新加载对话')
-      await coachSession.open(input.sessionId)
-    } else if (failure?.code === 'read_aloud_rate_limited') {
-      setReadAloudCooldown(input.key, failure.retryAfterSeconds)
-      ElMessage.warning(failure.message || '朗读请求较多，请稍后重试')
-    } else if (failure?.code === 'read_aloud_not_configured' || failure?.retryable === false) {
-      setReadAloudState(input.key, 'blocked')
-      ElMessage.warning(failure?.code === 'read_aloud_unsupported_format' ? '当前音频格式暂不支持播放' : '英文朗读服务正在维护')
-    } else {
-      setReadAloudState(input.key, 'error')
-      ElMessage.warning('英文朗读暂时不可用，请稍后重试')
-    }
-  } finally {
-    window.clearTimeout(timeout)
-    if (readAloudController === controller) readAloudController = undefined
-  }
-}
-
-async function startReadAloudPlayback(audio: HTMLAudioElement, key: string, operationId: number) {
-  try { await audio.play() }
-  catch (error) {
-    if (!readAloudMounted || operationId !== readAloudRequestId || activeReadAudio !== audio) return
-    handleReadAloudPlaybackFailure(error, key, audio)
-  }
-}
-
-function handleReadAloudPlaybackFailure(error: unknown, key: string, audio: HTMLAudioElement) {
-  if (activeReadAudio !== audio) return
-  const errorName = error instanceof Error ? error.name : 'unknown'
-  console.warn(JSON.stringify({ event: 'read_aloud_playback_failed', errorName }))
-  if (errorName === 'NotAllowedError') {
-    setReadAloudState(key, 'error')
-    ElMessage.warning('浏览器暂未播放，请再次点击重试')
-    return
-  }
-  releaseReadAloudAudio()
-  setReadAloudState(key, 'error')
-  ElMessage.warning('音频无法播放，请重试生成')
-}
-
-class ReadAloudFailure extends Error {
-  constructor(readonly code: ReadAloudFailureCode, message: string, readonly retryable: boolean, readonly retryAfterSeconds?: number) { super(message) }
-}
-
-async function readAloudFailure(response: Response) {
-  let payload: any
-  try { payload = await response.json() } catch {}
-  const supportedCodes = new Set<ReadAloudFailureCode>(['read_aloud_content_stale', 'read_aloud_rate_limited', 'read_aloud_timeout', 'read_aloud_unavailable', 'read_aloud_not_configured', 'read_aloud_unsupported_format'])
-  const rawCode = typeof payload?.errorCode === 'string' ? payload.errorCode : ''
-  const code: ReadAloudFailureCode = supportedCodes.has(rawCode as ReadAloudFailureCode) ? rawCode as ReadAloudFailureCode : 'read_aloud_unavailable'
-  const message = typeof payload?.message === 'string' ? payload.message : '英文朗读暂时不可用，请稍后重试'
-  const retryAfterValue = Number(payload?.retryAfterSeconds ?? response.headers.get('Retry-After'))
-  const retryAfterSeconds = Number.isInteger(retryAfterValue) && retryAfterValue > 0 ? retryAfterValue : undefined
-  return new ReadAloudFailure(code, message, payload?.retryable !== false, retryAfterSeconds)
-}
-
-async function loadReadAloudBlocks(message: Record<string, unknown>, sessionId = currentSessionId.value, force = false, staleRecovery = false) {
-  const messageId = Number(message.id)
-  const contentVersion = readAloudContentVersion(message.createdAt)
-  if (!sessionId || !Number.isSafeInteger(messageId) || !contentVersion) return
-  const key = readAloudBlockCacheKey(messageId, contentVersion)
-  if (force) {
-    readAloudBlocks.delete(key)
-    readAloudBlockFailures.delete(key)
-  }
-  if (readAloudBlocks.has(key) || readAloudBlockLoads.has(key)) return readAloudBlockLoads.get(key)
-  const load = request.get('/student/chat-sessions/' + String(sessionId) + '/read-aloud-blocks/' + String(messageId), {
-    params: { contentVersion },
-  }).then((response: any) => {
-    if (!readAloudMounted || currentSessionId.value !== sessionId) return
-    const blocks = Array.isArray(response.data?.blocks) ? response.data.blocks : []
-    readAloudBlockFailures.delete(key)
-    readAloudBlocks.set(key, blocks.filter((block: unknown): block is ReadAloudBlock => {
-      const value = block as ReadAloudBlock
-      return typeof value?.id === 'string' && typeof value?.displayText === 'string' && typeof value?.text === 'string'
-    }))
-  }).catch(async (error: any) => {
-    if (!readAloudMounted || currentSessionId.value !== sessionId) return
-    if (error?.response?.status === 409 && !staleRecovery) {
-      readAloudBlocks.delete(key)
-      readAloudBlockFailures.delete(key)
-      readAloudBlockLoads.delete(key)
-      ElMessage.warning('内容已更新，正在重新加载对话')
-      await coachSession.open(sessionId)
-      const refreshed = messages.value.find(item => Number(item.id) === messageId)
-      if (refreshed) await loadReadAloudBlocks(refreshed as Record<string, unknown>, sessionId, true, true)
-      return
-    }
-    readAloudBlockFailures.add(key)
-  }).finally(() => { readAloudBlockLoads.delete(key) })
-  readAloudBlockLoads.set(key, load)
-  return load
-}
-
-watch(() => [currentSessionId.value, currentSubject.value], () => stopReadAloud())
-watch(() => messages.value.map(message => [message.id, message.createdAt, message.role, message.streaming]), () => {
-  for (const message of messages.value) {
-    if (message.role === 'assistant' && !message.streaming) void loadReadAloudBlocks(message as Record<string, unknown>)
-  }
-}, { deep: true, flush: 'post' })
-onUnmounted(() => { readAloudMounted = false; stopReadAloud(); disposeReadAloudCooldowns() })
+const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
+  scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
+  sourceType: 'assistant_message',
+  sourceRef: id => 'chat-message:' + id,
+  blockPath: id => '/read-aloud-blocks/' + id,
+  messages: () => messages.value as Record<string, unknown>[],
+  reload: async () => { if (currentSessionId.value) await coachSession.open(currentSessionId.value) },
+  context: () => currentSubject.value,
+})
 const replySelection = ref<{ index: number; text: string } | null>(null)
 function captureReplySelection(event: Event, index: number) {
   const selection = window.getSelection()
@@ -1865,12 +1508,7 @@ function quoteReply(index: number) {
   window.getSelection()?.removeAllRanges()
   void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
 }
-const welcomeTasks = [
-  { title: '讲懂一道题', icon: Document, description: '上传题目，说说卡在哪一步', prompt: '请帮我讲懂这道题，先给提示。\n题目（也可以上传图片）：\n我卡在：' },
-  { title: '词汇学习', icon: Reading, description: '背教材单词，听英音复习', prompt: '', to: '/student/ai-teacher/vocabulary' },
-  { title: '修改作文', icon: EditPen, description: '贴上作文，一起改进表达', prompt: '请帮我修改作文，指出可以改进的地方并解释原因。\n作文题目：\n我的作文：' },
-  { title: '练习英语', icon: ChatDotRound, description: '带着文章或问题开始练习', prompt: '我想练习英语。\n想练的内容（阅读、词汇或写作）：\n文章或问题：' },
-]
+
 function fillConversationPrompt(text: string) {
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
@@ -1885,7 +1523,7 @@ type CoachTopicOption = {
   knowledgePointRef: string
   displayName: string
 }
-const coachAnswerDrafts = reactive<Record<string, string>>({})
+const coachAnswerDrafts = reactive(new Map<object, string>())
 
 function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
   return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
@@ -1901,18 +1539,14 @@ function coachFillPlaceholder(message: any) {
   return question?.type === 'fill_blank' ? question.placeholder || '请输入答案' : '请输入答案'
 }
 
-function coachAnswerKey(index: number, message: any) {
-  return `${index}:${coachQuestionForMessage(message)?.id || 'unknown'}`
-}
-
 function coachAnswerDraft(index: number, message: any) {
   const id=coachQuestionForMessage(message)?.id
   const saved=messages.value.slice(index+1).filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content||'')).find(a=>a?.questionId===id)
-  return saved?.answer || coachAnswerDrafts[coachAnswerKey(index, message)] || ''
+  return saved?.answer || coachAnswerDrafts.get(message) || ''
 }
 
-function setCoachAnswerDraft(index: number, message: any, answer: string) {
-  coachAnswerDrafts[coachAnswerKey(index, message)] = answer
+function setCoachAnswerDraft(_index: number, message: any, answer: string) {
+  coachAnswerDrafts.set(message, answer)
 }
 
 function isAiCoachQuestionAnswered(index: number, questionId?: string) {
@@ -1925,7 +1559,7 @@ function isAiCoachQuestionAnswered(index: number, questionId?: string) {
 
 async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
   if (!question || isAiCoachQuestionAnswered(index, question.id)) return
-  const answer = coachAnswerDrafts[`${index}:${question.id}`]?.trim()
+  const answer = coachAnswerDrafts.get(messages.value[index])?.trim()
   if (!answer) return
   userInput.value = buildAiCoachAnswerMessage(question, answer)
   await sendMessage()
@@ -2029,9 +1663,7 @@ const currentModelLabel = computed(() => {
 })
 
 // ─── Phase26-A: Attachment state ───
-const pendingAttachments = ref<Attachment[]>([])
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const isUploading = ref(false)
 const previewImageUrl = ref('')
 
 // ─── Phase26-A: 文件预览 ───
@@ -2089,7 +1721,7 @@ async function openSource(source: LearningSourceCitation) {
 
   if (fileType.includes('pdf')) {
     try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef))
+      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, undefined, source.documentVersionId))
       const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
       window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
@@ -2120,9 +1752,7 @@ async function openSource(source: LearningSourceCitation) {
 // ─── KB state ───
 const showKbSelector = ref(false)
 const availableKBs = ref<any[]>([])
-const selectedKBs = ref<any[]>([])
 const draftSelectedKBs = ref<any[]>([])
-const kbSwitchPending = ref(false)
 const expandedGroups = ref<Set<string>>(new Set())
 
 // ─── 消息编辑 ───
@@ -2191,20 +1821,6 @@ const groupedKBs = computed(() => {
 })
 
 function isKbSelected(id: number) { return draftSelectedKBs.value.some(k => k.id === id) }
-function normalizeKbIds(ids: number[]) {
-  return [...new Set(ids.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
-}
-function parseSessionKbIds(value: string | null | undefined) {
-  try {
-    const parsed = value ? JSON.parse(value) : []
-    return Array.isArray(parsed) ? normalizeKbIds(parsed) : []
-  } catch {
-    return []
-  }
-}
-function sameKbIds(left: number[], right: number[]) {
-  return left.length === right.length && left.every((id, index) => id === right[index])
-}
 function toggleKb(kb: any) {
   const idx = draftSelectedKBs.value.findIndex(k => k.id === kb.id)
   if (idx >= 0) { draftSelectedKBs.value.splice(idx, 1); return }
@@ -2261,102 +1877,54 @@ function closeKbSelector() {
 function removeDraftKb(id: number) {
   draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
 }
-async function createSessionForKnowledgeBases(nextKBs: any[]) {
-  const payload: any = {
-    subject: currentSubject.value,
-    grade: currentGrade.value,
-    kbIds: normalizeKbIds(nextKBs.map(kb => kb.id)),
-  }
-  if (selectedModelId.value) payload.modelId = selectedModelId.value
-  if (activeLearningProject.value) { payload.learningProjectId = activeLearningProject.value.id; payload.learningProjectVersion = activeLearningProject.value.version }
-  if (pendingConversationInstruction.value !== undefined) payload.learningRequirements = pendingConversationInstruction.value
-  const session = await coachSession.create(`materials:${currentSessionId.value}`, payload)
-  if (!session) return false
-  currentSubject.value = session.subject || ''
-  isNewSessionDraft.value = false
-  const persistedIds = parseSessionKbIds(session.selectedKbIds)
-  selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-  await router.replace({ query: { ...route.query, session: String(session.id) } })
-  ElMessage.success('已为新知识库新建对话，旧记录已保留')
-  return true
-}
-
-async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return false
-  }
-  if (kbSwitchPending.value) return false
-  kbSwitchPending.value = true
-  closeKbSelector()
-  if (!currentSessionId.value) {
-    selectedKBs.value = nextKBs
-    kbSwitchPending.value = false
-    return true
-  }
-
-  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
-  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
-  if (sameKbIds(currentIds, nextIds)) {
-    kbSwitchPending.value = false
-    return true
-  }
-
-  const messageCount = Math.max(
-    messages.value.length,
-    Number(currentSession?.totalMessages || 0),
-    Number(currentSession?._count?.messages || 0),
-  )
+const materialSelection = createCoachMaterialSelection({
+  context: () => ({
+    sessionId: currentSessionId.value,
+    session: sessions.value.find(session => session.id === currentSessionId.value),
+    messageCount: messages.value.length,
+    busy: isLoading.value || isCreatingSession.value || coachSession.listMutationPending.value,
+    payload: {
+      subject: currentSubject.value, grade: currentGrade.value,
+      ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+      ...(activeLearningProject.value ? { learningProjectId: activeLearningProject.value.id, learningProjectVersion: activeLearningProject.value.version } : {}),
+      ...(pendingConversationInstruction.value !== undefined ? { learningRequirements: pendingConversationInstruction.value } : {}),
+    },
+  }),
+  update: async (id, kbIds) => { const response = await updateChatSession(id, { kbIds }); return response.data || response },
+  create: (scope, payload) => coachSession.create(scope, payload as any),
+  confirmNewConversation: async () => {
+    try {
+      await ElMessageBox.confirm('切换后将创建新对话，当前对话和历史记录会保留。', '确认切换知识库',
+        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' })
+      return true
+    } catch { return false }
+  },
+})
+const kbSwitchPending = materialSelection.pending
+async function requestKnowledgeBaseSelection(nextKBs: any[], purpose: 'selection' | 'learning-round' = 'selection'): Promise<boolean> {
+  if (isLoading.value) { ElMessage.warning('请等待当前回答完成后再切换知识库'); return false }
   try {
-    if (messageCount > 0) {
-      return await createSessionForKnowledgeBases(nextKBs)
+    const result = await materialSelection.select(nextKBs.map(kb => kb.id), purpose)
+    if (!result) return false
+    closeKbSelector()
+    selectedKBs.value = result.kbIds.map(id => availableKBs.value.find(kb => kb.id === id) || { id, name: '教材暂不可用', studentUsable: false })
+    const persisted = result.session
+    if (persisted) {
+      currentSubject.value = persisted.subject || ''
+      if (result.kind === 'created') {
+        isNewSessionDraft.value = false
+        await router.replace({ query: { ...route.query, session: String(persisted.id) } })
+        ElMessage.success('已为新知识库新建对话，旧记录已保留')
+      } else {
+        const current = sessions.value.find(session => session.id === persisted.id)
+        if (current) { current.selectedKbIds = JSON.stringify(result.kbIds); current.subject = currentSubject.value }
+      }
     }
-    const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
-    const persistedSession = res.data || res
-    const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
-    selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-    currentSubject.value = persistedSession.subject || ''
-    if (currentSession) { currentSession.selectedKbIds = JSON.stringify(persistedIds); currentSession.subject = currentSubject.value }
     return true
   } catch (error: any) {
-    if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
-      try {
-        await createSessionForKnowledgeBases(nextKBs)
-        return true
-      } catch (createError: any) {
-        ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
-      }
-      return false
-    }
     ElMessage.error(error?.response?.data?.message || '知识库切换失败')
     return false
-  } finally {
-    kbSwitchPending.value = false
   }
-}
-
-async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
-  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
-  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
-  const messageCount = Math.max(
-    messages.value.length,
-    Number(currentSession?.totalMessages || 0),
-    Number(currentSession?._count?.messages || 0),
-  )
-  if (currentSessionId.value && !sameKbIds(currentIds, nextIds) && messageCount > 0) {
-    try {
-      await ElMessageBox.confirm(
-        '切换后将创建新对话，当前对话和历史记录会保留。',
-        '确认切换知识库',
-        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' },
-      )
-    } catch {
-      return false
-    }
-  }
-  return applyKnowledgeBaseSelection(nextKBs)
 }
 
 async function confirmKbSelection() {
@@ -2400,23 +1968,7 @@ async function handleDrop(e: DragEvent) {
 }
 
 async function uploadFiles(files: File[]) {
-  isUploading.value = true
-  for (const file of files) {
-    try {
-      const res = await uploadFile(file)
-      const data = res.data
-      pendingAttachments.value.push({
-        type: data.type,
-        url: data.url,
-        fileName: data.fileName,
-        mimeType: data.mimeType,
-        size: data.size,
-      })
-    } catch (err: any) {
-      ElMessage.error(`上传失败: ${file.name} — ${err?.response?.data?.message || err.message || '未知错误'}`)
-    }
-  }
-  isUploading.value = false
+  for (const failure of await composer.upload(files)) ElMessage.error(`上传失败: ${failure.fileName} — ${failure.message}`)
 }
 
 function removeAttachment(index: number) {
@@ -2698,6 +2250,20 @@ async function allowConversationNavigation(): Promise<boolean> {
   } catch { return false }
   finally { navigationConfirmationPending = false }
 }
+async function loadEarlierMessages() {
+  const element = messagesRef.value, sessionId = currentSessionId.value
+  const previousHeight = element?.scrollHeight || 0, previousTop = element?.scrollTop || 0
+  const editing = editingMessageId.value === null ? null : messages.value[editingMessageId.value]
+  replySelection.value = null
+  try {
+    if (!await coachSession.loadOlder() || currentSessionId.value !== sessionId) return
+    if (editing && editingMessageId.value !== null) editingMessageId.value = messages.value.indexOf(editing)
+    replySelection.value = null
+    await nextTick()
+    if (element && currentSessionId.value === sessionId) element.scrollTo({ top: previousTop + element.scrollHeight - previousHeight, behavior: 'instant' })
+  } catch { /* The history module keeps loaded messages and exposes a retry state. */ }
+}
+
 async function switchSession(id: number, preserveRouteContext = false) {
   if (isCreatingSession.value || contextMutationPending()) return
   if (id === currentSessionId.value && sessionHistoryState.value === 'ready') { mobileHistoryOpen.value = false; return }
@@ -2763,7 +2329,7 @@ async function createNewSession(): Promise<boolean> {
       const scope = draftKey()
       const session = await coachSession.create(scope, payload)
       if (!session) return false
-      composerDrafts.delete(scope)
+      composer.forget(scope)
       currentSubject.value = session.subject || ''
       isNewSessionDraft.value = false
       showKbSelector.value = false
@@ -2804,6 +2370,7 @@ async function deleteSession(id: number) {
   if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
     const result = await coachSession.remove(id)
+    if (result) composer.forget(`session:${id}`)
     if (result && result.removedCurrent && currentSessionId.value === null) selectedKBs.value = []
   } catch {
     ElMessage.error('删除对话失败，请重试')
@@ -2816,6 +2383,7 @@ async function clearAllSessions() {
   try {
     const d = await coachSession.clear()
     if (!d) return
+    composer.forgetSessions()
     selectedKBs.value = []
     ElMessage.success(d.message || '已清空所有对话')
   } catch (e: any) {
@@ -2863,7 +2431,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
   const attachments = hasAttachments ? sendAttachments.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
-  if (!edited) { pendingAttachments.value = []; userInput.value = '' }
+  if (!edited) composer.clearCurrent()
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
@@ -2893,172 +2461,70 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   const isActiveOperation = () => goalSuggestionResource.isActive(operation)
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
 
-  // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
-  // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  let fullContent = ''
-  let streamCompleted = false
-  const cancelReader = () => { void reader?.cancel().catch(() => undefined) }
-  operation.signal.addEventListener('abort', cancelReader, { once: true })
-  let streamTimedOut = false
-  let responseDeadline: ReturnType<typeof setTimeout> | undefined
-  const clearResponseDeadline = () => {
-    if (responseDeadline) clearTimeout(responseDeadline)
-    responseDeadline = undefined
+  const body = {
+    content, attachments, kbIds: sendingKbIds,
+    ...(learningMode ? { learningMode } : {}),
+    ...(learningTarget ? { learningTarget } : {}),
   }
-  responseDeadline = setTimeout(() => {
-    streamTimedOut = true
-    delete assistantMessage.streaming
-    assistantMessage.content = '回答请求已超时，请重新提问。'
-    if (fullContent) assistantMessage.content = `${fullContent}\n\n（回答未完成：请求超时，请重试。）`
-    if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
-      isLoading.value = false
-      scrollToBottom(false)
-    }
-    goalSuggestionResource.abort()
-    void reader?.cancel().catch(() => undefined)
-  }, 75000)
-
+  let fullContent = ''
   try {
-    const token = localStorage.getItem('xy-token');
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-    const url = baseUrl + '/student/chat-sessions/' + sendingSessionId + '/messages/stream';
-
-    const response = await fetch(url, {
-      method: 'POST',
+    const msg = await sendChatTurn({
       signal: operation.signal,
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({
-        content,
-        attachments,
-        kbIds: sendingKbIds,
-        ...(learningMode ? { learningMode } : {}),
-        ...(learningTarget ? { learningTarget } : {}),
-      }),
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error('SSE not available (status=' + response.status + ')');
-    }
-
-    reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!isCurrentOperation()) return
-      buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split('\n\n');
-      buffer = parts.pop() || '';
-      for (const part of parts) {
-        if (part.startsWith('event: error')) {
-          // A failed turn is not completion; ordinary chat does not silently send it again.
-          const dataMatch = part.match(/data:\s*(.*)/);
-          const errorMsg = dataMatch ? dataMatch[1] : '未知错误';
-          throw new Error('SSE error: ' + errorMsg);
-        } else if (part.startsWith('event: done')) {
-          streamCompleted = true
-          const dataMatch = part.match(/data:\s*(.*)/);
-          if (dataMatch) {
-            try {
-              const donePayload = JSON.parse(dataMatch[1]);
-              if (!isCurrentOperation()) return
-              assistantMessage.sources = decodeLearningSourceCitations(donePayload.sources)
-              if (typeof donePayload.answerRef === 'string') assistantMessage.answerRef = donePayload.answerRef
-              const suggestion = isLearningRoundReleased.value
-                ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
-                : null
-              if (suggestion) assistantMessage.goalSuggestion = suggestion
-            } catch {}
-          }
-        } else if (part.startsWith('data: ')) {
-          const dataStr = part.slice(6).trim();
-          if (dataStr === '{}') continue;
-          try {
-            const parsed = JSON.parse(dataStr);
-            if (parsed.t) {
-              fullContent += parsed.t;
-              if (!isCurrentOperation()) return
-              assistantMessage.content = fullContent;
-              scrollToBottom(false);
-            }
-          } catch (e) {
-            fullContent += dataStr;
-            if (!isCurrentOperation()) return
-            assistantMessage.content = fullContent;
-            scrollToBottom(false);
-          }
-        }
-      }
-    }
-
-    if (streamTimedOut) throw new Error('SSE stream timed out')
+      stream: ({ headers, signal }) => fetch(
+        `${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`,
+        {
+          method: 'POST', signal,
+          headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
+          body: JSON.stringify(body),
+        },
+      ),
+      fallback: learningMode ? async ({ headers, signal }) => {
+        const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
+        return (response as any).data
+      } : undefined,
+      onText: text => {
+        if (!isCurrentOperation()) return
+        fullContent = text
+        assistantMessage.content = text
+        scrollToBottom(false)
+      },
+      onFallback: () => {
+        if (isCurrentOperation()) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
+      },
+    })
     if (!isCurrentOperation()) return
-    if (!streamCompleted) throw new Error('SSE ended without completion')
-    assistantMessage.content = fullContent
+    assistantMessage.content = msg.content
+    assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
+    if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
+    assistantMessage.debug = msg.debug || null
+    const suggestion = isLearningRoundReleased.value
+      ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
+      : null
+    if (suggestion) assistantMessage.goalSuggestion = suggestion
+    if (typeof msg.id === 'number' && Number.isSafeInteger(msg.id) && msg.id > 0
+      && typeof msg.createdAt === 'string' && Number.isFinite(Date.parse(msg.createdAt))) {
+      assistantMessage.id = msg.id
+      assistantMessage.createdAt = msg.createdAt
+    }
     delete assistantMessage.streaming
-    await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, fullContent)
-  } catch (err) {
-    if (streamTimedOut) return
+    scrollToBottom(false)
+  } catch (error) {
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
-      delete assistantMessage.streaming
       assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
-      return
-    }
-    clearResponseDeadline()
-    delete assistantMessage.streaming
-    if (!learningMode) {
-      assistantMessage.content = fullContent
-        ? `${fullContent}\n\n（回答未完成，请重试。）`
-        : '当前老师暂时无法回答，请重试。'
-      scrollToBottom(false)
-      return
-    }
-    console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
-    delete assistantMessage.streaming
-    assistantMessage.content = '流式响应较慢，正在切换备用方式…'
-
-    try {
-      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
-        content,
-        attachments,
-        kbIds: sendingKbIds,
-        ...(learningMode ? { learningMode } : {}),
-        ...(learningTarget ? { learningTarget } : {}),
-      }, { signal: operation.signal, timeout: 60000 })
-      if (!isCurrentOperation()) return
-      const msg = (res as any).data || {};
-      assistantMessage.content = msg.content || ''
-      assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
-      if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
-      assistantMessage.debug = msg.debug || null
-      const suggestion = isLearningRoundReleased.value
-        ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
-        : null
-      if (suggestion) assistantMessage.goalSuggestion = suggestion
-      await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, String(assistantMessage.content || ''))
-      scrollToBottom(false);
-    } catch (e2) {
-      if (!isActiveOperation()) return
-      if (operation.signal.aborted) {
-        assistantMessage.content = '回答请求已取消。'
-        return
-      }
-      console.error('[sendMessage] Fallback also failed:', (e2 as any)?.message || e2);
-      const errorData = (e2 as any)?.response?.data
+    } else if (error instanceof ChatTurnTimeoutError) {
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成：请求超时，请重试。）` : '回答请求已超时，请重新提问。'
+    } else if (!learningMode) {
+      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成，请重试。）` : '当前老师暂时无法回答，请重试。'
+    } else {
+      const errorData = (error as any)?.response?.data
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
         ? errorData.message
-        : '抱歉，暂时无法回复，请稍后再试。';
-      scrollToBottom(false);
+        : '抱歉，暂时无法回复，请稍后再试。'
     }
+    scrollToBottom(false)
   } finally {
-    operation.signal.removeEventListener('abort', cancelReader)
-    await reader?.cancel().catch(() => undefined)
-    reader?.releaseLock()
-    clearResponseDeadline()
+    delete assistantMessage.streaming
     if (isActiveOperation()) { isLoading.value = false; void loadSessions() }
   }
 }
@@ -3066,11 +2532,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
 function hasUnsentDraft(): boolean {
   if (userInput.value.trim() || pendingAttachments.value.length || isUploading.value) return true
   if (editingMessageId.value !== null && editContent.value !== messages.value[editingMessageId.value]?.content) return true
-  for (const [key, draft] of composerDrafts) {
-    // The live composer is authoritative; its cached snapshot may predate a send or clear.
-    if (key !== draftKey() && (draft.text.trim() || draft.attachments.length)) return true
-  }
-  return false
+  return composer.hasUnsent()
 }
 
 function protectDraftBeforeUnload(event: BeforeUnloadEvent) {
@@ -3098,19 +2560,6 @@ onBeforeRouteLeave(confirmDraftLeave)
 onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
 
-async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string) {
-  try {
-    const response = await getChatMessages(sessionId)
-    const latest = Array.isArray(response.data) ? response.data.at(-1) : undefined
-    if (latest?.role === 'assistant' && latest.content === content && Number.isSafeInteger(latest.id) && latest.createdAt) {
-      message.id = latest.id
-      message.createdAt = latest.createdAt
-    }
-  } catch {
-    // The already-visible reply remains usable; a later session reload supplies its immutable identity.
-  }
-}
-
 onMounted(async () => {
   if (isVocabularyDemoPreview) { kbLoadState.value = 'loaded'; return }
   if (isLearningRoundReleased.value) {
@@ -3131,11 +2580,21 @@ onMounted(async () => {
     selectedModelId.value = availableModels.value[0].id
   }
   restoringConversation = false
+  if (route.query.homeEntry === '1') {
+    const draft = sessionStorage.getItem('home-coach-draft')
+    if (draft && !userInput.value.trim()) {
+      userInput.value = draft
+      sessionStorage.removeItem('home-coach-draft')
+      await nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+    }
+  }
   // Phase26-B: 启动健康检查，后端断连时用户可见
   startHealthCheck()
 })
 
 onUnmounted(() => {
+  composer.dispose()
+  materialSelection.dispose()
   coachSession.dispose()
   ++kbLoadRun
   stopHealthCheck()
@@ -3875,17 +3334,6 @@ onUnmounted(() => {
 .msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
 .msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
 .msg-text :deep(p:last-child) { margin-bottom: 0; }
-.msg-text :deep(.inline-read-aloud) { float: right; display: inline-flex; min-width: 40px; height: 40px; margin: -2px 0 0 10px; padding: 0 10px; align-items: center; justify-content: center; gap: 5px; border: 1px solid #b7d2aa; border-radius: 10px; color: #355c2a; background: #f7fbf4; cursor: pointer; }
-.msg-text :deep(.inline-read-aloud:hover) { background: #eef7e9; }
-.msg-text :deep(.inline-read-aloud:focus-visible) { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
-.msg-text :deep(.inline-read-aloud.is-loading), .msg-text :deep(.inline-read-aloud.is-playing) { border-color: var(--coach-accent); color: #fff; background: var(--coach-accent); }
-.msg-text :deep(.inline-read-aloud.is-error) { border-color: #d7a74b; color: #7a4d00; background: #fff8e7; }
-.msg-text :deep(.inline-read-aloud:disabled) { cursor: not-allowed; opacity: .78; }
-.msg-text :deep(.inline-read-aloud svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.msg-text :deep(.inline-read-aloud-label:empty) { display: none; }
-.msg-text :deep(.inline-read-aloud-label) { font-size: 13px; font-weight: 700; white-space: nowrap; }
-.msg-text :deep(.inline-read-aloud-retry) { display: block; margin: 8px 0 0 auto; padding: 6px 10px; border: 1px solid #c8d7c0; border-radius: 9px; color: #4f6749; background: #f8fbf6; cursor: pointer; }
-.msg-text :deep(.inline-read-aloud-retry:hover) { background: #eef7e9; }
 .msg-text :deep(ul),
 .msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
 .msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
@@ -3911,7 +3359,6 @@ onUnmounted(() => {
   .msg-bubble,
   .message-row.assistant .msg-bubble { padding: 1rem; }
   .msg-text { font-size: 1rem; line-height: 1.78; }
-  .msg-text :deep(.inline-read-aloud) { min-width: 44px; height: 44px; }
   .msg-text :deep(h1) { font-size: 1.375rem; }
   .msg-text :deep(h2) { font-size: 1.1875rem; }
   .msg-text :deep(h3) { font-size: 1.0625rem; }

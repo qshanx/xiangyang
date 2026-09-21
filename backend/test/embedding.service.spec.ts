@@ -177,7 +177,11 @@ test('lexical mode treats current ready document-version chunks as ready after r
   try {
     const prisma: any = {
       knowledgeChunk: { count: async () => 0 },
-      knowledgeDocument: { findMany: async () => [{ currentReadyVersionId: 12 }] },
+      knowledgeDocument: { findMany: async () => [{
+        id: 1,
+        currentReadyVersionId: 12,
+        currentReadyVersion: { status: 'ready', retrievalPointer: null },
+      }] },
       documentVersionChunk: {
         count: async ({ where }: any) => {
           assert.deepEqual(where, { documentVersionId: { in: [12] } })

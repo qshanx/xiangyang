@@ -18,7 +18,7 @@ test('PostgreSQL: question taxonomy migration preserves normalized textbook edit
   try {
     const tables = await prisma.$queryRawUnsafe<Array<{ tablename: string }>>(
       `SELECT tablename FROM pg_tables
-       WHERE schemaname = 'public' AND tablename IN ('textbook_editions', 'question_import_batches', 'question_import_batch_items', 'question_sets', 'question_set_versions', 'question_set_version_items')
+       WHERE (schemaname = 'public' AND tablename IN ('question_import_batches', 'question_import_batch_items', 'question_sets', 'question_set_versions', 'question_set_version_items')) OR (schemaname = 'rag' AND tablename = 'textbook_editions')
        ORDER BY tablename`,
     )
     assert.deepEqual(tables.map(row => row.tablename), [
@@ -30,8 +30,8 @@ test('PostgreSQL: question taxonomy migration preserves normalized textbook edit
     const gradeId = await id(prisma, `INSERT INTO grades (code, name) VALUES ('i511g${suffix}'::varchar(20), 'Issue511 Grade') RETURNING id`)
     const otherGradeId = await id(prisma, `INSERT INTO grades (code, name) VALUES ('i511h${suffix}'::varchar(20), 'Issue511 Other Grade') RETURNING id`)
     const subjectId = await id(prisma, `INSERT INTO subjects (code, name) VALUES ('i511s${suffix}'::varchar(20), 'Issue511 Subject') RETURNING id`)
-    const textbookId = await id(prisma, `INSERT INTO textbooks (name) VALUES ('Issue511 Textbook ${suffix}') RETURNING id`)
-    const editionId = await id(prisma, `INSERT INTO textbook_editions (code, textbook_id, grade_id, subject_id, edition_label, volume_label, updated_at) VALUES ('i511e${suffix}'::varchar(80), $1, $2, $3, '2026', '上册', CURRENT_TIMESTAMP) RETURNING id`, textbookId, gradeId, subjectId)
+    const textbookId = await id(prisma, `INSERT INTO rag.textbooks (name) VALUES ('Issue511 Textbook ${suffix}') RETURNING id`)
+    const editionId = await id(prisma, `INSERT INTO rag.textbook_editions (code, textbook_id, grade_id, subject_id, edition_label, volume_label, updated_at) VALUES ('i511e${suffix}'::varchar(80), $1, $2, $3, '2026', '上册', CURRENT_TIMESTAMP) RETURNING id`, textbookId, gradeId, subjectId)
     const courseId = await id(prisma, `INSERT INTO courses (name, grade_id, subject_id, textbook_id, textbook_edition_id, updated_at) VALUES ('Issue511 Course ${suffix}', $1, $2, $3, $4, CURRENT_TIMESTAMP) RETURNING id`, gradeId, subjectId, textbookId, editionId)
     const bankId = await id(prisma, `INSERT INTO question_banks (name, course_id, created_by_id, status, updated_at) VALUES ('Issue511 Bank ${suffix}', $1, $2, 1, CURRENT_TIMESTAMP) RETURNING id`, courseId, userId)
     const lessonId = await id(prisma, `INSERT INTO chapters (course_id, title, type, updated_at) VALUES ($1, '第一单元第一课时', 'lesson', CURRENT_TIMESTAMP) RETURNING id`, courseId)

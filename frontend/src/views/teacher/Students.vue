@@ -1,6 +1,5 @@
 <template>
   <main class="roster-page">
-    <PageHeader title="学生名册" description="查看当前获授权班级中的在班学生。" />
 
     <section v-if="state.status === 'loading'" class="state-card"><el-skeleton :rows="4" animated /></section>
     <section v-else-if="state.status === 'failed'" class="state-card"><h2>学生名册暂时无法加载</h2><p>不会显示旧班级或旧学生信息。</p><el-button type="primary" @click="refresh">重新加载</el-button></section>
@@ -30,7 +29,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
 import { useAuthStore } from '@/stores/auth'

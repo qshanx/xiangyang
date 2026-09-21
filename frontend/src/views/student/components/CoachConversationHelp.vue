@@ -1,10 +1,13 @@
 <template>
   <div class="conversation-help">
     <p v-if="busy" class="waiting" role="status">{{ uploading ? '正在上传附件…' : replying ? '正在回复…' : '正在准备回复…' }}<span aria-hidden="true"> · {{ elapsed }} 秒</span></p>
-    <div v-else-if="starter || followup" class="prompts" :aria-label="starter ? '开始提问' : '继续追问'">
+    <div v-if="(!busy && (starter || followup)) || $slots.actions" class="prompts" :aria-label="starter ? '开始提问' : '继续追问'">
+      <template v-if="!busy && (starter || followup)">
       <span class="prompt-label">{{ starter ? '可以这样开始' : '继续聊一聊' }}</span>
       <button v-for="item in options" :key="item.label" type="button" :disabled="disabled || hasDraft" @click="$emit('choose', item.text)">{{ item.label }}</button>
-      <span v-if="hasDraft" class="draft-hint">先完成当前草稿，再选择快捷提问</span>
+      </template>
+      <slot name="actions" />
+      <span v-if="!busy && (starter || followup) && hasDraft" class="draft-hint">先完成当前草稿，再选择快捷提问</span>
     </div>
   </div>
 </template>

@@ -377,3 +377,140 @@ test('one composer instruction entry separates conversation preferences from pro
     }
   } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
 })
+
+test('home reuses coach workspace with simple navigation, trial continuity and native student tools', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1440, 390]) {
+      const context = await browser.createBrowserContext()
+      const page = await context.newPage()
+      await page.setViewport({ width, height: 900 })
+      const messages = []
+      let loggedIn = false, resumeReadFailed = false, pendingReply
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        const respond = (status, data) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
+        assert.ok(loggedIn || !path.startsWith('/api/student/'), `guest must not request private data: ${path}`)
+        if (path === '/api/auth/login') {
+          if (JSON.parse(request.postData()).password !== 'synthetic-correct') return void respond(401, null)
+          loggedIn = true
+          return void respond(200, { accessToken: 'synthetic-home-member', activeRole: 'student', availableRoles: ['student'] })
+        }
+        if (path === '/api/auth/me') return void respond(200, { activeRole: 'student', availableRoles: ['student'] })
+        if (path === '/api/home-coach/continue') {
+          assert.ok(loggedIn && request.headers().authorization === 'Bearer synthetic-home-member')
+          if (!resumeReadFailed && request.method() === 'GET') { resumeReadFailed = true; return void respond(503, null) }
+        }
+        if ((path === '/api/home-coach/trial' || path === '/api/home-coach/continue') && request.method() === 'POST') {
+          pendingReply = () => {
+            messages.push({ role: 'user', content: JSON.parse(request.postData()).question }, { role: 'assistant', content: '**分数**表示整体的一部分。' })
+            void respond(200, { messages, remaining: Math.max(0, 3 - messages.length / 2) })
+          }
+          return
+        }
+        const data = path.startsWith('/api/home-coach/') ? { messages, remaining: Math.max(0, 3 - messages.length / 2) } : []
+        void respond(200, data)
+      })
+      await page.goto(process.env.TEST_BASE_URL)
+      await page.waitForSelector('.chat-input:not([disabled])')
+      assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '词汇学习', '修改作文', '练习英语'])
+      assert.equal(await page.$('.conversation-sidebar'), null)
+      assert.ok(await page.$eval('.composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - (innerWidth <= 768 ? 64 : 0) && r.left >= 0 && r.right <= innerWidth }))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.click('.home-navigation > button:nth-of-type(2)')
+      await page.waitForSelector('.home-wrongbook .question-row')
+      assert.match(await page.$eval('.home-wrongbook', el => el.textContent), /示例体验/)
+      assert.equal(await page.$$eval('.question-row', es => es.length), 2)
+      assert.ok(await page.$('.home-wrongbook .book-toolbar'))
+      await page.select('.home-wrongbook .subject-filter select', '科学')
+      assert.equal(await page.$$eval('.question-row', es => es.length), 1)
+      await page.click('.question-row')
+      assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      if (width === 390) await page.click('.question-detail .back-button')
+      await page.click('.home-wrongbook .upload')
+      await page.waitForFunction(() => location.pathname === '/login')
+      assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
+      await page.goto(process.env.TEST_BASE_URL)
+      await page.waitForSelector('.chat-input:not([disabled])')
+      await page.click('.home-navigation > button:nth-of-type(2)')
+      await page.waitForSelector('.home-wrongbook .text-answer textarea')
+      if (width === 390) await page.click('.question-row')
+      await page.type('.home-wrongbook .text-answer textarea', '3/4')
+      await page.click('.home-wrongbook .practice-actions button[type="submit"]')
+      await page.waitForFunction(() => location.pathname === '/login')
+      assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
+      await page.goto(process.env.TEST_BASE_URL)
+      await page.waitForSelector('.chat-input:not([disabled])')
+      await page.click('.home-navigation > button:nth-of-type(1)')
+      for (let i = 0; i < 3; i++) {
+        await page.type('.chat-input', `问题${i}`)
+        await page.click('[aria-label="发送"]')
+        await page.waitForFunction(n => document.querySelectorAll('.message-row.user').length === n, {}, i + 1)
+        assert.equal(await page.$('.welcome-message'), null, 'question appears before model response')
+        while (!pendingReply) await new Promise(resolve => setTimeout(resolve, 10))
+        pendingReply(); pendingReply = undefined
+        await page.waitForFunction(n => document.querySelectorAll('.message-row.assistant').length === n, {}, i + 1)
+      }
+      assert.equal(await page.$('.el-dialog'), null, 'third reply does not interrupt with login')
+      await page.type('.chat-input', '待继续的问题')
+      await page.click('[aria-label="发送"]')
+      await page.waitForSelector('#login-account', { visible: true })
+      assert.equal(new URL(page.url()).pathname, '/')
+      await page.click('.el-dialog__headerbtn')
+      await page.waitForSelector('#login-account', { hidden: true })
+      assert.equal(await page.$eval('.chat-input', el => el.value), '待继续的问题')
+      await page.click('[aria-label="发送"]')
+      await page.waitForSelector('#login-account', { visible: true })
+      await page.type('#login-account', 'synthetic-student')
+      await page.type('#login-password', 'synthetic-wrong')
+      await page.click('.btn-login')
+      await page.waitForSelector('#login-error')
+      assert.equal(new URL(page.url()).pathname, '/', 'invalid credentials stay in the dialog')
+      await page.$eval('#login-password', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.type('#login-password', 'synthetic-correct')
+      await page.click('.btn-login')
+      await page.waitForSelector('.entry-error button')
+      await page.waitForSelector('#login-account', { hidden: true })
+      assert.equal(await page.$$eval('.message-row.assistant', es => es.length), 3)
+      assert.equal(await page.$eval('.chat-input', el => el.value), '待继续的问题')
+      assert.equal(await page.$eval('[aria-label="发送"]', el => el.disabled), true)
+      await page.click('.entry-error button')
+      await page.waitForFunction(() => !document.querySelector('[aria-label="发送"]').disabled)
+      assert.equal(await page.$('.native-coach'), null, 'login preserves the same conversation surface')
+      await page.click('[aria-label="发送"]')
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.user').length === 4)
+      while (!pendingReply) await new Promise(resolve => setTimeout(resolve, 10))
+      pendingReply(); pendingReply = undefined
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.assistant').length === 4)
+      await page.reload()
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.assistant').length === 4)
+      assert.equal(await page.$eval('.chat-input', el => el.value), '')
+      await context.close()
+    }
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-home-native'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      let data = []
+      if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+      if (path === '/api/student/account') data = { name: '测试学生', capabilities: {}, enrollment: { status: 'available', gradeRef: 'grade:6', gradeName: '六年级' } }
+      if (path === '/api/home-coach/continue') data = { messages: [], remaining: 3 }
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(process.env.TEST_BASE_URL)
+    await page.waitForSelector('.native-coach .composer-shell')
+    assert.ok(await page.$('.native-coach .home-navigation'))
+    assert.equal(await page.$('.native-coach .conversation-sidebar'), null)
+    assert.ok(await page.$('.native-coach input[type="file"]'), 'native uploader remains available')
+    await page.setViewport({ width: 390, height: 844 })
+    assert.ok(await page.$eval('.native-coach .composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - 64 && r.left >= 0 && r.right <= innerWidth }))
+    await page.click('.home-navigation > button:nth-of-type(2)')
+    await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  } finally { await browser.close() }
+})
