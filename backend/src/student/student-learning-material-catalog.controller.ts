@@ -108,6 +108,7 @@ export class StudentLearningSourceAvailabilityController {
   ) {
     if (this.hasBody(req) || !query || !this.sourcePreviewKeys(query)
       || typeof query.documentRef !== 'string' || !/^document:[1-9]\d*$/.test(query.documentRef)
+      || (query.documentVersionId !== undefined && (typeof query.documentVersionId !== 'string' || !/^[1-9]\d*$/.test(query.documentVersionId)))
       || (query.chunkRef !== undefined && (typeof query.chunkRef !== 'string' || !/^chunk:[1-9]\d*$/.test(query.chunkRef)))
       || typeof query.revisionRef !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(query.revisionRef)) {
       throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
@@ -118,6 +119,7 @@ export class StudentLearningSourceAvailabilityController {
       return await this.catalog.readSourcePreview({
         requesterRef,
         documentRef: query.documentRef,
+        ...(query.documentVersionId === undefined ? {} : { documentVersionId: Number(query.documentVersionId) }),
         ...(query.chunkRef === undefined ? {} : { chunkRef: query.chunkRef }),
         revisionRef: query.revisionRef,
       })
@@ -152,6 +154,7 @@ export class StudentLearningSourceAvailabilityController {
   ) {
     if (this.hasBody(req) || !this.sourceFileKeys(query)
       || typeof query.documentRef !== 'string' || !/^document:[1-9]\d*$/.test(query.documentRef)
+      || (query.documentVersionId !== undefined && (typeof query.documentVersionId !== 'string' || !/^[1-9]\d*$/.test(query.documentVersionId)))
       || typeof query.revisionRef !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(query.revisionRef)) {
       throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
     }
@@ -163,7 +166,11 @@ export class StudentLearningSourceAvailabilityController {
       const range = requestedRange.kind === 'full' || this.ifRangeMatches(req.headers?.['if-range'], etag)
         ? requestedRange
         : { kind: 'full' } as const
-      const file = await this.catalog.openSourceFile({ requesterRef, documentRef: query.documentRef, revisionRef: query.revisionRef, range })
+      const file = await this.catalog.openSourceFile({
+        requesterRef, documentRef: query.documentRef,
+        ...(query.documentVersionId === undefined ? {} : { documentVersionId: Number(query.documentVersionId) }),
+        revisionRef: query.revisionRef, range,
+      })
       const iterator = file.bytes[Symbol.asyncIterator]()
       // The catalog's final authorization and revision check occurs here, before
       // any response headers or bytes can be sent.
@@ -211,14 +218,15 @@ export class StudentLearningSourceAvailabilityController {
 
   private sourcePreviewKeys(query: Record<string, unknown>) {
     const keys = Object.keys(query)
-    return (keys.length === 2 || keys.length === 3)
+    return (keys.length === 2 || keys.length === 3 || keys.length === 4)
       && keys.includes('documentRef') && keys.includes('revisionRef')
-      && keys.every(key => key === 'documentRef' || key === 'revisionRef' || key === 'chunkRef')
+      && keys.every(key => key === 'documentRef' || key === 'revisionRef' || key === 'chunkRef' || key === 'documentVersionId')
   }
 
   private sourceFileKeys(query: Record<string, unknown>) {
     const keys = Object.keys(query)
-    return keys.length === 2 && keys.includes('documentRef') && keys.includes('revisionRef')
+    return (keys.length === 2 || keys.length === 3) && keys.includes('documentRef') && keys.includes('revisionRef')
+      && keys.every(key => key === 'documentRef' || key === 'revisionRef' || key === 'documentVersionId')
   }
 
   private range(value: unknown) {

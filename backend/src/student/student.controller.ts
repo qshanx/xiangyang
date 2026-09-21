@@ -649,6 +649,7 @@ export class StudentController {
       ...(source.knowledgeBaseName ? { knowledgeBaseName: source.knowledgeBaseName } : {}),
       documentId: this.readNumericLearningRef(source.documentRef, 'document'),
       ...(source.chunkRef ? { chunkId: this.readNumericLearningRef(source.chunkRef, 'chunk') } : {}),
+      ...(source.documentVersionId ? { documentVersionId: source.documentVersionId } : {}),
       ...(source.documentName ? { documentName: source.documentName } : {}),
       ...(source.fileType ? { fileType: source.fileType } : {}),
       ...(source.fileHash ? { fileHash: source.fileHash } : {}),
@@ -1590,10 +1591,11 @@ export class StudentController {
   async getSourceFile(
     @Param('documentId', ParseIntPipe) documentId: number,
     @Query('fileHash') fileHash: string | undefined,
+    @Query('documentVersionId') documentVersionId: string | undefined,
     @Req() req: any,
     @Res() res: Response,
   ) {
-    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash, this.optionalPositiveInteger(documentVersionId))
     return this.sendSourceFile(res, file)
   }
 
@@ -1601,13 +1603,16 @@ export class StudentController {
   async getSourceFileAccessUrl(
     @Param('documentId', ParseIntPipe) documentId: number,
     @Query('fileHash') fileHash: string | undefined,
+    @Query('documentVersionId') documentVersionId: string | undefined,
     @Req() req: any,
   ) {
-    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    const versionId = this.optionalPositiveInteger(documentVersionId)
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash, versionId)
     const ticket = await this.sourceTickets.issue({
       userId: req.user.id,
       documentId,
       fileHash: file.fileHash,
+      ...(versionId ? { documentVersionId: versionId } : {}),
     })
     return {
       url: `/api/student/source-files/${documentId}?ticket=${encodeURIComponent(ticket)}`,
@@ -1623,7 +1628,7 @@ export class StudentController {
     @Res() res: Response,
   ) {
     const payload = await this.sourceTickets.verify(ticket, documentId)
-    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash)
+    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash, payload.documentVersionId)
     return this.sendSourceFile(res, file)
   }
 
@@ -1656,6 +1661,14 @@ export class StudentController {
     res.setHeader('ETag', `"sha256-${file.fileHash}"`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
     return res.sendFile(file.filePath)
+  }
+
+  private optionalPositiveInteger(value: unknown): number | undefined {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new BadRequestException('教材来源请求无效')
+    const parsed = Number(value)
+    if (!Number.isSafeInteger(parsed)) throw new BadRequestException('教材来源请求无效')
+    return parsed
   }
 
   /**

@@ -8,6 +8,7 @@ export interface SourceCitation {
   knowledgeBaseName: string
   documentId: number
   chunkId: number
+  documentVersionId?: number
   documentName: string
   fileType: string
   fileHash: string
@@ -24,12 +25,55 @@ export class SourceCitationService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
   async resolve(results: ChunkResult[]): Promise<SourceCitation[]> {
+    const groups = new Map<number | undefined, Array<{ result: ChunkResult; index: number }>>()
+    results.forEach((result, index) => {
+      const group = groups.get(result.documentVersionId) || []
+      group.push({ result, index })
+      groups.set(result.documentVersionId, group)
+    })
+    const resolved = new Map<number, SourceCitation>()
+    for (const [documentVersionId, group] of groups) {
+      const citations = await this.resolveSelected(group.map(item => item.result), documentVersionId)
+      for (const citation of citations) {
+        const position = Number(citation.citationLabel.slice(1)) - 1
+        if (group[position]) resolved.set(group[position].index, citation)
+      }
+    }
+    return [...resolved].sort(([left], [right]) => left - right)
+      .map(([, citation], index) => ({ ...citation, citationLabel: `S${index + 1}` }))
+  }
+
+  private async resolveSelected(results: ChunkResult[], documentVersionId?: number): Promise<SourceCitation[]> {
     if (results.length === 0) return []
     const chunkIds = [...new Set(results.map(result => result.chunkId).filter(id => id > 0))]
     const documentIds = [...new Set(results.map(result => result.documentId))]
     const outlineDocumentIds = [...new Set(results.filter(result => result.chunkId <= 0).map(result => result.documentId))]
 
-    const [chunks, fallbackDocuments, outlines, outlineContents] = await Promise.all([
+    const version = documentVersionId ? await this.prisma.knowledgeDocumentVersion.findFirst({
+      where: { id: documentVersionId, documentId: { in: documentIds }, status: 'ready' },
+      include: { document: { include: { knowledgeBase: { select: { id: true, name: true } } } } },
+    }) : null
+    if (documentVersionId && !version) return []
+    const versionDocument = version ? {
+      ...version.document,
+      fileName: version.sourceFileNameSnapshot,
+      fileType: version.sourceFileType,
+      fileHash: version.sourceFileHash,
+    } : null
+    const versionData = versionDocument ? await Promise.all([
+      this.prisma.documentVersionChunk.findMany({ where: { documentVersionId, id: { in: chunkIds } } })
+        .then(rows => rows.map(row => ({ ...row, documentId: version!.documentId, document: versionDocument }))),
+      Promise.resolve([versionDocument]),
+      this.prisma.documentOutlineVersion.findMany({ where: { documentVersionId }, orderBy: { sortOrder: 'asc' } })
+        .then(rows => rows.map(row => ({ ...row, documentId: version!.documentId }))),
+      outlineDocumentIds.length > 0 && this.prisma.documentVersionContent?.findMany
+        ? this.prisma.documentVersionContent.findMany({
+          where: { documentVersionId, pageNumber: { not: null } },
+          select: { pageNumber: true, content: true }, orderBy: { pageNumber: 'asc' },
+        }).then(rows => rows.map(row => ({ ...row, documentId: version!.documentId })))
+        : Promise.resolve([]),
+    ]) : null
+    const [chunks, fallbackDocuments, outlines, outlineContents] = versionData || await Promise.all([
       this.prisma.knowledgeChunk.findMany({
         where: { id: { in: chunkIds } },
         include: {
@@ -56,7 +100,7 @@ export class SourceCitationService {
     ])
 
     const blockFilters = chunks.flatMap(chunk => {
-      const indices = this.readBlockIndices(chunk.blockIdRange)
+      const indices = this.readBlockIndices((chunk as any).blockIdRange)
       if (indices.length === 0) return []
       return [{
         documentId: chunk.documentId,
@@ -67,21 +111,25 @@ export class SourceCitationService {
       }]
     })
     const blocks = blockFilters.length > 0
-      ? await this.prisma.documentBlock.findMany({
+      ? version ? await this.prisma.documentVersionBlock.findMany({
+        where: { documentVersionId, OR: blockFilters.map(filter => ({ blockIndex: filter.blockIndex })) },
+        select: { blockIndex: true, content: true, source: true }, orderBy: { blockIndex: 'asc' },
+      }).then(rows => rows.map(row => ({ ...row, documentId: version.documentId })))
+      : await this.prisma.documentBlock.findMany({
         where: { OR: blockFilters },
         select: { documentId: true, blockIndex: true, content: true, source: true },
         orderBy: [{ documentId: 'asc' }, { blockIndex: 'asc' }],
       })
       : []
 
-    const chunkMap = new Map(chunks.map(chunk => [chunk.id, chunk]))
-    const documentMap = new Map(fallbackDocuments.map(document => [document.id, document]))
+    const chunkMap = new Map<number, any>(chunks.map((chunk: any) => [chunk.id, chunk] as [number, any]))
+    const documentMap = new Map<number, any>(fallbackDocuments.map((document: any) => [document.id, document] as [number, any]))
     const blocksByDocument = this.groupBy(blocks, block => block.documentId)
-    const outlinesByDocument = this.groupBy(outlines, outline => outline.documentId)
+    const outlinesByDocument = this.groupBy(outlines as any[], outline => outline.documentId)
     const outlineContentsByDocument = this.groupBy(outlineContents, content => content.documentId)
 
     const citations: SourceCitation[] = []
-    for (const result of results) {
+    for (const [resultIndex, result] of results.entries()) {
       const chunk: any = chunkMap.get(result.chunkId)
       const document: any = chunk?.document || documentMap.get(result.documentId)
       if (!document) continue
@@ -199,11 +247,12 @@ export class SourceCitationService {
       const snippet = this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
-        citationLabel: `S${citations.length + 1}`,
+        citationLabel: `S${resultIndex + 1}`,
         knowledgeBaseId: document.knowledgeBaseId,
         knowledgeBaseName: document.knowledgeBase.name,
         documentId: document.id,
         chunkId: result.chunkId,
+        ...(documentVersionId ? { documentVersionId } : {}),
         documentName: document.fileName,
         fileType: document.fileType,
         fileHash: document.fileHash,

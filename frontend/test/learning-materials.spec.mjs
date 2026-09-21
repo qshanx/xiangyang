@@ -17,6 +17,9 @@ test('来源快照只把严格 canonical refs 或安全旧数字快照投影为�
   assert.deepEqual(projectLearningSourceReference({ documentId: 46, chunkId: 0, fileHash: hash }), {
     documentRef: 'document:46', revisionRef: `sha256:${hash}`,
   })
+  assert.deepEqual(projectLearningSourceReference({ documentId: 46, chunkId: 8, documentVersionId: 19, fileHash: hash }), {
+    documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionId: 19, revisionRef: `sha256:${hash}`,
+  })
   for (const invalid of [
     { documentId: 0, fileHash: hash },
     { documentId: 46, chunkId: -1, fileHash: hash },

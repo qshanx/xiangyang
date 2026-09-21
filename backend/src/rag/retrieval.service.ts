@@ -6,6 +6,8 @@ import { OutlineService } from '../outline/outline.service'
 
 export interface ChunkResult {
   chunkId: number
+  /** Present only for immutable version artifacts; IDs are not shared with legacy chunks. */
+  documentVersionId?: number
   documentId: number
   fileName: string
   content: string
@@ -27,6 +29,16 @@ export type ContentRetrievalScope = {
   pageStart?: number
   pageEnd?: number
 }
+
+export type RetrievalSnapshot = ReadonlyMap<number, {
+  versionId: number | null
+  embeddingGenerationId: number | null
+  fileName: string
+  fileType: string
+  fileHash: string
+  knowledgeBaseId: number
+  chunkCount: number
+}>
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
@@ -144,7 +156,8 @@ export class RetrievalService {
   ) {}
 
   /** Caller supplies student-authorized IDs; every selected library receives a bounded share. */
-  async readConversationBackground(kbIds: number[]): Promise<string> {
+  async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot): Promise<string> {
+    snapshot ??= await this.captureSnapshot(kbIds)
     const ids = [...new Set(kbIds)]
     if (!ids.length) return ''
     const perLibrary = Math.floor(24000 / ids.length)
@@ -163,21 +176,29 @@ export class RetrievalService {
         if (documents.length > 12) parts.push('文档超过展示预算：以下仅列前12份，其余需本轮检索补充。')
         if (!visible.length) parts.push('没有可读文档。不得声称已读；仍可正常交流，教材事实暂不可确认。')
         for (const document of visible) {
+          if (snapshot && !snapshot.has(document.id)) continue
+          const versionId = snapshot?.get(document.id)?.versionId
           const [outline, chunks] = await Promise.all([
-            this.prisma.documentOutline.findMany({
+            versionId ? this.prisma.documentOutlineVersion.findMany({
+              where: { documentVersionId: versionId }, orderBy: { sortOrder: 'asc' }, take: 40,
+              select: { chapterLabel: true, chapterTitle: true },
+            }) : this.prisma.documentOutline.findMany({
               where: { documentId: document.id }, orderBy: { sortOrder: 'asc' }, take: 40,
               select: { chapterLabel: true, chapterTitle: true },
             }),
-            this.prisma.knowledgeChunk.findMany({
+            versionId ? this.prisma.documentVersionChunk.findMany({
+              where: { documentVersionId: versionId }, orderBy: { chunkIndex: 'asc' }, take: 8,
+              select: { content: true },
+            }) : this.prisma.knowledgeChunk.findMany({
               where: { documentId: document.id }, orderBy: { chunkIndex: 'asc' }, take: 8,
               select: { content: true },
             }),
           ])
           const content = chunks.map(chunk => chunk.content).join('\n')
           const headings = outline.map(row => `${row.chapterLabel} ${row.chapterTitle}`).join('；')
-          const header = `文档：${document.fileName}\n已解析目录（最多40项）：${headings || '暂无'}\n`
+          const header = `文档：${snapshot?.get(document.id)?.fileName || document.fileName}\n已解析目录（最多40项）：${headings || '暂无'}\n`
           const available = Math.max(0, perDocument - header.length - 60)
-          const complete = chunks.length > 0 && chunks.length === document._count.chunks && content.length <= available
+          const complete = chunks.length > 0 && chunks.length === (snapshot?.get(document.id)?.chunkCount ?? document._count.chunks) && content.length <= available
           parts.push((header + (complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n') + content.slice(0, available)).slice(0, perDocument))
         }
         sections.push(parts.join('\n').slice(0, perLibrary))
@@ -190,18 +211,27 @@ export class RetrievalService {
   }
 
   async readConversationContext(question: string, kbIds: number[], history: Array<{ role: string; content: string }>) {
-    let background = await this.readConversationBackground(kbIds)
+    let snapshot: RetrievalSnapshot | undefined
+    try {
+      snapshot = await this.captureSnapshot(kbIds)
+    } catch {
+      return { background: '本轮教材背景读取失败，无法确认教材版本；请说明资料暂不可用。', chunks: [] as ChunkResult[] }
+    }
+    let background = await this.readConversationBackground(kbIds, snapshot)
     let chunks: ChunkResult[] = []
     try {
-      if (await this.embedder.areKnowledgeBasesReady(kbIds)) {
+      if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
         const documents = await this.prisma.knowledgeDocument.findMany({
           where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } }, select: { id: true },
         })
-        if (documents.length) {
+        const snapshotDocumentIds = documents
+          .map(document => document.id)
+          .filter(documentId => snapshot?.has(documentId))
+        if (snapshotDocumentIds.length) {
           const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
           const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
             ? `${previous}\n追问：${question}` : question
-          chunks = await this.retrieve(query, kbIds, 5, documents.map(document => document.id))
+          chunks = await this.retrieve(query, kbIds, 5, snapshotDocumentIds, undefined, snapshot)
         }
       } else {
         background += '\n本轮语义索引未就绪，只有上述背景可参考。'
@@ -250,8 +280,16 @@ export class RetrievalService {
     topK: number = 5,
     documentIds?: number[],
     scope?: ContentRetrievalScope,
+    snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult[]> {
     if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
+    snapshot ??= await this.captureSnapshot(knowledgeBaseIds, documentIds)
+    if (snapshot) {
+      documentIds = documentIds
+        ? documentIds.filter(documentId => snapshot!.has(documentId))
+        : [...snapshot.keys()]
+      if (documentIds.length === 0) return []
+    }
 
     this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=${knowledgeBaseIds.length} documentCount=${documentIds?.length || 0} questionChars=${question.length}`)
 
@@ -292,6 +330,7 @@ export class RetrievalService {
         requestedChapter,
         chapterDocumentIds,
         knowledgeBaseIds[0],
+        snapshot,
       )
       if (missingChapterResult) return [missingChapterResult]
     }
@@ -302,6 +341,7 @@ export class RetrievalService {
         structureQuestion,
         knowledgeBaseIds,
         documentIds || [],
+        snapshot,
       )
       if (sectionResult) {
         this.logger.log(
@@ -360,7 +400,7 @@ export class RetrievalService {
           ? formalTextbooks
           : orderedDocs
       docIds = preferredDocs.map(doc => doc.id)
-      docIds = await this.selectDocumentsForStructureReference(docIds, structureQuestion)
+      docIds = await this.selectDocumentsForStructureReference(docIds, structureQuestion, snapshot)
       tocFileName = preferredDocs[0]?.fileName || ''
       if (docIds.length === 1) tocFileName = docsById.get(docIds[0])?.fileName || tocFileName
       if (docIds.length > 0) {
@@ -371,6 +411,7 @@ export class RetrievalService {
             documentFileName,
             knowledgeBaseIds[0],
             structureQuestion,
+            snapshot,
           )
           if (!result || docIds.length === 1) return result
           const documentLabel = documentFileName.replace(/\.pdf$/i, '').replace(/^【教材】/, '')
@@ -383,16 +424,25 @@ export class RetrievalService {
       }
       this.logger.warn(`[RAG_OUTLINE_VERIFY] outline_query_fallback=true`)
       // ★ Fallback: 直接查大纲表（绕过buildOutlineResult的3章限制）
-      const allOutlines = await this.prisma.documentOutline.findMany({
-        where: { documentId: { in: docIds } },
-        orderBy: [{ documentId: 'asc' }, { sortOrder: 'asc' }],
-      })
-      if (allOutlines.length >= 2) {
-        const lines = allOutlines.map(o => (o.chapterLabel || '') + ' ' + (o.chapterTitle || '')).filter(Boolean)
-        this.logger.log(`[RAG_OUTLINE_VERIFY] outline_fallback_from_db: ${lines.length} chapters`)
+      const fallbackResults = (await Promise.all(docIds.map(async documentId => {
+        const selection = snapshot?.get(documentId)
+        const outlines = selection?.versionId
+          ? await this.prisma.documentOutlineVersion.findMany({
+            where: { documentVersionId: selection.versionId }, orderBy: { sortOrder: 'asc' },
+          })
+          : await this.prisma.documentOutline.findMany({
+            where: { documentId }, orderBy: { sortOrder: 'asc' },
+          })
+        if (outlines.length < 2) return null
+        const lines = outlines.map(o => `${o.chapterLabel || ''} ${o.chapterTitle || ''}`.trim()).filter(Boolean)
         const text = ['【教材目录 — 从正文中提取的章节列表】', '以下章节已确认存在于该教材中:', '', ...lines].join('\n')
-        return [{ chunkId: 0, documentId: docIds[0], fileName: tocFileName, content: text, score: 999999, knowledgeBaseId: knowledgeBaseIds[0] }]
-      }
+        return {
+          chunkId: 0, documentId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+          fileName: selection?.fileName || docsById.get(documentId)?.fileName || tocFileName,
+          content: text, score: 999999, knowledgeBaseId: selection?.knowledgeBaseId || knowledgeBaseIds[0],
+        } as ChunkResult
+      }))).filter((result): result is ChunkResult => Boolean(result))
+      if (fallbackResults.length > 0) return fallbackResults
     }
 
     const effectiveDocumentIds = await this.selectDocumentsForContentReference(
@@ -415,7 +465,7 @@ export class RetrievalService {
     const scored: Array<{ result: ChunkResult; score: number }> = []
     const scoreLexically = async () => {
       const chunks = await this.prisma.knowledgeChunk.findMany({
-        where: { document: this.legacyDocumentFilter(docFilter) },
+        where: { document: this.legacyDocumentFilter(docFilter, snapshot) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
       })
       for (const chunk of chunks) {
@@ -435,12 +485,12 @@ export class RetrievalService {
           score,
         })
       }
-      for (const chunk of await this.readyVersionChunks(docFilter)) {
+      for (const chunk of await this.readyVersionChunks(docFilter, snapshot)) {
         const score = this.keywordMatchScore(chunk.content, keywords)
           + this.structureMatchScore(chunk.metadata, keywords, question)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({ result: {
-          chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.fileName, content: chunk.content,
+          chunkId: chunk.id, documentId: chunk.documentId, documentVersionId: chunk.documentVersionId, fileName: chunk.fileName, content: chunk.content,
           score, knowledgeBaseId: chunk.knowledgeBaseId, ...this.readChunkStructureMetadata(chunk.metadata),
         }, score })
       }
@@ -462,14 +512,10 @@ export class RetrievalService {
           where: {
             embeddingModel: target.model,
             dimension: target.dimension,
-            chunk: { document: docFilter },
+            chunk: { document: this.legacyDocumentFilter(docFilter, snapshot) },
           },
           include: { chunk: { include: { document: { select: { fileName: true, knowledgeBaseId: true } } } } },
         })
-
-        if (embeddings.length === 0) {
-          throw new ServiceUnavailableException('知识库语义索引尚未就绪')
-        }
 
         for (const emb of embeddings) {
           try {
@@ -494,7 +540,7 @@ export class RetrievalService {
             })
           } catch { /* skip */ }
         }
-      const versionVectors = await this.readyVersionVectors(docFilter, target.model, target.dimension)
+      const versionVectors = await this.readyVersionVectors(docFilter, target.model, target.dimension, snapshot)
       if (embeddings.length === 0 && versionVectors.length === 0) {
         throw new ServiceUnavailableException('知识库语义索引尚未就绪')
       }
@@ -504,7 +550,7 @@ export class RetrievalService {
           + this.structureMatchScore(vector.metadata, keywords, question)
         if (!this.isChunkInScope(vector, scope)) continue
         scored.push({ result: {
-          chunkId: vector.id, documentId: vector.documentId, fileName: vector.fileName, content: vector.content,
+          chunkId: vector.id, documentId: vector.documentId, documentVersionId: vector.documentVersionId, fileName: vector.fileName, content: vector.content,
           score: kwScore * 10000 + cosScore, knowledgeBaseId: vector.knowledgeBaseId,
           ...this.readChunkStructureMetadata(vector.metadata),
         }, score: kwScore * 10000 + cosScore })
@@ -601,12 +647,12 @@ export class RetrievalService {
       }
       this.logger.log("[RAG_FULL_READ] direct KB full read, bypassing semantic ranking")
       const allChunks = await this.prisma.knowledgeChunk.findMany({
-        where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }) },
+        where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
         orderBy: [ { documentId: "asc" }, { chunkIndex: "asc" } ],
         take: 100,
       })
-      const versionedChunks = await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } })
+      const versionedChunks = await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot)
       if (allChunks.length > 0 || versionedChunks.length > 0) {
         this.logger.log(`[RAG_FULL_READ] directly read ${allChunks.length + versionedChunks.length} chunks from KB`)
         return [...allChunks.map(c => ({
@@ -618,7 +664,7 @@ export class RetrievalService {
           knowledgeBaseId: c.document.knowledgeBaseId,
           ...this.readChunkStructureMetadata(c.metadata),
         })), ...versionedChunks.map(c => ({
-          chunkId: c.id, documentId: c.documentId, fileName: c.fileName, content: c.content,
+          chunkId: c.id, documentId: c.documentId, documentVersionId: c.documentVersionId, fileName: c.fileName, content: c.content,
           score: 999900, knowledgeBaseId: c.knowledgeBaseId, ...this.readChunkStructureMetadata(c.metadata),
         }))].slice(0, 100)
       }
@@ -640,11 +686,16 @@ export class RetrievalService {
     if (!scope && chapterRef && topResults.length > 0 && !namedSection) {
       const chPattern = '第' + chapterRef[1] + '章'
       const docIds = [...new Set(topResults.map(r => r.documentId))]
-      const chapterChunks = await this.prisma.knowledgeChunk.findMany({
-        where: { documentId: { in: docIds }, content: { contains: chPattern } },
+      const legacyChapterChunks = await this.prisma.knowledgeChunk.findMany({
+        where: { document: this.legacyDocumentFilter({ id: { in: docIds } }, snapshot), content: { contains: chPattern } },
         orderBy: { chunkIndex: 'asc' },
         select: { id: true, content: true, documentId: true, metadata: true },
       })
+      const chapterChunks = [
+        ...legacyChapterChunks,
+        ...(await this.readyVersionChunks({ id: { in: docIds } }, snapshot))
+          .filter(chunk => chunk.content.includes(chPattern)),
+      ]
       if (chapterChunks.length > 0) {
         const firstDoc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docIds[0] }, select: { fileName: true } })
         const kbId = topResults[0].knowledgeBaseId
@@ -665,6 +716,7 @@ export class RetrievalService {
         return result.map(s => ({
           chunkId: s.id,
           documentId: s.documentId,
+          ...(s.documentVersionId ? { documentVersionId: s.documentVersionId } : {}),
           fileName: firstDoc?.fileName || '',
           content: s.content,
           score: 999998,
@@ -701,72 +753,110 @@ export class RetrievalService {
     return String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
   }
 
-  private legacyDocumentFilter(filter: Record<string, unknown>) {
-    return this.versionedReadEnabled() ? { ...filter, currentReadyVersionId: null } : filter
+  private async captureSnapshot(kbIds: number[], documentIds?: number[]): Promise<RetrievalSnapshot | undefined> {
+    if (!this.versionedReadEnabled() || kbIds.length === 0) return undefined
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: {
+        knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 },
+        ...(documentIds?.length ? { id: { in: documentIds } } : {}),
+      },
+      select: {
+        id: true, fileName: true, fileType: true, fileHash: true, knowledgeBaseId: true, currentReadyVersionId: true,
+        _count: { select: { chunks: true } },
+        currentReadyVersion: {
+          select: {
+            id: true, status: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
+            _count: { select: { chunks: true } },
+            retrievalPointer: { select: { embeddingGenerationId: true } },
+          },
+        },
+      },
+    })
+    return new Map(documents.map(document => {
+      const version = document.currentReadyVersion
+      if (document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
+        throw new ServiceUnavailableException('教材版本暂不可用')
+      }
+      return [document.id, {
+        versionId: version?.id ?? null,
+        embeddingGenerationId: version?.retrievalPointer?.embeddingGenerationId ?? null,
+        fileName: version?.sourceFileNameSnapshot || document.fileName,
+        fileType: version?.sourceFileType || document.fileType,
+        fileHash: version?.sourceFileHash || document.fileHash,
+        knowledgeBaseId: document.knowledgeBaseId,
+        chunkCount: version?._count.chunks ?? document._count.chunks,
+      }]
+    }))
   }
 
-  private async readyVersionChunks(docFilter: Record<string, unknown>) {
-    if (!this.versionedReadEnabled()) return [] as Array<any>
-    const rows = await (this.prisma as any).documentVersionChunk.findMany({
-      where: { documentVersion: { status: 'ready', document: docFilter } },
+  private legacyDocumentFilter(filter: Record<string, unknown>, snapshot?: RetrievalSnapshot) {
+    if (!snapshot) return filter
+    const legacyDocumentIds = [...snapshot].flatMap(([documentId, value]) => value.versionId ? [] : [documentId])
+    return { AND: [filter, { id: { in: legacyDocumentIds } }] }
+  }
+
+  private async readyVersionChunks(docFilter: Record<string, unknown>, snapshot?: RetrievalSnapshot) {
+    if (!snapshot) return [] as Array<any>
+    const versionIds = [...snapshot.values()].flatMap(value => value.versionId ? [value.versionId] : [])
+    if (versionIds.length === 0) return [] as Array<any>
+    const rows = await this.prisma.documentVersionChunk.findMany({
+      where: { documentVersionId: { in: versionIds }, documentVersion: { status: 'ready', document: docFilter } },
       include: {
         documentVersion: {
           select: {
             id: true,
             documentId: true,
-            document: { select: { fileName: true, knowledgeBaseId: true, currentReadyVersionId: true } },
           },
         },
       },
+      orderBy: [{ documentVersionId: 'asc' }, { chunkIndex: 'asc' }],
     })
-    return rows
-      .filter((row: any) => row.documentVersion.document.currentReadyVersionId === row.documentVersion.id)
-      .map((row: any) => ({
+    return rows.map((row: any) => ({
         id: row.id,
         documentId: row.documentVersion.documentId,
+        documentVersionId: row.documentVersionId,
         chunkIndex: row.chunkIndex,
         content: row.content,
         metadata: row.metadata,
-        fileName: row.documentVersion.document.fileName,
-        knowledgeBaseId: row.documentVersion.document.knowledgeBaseId,
+        fileName: snapshot.get(row.documentVersion.documentId)!.fileName,
+        knowledgeBaseId: snapshot.get(row.documentVersion.documentId)!.knowledgeBaseId,
       }))
   }
 
-  private async readyVersionVectors(docFilter: Record<string, unknown>, modelAlias: string, dimension: number) {
-    if (!this.versionedReadEnabled()) return [] as Array<any>
-    const rows = await (this.prisma as any).documentEmbeddingVector.findMany({
+  private async readyVersionVectors(docFilter: Record<string, unknown>, modelAlias: string, dimension: number, snapshot?: RetrievalSnapshot) {
+    if (!snapshot) return [] as Array<any>
+    const pairs = [...snapshot.values()].flatMap(value => value.versionId && value.embeddingGenerationId
+      ? [{ documentVersionId: value.versionId, embeddingGenerationId: value.embeddingGenerationId }]
+      : [])
+    if (pairs.length === 0) return [] as Array<any>
+    const rows = await this.prisma.documentEmbeddingVector.findMany({
       where: {
-        dimension,
+        OR: pairs, dimension,
         embeddingGeneration: { modelAlias, dimension, status: 'ready' },
         documentVersion: { status: 'ready', document: docFilter },
       },
       include: {
         chunk: { select: { id: true, chunkIndex: true, content: true, metadata: true } },
-        embeddingGeneration: { select: { id: true } },
         documentVersion: {
           select: {
-            id: true,
             documentId: true,
-            retrievalPointer: { select: { embeddingGenerationId: true } },
-            document: { select: { fileName: true, knowledgeBaseId: true, currentReadyVersionId: true } },
           },
         },
       },
     })
     return rows
-      .filter((row: any) => row.documentVersion.document.currentReadyVersionId === row.documentVersion.id
-        && row.documentVersion.retrievalPointer?.embeddingGenerationId === row.embeddingGeneration.id
-        && Array.isArray(row.vector) && row.vector.length === dimension
+      .filter((row: any) => Array.isArray(row.vector) && row.vector.length === dimension
         && row.vector.every((value: unknown) => typeof value === 'number' && Number.isFinite(value)))
       .map((row: any) => ({
         id: row.chunk.id,
         documentId: row.documentVersion.documentId,
+        documentVersionId: row.documentVersionId,
         chunkIndex: row.chunk.chunkIndex,
         content: row.chunk.content,
         metadata: row.chunk.metadata,
         vector: row.vector as number[],
-        fileName: row.documentVersion.document.fileName,
-        knowledgeBaseId: row.documentVersion.document.knowledgeBaseId,
+        fileName: snapshot.get(row.documentVersion.documentId)!.fileName,
+        knowledgeBaseId: snapshot.get(row.documentVersion.documentId)!.knowledgeBaseId,
       }))
   }
 
@@ -793,10 +883,11 @@ export class RetrievalService {
     requestedChapter: string,
     documentIds: number[],
     knowledgeBaseId: number,
+    snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult | null> {
     if (documentIds.length === 0) return null
     const outlinesByDocument = await Promise.all(
-      documentIds.map(documentId => this.outlineService.getOutline(documentId)),
+      documentIds.map(documentId => this.outlineService.getOutline(documentId, snapshot?.get(documentId)?.versionId)),
     )
     const allOutlines = outlinesByDocument.flat()
     if (allOutlines.length === 0 || allOutlines.some((outline: any) => (
@@ -911,13 +1002,13 @@ export class RetrievalService {
     return score
   }
 
-  private async selectDocumentsForStructureReference(docIds: number[], question: string): Promise<number[]> {
+  private async selectDocumentsForStructureReference(docIds: number[], question: string, snapshot?: RetrievalSnapshot): Promise<number[]> {
     const reference = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/i)?.[0]
     if (!reference || docIds.length <= 1) return docIds
     const normalizedReference = this.normalizeStructureLabel(reference)
     const matches: number[] = []
     for (const documentId of docIds) {
-      const outline = await this.outlineService.getOutline(documentId)
+      const outline = await this.outlineService.getOutline(documentId, snapshot?.get(documentId)?.versionId)
       if (outline.some(item => this.structureLabelMatches(item.chapterLabel, normalizedReference))) {
         matches.push(documentId)
       }
@@ -950,6 +1041,7 @@ export class RetrievalService {
     question: string,
     knowledgeBaseIds: number[],
     documentIds: number[],
+    snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult | null> {
     const quotedSections = [...question.matchAll(/(?:「([^」\n]{2,160})」|[“"]([^”"\n]{2,120})[”"])/g)]
       .map(match => (match[1] || match[2]).trim())
@@ -1001,7 +1093,7 @@ export class RetrievalService {
     }> = []
 
     for (const document of preferredDocuments) {
-      const outline = await this.outlineService.getOutline(document.id)
+      const outline = await this.outlineService.getOutline(document.id, snapshot?.get(document.id)?.versionId)
       for (const chapter of outline) {
         const normalizedChapter = normalize(`${chapter.chapterLabel || ''} ${chapter.chapterTitle || ''}`)
         if (normalizedRequestedParent
@@ -1055,8 +1147,8 @@ export class RetrievalService {
     if (strongestCandidates.length !== 1) return null
 
     const candidate = strongestCandidates[0]
-    const chunks = this.versionedReadEnabled()
-      ? await this.readyVersionChunks({ id: candidate.document.id })
+    const chunks = snapshot?.get(candidate.document.id)?.versionId
+      ? await this.readyVersionChunks({ id: candidate.document.id }, snapshot)
       : await this.prisma.knowledgeChunk.findMany({
         where: { documentId: candidate.document.id },
         orderBy: { chunkIndex: 'asc' },
@@ -1079,7 +1171,8 @@ export class RetrievalService {
       return {
         chunkId: -candidate.document.id,
         documentId: candidate.document.id,
-        fileName: candidate.document.fileName,
+        ...(snapshot?.get(candidate.document.id)?.versionId ? { documentVersionId: snapshot.get(candidate.document.id)!.versionId! } : {}),
+        fileName: snapshot?.get(candidate.document.id)?.fileName || candidate.document.fileName,
         content: `【教材章节定位】${sectionPath} (${candidate.sectionCode})，PDF 第 ${candidate.pageStart} 页`,
         score: 999997,
         knowledgeBaseId: candidate.document.knowledgeBaseId,
@@ -1095,6 +1188,7 @@ export class RetrievalService {
     return {
       chunkId: exactChunk.id,
       documentId: exactChunk.documentId,
+      ...(exactChunk.documentVersionId ? { documentVersionId: exactChunk.documentVersionId } : {}),
       fileName: candidate.document.fileName,
       content: exactChunk.content,
       score: 999997,
@@ -1115,6 +1209,7 @@ export class RetrievalService {
     fileName: string,
     kbId: number,
     question: string = '',
+    snapshot?: RetrievalSnapshot,
   ): Promise<ChunkResult | null> {
     const docLines: string[] = []
     let totalChapters = 0
@@ -1137,7 +1232,7 @@ export class RetrievalService {
       .filter(Boolean)
 
     for (const docId of docIds) {
-      const fullOutline = await this.outlineService.getOutline(docId)
+      const fullOutline = await this.outlineService.getOutline(docId, snapshot?.get(docId)?.versionId)
       if (!fullOutline || fullOutline.length === 0) continue
       let outline = requestedLabel
         ? fullOutline.filter(item => this.structureLabelMatches(item.chapterLabel, requestedLabel))
@@ -1154,8 +1249,9 @@ export class RetrievalService {
       if (outline.length === 0) continue
       outlineFound = true
 
-      const docInfo = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId }, select: { fileName: true } })
-      const docName = docInfo?.fileName?.replace(/\.pdf$/, '').replace(/【教材】/, '') || `doc#${docId}`
+      const snapshotFileName = snapshot?.get(docId)?.fileName
+      const docInfo = snapshotFileName ? null : await this.prisma.knowledgeDocument.findUnique({ where: { id: docId }, select: { fileName: true } })
+      const docName = (snapshotFileName || docInfo?.fileName)?.replace(/\.pdf$/, '').replace(/【教材】/, '') || `doc#${docId}`
       if (docIds.length > 1) docLines.push(`\n\n📘 ${docName}\n`)
       const numberedRootCount = outline.filter(item =>
         this.isFormalRootLabel(item.chapterLabel, item.sections?.length || 0),
@@ -1239,16 +1335,27 @@ export class RetrievalService {
     if (outlineFound) {
       const outlineText = ['【教材目录 — 从PDF正文中提取的完整章节列表】', '以下章节已确认存在于该教材中:\n', ...docLines].join('\n')
       this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=DocumentOutline docs=${docIds.length} total_chapters=${totalChapters} total_sections=${totalSections} outline_chars=${outlineText.length}`)
-      return { chunkId: 0, documentId: docIds[0], fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+      const documentId = docIds[0]
+      const selection = snapshot?.get(documentId)
+      return {
+        chunkId: 0, documentId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+        fileName: selection?.fileName || fileName, content: outlineText, score: 999999,
+        knowledgeBaseId: selection?.knowledgeBaseId || kbId,
+      }
     }
 
     // Fallback: build from blocks
     for (const docId of docIds) {
-      const blocks = await this.prisma.documentBlock.findMany({
-        where: { documentId: docId, blockType: { in: ['chapter', 'section'] } },
-        orderBy: { blockIndex: 'asc' },
-        select: { blockType: true, content: true },
-      })
+      const selection = snapshot?.get(docId)
+      const blocks = selection?.versionId
+        ? await this.prisma.documentVersionBlock.findMany({
+          where: { documentVersionId: selection.versionId, blockType: { in: ['chapter', 'section'] } },
+          orderBy: { blockIndex: 'asc' }, select: { blockType: true, content: true },
+        })
+        : await this.prisma.documentBlock.findMany({
+          where: { documentId: docId, blockType: { in: ['chapter', 'section'] } },
+          orderBy: { blockIndex: 'asc' }, select: { blockType: true, content: true },
+        })
       const lines: string[] = []
       for (const b of blocks) {
         const text = this.cleanOutlineTitle(b.content)
@@ -1260,7 +1367,11 @@ export class RetrievalService {
       if (lines.length >= 2) {
         const outlineText = ['【教材目录】', ...lines].join('\n')
         this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=blocks docId=${docId} chapters=${lines.length}`)
-        return { chunkId: 0, documentId: docId, fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+        return {
+          chunkId: 0, documentId: docId, ...(selection?.versionId ? { documentVersionId: selection.versionId } : {}),
+          fileName: selection?.fileName || fileName, content: outlineText, score: 999999,
+          knowledgeBaseId: selection?.knowledgeBaseId || kbId,
+        }
       }
     }
     return null
@@ -1358,10 +1469,11 @@ export class RetrievalService {
   }
 
   private async keywordSearch(question: string, knowledgeBaseIds: number[], topK: number = 5, documentIds?: number[]): Promise<ChunkResult[]> {
+    const snapshot = await this.captureSnapshot(knowledgeBaseIds, documentIds)
     const keywords = question.replace(/[？?。，、！!；;：:""''（）()\s]/g, ' ').split(/\s+/).filter(k => k.length >= 2)
     if (keywords.length === 0) return []
     const chunks = await this.prisma.knowledgeChunk.findMany({
-      where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }), OR: keywords.map(kw => ({ content: { contains: kw } })) },
+      where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot), OR: keywords.map(kw => ({ content: { contains: kw } })) },
       include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
       orderBy: { chunkIndex: 'asc' },
       take: topK * 3,
@@ -1371,11 +1483,11 @@ export class RetrievalService {
       for (const kw of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(kw, pos); if (pos === -1) break; matches++; pos += kw.length } }
       return { result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.document.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.document.knowledgeBaseId }, score: matches }
     })
-    for (const chunk of await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } })) {
+    for (const chunk of await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } }, snapshot)) {
       if (!keywords.some(keyword => chunk.content.includes(keyword))) continue
       let matches = 0
       for (const keyword of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(keyword, pos); if (pos === -1) break; matches++; pos += keyword.length } }
-      scored.push({ result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.knowledgeBaseId }, score: matches })
+      scored.push({ result: { chunkId: chunk.id, documentId: chunk.documentId, documentVersionId: chunk.documentVersionId, fileName: chunk.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.knowledgeBaseId } as ChunkResult, score: matches })
     }
     scored.sort((a, b) => b.score - a.score)
     return scored.slice(0, topK).map(s => s.result)
