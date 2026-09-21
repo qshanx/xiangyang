@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { loadMap, childRows, syncMaps } from './issue-map-gate.mjs'
 import { loadSignerRegistry, verifyStatuses } from './local-ci-attestation.mjs'
 
 export const marker = '<!-- xiangyang-acceptance:v1 -->'
@@ -44,20 +45,40 @@ export function assess(issue, comments, approvers) {
   return { errors, record, comment, command }
 }
 
-export async function runGate({ api, repository, number, approvers, verifyCI, dryRun = false }) {
+export async function runGate({ api, repository, number, approvers, verifyCI, dryRun = false, mapChecks = false }) {
   const root = `/repos/${repository}`
   const issue = await api('GET', `${root}/issues/${number}`)
   if (issue.pull_request) return { skipped: 'PR 不作为 Issue 关闭对象' }
-  if (!dryRun && issue.state !== 'closed') return { skipped: 'Issue 当前开放，不自动关闭' }
+  let map, mapError
+  if (mapChecks) {
+    try { map = await loadMap(api, repository) }
+    catch (e) { mapError = `任务地图读取失败，不能视为全部完成：${e.message}` }
+  }
+  if (!dryRun && issue.state !== 'closed') {
+    if (mapError) throw new Error(mapError)
+    if (map) await syncMaps({ api, repository, map, number, assess, approvers })
+    return { skipped: 'Issue 当前开放，仅同步任务地图，不自动关闭' }
+  }
   const comments = await api('LIST', `${root}/issues/${number}/comments`)
   const result = assess(issue, comments, approvers)
+  if (mapError) result.errors.push(mapError)
+  if (map) {
+    try {
+      const discovered = await map.ancestors(number)
+      result.parents = [...new Set([...discovered, ...(Array.isArray(result.record?.parents) ? result.record.parents : [])])]
+      if (result.record?.kind !== 'not_planned') {
+        result.children = await childRows({ api, repository, map, number, assess, approvers })
+        for (const child of result.children.filter(c => !c.passed)) result.errors.push(`子任务 #${child.number}：${child.status}`)
+      }
+    } catch (e) { result.errors.push(`任务地图核验受阻：${e.message}`) }
+  }
   if (!result.errors.length && result.record.kind === 'delivered') {
     try { await verifyCI(result.record.revision) }
     catch (error) { result.errors.push(`该版本可信 local-ci 校验未通过：${error.message}`) }
   }
   // Validate parent existence before accepting closure; no automatic parent closure.
   if (!result.errors.length) {
-    for (const parent of result.record.parents) {
+    for (const parent of result.parents || result.record.parents) {
       try { const p = await api('GET', `${root}/issues/${parent}`); if (p.pull_request) throw new Error('编号是 PR'); }
       catch { result.errors.push(`总单 #${parent} 不存在、不是 Issue 或不可读取。`) }
     }
@@ -75,13 +96,22 @@ export async function runGate({ api, repository, number, approvers, verifyCI, dr
   const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n已核对明确验收确认及所需 CI 证明。程序核对证据结构与 CI，不代替人工判断业务结果。` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
   if (!comments.some(c => c.user?.type === 'Bot' && c.body === body)) await api('POST', `${root}/issues/${number}/comments`, { body })
   // Upsert a single roll-up comment per child, also correcting a stale success after reopening.
-  const parents = Array.isArray(result.record?.parents) ? result.record.parents : []
-  for (const parent of new Set(parents.filter(n => Number.isSafeInteger(n) && n > 0 && n !== number))) {
+  const parents = result.parents || (Array.isArray(result.record?.parents) ? result.record.parents : [])
+  if (!map) for (const parent of new Set(parents.filter(n => Number.isSafeInteger(n) && n > 0 && n !== number))) {
     const parentMarker = `<!-- xiangyang-child-status:${number} -->`
     const parentBody = `${parentMarker}\n子任务 #${number}：${ok ? '关闭校验通过' : '验收未通过，已重新打开'}。\n版本：${revision}\n详情：https://github.com/${repository}/issues/${number}\n本记录仅同步该子任务，不代表总单全部完成。`
     const previous = (await api('LIST', `${root}/issues/${parent}/comments`)).find(c => c.user?.type === 'Bot' && c.body?.startsWith(parentMarker))
     if (previous?.body === parentBody) continue
     await api(previous ? 'PATCH' : 'POST', previous ? `${root}/issues/comments/${previous.id}` : `${root}/issues/${parent}/comments`, { body: parentBody })
+  }
+  if (map) {
+    try { await syncMaps({ api, repository, map, number, assess, approvers, extraParents: parents.filter(p => Number.isSafeInteger(p) && p > 0 && p !== number) }) }
+    catch (e) {
+      await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
+      const reason = `任务地图同步失败，已重新打开：${e.message}`
+      result.errors.push(reason)
+      await api('POST', `${root}/issues/${number}/comments`, { body: `${auditMarker}\n${reason}` })
+    }
   }
   return result
 }
@@ -95,10 +125,10 @@ async function main() {
   const api = async (method, path, body) => {
     if (method === 'LIST') {
       const all = []
-      for (let page = 1; ; page++) { const rows = await api('GET', `${path}?per_page=100&page=${page}`); all.push(...rows); if (rows.length < 100) return all; }
+      for (let page = 1; ; page++) { const rows = await api('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`); all.push(...rows); if (rows.length < 100) return all; }
     }
     const response = await fetch(`https://api.github.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) })
-    if (!response.ok) throw new Error(`GitHub API ${method} ${path}: HTTP ${response.status}`)
+    if (!response.ok) { const error = new Error(`GitHub API ${method} ${path}: HTTP ${response.status}`); error.status = response.status; throw error }
     return response.json()
   }
   const config = JSON.parse(readFileSync('.github/issue-closure-policy.json', 'utf8'))
@@ -107,7 +137,7 @@ async function main() {
     const statuses = await api('LIST', `/repos/${repository}/commits/${revision}/statuses`)
     return verifyStatuses({ statuses, repository, sha: revision, tree: commit.tree.sha, registry: loadSignerRegistry('.github/local-ci-trusted-signers.json') })
   }
-  const result = await runGate({ api, repository, number, approvers: config.approvers, verifyCI, dryRun: process.argv.includes('--check') })
+  const result = await runGate({ api, repository, number, approvers: config.approvers, verifyCI, dryRun: process.argv.includes('--check'), mapChecks: true })
   console.log(JSON.stringify(result, null, 2))
   if (result.errors?.length) process.exitCode = 1
 }
