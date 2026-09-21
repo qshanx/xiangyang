@@ -36,3 +36,8 @@ test('recognition accepts numeric question numbers and null optional text fields
   assert.equal(result.questions[0].rubric, '')
   assert.equal(result.questions[0].source?.region, '')
 })
+test('recognition treats a null optional answer source as absent', () => {
+  const recognized = normalizeRecognitionQuestion({ ...q, answerSource: null })
+  const result = draftSchema.parse({ questions: [recognized] })
+  assert.equal(result.questions[0].answerSource, undefined)
+})

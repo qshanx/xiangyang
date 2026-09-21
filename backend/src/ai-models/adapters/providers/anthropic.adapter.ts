@@ -54,14 +54,20 @@ export class AnthropicAdapter implements ProviderAdapter {
   // ── 聊天补全（非流式） ──
 
   buildChatRequest(apiKey: string, params: ChatParams): AdapterRequest {
-    const claudeMessages = params.messages.filter(m => m.role !== 'system')
+    const embeddedSystem = params.messages
+      .filter(message => message.role === 'system' && typeof message.content === 'string')
+      .map(message => message.content)
+      .join('\n\n')
+    const claudeMessages = params.messages
+      .filter(message => message.role !== 'system')
+      .map(message => ({ ...message, content: this.toAnthropicContent(message.content) }))
     const body: Record<string, any> = {
       model: params.model,
       max_tokens: params.maxTokens,
       messages: claudeMessages,
       temperature: params.temperature,
     }
-    if (params.system) body.system = params.system
+    if (params.system || embeddedSystem) body.system = params.system || embeddedSystem
 
     return {
       url: this.defaultEndpoint,
@@ -75,8 +81,23 @@ export class AnthropicAdapter implements ProviderAdapter {
     }
   }
 
+  /** The platform uses OpenAI-style data URLs internally; Claude expects image blocks. */
+  private toAnthropicContent(content: unknown): unknown {
+    if (!Array.isArray(content)) return content
+    return content.map(item => {
+      if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'image_url') return item
+      const url = (item as { image_url?: { url?: unknown } }).image_url?.url
+      const match = typeof url === 'string' && url.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/)
+      if (!match) return item
+      return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }
+    })
+  }
+
   parseChatResponse(data: any): string {
-    return data?.content?.[0]?.text || '（模型返回为空）'
+    const text = Array.isArray(data?.content)
+      ? data.content.filter((block: any) => block?.type === 'text' && typeof block.text === 'string').map((block: any) => block.text).join('')
+      : ''
+    return text || '（模型返回为空）'
   }
 
   // ── 流式聊天 ──
