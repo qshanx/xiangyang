@@ -5147,3 +5147,26 @@ model ReadAloudAudio {
   @@map("read_aloud_audio")
   @@schema("public")
 }
+
+// Public coach trial: server-owned history and quota; expires after seven days.
+model HomeCoachTrial {
+  id String @id
+  used Int @default(0)
+  messages Json @default("[]")
+  requestId String? @map("request_id")
+  lease String?
+  lockedUntil DateTime? @map("locked_until")
+  expiresAt DateTime @map("expires_at")
+  @@index([expiresAt])
+  @@map("home_coach_trial")
+  @@schema("public")
+}
+
+model HomeCoachBudget {
+  id String @id
+  used Int @default(0)
+  expiresAt DateTime @map("expires_at")
+  @@index([expiresAt])
+  @@map("home_coach_budget")
+  @@schema("public")
+}
