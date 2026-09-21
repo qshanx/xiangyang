@@ -105,7 +105,7 @@ for (const identity of [{ id: 901, createdAt: '2026-09-21T00:00:00.000Z' }, {}, 
   test(`完成回答直接使用消息身份且不再查询历史：${identity.id ?? 'missing'}`, { skip: skipReason, timeout: 20_000 }, async () => {
     let historyReads = 0, blockReads = 0, audioBody
     await withMockedCoach({
-      streamBody: 'data: {"t":"Hello world."}\n\nevent: done\ndata: ' + JSON.stringify(identity) + '\n\n',
+      streamBody: 'data: {"t":"She goes to school every day."}\n\nevent: done\ndata: ' + JSON.stringify(identity) + '\n\n',
       intercept: async request => {
         const path = new URL(request.url()).pathname
         if (request.method() === 'GET' && path === '/api/student/chat-sessions/31/messages') historyReads++
@@ -122,7 +122,7 @@ for (const identity of [{ id: 901, createdAt: '2026-09-21T00:00:00.000Z' }, {}, 
         if (path.includes('/read-aloud-blocks/')) {
           blockReads++
           assert.equal(path, '/api/student/chat-sessions/31/read-aloud-blocks/901')
-          await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { contentVersion: identity.createdAt, blocks: [{ id: 'english-block:0', displayText: 'Hello world.', text: 'Hello world.' }] } }) })
+          await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { contentVersion: identity.createdAt, blocks: [{ id: 'english-block:0', displayText: 'She goes to school every day.', text: 'She goes to school every day.' }] } }) })
           return true
         }
         return false
@@ -131,7 +131,7 @@ for (const identity of [{ id: 901, createdAt: '2026-09-21T00:00:00.000Z' }, {}, 
       await page.waitForSelector('.conv-select[aria-pressed="true"]')
       await page.type('.chat-input', '第一轮提问')
       await page.click('button[aria-label="发送"]')
-      await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('Hello world.') && !document.querySelector('.stop-btn'))
+      await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('She goes to school every day.') && !document.querySelector('.stop-btn'))
       if (identity.id === 901) {
         await page.waitForSelector('.inline-read-aloud')
         const audioResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/read-aloud'))
