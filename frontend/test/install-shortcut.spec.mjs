@@ -91,23 +91,20 @@ test('调用原生安装流程后不会遗留失效的安装操作', async () =>
   assert.equal(controller.canOfferManualEntry.value, false)
 })
 
-test('第三次使用后才提醒，并允许按设备延后或永久关闭提醒', () => {
+test('学生第一次主动退出时提示一次，并兼容已经看过旧提醒的设备', () => {
   const browser = createBrowser({ ios: true })
-  let now = 1_000
-  const controller = createInstallShortcutController(browser, () => now)
+  const controller = createInstallShortcutController(browser)
 
-  assert.equal(controller.recordStudentVisit(), false)
-  assert.equal(controller.recordStudentVisit(), false)
-  assert.equal(controller.recordStudentVisit(), true)
+  assert.equal(controller.shouldPromptOnStudentLogout(), true)
+  controller.markPromptSeen()
+  assert.equal(controller.shouldPromptOnStudentLogout(), false)
+  assert.match(browser.localStorage.getItem(installReminderStorageKey), /"seen":true/)
 
-  controller.remindLater()
-  assert.equal(controller.recordStudentVisit(), false)
-  now += 7 * 24 * 60 * 60 * 1000
-  assert.equal(controller.recordStudentVisit(), true)
-
-  controller.stopReminding()
-  assert.equal(controller.recordStudentVisit(), false)
-  assert.match(browser.localStorage.getItem(installReminderStorageKey), /"disabled":true/)
+  const migratedBrowser = createBrowser({ ios: true })
+  migratedBrowser.localStorage.setItem(installReminderStorageKey, JSON.stringify({ visits: 3 }))
+  assert.equal(createInstallShortcutController(migratedBrowser).shouldPromptOnStudentLogout(), false)
+  assert.equal(createInstallShortcutController(createBrowser()).shouldPromptOnStudentLogout(), false)
+  assert.equal(createInstallShortcutController(createBrowser({ ios: true, standalone: true })).shouldPromptOnStudentLogout(), false)
 })
 
 test('浏览器报告已安装后隐藏所有快捷入口', () => {
@@ -122,6 +119,23 @@ test('浏览器报告已安装后隐藏所有快捷入口', () => {
   assert.equal(controller.canOfferManualEntry.value, false)
 })
 
+test('只有浏览器确认安装才发布安装完成事件', async () => {
+  const browser = createBrowser()
+  const controller = createInstallShortcutController(browser)
+  let installed = 0
+  const unsubscribe = controller.subscribeInstalled(() => { installed += 1 })
+
+  browser.emit('beforeinstallprompt', { preventDefault: () => {}, prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'accepted' }) })
+  await controller.requestNativeInstall()
+  assert.equal(installed, 0)
+
+  browser.emit('appinstalled')
+  assert.equal(installed, 1)
+  unsubscribe()
+  browser.emit('appinstalled')
+  assert.equal(installed, 1)
+})
+
 test('安装后的启动入口会进入受保护的学生首页，并保留登录回跳', () => {
   const manifest = JSON.parse(read('../public/manifest.webmanifest'))
   const guard = read('../src/router/guard.ts')
@@ -132,15 +146,17 @@ test('安装后的启动入口会进入受保护的学生首页，并保留登�
   assert.match(login, /return redirect/)
 })
 
-test('提醒弹窗让用户选择现在添加、稍后提醒或在当前设备关闭提醒', () => {
+test('退出提醒只提供添加和暂不，并保留 Safari 系统步骤', () => {
   const prompt = read('../src/components/InstallShortcutPrompt.vue')
   const layout = read('../src/layout/AppMainLayout.vue')
 
   assert.match(prompt, /底部工具栏点“…”或“分享”/)
   assert.match(prompt, /Safari 菜单栏选择“文件”/)
-  assert.match(prompt, /7 天后提醒/)
-  assert.match(prompt, /此设备不再提醒/)
-  assert.match(layout, /recordStudentVisit/)
-  assert.match(layout, /route\.path !== '\/student\/profile'/)
-  assert.doesNotMatch(layout, /shouldPromptOnStudentLogout|markPromptSeen/)
+  assert.match(prompt, /下次可以从桌面直接打开向阳/)
+  assert.match(prompt, /添加到桌面/)
+  assert.match(prompt, /暂不/)
+  assert.doesNotMatch(prompt, /7 天后提醒|此设备不再提醒/)
+  assert.match(layout, /shouldPromptOnStudentLogout/)
+  assert.match(layout, /markPromptSeen/)
+  assert.doesNotMatch(layout, /recordStudentVisit/)
 })

@@ -22,3 +22,26 @@ for(const event of ['navigation','identity','dispose'])test(`${event} discards l
 test('account change clears every saved draft; clear conversations leaves live composer intact',t=>{
  const {c,scope}=fixture(t);c.text.value='a';c.save();scope.value='session:2';c.text.value='b';c.forgetSessions();assert.equal(c.text.value,'b');invalidateSessionEpoch();assert.equal(c.hasUnsent(),false);scope.value='session:1';c.restore();assert.equal(c.text.value,'')
 })
+
+for (const instruction of [undefined, null, '只给提示']) test(`project/history navigation preserves instruction ${String(instruction)}`, t => {
+ const {c,scope}=fixture(t);scope.value='project:9';c.text.value='A';c.attachments.value=[attachment('A')];c.instruction.value=instruction;c.save()
+ scope.value='project:10';c.restore();assert.equal(c.instruction.value,undefined);c.instruction.value='B';c.save()
+ scope.value='session:3';c.restore();assert.equal(c.instruction.value,undefined)
+ scope.value='project:9';c.restore();assert.equal(c.text.value,'A');assert.equal(c.attachments.value.length,1);assert.equal(c.instruction.value,instruction)
+ scope.value='project:10';c.restore();assert.equal(c.instruction.value,'B')
+})
+for (const instruction of [undefined, null, '只给提示']) test(`project version refresh retains instruction semantics ${String(instruction)}`, t => {
+ const {c,scope}=fixture(t);scope.value='project:9';c.version.value=1;c.instruction.value=instruction;c.save()
+ assert.equal(c.restore({books:[{id:12}],version:2}),true);assert.equal(c.instruction.value,instruction)
+ c.updateProject(9,{books:[{id:13}],version:3});c.restore({books:[{id:13}],version:3});assert.equal(c.instruction.value,instruction)
+})
+test('instruction-only drafts warn on leave and are cleared by send/account disposal', t => {
+ const {c,scope}=fixture(t);scope.value='project:9';c.instruction.value=null;assert.equal(c.hasUnsent(),true);c.save()
+ scope.value='project:10';c.restore();assert.equal(c.hasUnsent(),true);scope.value='project:9';c.restore();c.clearCurrent();assert.equal(c.hasUnsent(),false)
+ c.instruction.value='private';c.save();invalidateSessionEpoch();assert.equal(c.instruction.value,undefined);c.restore();assert.equal(c.instruction.value,undefined);assert.equal(c.hasUnsent(),false)
+})
+test('successful creation forgets only its project override; another project draft remains', t => {
+ const {c,scope}=fixture(t);scope.value='project:9';c.instruction.value='A';c.save();scope.value='project:10';c.restore();c.instruction.value=null;c.save()
+ scope.value='project:9';c.restore();c.forget('project:9');scope.value='session:99';assert.equal(c.instruction.value,undefined)
+ scope.value='project:9';c.restore();assert.equal(c.instruction.value,undefined);scope.value='project:10';c.restore();assert.equal(c.instruction.value,null)
+})
