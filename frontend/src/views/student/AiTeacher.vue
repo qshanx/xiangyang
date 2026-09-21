@@ -2590,7 +2590,10 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
       : null
     if (suggestion) assistantMessage.goalSuggestion = suggestion
-    await attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, msg.content)
+    // Generation is complete; optional read-aloud identity must not keep this turn pending.
+    delete assistantMessage.streaming
+    void attachPersistedReadAloudIdentity(sendingSessionId, assistantMessage, msg.content,
+      () => isCurrentOperation() && sendingMessages.includes(assistantMessage))
     scrollToBottom(false)
   } catch (error) {
     if (!isActiveOperation()) return
@@ -2648,9 +2651,10 @@ onBeforeRouteLeave(confirmDraftLeave)
 onMounted(() => window.addEventListener('beforeunload', protectDraftBeforeUnload))
 onUnmounted(() => window.removeEventListener('beforeunload', protectDraftBeforeUnload))
 
-async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string) {
+async function attachPersistedReadAloudIdentity(sessionId: number, message: Record<string, unknown>, content: string, isCurrent: () => boolean) {
   try {
     const response = await getChatMessages(sessionId)
+    if (!isCurrent() || message.content !== content || message.streaming) return
     const latest = Array.isArray(response.data) ? response.data.at(-1) : undefined
     if (latest?.role === 'assistant' && latest.content === content && Number.isSafeInteger(latest.id) && latest.createdAt) {
       message.id = latest.id
