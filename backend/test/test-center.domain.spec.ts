@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { canWrite, objectiveGrade, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from '../src/test-center/test-center.domain'
+import { canWrite, draftSchema, normalizeRecognitionQuestion, objectiveGrade, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from '../src/test-center/test-center.domain'
 const q: TestQuestion = { id: randomUUID(), number: '一、1', type: 'single', material: '', stem: '1+1=?', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], answer: 'A', analysis: '标准解析', rubric: '答案正确得分', maxCenti: 500, imageIds: [], warnings: [] }
 test('unreviewed payload excludes answers, provenance, rubric and analysis', () => {
   const result = studentSnapshot({ title: '试卷', subject: '数学', questions: [{ ...q, source: { assetId: randomUUID(), page: 1 } }] }, false)
@@ -24,4 +24,12 @@ test('publish requires complete reviewed questions and unique response identitie
   assert.throws(() => readyQuestions([{ ...q, answer: 'C' }]), /选项/)
   assert.throws(() => readyQuestions([{ ...q, answer: '' }]), /答案/)
   assert.throws(() => validateAnswers([q], [{ questionId: randomUUID(), text: '', imageIds: [] }]), /不属于/)
+})
+test('recognition accepts numeric question numbers and null optional text fields', () => {
+  const source = { assetId: randomUUID(), page: 1, region: null }
+  const recognized = normalizeRecognitionQuestion({ ...q, number: 1, material: null, source })
+  const result = draftSchema.parse({ questions: [recognized] })
+  assert.equal(result.questions[0].number, '1')
+  assert.equal(result.questions[0].material, '')
+  assert.equal(result.questions[0].source?.region, '')
 })
