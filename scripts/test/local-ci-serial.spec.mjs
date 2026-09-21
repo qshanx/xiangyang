@@ -8,9 +8,9 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const runner = fileURLToPath(new URL('../local-ci-serial.mjs', import.meta.url))
-const startCommand = (root, command, args, cwd = root) => {
+const startCommand = (root, command, args, cwd = root, environment = {}) => {
   const child = spawn(process.execPath, [runner, command, ...args], {
-    cwd, env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd, env: { ...process.env, LOCAL_CI_SCOPE: 'full', LOCAL_CI_COMPONENTS: 'full', ...environment, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''
   child.stdout.on('data', data => { output += data })
@@ -129,4 +129,36 @@ test('a stale lock is retained instead of starting another heavy run', async () 
     assert.match(result.output, /锁拥有者已退出/)
     assert.equal(existsSync(lock), true)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('configuration checks use their own serial queue; mixed business checks still wait', {timeout: 10_000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-config-queue-'))
+  const runs = []
+  try {
+    const heavyMarker = join(root, 'heavy')
+    const release = join(root, 'release')
+    const log = join(root, 'config-events')
+    const mixedMarker = join(root, 'mixed')
+    const heavy = start(root, `const fs=require('fs');fs.writeFileSync(${JSON.stringify(heavyMarker)},'1');const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(release)}))clearInterval(timer)},20)`)
+    runs.push(heavy)
+    await until(() => existsSync(heavyMarker))
+    const configEnv = {LOCAL_CI_SCOPE:'partial', LOCAL_CI_COMPONENTS:'config'}
+    const script = name => `const fs=require('fs');fs.appendFileSync(${JSON.stringify(log)},'${name}-start\\n');setTimeout(()=>fs.appendFileSync(${JSON.stringify(log)},'${name}-end\\n'),200)`
+    const first = startCommand(root, process.execPath, ['-e', script('first')], root, configEnv)
+    runs.push(first)
+    await until(() => existsSync(log))
+    const second = startCommand(root, process.execPath, ['-e', script('second')], root, configEnv)
+    const mixed = startCommand(root, process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(mixedMarker)},'1')`], root, {LOCAL_CI_SCOPE:'partial', LOCAL_CI_COMPONENTS:'config,frontend'})
+    runs.push(second, mixed)
+    for (const result of await Promise.all([first.done, second.done])) assert.equal(result.code, 0, result.output)
+    assert.equal(readFileSync(log,'utf8'), 'first-start\nfirst-end\nsecond-start\nsecond-end\n')
+    assert.equal(existsSync(mixedMarker), false, 'business checks cannot use the short queue')
+    writeFileSync(release,'1')
+    for (const result of await Promise.all([heavy.done, mixed.done])) assert.equal(result.code, 0, result.output)
+    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}-config.lock`)), false)
+  } finally {
+    for (const run of runs) if (run.child.exitCode === null) run.child.kill('SIGTERM')
+    await Promise.all(runs.map(run => run.done))
+    rmSync(root, {recursive:true, force:true})
+  }
 })

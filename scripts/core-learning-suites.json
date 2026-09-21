@@ -48,6 +48,7 @@
   ],
   "browser": [
     "test/ai-teacher-read-aloud.browser.integration.spec.mjs",
+    "test/wrongbook-read-aloud.browser.integration.spec.mjs",
     "test/install-shortcut.browser.integration.spec.mjs",
     "test/ai-coach-flow.browser.integration.spec.mjs",
     "test/ai-call-statistics.browser.integration.spec.mjs",

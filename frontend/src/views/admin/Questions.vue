@@ -1,6 +1,5 @@
 <template>
   <div class="questions-page">
-    <PageHeader title="题库管理" description="在已授权课程范围内维护题目草稿并发布" />
 
     <el-card class="question-toolbar">
       <template v-if="workspaceState.status === 'loading'">正在加载可管理班级…</template>
@@ -81,7 +80,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import PageHeader from '@/components/PageHeader.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { bindTeacherPublishedQuestion, copyTeacherQuestionAsDraft, createTeacherQuestionDraft, getTeacherQuestionScopes, listTeacherQuestions, publishTeacherQuestionDraft, readTeacherQuestion, retireTeacherPublishedQuestion, reviseTeacherQuestionDraft, type FillBlankQuestionDraft } from '@/api/teacher-question-authoring'
 import { decodeTeacherQuestionDetail, decodeTeacherQuestionList, decodeTeacherQuestionScopePage, type TeacherQuestionListItem, type TeacherQuestionScopeOption } from '@/modules/teacher-question-authoring'

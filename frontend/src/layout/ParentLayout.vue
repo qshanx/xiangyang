@@ -1,9 +1,9 @@
 <template>
-  <AppMainLayout class="parent-layout" page-title="学习报告" user-name="家长" brand-subtitle="家长端 · 陪伴成长" avatar-variant="green">
+  <AppMainLayout class="parent-layout" page-title="学习报告" user-name="家长" brand-subtitle="家长端" avatar-variant="green">
     <template #sidebar="{ compact }">
       <nav aria-label="家长导航" :class="{ 'compact-nav': compact }">
         <div class="nav-section">
-          <p class="nav-section-title"><span>了解孩子</span><span class="nav-section-en">· FAMILY</span></p>
+          <p class="nav-section-title"><span>了解孩子</span></p>
           <el-tooltip v-for="item in navigationItems" :key="item.path" :content="item.label" :disabled="!compact" :trigger="['hover', 'focus']" placement="right">
             <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)">
               <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span><span class="nav-label">{{ item.label }}</span>
@@ -41,7 +41,6 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 .parent-layout :deep(.sidebar-menu) { padding: 16px 12px; }
 .nav-section { padding: 10px; background: var(--color-secondary-bg); border-radius: var(--radius-lg); }
 .nav-section-title { display: flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: var(--font-weight-extrabold); color: var(--color-brand-ink); border-bottom: 1px solid var(--color-border); margin: 0 0 5px; padding: 0 4px 9px; }
-.nav-section-en { font-size: 9px; font-weight: var(--font-weight-regular); letter-spacing: .02em; }
 .nav-item { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; padding: 7px 8px; font-size: 13px; color: var(--color-text-regular); border: 1px solid transparent; border-radius: var(--radius-md); margin-bottom: 2px; transition: background-color var(--transition-fast), color var(--transition-fast); text-decoration: none; cursor: pointer; }
 .nav-item:hover { background: var(--color-bg-card); color: var(--color-brand-ink); }
 .nav-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; width: 24px; height: 24px; flex-shrink: 0; }

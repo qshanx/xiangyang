@@ -537,9 +537,11 @@ async function openSource(source: LearningSourceCitation) {
       source.documentRef,
       source.chunkRef,
       source.revisionRef,
+      undefined,
+      source.documentVersionId,
     )
     const filePromise = source.fileType.toLowerCase() === 'pdf'
-      ? learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef)
+      ? learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, undefined, source.documentVersionId)
       : Promise.resolve(null)
     const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
     sourcePreviewContent.value = preview.content || source.snippet || ''

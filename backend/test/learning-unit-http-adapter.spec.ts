@@ -268,7 +268,7 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
     conversationRef: 'student-v1:41',
   })
   assert.match(calls[0][4].occurredAt, /^\d{4}-\d{2}-\d{2}T/)
-  assert.equal(result, legacyResponse)
+  assert.deepEqual(result, legacyResponse)
 })
 
 test('TEST-TUTOR-012: V1 HTTP Adapter appends a server-derived goal suggestion without losing legacy fields', async () => {
@@ -1102,3 +1102,32 @@ test('variant-practice HTTP Adapter forwards the reusable LearningUnit outcome',
   })
   assert.equal(result, outcome)
 })
+
+for (const learningMode of [undefined, 'socratic_guidance'] as const) {
+  test(`V1 ${learningMode || 'plain'} reply and replay expose persisted identity without history reads`, async () => {
+    const message = { messageRef: 'student-v1-message:901', conversationRef: 'student-v1:41', role: 'assistant', content: 'Hello world.', sequence: 2, occurredAt: '2026-09-21T00:00:00.000Z' }
+    const outcome: any = { answer: { content: message.content, sources: [] }, messages: { tutor: message }, evidenceRefs: [] }
+    attachLegacyV1Response(outcome, { content: message.content, sources: [] })
+    const learningUnit: any = {
+      execute: async () => outcome,
+      async *stream() { yield { type: 'text_delta', text: message.content }; yield { type: 'completed', outcome } },
+      read: async () => assert.fail('reply must not query conversation history'),
+    }
+    const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+    const dto: any = { content: 'Hello', ...(learningMode ? { learningMode, learningTarget: '英语' } : {}) }
+    const req: any = { user: { id: 8, name: '小满' }, headers: { 'idempotency-key': 'identity-replay' } }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const writes: string[] = []
+      await controller.sendMessageStream(41, dto, req, { setHeader() {}, write: (frame: string) => writes.push(frame), end() {} } as any)
+      const frame = writes.find(frame => frame.includes('event: done'))
+      assert.ok(frame, writes.join(''))
+      const done = JSON.parse(frame.split('data: ')[1])
+      assert.equal(done.id, 901)
+      assert.equal(done.createdAt, message.occurredAt)
+      const reply: any = await controller.sendMessage(41, dto, req)
+      assert.equal(reply.id, done.id)
+      assert.equal(reply.createdAt, done.createdAt)
+      assert.equal(reply.content, message.content)
+    }
+  })
+}

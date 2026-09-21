@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page">
-  <PageHeader title="审计日志" description="查看系统操作记录和关键变更日志" />
 
     <div class="empty-state">
       <div class="empty-icon">📋</div>
@@ -11,7 +10,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 </script>
 
 <style scoped>

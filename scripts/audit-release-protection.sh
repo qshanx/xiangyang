@@ -25,6 +25,9 @@ if check_api "main 分支保护" "repos/$repo/branches/main/protection" "$protec
 const { readFileSync } = require('node:fs')
 try {
   const value = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+  const checks = value.required_status_checks
+  const contexts = [...(checks?.contexts || []), ...(checks?.checks || []).map(check => check.context)]
+  if (checks?.strict !== true || !contexts.includes('local-ci')) throw Error('main 必须要求最新基线上的 local-ci 检查')
   if (!value.required_pull_request_reviews) throw Error('main 未要求 PR 审核')
   if (value.enforce_admins?.enabled !== true) throw Error('main 允许管理员绕过')
   if (value.allow_force_pushes?.enabled === true) throw Error('main 允许强制推送')
@@ -35,7 +38,7 @@ try {
 }
 NODE
   then
-    echo "PASS main 要求 PR 审核、覆盖管理员且禁止强推和删除"
+    echo "PASS main 要求最新基线上的 local-ci、PR 审核、覆盖管理员且禁止强推和删除"
   else
     echo "FAIL main 分支保护不完整"
     failures=$((failures + 1))

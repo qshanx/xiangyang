@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page">
-  <PageHeader title="登录日志" description="查看用户登录记录和异常登录情况" />
 
     <div class="empty-state">
       <div class="empty-icon">🔑</div>
@@ -11,7 +10,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 </script>
 
 <style scoped>

@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><div id="app"></div><script type="module">
+import {createApp} from 'vue';import {createPinia} from 'pinia';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';
+import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';
+import Layout from '/src/layout/TeacherLayout.vue';import Textbooks from '/src/views/admin/TextbookManage.vue';import Subjects from '/src/views/admin/SubjectManage.vue';import Users from '/src/views/admin/Users.vue';import {useAuthStore} from '/src/stores/auth.ts';
+const pinia=createPinia();const auth=useAuthStore(pinia);auth.activeRole='admin_super';auth.availableRoles=['admin_super'];auth.sessionChecked=true;
+const router=createRouter({history:createMemoryHistory(),routes:[{path:'/teacher',component:Layout,children:[{path:'textbooks',component:Textbooks,meta:{title:'教材版本'}},{path:'subjects',component:Subjects,meta:{title:'学科管理'}},{path:'users',component:Users,meta:{title:'用户管理'}}]}]});
+await router.push('/teacher/'+(new URLSearchParams(location.search).get('view')||'textbooks'));await router.isReady();createApp(RouterView).use(pinia).use(router).use(ElementPlus).mount('#app');
+</script></html>

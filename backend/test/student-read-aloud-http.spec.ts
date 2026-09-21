@@ -17,21 +17,23 @@ test('student read-aloud HTTP contract preserves stable timeout, rate-limit, con
   for (const item of cases) {
     const response = new TestResponse()
     const request = Object.assign(new EventEmitter(), { user: { id: 7 }, headers: { 'x-request-id': 'waiter-1' } })
-    const controller = createController({ synthesize: async () => { throw item.error } })
-    await assert.rejects(
-      () => controller.readAloud(31, {}, request, response as any),
-      (error: unknown) => {
-        assert.ok(error instanceof HttpException)
-        assert.equal(error.getStatus(), item.status)
-        const body = error.getResponse() as { code: string; message: string; retryable: boolean }
-        assert.equal(body.code, item.code)
-        assert.equal(body.retryable, item.retryable)
-        assert.doesNotMatch(body.message, /provider detail/)
-        return true
-      },
-    )
-    assert.equal(response.headers['x-request-id'], 'waiter-1')
-    assert.equal(response.headers['retry-after'], item.retryAfter)
+    const controller = createController({ synthesize: async () => { throw item.error }, synthesizeWrongQuestion: async () => { throw item.error } })
+    for (const invoke of [() => controller.readAloud(31, {}, request, response as any), () => controller.wrongQuestionReadAloud(12, {}, request, response as any)]) {
+      await assert.rejects(
+        invoke,
+        (error: unknown) => {
+          assert.ok(error instanceof HttpException)
+          assert.equal(error.getStatus(), item.status)
+          const body = error.getResponse() as { code: string; message: string; retryable: boolean }
+          assert.equal(body.code, item.code)
+          assert.equal(body.retryable, item.retryable)
+          assert.doesNotMatch(body.message, /provider detail/)
+          return true
+        },
+      )
+      assert.equal(response.headers['x-request-id'], 'waiter-1')
+      assert.equal(response.headers['retry-after'], item.retryAfter)
+    }
   }
 })
 
@@ -52,7 +54,31 @@ test('student read-aloud replaces an invalid request correlation id', async () =
   assert.equal(options.requestId, response.headers['x-request-id'])
 })
 
-function createController(readAloudService: { synthesize(...args: any[]): Promise<any> }) {
+test('wrongbook HTTP uses the logged-in owner and cancels only its waiter on disconnect', async () => {
+  let seen: any[] = []
+  let waiterSignal: AbortSignal | undefined
+  const response = new TestResponse()
+  const request = Object.assign(new EventEmitter(), { user: { id: 7 }, headers: {} })
+  const controller = createController({
+    wrongQuestionBlocks: async (...args: any[]) => { seen = args; return { blocks: [] } },
+    synthesizeWrongQuestion: async (...args: any[]) => {
+      seen = args
+      waiterSignal = args[3].signal
+      return new Promise((_resolve, reject) => args[3].signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true }))
+    },
+  })
+  await controller.getWrongQuestionReadAloudBlocks(12, 'learning-map', request)
+  assert.deepEqual(seen, [7, 12, 'learning-map'])
+  const pending = controller.wrongQuestionReadAloud(12, { sourceRef: 'learning-map' }, request, response as any)
+  response.emit('close')
+  await pending
+  assert.deepEqual(seen.slice(0, 3), [7, 12, { sourceRef: 'learning-map' }])
+  assert.equal(waiterSignal?.aborted, true)
+  assert.equal(request.listenerCount('aborted'), 0)
+  assert.equal(response.listenerCount('close'), 0)
+})
+
+function createController(readAloudService: Record<string, (...args: any[]) => Promise<any>>) {
   return new StudentController(
     {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
     undefined, undefined, undefined, undefined, undefined, readAloudService as any,

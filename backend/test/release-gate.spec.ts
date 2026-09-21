@@ -7,38 +7,32 @@ const projectRoot = resolve(__dirname, '../..')
 const preReleaseScript = resolve(projectRoot, 'scripts/pre-release-check.sh')
 const liveGateWorkflow = resolve(projectRoot, '.github/workflows/release-gate.yml')
 
-test('上线门禁覆盖知识库可选回归、RAG 质量、教练问答、构建和 OCR 测试', () => {
+test('上线门禁保留本地质量检查但不注册生产验收账号', () => {
   assert.equal(existsSync(preReleaseScript), true, '缺少上线前检查脚本')
   const script = readFileSync(preReleaseScript, 'utf8')
 
   assert.match(script, /npm test/)
   assert.match(script, /npm run test:rag-quality/)
   assert.match(script, /npm run rag:quality -- --cases/)
-  assert.match(script, /run-ai-coach-release-smoke\.js/)
+  assert.doesNotMatch(script, /run-ai-coach-release-smoke|ephemeral-student|run_live_rag/)
   assert.match(script, /npm run build/)
   assert.match(script, /ocr-service/)
 })
 
-test('国内直发在公开健康检查后、宣布发布成功前必须验证真实 AI 教练问答', () => {
-  const domesticRelease = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-  const healthCheck = domesticRelease.indexOf('健康检查未在 30 秒内通过')
-  const coachSmoke = domesticRelease.indexOf('run-ai-coach-release-smoke.js')
-  const releaseSucceeded = domesticRelease.indexOf('✅ 国内业务服务发布成功')
-
-  assert.ok(healthCheck >= 0, '缺少公开健康检查')
-  assert.ok(coachSmoke > healthCheck, 'AI 教练验收必须在健康检查通过后执行')
-  assert.ok(coachSmoke < releaseSucceeded, 'AI 教练验收失败时不得宣布发布成功')
+test('国内发布只做只读检查，不注册教练验收账号', () => {
+  const script = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+  assert.doesNotMatch(script, /run-ai-coach-release-smoke|auth\/register/)
+  assert.match(script, /健康检查未在 30 秒内通过/)
+  assert.match(script, /前端静态资源验收失败/)
 })
 
 test('国内直发在健康检查后必须确认生产首页引用的前端入口资源可用', () => {
   const domesticRelease = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
   const healthCheck = domesticRelease.indexOf('健康检查未在 30 秒内通过')
   const staticCheck = domesticRelease.indexOf('前端静态资源验收失败')
-  const coachSmoke = domesticRelease.indexOf('run-ai-coach-release-smoke.js')
   const releaseSucceeded = domesticRelease.indexOf('✅ 国内业务服务发布成功')
 
   assert.ok(staticCheck > healthCheck, '前端静态资源验收必须在健康检查通过后执行')
-  assert.ok(staticCheck < coachSmoke, '前端静态资源验收必须在 AI 教练验收前执行')
   assert.ok(staticCheck < releaseSucceeded, '前端静态资源验收失败时不得宣布发布成功')
   assert.match(domesticRelease, /FRONTEND_ACCEPTANCE_BASE_URL/)
   assert.match(domesticRelease, /前端构建产物缺少入口脚本/)
@@ -46,12 +40,12 @@ test('国内直发在健康检查后必须确认生产首页引用的前端入�
   assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\$asset_path" >\/dev\/null/)
 })
 
-test('真实验收工作流必须执行健康检查和 AI 教练真实冒烟验收', () => {
+test('生产检查工作流不注册账号且保留健康检查', () => {
   assert.equal(existsSync(liveGateWorkflow), true, '缺少上线 RAG 实测工作流')
 
   const workflow = readFileSync(liveGateWorkflow, 'utf8')
   assert.match(workflow, /\/api\/health/)
-  assert.match(workflow, /run-ai-coach-release-smoke\.js/)
+  assert.doesNotMatch(workflow, /run-ai-coach-release-smoke|auth\/register|ephemeral-student/)
   assert.doesNotMatch(workflow, /pre-release-check\.sh --live/)
 })
 
@@ -80,7 +74,6 @@ test('真实验收只能在 validate 通过后进入 production，并追溯已�
   assert.match(releaseJob, /needs: validate/)
   assert.match(releaseJob, /environment: production/)
   assert.match(releaseJob, /ref: \$\{\{ needs\.validate\.outputs\.sha \}\}/)
-  assert.match(releaseJob, /name: ai-coach-release-gate-report-\$\{\{ needs\.validate\.outputs\.sha \}\}/)
   assert.doesNotMatch(releaseJob, /inputs\.commit_sha/)
 
   const validateSection = workflow.match(/\n  validate:\n([\s\S]*?)\n  release-gate:/)?.[1]

@@ -6,6 +6,7 @@ interface SourceFileTicketClaims {
   scope: 'source-file'
   documentId: number
   fileHash: string
+  documentVersionId?: number
   exp: number
 }
 
@@ -13,6 +14,7 @@ interface SourceFileTicketInput {
   userId: number
   documentId: number
   fileHash: string
+  documentVersionId?: number
 }
 
 @Injectable()
@@ -25,6 +27,7 @@ export class SourceFileTicketService {
       scope: 'source-file',
       documentId: input.documentId,
       fileHash: input.fileHash,
+      ...(input.documentVersionId ? { documentVersionId: input.documentVersionId } : {}),
     }, { expiresIn: '5m' })
   }
 
@@ -44,6 +47,7 @@ export class SourceFileTicketService {
         userId: payload.sub,
         documentId: payload.documentId,
         fileHash: payload.fileHash,
+        ...(Number.isSafeInteger(payload.documentVersionId) && payload.documentVersionId! > 0 ? { documentVersionId: payload.documentVersionId } : {}),
         expiresAt: payload.exp * 1000,
       }
     } catch {

@@ -54,7 +54,7 @@ async function main() {
                 COUNT(b.id) FILTER (WHERE v.id IS NULL OR v.status <> 'ready')::int AS invalid_version_count
            FROM chapters l
       LEFT JOIN course_content_scope_bindings b ON b.lesson_id = l.id AND b.status = 'active'
-      LEFT JOIN knowledge_document_versions v ON v.id = b.document_version_id
+      LEFT JOIN rag.knowledge_document_versions v ON v.id = b.document_version_id
           WHERE l.type = 'lesson' AND l.id > $1
        GROUP BY l.id
        ORDER BY l.id
@@ -62,7 +62,7 @@ async function main() {
       )
       const readyVersions = await tx.$queryRawUnsafe<Array<{ id: number; binding_count: number }>>(
         `SELECT v.id, COUNT(b.id)::int AS binding_count
-           FROM knowledge_document_versions v
+           FROM rag.knowledge_document_versions v
       LEFT JOIN course_content_scope_bindings b ON b.document_version_id = v.id AND b.status = 'active'
           WHERE v.status = 'ready' AND v.id > $1
        GROUP BY v.id
@@ -71,7 +71,7 @@ async function main() {
       )
       const missingVersionRoots = await tx.$queryRawUnsafe<Array<{ id: number }>>(
         `SELECT d.id
-           FROM knowledge_documents d
+           FROM rag.knowledge_documents d
           WHERE d.current_ready_version_id IS NULL AND d.id > $1
        ORDER BY d.id
           LIMIT $2`, cursor.documentId, limit,
@@ -87,10 +87,10 @@ async function main() {
       const brokenBindings = await tx.$queryRawUnsafe<Array<{ id: number }>>(
         `SELECT b.id
            FROM course_content_scope_bindings b
-      LEFT JOIN knowledge_document_versions v ON v.id = b.document_version_id
-      LEFT JOIN document_outline_versions o ON o.document_version_id = b.document_version_id
+      LEFT JOIN rag.knowledge_document_versions v ON v.id = b.document_version_id
+      LEFT JOIN rag.document_outline_versions o ON o.document_version_id = b.document_version_id
                                                 AND o.id = b.outline_version_id
-      LEFT JOIN document_section_versions s ON s.document_version_id = b.document_version_id
+      LEFT JOIN rag.document_section_versions s ON s.document_version_id = b.document_version_id
                                                 AND s.outline_version_id = b.outline_version_id
                                                 AND s.id = b.section_version_id
           WHERE b.id > $1
