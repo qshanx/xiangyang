@@ -527,9 +527,9 @@ test('首次健康请求未完成时离开页面，不会在迟到响应后恢�
   })
 })
 
-for (const failure of ['list', 'messages']) test(`连接恢复继续失败的会话深链：${failure}`, { skip: skipReason, timeout: 25_000 }, async () => {
+for (const [failure, route] of [['list', '?session=31'], ['messages', '?session=31'], ['list', '?chatSession=31']]) test(`连接恢复继续失败的会话深链：${failure} ${route}`, { skip: skipReason, timeout: 25_000 }, async () => {
   let failing = true, messageReads = 0
-  await withMockedCoach({ messages: [{ id: 31, role: 'assistant', content: '恢复的历史正文' }], intercept: async request => {
+  await withMockedCoach({ route, messages: [{ id: 31, role: 'assistant', content: '恢复的历史正文' }], intercept: async request => {
     const path = new URL(request.url()).pathname
     if (path === '/api/student/chat-sessions/31/messages') messageReads++
     const target = failure === 'list' ? '/api/student/chat-sessions' : '/api/student/chat-sessions/31/messages'

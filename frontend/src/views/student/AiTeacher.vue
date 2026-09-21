@@ -1612,7 +1612,7 @@ const connection = createCoachConnection({
     if (!await coachSession.refresh(signal) || signal.aborted) return false
     if (!stillSelected()) return false
     const target = currentSessionId.value || (!isNewSessionDraft.value && !hasRoutedCoachTarget.value
-      ? Number(route.query.session) || (restoringConversation ? restoreSessionId : null) : null)
+      ? Number(route.query.session) || (route.query.chatSession === String(restoreSessionId) ? restoreSessionId : null) : null)
     if (target && (!currentSessionId.value || sessionHistoryState.value === 'failed')) {
       if (!sessions.value.some(session => session.id === target)) return false
       await switchSession(target, true)
