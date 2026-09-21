@@ -1,11 +1,16 @@
-// One heavy local CI at a time per user, including separate worktrees.
+// One business CI and one configuration-only CI at a time per user.
+// Per-worktree locking in local-ci.sh still prevents overlapping installations.
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}.lock`)
+const scope = process.env.LOCAL_CI_SCOPE || 'full'
+const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
+const configurationOnly = ['config', 'docs', 'partial'].includes(scope)
+  && components.every(component => ['config', 'docs'].includes(component))
+const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : ''}.lock`)
 let child
 let ownsLock = false
 let stopping = false

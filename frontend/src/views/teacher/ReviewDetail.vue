@@ -1,6 +1,5 @@
 <template>
   <main class="page">
-    <PageHeader title="复盘详情" description="仅展示服务端冻结的班级聚合与修订版本。" />
     <section v-if="workspaceState.status === 'loading' || detailState.status === 'loading'" class="card"><el-skeleton :rows="5" animated /></section>
     <section v-else-if="workspaceState.status === 'failed' || detailState.status === 'failed'" class="card"><h2>复盘详情暂时无法加载</h2><p>不会展示此前复盘内容。</p><el-button type="primary" @click="safeReturn">返回教学复盘</el-button></section>
     <section v-else-if="workspaceState.status === 'empty'" class="card"><h2>你目前没有可查看的班级</h2><p>请联系学校确认班级授权。</p></section>
@@ -19,7 +18,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import { getTeachingReviewDetail, getTeachingReviewRevisions } from '@/api/teaching-reviews'
 import { createTeachingReviewDetailResource } from '@/modules/teaching-reviews'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'

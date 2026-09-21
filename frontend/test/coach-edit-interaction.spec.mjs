@@ -52,23 +52,14 @@ test('selecting the current loaded conversation closes the narrow-screen history
   assert.equal(mobileHistoryOpen.value, false)
 })
 
-test('draft protection includes attachments, edits and other conversations but ignores stale current cache', () => {
-  const state = {
-    userInput: { value: '  ' }, pendingAttachments: { value: [] }, isUploading: { value: false },
-    editingMessageId: { value: null }, editContent: { value: '' }, messages: { value: [{ content: '原问题' }] },
-    composerDrafts: new Map([['session:7', { text: '已发送的旧快照', attachments: [] }]]), draftKey: () => 'session:7',
-  }
-  const dirty = handler('hasUnsentDraft', state)
-  assert.equal(dirty(), false)
-  state.userInput.value = '未发送'; assert.equal(dirty(), true)
-  state.userInput.value = ''; state.pendingAttachments.value = [{}]; assert.equal(dirty(), true)
-  state.pendingAttachments.value = []; state.isUploading.value = true; assert.equal(dirty(), true)
-  state.isUploading.value = false; state.editingMessageId.value = 0; state.editContent.value = '原问题'
-  assert.equal(dirty(), false)
-  state.editContent.value = '修改'; assert.equal(dirty(), true)
-  state.editingMessageId.value = null
-  state.composerDrafts.set('session:5', { text: '另一对话草稿', attachments: [] }); assert.equal(dirty(), true)
-  state.composerDrafts.delete('session:5'); assert.equal(dirty(), false)
+test('draft protection adds an unsaved edit to composer-owned drafts', () => {
+  let dirty = false
+  const state = { userInput: { value: '' }, pendingAttachments: { value: [] }, isUploading: { value: false },
+    editingMessageId: { value: 0 }, editContent: { value: '原问题' }, messages: { value: [{ content: '原问题' }] }, composer: { hasUnsent: () => dirty } }
+  const check = handler('hasUnsentDraft', state)
+  assert.equal(check(), false)
+  state.editContent.value = '修改'; assert.equal(check(), true)
+  state.editingMessageId.value = null; dirty = true; assert.equal(check(), true)
 })
 
 test('refresh warning only prevents unloading when unsent content exists', () => {

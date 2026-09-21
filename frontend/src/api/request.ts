@@ -51,7 +51,9 @@ request.interceptors.request.use(
 request.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error?.response?.status === 401) {
+    // Credential rejection belongs to the login form, including in-page login.
+    // Expired authenticated requests still invalidate the session and redirect.
+    if (error?.response?.status === 401 && error.config?.url !== '/auth/login') {
       invalidateSessionEpoch()
       clearLocalSession()
       sessionInvalidationHandler?.()

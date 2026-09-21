@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="课程模板" description="创建、管理和发布课程模板" />
 
     <!-- ═══ List View ═══ -->
     <template v-if="!detailCourse">
@@ -13,7 +12,6 @@
           <el-form-item label="状态"><el-select v-model="search.status" clearable placeholder="全部" @change="fetchData" style="width:100px"><el-option label="草稿" value="draft" /><el-option label="已发布" value="published" /><el-option label="已归档/已删除" value="archived" /></el-select></el-form-item>
           <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
         </el-form>
-      </el-card>
       <div class="action-bar">
         <el-button type="primary" @click="openCreateDialog">+ 新建课程模板</el-button>
         <el-button type="success" @click="openAiGenerateDialog">🤖 AI 一键生成课程模板</el-button>
@@ -22,6 +20,7 @@
         </el-popconfirm>
         <span class="action-hint">课程模板是教学项目选择课程的唯一来源</span>
       </div>
+      </el-card>
 
       <el-card>
         <el-table :data="list" v-loading="loading" border stripe style="width:100%" @selection-change="onSelectionChange">
@@ -47,7 +46,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+        <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
       </el-card>
     </template>
 
@@ -349,7 +348,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

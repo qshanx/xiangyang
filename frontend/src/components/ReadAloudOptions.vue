@@ -14,7 +14,7 @@ defineEmits<{ toggle: [] }>()
 </script>
 
 <style scoped>
-.read-aloud-options { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:0 0 8px; }
+.read-aloud-options { display:flex; align-items:center; flex-wrap:wrap; flex-shrink:0; gap:6px 10px; max-width:100%; margin:0; }
 .read-aloud-toggle { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:6px 12px; border:1px solid #b7d2aa; border-radius:10px; color:#355c2a; background:#f7fbf4; font:inherit; font-size:13px; cursor:pointer; }
 .read-aloud-toggle:hover, .read-aloud-toggle[aria-expanded="true"] { background:#eaf4e4; }
 .read-aloud-toggle:focus-visible { outline:3px solid var(--color-focus-ring, #8db488); outline-offset:2px; }

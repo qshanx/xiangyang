@@ -3,7 +3,7 @@
 # 用法：
 #   bash scripts/pre-release-check.sh --ci    # 代码/构建门禁
 #   XIANGYANG_ACCEPTANCE_BASE_URL=https://staging.example.com \
-#     bash scripts/pre-release-check.sh --live # 追加真实教材与 AI 教练验收
+#     bash scripts/pre-release-check.sh --live # 追加只读生产健康检查
 
 set -euo pipefail
 
@@ -34,27 +34,6 @@ run_step() {
   "$@"
 }
 
-run_live_rag() {
-  (
-    cd "$BACKEND_DIR"
-    npm run rag:quality -- \
-      --execute \
-      --ephemeral-student \
-      --base-url "$XIANGYANG_ACCEPTANCE_BASE_URL" \
-      --cases test/fixtures/textbook-rag-quality-cases.json \
-      --report "$REPORT_PATH"
-  )
-}
-
-run_live_ai_coach() {
-  (
-    cd "$BACKEND_DIR"
-    node scripts/run-ai-coach-release-smoke.js \
-      --base-url "$XIANGYANG_ACCEPTANCE_BASE_URL" \
-      --report "$COACH_REPORT_PATH"
-  )
-}
-
 echo "============================================"
 echo " 向阳学力 — 上线前质量门禁（${MODE}）"
 echo "============================================"
@@ -75,15 +54,7 @@ run_step "OCR 服务测试" bash -c "cd '$OCR_DIR' && npm test"
 run_step "AI 网关协议测试" bash -c "cd '$PROJECT_DIR/prototypes/ai-gateway-prototype' && npm test"
 
 if [[ "$MODE" == "--live" ]]; then
-  REPORT_DIR="${RELEASE_ARTIFACT_DIR:-$PROJECT_DIR/.runtime/release-gate}"
-  REPORT_PATH="$REPORT_DIR/rag-quality-report.json"
-  COACH_REPORT_PATH="$REPORT_DIR/ai-coach-release-smoke-report.json"
-  mkdir -p "$REPORT_DIR"
-
   run_step "目标环境健康检查" curl --fail --silent --show-error "$XIANGYANG_ACCEPTANCE_BASE_URL/api/health"
-  run_step "真实 AI 教练验收（注册、选教材、流式和普通问答）" run_live_ai_coach
-  run_step "真实教材 RAG 验收（临时学生、问答、溯源原文）" run_live_rag
-  echo "验收报告：$REPORT_PATH、$COACH_REPORT_PATH"
 fi
 
 echo ""

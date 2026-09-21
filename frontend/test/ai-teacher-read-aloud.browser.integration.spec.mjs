@@ -56,6 +56,9 @@ test('AI coach keeps one stable English read-aloud control across async response
       throw new Error(`read-aloud controls did not render: ${JSON.stringify({ requests, text: await page.$eval('body', body => body.innerText.slice(0, 600)) })}`)
     }
     assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 2)
+    assert.ok(await page.$('.conversation-help .prompts .read-aloud-toggle'), 'sentence-only replies expose 读一读 in the follow-up shortcuts')
+    assert.equal(await page.$eval('.read-aloud-options', element => element.previousElementSibling?.textContent?.trim()), '换个例子')
+    assert.ok(await page.$eval('.read-aloud-options', element => Math.abs(element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().top) < 8), '读一读 sits on the same desktop row as 换个例子')
     const desktop = await page.$eval('.inline-read-aloud', button => ({
       width: getComputedStyle(button).width,
       height: getComputedStyle(button).height,
@@ -370,6 +373,8 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
     assert.equal(await page.evaluate(() => window.__plays), 0)
     await page.waitForSelector('.read-aloud-toggle')
     assert.ok(await page.$eval('.read-aloud-toggle', button => button.getBoundingClientRect().height >= 44))
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), 'mobile shortcut remains visible above the composer')
+    assert.ok(await page.$('.conversation-help .prompts .read-aloud-toggle'))
     if (process.env.READ_ALOUD_SIMPLE_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SIMPLE_SCREENSHOT })
     await page.focus('.read-aloud-toggle')
     await page.keyboard.press('Space')

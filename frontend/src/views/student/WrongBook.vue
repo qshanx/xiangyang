@@ -6,7 +6,7 @@
         <div class="header-actions">
           <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
           <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
-          <button type="button" class="quiet upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
+          <button type="button" class="quiet upload" :disabled="submitting" @click="openUpload">上传错题</button>
           <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
@@ -101,6 +101,11 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import 'katex/dist/katex.min.css'
+
+const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
+const emit = defineEmits<{ 'login-required': [] }>()
+const isPreview = computed(() => props.previewItems !== undefined)
+function openUpload() { if (isPreview.value) emit('login-required'); else uploadOpen.value = true }
 
 type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
@@ -222,6 +227,9 @@ async function loadWrongQuestions() {
   loadState.value = 'loading'
   selectQuestion(null)
   try {
+    if (isPreview.value) {
+      wrongList.value = props.previewItems || []; loadState.value = 'ready'; syncSelection(); return
+    }
     const response = await request.get('/student/wrong-questions')
     if (!current(epoch) || run !== listRun) return
     wrongList.value = decodeWrongQuestionList(unwrap(response))
@@ -263,6 +271,10 @@ async function startReview(question: WrongQuestionItem) {
   const epoch = captureSessionEpoch()
   reviewState.value = 'loading'
   try {
+    if (isPreview.value) {
+      reviewQuestion.value = { id: question.questionId, title: question.title, type: question.questionType, options: question.options }
+      reviewState.value = 'ready'; return
+    }
     const response = await request.get(`/student/questions/${question.questionId}`)
     if (!current(epoch) || run !== reviewRun || selectedId.value !== question.id) return
     reviewQuestion.value = decodeReviewQuestion(unwrap(response), question.questionId)
@@ -294,6 +306,7 @@ async function submitUploadedTraining() {
   } catch { trainingMastered.value = false; trainingMessage.value = '提交失败，答案仍保留，请重试。' } finally { trainingBusy.value = false }
 }
 async function submitReview() {
+  if (isPreview.value) { emit('login-required'); return }
   const question = selected.value
   if (submitting.value || reviewResult.value || !answer.value.trim() || !question || reviewState.value !== 'ready') return
   const epoch = captureSessionEpoch()
@@ -323,6 +336,7 @@ function nextQuestion() {
   else returnToList()
 }
 async function askAiAnalysis(question: WrongQuestionItem) {
+  if (isPreview.value) { emit('login-required'); return }
   if (!reviewResult.value || selectedId.value !== question.id || aiState.value === 'loading') return
   const run = ++aiRun
   const epoch = captureSessionEpoch()

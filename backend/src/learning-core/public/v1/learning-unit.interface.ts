@@ -20,6 +20,8 @@ export type LearningSourceCitation = {
   knowledgeBaseName?: string
   documentRef: string
   chunkRef?: string
+  /** Immutable RAG version that produced this citation, when versioned reads are enabled. */
+  documentVersionId?: number
   documentName?: string
   fileType?: string
   fileHash?: string
@@ -212,6 +214,7 @@ export type TutorConversationMessagesQuery = {
   conversationRef: string
   limit: number
   cursor?: string
+  direction?: 'older'
 }
 
 /** Safe V1 compatibility projection; numeric ids are restored only by the HTTP adapter. */

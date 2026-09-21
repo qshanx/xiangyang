@@ -30,8 +30,8 @@ export function clearAllChatSessions() {
   return request.delete('/student/chat-sessions')
 }
 
-export function getChatMessages(sessionId: number) {
-  return request.get(`/student/chat-sessions/${sessionId}/messages`)
+export function getChatMessages(sessionId: number, page?: { limit: number; cursor?: string; direction: 'older' }) {
+  return request.get(`/student/chat-sessions/${sessionId}/messages`, { params: page })
 }
 
 export function sendChatMessage(sessionId: number, content: string) {

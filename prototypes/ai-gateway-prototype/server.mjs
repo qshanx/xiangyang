@@ -347,7 +347,7 @@ function loadSpeechRoutes() {
       }
       if (typeof definition.model !== 'string' || !definition.model) throw new Error('TTS route ' + alias + ' requires a model')
       const provider = definition.provider === undefined ? 'openai-compatible' : definition.provider
-      if (provider !== 'openai-compatible' && provider !== 'dashscope-qwen-tts') {
+      if (provider !== 'openai-compatible' && provider !== 'dashscope-qwen-tts' && provider !== 'dashscope-audio-tts') {
         throw new Error('TTS route ' + alias + ' has an unsupported provider')
       }
       if (typeof definition.voice !== 'string' || !definition.voice.trim()) {
@@ -372,18 +372,30 @@ function loadSpeechRoutes() {
   // setup work without teaching callers about provider credentials.
   const dashscopeTtsKey = process.env.DASHSCOPE_TTS_API_KEY || process.env.DASHSCOPE_API_KEY
   if (!routes.has('student-en-gb') && dashscopeTtsKey) {
-    const endpoint = process.env.DASHSCOPE_TTS_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    const model = process.env.DASHSCOPE_TTS_MODEL || 'qwen-audio-3.1-tts-flash'
+    const audioTts = model.startsWith('qwen-audio-')
+    const legacyPath = '/api/v1/services/aigc/multimodal-generation/generation'
+    const speechPath = '/api/v1/services/audio/tts/SpeechSynthesizer'
+    let endpoint
     try {
-      const url = new URL(endpoint)
+      // Keep a workspace-scoped key on its existing workspace host. Migrate
+      // only the known old TTS path, never the host or an arbitrary custom path.
+      const url = new URL(process.env.DASHSCOPE_TTS_ENDPOINT || process.env.DASHSCOPE_OPENAI_CHAT_ENDPOINT || 'https://dashscope.aliyuncs.com')
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+      if (!process.env.DASHSCOPE_TTS_ENDPOINT || (audioTts && url.pathname === legacyPath)) {
+        url.pathname = audioTts ? speechPath : legacyPath
+        url.search = ''
+        url.hash = ''
+      }
+      endpoint = url.toString()
     } catch {
       throw new Error('DASHSCOPE_TTS_ENDPOINT must be a valid HTTP(S) URL')
     }
     routes.set('student-en-gb', {
       alias: 'student-en-gb',
-      provider: 'dashscope-qwen-tts',
-      model: process.env.DASHSCOPE_TTS_MODEL || 'qwen3-tts-flash',
-      voice: process.env.DASHSCOPE_TTS_VOICE || 'Cherry',
+      provider: audioTts ? 'dashscope-audio-tts' : 'dashscope-qwen-tts',
+      model,
+      voice: process.env.DASHSCOPE_TTS_VOICE || (audioTts ? 'Emily_v3.1' : 'Cherry'),
       endpoint,
       providerKey: dashscopeTtsKey,
     })
@@ -665,7 +677,10 @@ async function requestDashscopeSpeechSegment(route, input, signal, telemetry) {
     synthesis = await measured(telemetry, 'speech_generate', () => fetch(route.endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + route.providerKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: route.model, input: { text: input, voice: route.voice, language_type: 'English' } }),
+      body: JSON.stringify({ model: route.model, input: {
+        text: input, voice: route.voice,
+        ...(route.provider === 'dashscope-audio-tts' ? { format: 'wav', sample_rate: 24000 } : { language_type: 'English' }),
+      } }),
       signal,
     }))
   } catch (error) {
@@ -748,7 +763,7 @@ async function requestDashscopeSpeechUpstream(route, input, signal, telemetry) {
 
 async function requestSpeechUpstream(route, body, signal, telemetry) {
   const input = readSpeechInput(body)
-  if (route.provider === 'dashscope-qwen-tts') {
+  if (route.provider === 'dashscope-qwen-tts' || route.provider === 'dashscope-audio-tts') {
     return requestDashscopeSpeechUpstream(route, input, signal, telemetry)
   }
   let upstream

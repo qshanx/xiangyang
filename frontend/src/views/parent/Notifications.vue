@@ -1,20 +1,17 @@
 <template>
   <main class="notification-page">
     <header class="page-intro">
-      <span class="eyebrow">FAMILY · 关键通知</span>
-      <h2>陪伴不必频繁，重要的事不会错过。</h2>
-      <p>仅展示当前已授权孩子的安全通知摘要。</p>
+      <h2>通知中心</h2>
     </header>
 
     <el-skeleton v-if="loadingChildren" :rows="4" animated />
     <section v-else-if="children.length === 0" class="state-card">
       <span class="state-mark" aria-hidden="true">◎</span>
       <strong>暂无可查看的孩子</strong>
-      <p>建立有效绑定后，这里会展示与学习有关的通知摘要。</p>
     </section>
     <template v-else>
       <section v-if="requiresChildSelection" class="child-switcher">
-        <div><span class="eyebrow">查看对象</span><strong>选择孩子</strong></div>
+        <div><strong>选择孩子</strong></div>
         <el-select :model-value="selectedChildId" aria-label="选择孩子" @change="onChildChange">
           <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
         </el-select>
@@ -23,16 +20,14 @@
       <section v-else-if="state.status === 'failed'" class="state-card">
         <span class="state-mark is-warning" aria-hidden="true">!</span>
         <strong>关键通知暂不可用</strong>
-        <p>暂时无法读取已授权通知，可稍后重新尝试。</p>
         <el-button plain type="primary" @click="refresh">重试</el-button>
       </section>
       <section v-else-if="state.items.length === 0" class="state-card">
         <span class="state-mark" aria-hidden="true">✓</span>
         <strong>还没有关键通知</strong>
-        <p>新的任务提醒、教师反馈和学习报告会在这里出现。</p>
       </section>
       <section v-else class="notification-list" aria-label="关键通知列表">
-        <header class="list-heading"><div><span class="eyebrow">LATEST · 最近动态</span><h3>本次需要关注的事</h3></div><span>{{ state.items.length }} 条</span></header>
+        <header class="list-heading"><div><h3>最近通知</h3></div><span>{{ state.items.length }} 条</span></header>
         <article v-for="(item, index) in state.items" :key="index" class="notification-row">
           <span class="source-mark" aria-hidden="true">{{ sourceLabel(item.source).slice(0, 1) }}</span>
           <div class="notification-copy"><p>{{ sourceLabel(item.source) }}</p><strong>{{ item.summary }}</strong><time>{{ formatTime(item.occurredAt) }}</time></div>
@@ -76,7 +71,6 @@ onUnmounted(() => { unsubscribe(); childResource.dispose(); resource.dispose() }
 <style scoped>
 .notification-page { max-width: 920px; }
 .page-intro { margin-bottom: 24px; }
-.eyebrow { color: #75a043; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
 .page-intro h2 { margin: 7px 0 5px; color: #456c20; font-size: 26px; }
 .page-intro p { margin: 0; color: var(--color-text-secondary); line-height: 1.7; }
 .child-switcher, .notification-list, .state-card { border: 1px solid #dcebc9; border-radius: 18px; background: var(--color-bg-card); box-shadow: 0 10px 28px rgba(71, 113, 31, .06); }

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 const proofBase = 'https://local-ci.invalid/attest/v1/'
 const shaPattern = /^[0-9a-f]{40}$/
 const namePattern = /^[A-Za-z0-9._-]{1,32}$/
-const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts'])
+const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud'])
 const maximumLifetimeSeconds = 30 * 24 * 60 * 60
 const futureSkewSeconds = 5 * 60
 
