@@ -87,6 +87,37 @@ for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡�
  })
 })
 
+test('聊天完成事件保留回答身份，显示反馈入口且不触发备用请求', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = []
+  const streamBody = 'data: {"t":"这是完整回答"}\n\nevent: done\ndata: {"answerRef":"answer:test","sources":[]}\n\n'
+  await withMockedCoach({ requests, streamBody }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.type('.chat-input', '解释提公因式法')
+    await page.click('.send-btn')
+    await page.waitForSelector('.answer-feedback')
+    assert.equal(await page.$eval('.send-btn', button => button.getAttribute('aria-label')), '发送')
+    assert.equal(requests.filter(r => r.method === 'POST' && /\/messages(?:\/stream)?$/.test(r.path)).length, 1)
+    assert.match(await page.$eval('.answer-feedback', el => el.textContent), /有帮助/)
+  })
+})
+
+for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
+  test(`普通聊天断流显示未完成且不自动重发：${streamBody ? '部分文字' : '空流'}`, { skip: skipReason, timeout: 20_000 }, async () => {
+    const requests = []
+    await withMockedCoach({ requests, streamBody }, async page => {
+      await page.waitForSelector('.conv-select[aria-pressed="true"]')
+      await page.type('.chat-input', '解释提公因式法')
+      await page.click('.send-btn')
+      await page.waitForFunction(() => document.body.innerText.includes('请重试。'))
+      assert.equal(await page.$eval('.send-btn', button => button.getAttribute('aria-label')), '发送')
+      const sends = requests.filter(r => r.method === 'POST' && /\/messages(?:\/stream)?$/.test(r.path))
+      assert.equal(sends.length, 1)
+      assert.ok(sends[0].headers['idempotency-key'])
+      assert.equal(await page.$$eval('.message-row.user', rows => rows.length), 1)
+    })
+  })
+}
+
 async function withMockedCoach(options, verify) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
@@ -107,7 +138,7 @@ async function withMockedCoach(options, verify) {
 async function mockApi(request, options) {
   const url = new URL(request.url())
   if (!url.pathname.startsWith('/api/')) return request.continue()
-  const entry = { method: request.method(), path: url.pathname, body: request.postData() || '' }
+  const entry = { method: request.method(), path: url.pathname, body: request.postData() || '', headers: request.headers() }
   options.requests?.push(entry)
   if (options.intercept && await options.intercept(request)) return
   const method = request.method()
@@ -129,6 +160,7 @@ async function mockApi(request, options) {
     options.sessions = [data]
   }
   else if(path === '/api/student/chat-sessions/31/messages/stream'){
+    if (options.streamBody !== undefined) return request.respond({ status: 200, contentType: 'text/event-stream', body: options.streamBody })
     const body=JSON.parse(entry.body);options.messages.push({id:2,role:'user',content:body.content||body.message});options.messages.push({id:3,role:'assistant',content:'题卡作答已收到'});
     return request.respond({status:200,contentType:'text/event-stream',body:'data: {"t":"题卡作答已收到"}\n\nevent: done\ndata: {}\n\n'})
   }

@@ -13,7 +13,6 @@ test('V1 AI 教练仅对具有 canonical answerRef 的 assistant 回答显示最
   assert.match(source, /request\.post\('\/student\/tutor-answers\/feedback'/)
   assert.match(source, /answerRef: message\.answerRef/)
   assert.match(source, /rating === 'NOT_HELPFUL' \? \{ category: 'OTHER' \} : \{\}/)
-  assert.match(source, /donePayload\.answerRef/)
   assert.match(source, /msg\.answerRef/)
 })
 
