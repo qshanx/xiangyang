@@ -19,10 +19,13 @@ if [[ "${1:-}" == --check && "$#" == 2 ]]; then
   case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
+elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
+  # Explicit user-approved release exception; never selected automatically.
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -32,6 +35,8 @@ if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success"
 fi
 if [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
+elif [[ "${1:-}" == --partial ]]; then
+  plan=$(node -e 'console.log(JSON.stringify({scope:"partial",components:[...new Set(process.argv[1].split(","))],base:null,reason:process.argv[2],explicitException:true}))' "$2" "$4")
 elif [[ "${1:-}" == --full ]]; then
   plan=$(node -e 'console.log(JSON.stringify({scope:"full",components:["full"],base:null,reason:process.argv[1]}))' "$3")
 else
