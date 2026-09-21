@@ -34,7 +34,18 @@ test('trial quota, concurrent requests, retry and account isolation with Postgre
     assert.equal(((await service.status(member)).messages as any[]).length,8)
     assert.equal(((await service.status(otherMember)).messages as any[]).length,6)
     const quotaIp = randomUUID()
-    for (let i=0;i<12;i++) await service.reply(randomUUID(),quotaIp,{...dto,requestId:randomUUID()})
+    const admitted = Array.from({length:4}, () => randomUUID())
+    for (const id of admitted) await service.reply(id,quotaIp,{...dto,requestId:randomUUID()})
     await assert.rejects(service.reply(randomUUID(),quotaIp,{...dto,requestId:randomUUID()}),(e:any)=>e.getStatus()===429)
+    for (const id of admitted) {
+      assert.equal((await service.reply(id,quotaIp,{...dto,requestId:randomUUID()})).remaining, 1)
+      assert.equal((await service.reply(id,quotaIp,{...dto,requestId:randomUUID()})).remaining, 0)
+      await assert.rejects(service.reply(id,quotaIp,{...dto,requestId:randomUUID()}),(e:any)=>e.getStatus()===403)
+    }
+    // A visitor who started on the previous release has no admission marker.
+    const legacy = randomUUID()
+    await db.homeCoachTrial.create({data:{id:legacy,used:1,messages:[],expiresAt:new Date(Date.now()+86400000)}})
+    assert.equal((await service.reply(legacy,quotaIp,{...dto,requestId:randomUUID()})).remaining, 1)
+    assert.equal((await service.reply(legacy,quotaIp,{...dto,requestId:randomUUID()})).remaining, 0)
   } finally { await prisma.$disconnect() }
 })
