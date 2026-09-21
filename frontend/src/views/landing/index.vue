@@ -7,9 +7,9 @@
     <div v-else class="ai-teacher-page">
       <div class="ai-teacher-layout">
         <HomeNavigation :wrong="page === 'wrong'" :logged-in="auth.isLoggedIn" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="enterWorkspace" @new="startNew" />
-        <div class="chat-main">
+        <div class="chat-main" :class="{ 'wrongbook-main': page === 'wrong' }">
           <header class="chat-header">
-            <div class="chat-header-left"><span class="chat-header-icon">AI</span><strong>{{ page === 'wrong' ? '示例错题本' : '普通对话 · Seven老师' }}</strong></div>
+            <div class="chat-header-left"><span class="chat-header-icon">AI</span><strong>{{ page === 'wrong' ? '错题本' : '普通对话 · Seven老师' }}</strong></div>
             <select v-model="role" aria-label="体验身份" :disabled="busy"><option value="student">学生体验</option><option value="teacher">教师体验</option></select>
             <button class="account-button" @click="auth.isLoggedIn ? enterWorkspace() : login()"><Sunny />{{ auth.isLoggedIn ? '个人中心' : '登录' }}</button>
           </header>
@@ -45,10 +45,9 @@
               <p class="trial-note">{{ auth.isLoggedIn ? 'AI 回答请结合实际教材核对' : `免费体验 · 剩余 ${remaining} 次真实 AI 回复；上传题目、教材和词汇学习需登录` }}</p>
             </div>
           </template>
-          <main v-else class="wrong-book">
-            <h1>把没弄懂的，再学会。</h1><p>以下为功能示例，不是个人或班级的真实记录。</p>
-            <article v-for="w in wrongExamples" :key="w.question"><small>{{ w.subject }} · 示例错题</small><h2>{{ w.question }}</h2><p>上次回答：{{ w.answer }}</p><button @click="askExample(`帮我讲讲这道题：${w.question}，为什么回答 ${w.answer} 不对？`)">让 AI 讲解 →</button></article>
-            <button @click="login(true)">登录查看我的真实错题 →</button>
+          <main v-else class="home-wrongbook">
+            <div class="wrongbook-preview-note"><span>示例体验 · 登录后查看和管理自己的错题</span><button @click="login(true)">登录我的错题本 →</button></div>
+            <WrongBook :preview-items="homeWrongbookExamples" @login-required="login(true)" />
           </main>
         </div>
       </div>
@@ -62,6 +61,8 @@ import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 import HomeNavigation from './HomeNavigation.vue'
 import HomeCoachLoginDialog from './HomeCoachLoginDialog.vue'
+import WrongBook from '../student/WrongBook.vue'
+import { homeWrongbookExamples } from './homeWrongbookExamples'
 import { welcomeTasks } from '../student/coachWelcomeTasks'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { Sunny, ArrowRight, ArrowDown, Plus, Folder, EditPen, Top } from '@element-plus/icons-vue'
@@ -81,7 +82,6 @@ const question = ref(sessionStorage.getItem('home-coach-draft') || ''), grade = 
 type Message = { role: 'user' | 'assistant'; content: string }
 const messages = ref<Message[]>([]), remaining = ref(3), busy = ref(false), initializing = ref(true), error = ref('')
 const displayedMessages = computed<Message[]>(() => pendingQuestion.value ? [...messages.value, {role:'user',content:pendingQuestion.value}] : messages.value)
-const wrongExamples = [{subject:'数学',question:'一块饼平均分成 4 份，拿走 3 份，用分数怎么表示？',answer:'4/3'}, {subject:'科学',question:'“立春”中的“立”是什么意思？',answer:'站立'}]
 let requestId = '', requestQuestion = ''
 watch(displayedMessages, () => nextTick(() => { if(messageArea.value) messageArea.value.scrollTop = messageArea.value.scrollHeight }))
 watch(question, value => sessionStorage.setItem('home-coach-draft', value))
@@ -99,7 +99,6 @@ function openWrongBook() {
   if (!auth.isLoggedIn) { page.value = 'wrong'; return }
   router.push(auth.activeRole === 'student' ? '/student/wrong-book' : auth.activeRole === 'parent' ? '/parent/wrong-book' : '/teacher/students')
 }
-function askExample(value: string) { if (busy.value) return; page.value = 'chat'; question.value = value; void submit() }
 function onEnter(event: KeyboardEvent) { if (!event.isComposing) { event.preventDefault(); void submit() } }
 async function submit() {
   if (busy.value || initializing.value || resumeFailed.value || !question.value.trim()) return

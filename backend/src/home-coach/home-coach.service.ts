@@ -57,11 +57,24 @@ export class HomeCoachService {
       current = await tx.homeCoachTrial.findUniqueOrThrow({ where: { id } })
       if (!authenticated && current.used >= TRIAL_LIMIT) throw new HttpException('试用已完成，请登录继续学习', 403)
       const day = now.toISOString().slice(0, 10)
-      // Budgets count attempts (including failures); the visitor allowance counts successful replies only.
-      for (const [key, limit] of [[`ip:${this.hash(ip)}:${day}`, authenticated ? 60 : 12], [`global:${day}`, 300]] as const) {
-        await tx.homeCoachBudget.upsert({ where: { id: key }, create: { id: key, expiresAt }, update: {} })
-        const allowed = await tx.homeCoachBudget.updateMany({ where: { id: key, used: { lt: limit } }, data: { used: { increment: 1 } } })
-        if (!allowed.count) throw new HttpException('体验人数较多，请稍后再试或进入学习工作台', 429)
+      const chargeShared = async (amount: number) => {
+        for (const [key, limit] of [[`ip:${this.hash(ip)}:${day}`, authenticated ? 60 : 12], [`global:${day}`, 300]] as const) {
+          await tx.homeCoachBudget.upsert({ where: { id: key }, create: { id: key, expiresAt }, update: {} })
+          const allowed = await tx.homeCoachBudget.updateMany({ where: { id: key, used: { lte: limit - amount } }, data: { used: { increment: amount } } })
+          if (!allowed.count) throw new HttpException('当前体验名额已满，请稍后重试，或登录继续学习', 429)
+        }
+      }
+      if (authenticated) {
+        await chargeShared(1)
+      } else {
+        // Reserve the whole three-reply experience on admission, never midway.
+        // The per-visitor attempt counter also bounds provider failures/retries.
+        const key = `trial-admission:${id}`
+        const admission = await tx.homeCoachBudget.upsert({ where: { id: key }, create: { id: key, expiresAt }, update: {} })
+        // Sessions started before reservations were introduced may finish their allowance.
+        if (admission.used === 0 && current.used === 0) await chargeShared(TRIAL_LIMIT)
+        const allowed = await tx.homeCoachBudget.updateMany({ where: { id: key, used: { lt: 12 } }, data: { used: { increment: 1 } } })
+        if (!allowed.count) throw new HttpException('本次体验重试次数过多，请登录后继续；未完成的回答不计入三轮体验', 429)
       }
       return { ...current, cached: false }
     })
