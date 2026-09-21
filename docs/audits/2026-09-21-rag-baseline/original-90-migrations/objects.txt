@@ -1,0 +1,55 @@
+DO
+ postgres_version 
+------------------
+ 16.14 (Homebrew)
+(1 row)
+
+ completed_migrations 
+----------------------
+                   90
+(1 row)
+
+ schemaname | tables 
+------------+--------
+ public     |    206
+(1 row)
+
+                  relname                  |                             tgname                              
+-------------------------------------------+-----------------------------------------------------------------
+ course_content_scope_bindings             | course_content_scope_binding_validate_guard
+ courses                                   | courses_textbook_edition_guard
+ document_embedding_generations            | document_embedding_generation_immutable_guard
+ document_embedding_vectors                | document_embedding_vector_immutable_guard
+ document_outline_versions                 | document_outline_version_immutable_guard
+ document_section_versions                 | document_section_version_immutable_guard
+ document_version_blocks                   | document_version_block_immutable_guard
+ document_version_chunks                   | document_version_chunk_immutable_guard
+ document_version_contents                 | document_version_content_immutable_guard
+ document_version_retrieval_pointers       | document_version_retrieval_pointer_guard
+ document_version_sources                  | document_version_source_immutable_guard
+ knowledge_document_versions               | document_version_immutable_guard
+ knowledge_documents                       | knowledge_document_ready_pointer_guard
+ knowledge_point_lesson_reassignments      | knowledge_point_lesson_reassignment_validate_guard
+ learner_knowledge_point_snapshots         | learner_knowledge_point_snapshots_immutable_guard
+ learner_knowledge_point_snapshots         | learner_knowledge_point_snapshots_source_guard
+ learner_question_attempt_knowledge_points | learner_question_attempt_knowledge_points_guard
+ learner_question_attempt_knowledge_points | learner_question_attempt_knowledge_points_immutable_guard
+ learner_question_attempts                 | learner_question_attempts_immutable_guard
+ learner_question_attempts                 | learner_question_attempts_knowledge_point_count_guard
+ learner_question_attempts                 | learner_question_attempts_snapshot_guard
+ learning_asset_cleanup_intents            | learning_asset_cleanup_intents_target_guard
+ question_import_batch_items               | question_import_batch_items_question_bank_guard
+ question_import_batches                   | question_import_batches_scope_guard
+ question_set_version_item_rag_evidence    | question_set_version_item_rag_evidence_guard
+ question_set_version_item_rag_evidence    | question_set_version_item_rag_evidence_published_immutable_guar
+ question_set_version_items                | question_set_version_items_published_immutable_guard
+ question_set_version_items                | question_set_version_items_question_bank_guard
+ question_set_versions                     | question_set_versions_published_immutable_guard
+ question_set_versions                     | question_set_versions_scope_guard
+ question_sets                             | question_sets_scope_guard
+ rag_rebuild_grants                        | rag_rebuild_disable_terminal_operator
+ study_tasks_daily                         | study_tasks_daily_learning_calendar_legacy_sync
+ study_tasks_daily                         | study_tasks_daily_learning_calendar_revision_bump
+ users                                     | users_learning_calendar_revision_init
+(35 rows)
+

@@ -1,0 +1,1 @@
+PASS: missing baseline reproduced; full chain applied; receipts match; repeat deploy no-op; RAG guards present.
