@@ -148,3 +148,12 @@ for (const frame of ['event: error\ndata: {"message":"失败"}\n\n', 'data: not-
     assert.deepEqual(f.calls.map(c => c[0]), ['stream', 'recover', 'fallback'])
   })
 }
+
+for (const recovery of [false, true]) {
+  test(`persisted message identity survives ${recovery ? 'fallback' : 'done'}`, async () => {
+    const result = { content: 'Hello.', id: 901, createdAt: '2026-09-21T00:00:00.000Z' }
+    const f = fixture(recovery ? stream() : stream('data: {"t":"Hello."}\n\nevent: done\ndata: ' + JSON.stringify(result) + '\n\n'))
+    f.input.fallback = async () => result
+    assert.deepEqual(await sendChatTurn(f.input), result)
+  })
+}

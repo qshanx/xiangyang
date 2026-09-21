@@ -5,6 +5,8 @@ type TurnRequest = {
 
 export type ChatTurnResult = {
   content: string
+  id?: unknown
+  createdAt?: unknown
   sources?: unknown
   answerRef?: unknown
   goalSuggestion?: unknown
