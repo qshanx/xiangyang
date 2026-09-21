@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { localProofs, revokedScope } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/issue-closure-gate.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',

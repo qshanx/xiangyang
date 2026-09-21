@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { ServiceUnavailableException } from '@nestjs/common'
 import { TestCenterAi } from '../src/test-center/test-center.ai'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -25,4 +26,16 @@ test('未指定识图模型时优先使用已验证的默认模型', async () =>
     if (prior === undefined) delete process.env.TEST_CENTER_VISION_MODEL_ID
     else process.env.TEST_CENTER_VISION_MODEL_ID = prior
   }
+})
+
+test('图片模型上游失败时返回可重试的服务错误', async () => {
+  const model: any = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash', maxTokensLimit: 12000 }
+  const db: any = { aiModel: { findFirst: async () => model } }
+  const llm: any = { completeWithModelMessages: async () => { throw new Error('upstream rejected image') } }
+  const ai = new TestCenterAi(db, llm, {} as any, new ChatGatewayRouting(false, {}))
+  await assert.rejects(() => ai.image(Buffer.from('image'), 'image/png'), (error: unknown) => {
+    assert.ok(error instanceof ServiceUnavailableException)
+    assert.match((error as Error).message, /图片识别服务暂不可用/)
+    return true
+  })
 })
