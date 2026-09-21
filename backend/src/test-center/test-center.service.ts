@@ -118,8 +118,29 @@ export class TestCenterService {
       const proposed = existing.questions.map(q => { const m = result.matches.find(m => m.id === q.id); return m && !q.answer.trim() ? { ...q, answer: m.answer, analysis: m.analysis, answerSource: { assetId: m.assetId, page: m.page, region: '' }, warnings: [...q.warnings, '补充答案待核对'] } : q })
       return this.savePaper(userId, id, { revision: p.revision, title: p.title, draft: { questions: proposed } })
     }
-    const result = await this.ai.json('按材料顺序整理试卷。每个 questions 项只能对应一道题；一张页中有多道题时必须拆分，绝不能把两道题题干、选项或答案合在一个项中。连续模式只合并同一道跨页题，独立模式不串图。保留材料与小题、公式，题干支持 Markdown/LaTeX。只有 source.kind 为 answers 的材料可以填写 answer 和 answerSource；题目材料仅用于题干与选项，绝不计算、推断或编造答案。没有答案材料时 answer 必须是空字符串并添加 warnings。输出 {questions:[{number,type,material,stem,options:[{label,content}],answer,analysis,rubric,maxCenti,source:{assetId,page,region},answerSource?:{assetId,page,region},warnings:[]}]}。type 仅 single/multiple/boolean/blank/written；分值以百分之一分为单位，未标明分值用100并注明待确认；判断题选项T/F；多选答案用逗号分隔。涉及图形的题添加“需裁剪原图配图”提示。所有题目均需老师核对。', { mode: input.mode, subject: p.subject, source })
-    const draft = parse(draftSchema, { questions: (result.questions || []).map((q: any) => ({ ...normalizeRecognitionQuestion(q), id: randomUUID(), imageIds: [], warnings: [...(q.warnings || []), '请对照原卷确认识别与答案'] })) })
+    const rawResult = await this.ai.json('按材料顺序整理试卷。每个 questions 项只能对应一道题；一张页中有多道题时必须拆分，绝不能把两道题题干、选项或答案合在一个项中。连续模式只合并同一道跨页题，独立模式不串图。保留材料与小题、公式，题干支持 Markdown/LaTeX。只有 source.kind 为 answers 的材料可以填写 answer 和 answerSource；题目材料仅用于题干与选项，绝不计算、推断或编造答案。没有答案材料时 answer 必须是空字符串并添加 warnings。输出 {questions:[{number,type,material,stem,options:[{label,content}],answer,analysis,rubric,maxCenti,source:{assetId,page,region},answerSource?:{assetId,page,region},warnings:[]}]}。type 仅 single/multiple/boolean/blank/written；分值以百分之一分为单位，未标明分值用100并注明待确认；判断题选项T/F；多选答案用逗号分隔。涉及图形的题添加“需裁剪原图配图”提示。所有题目均需老师核对。', { mode: input.mode, subject: p.subject, source })
+    if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult) || !Array.isArray((rawResult as { questions?: unknown }).questions)) {
+      throw new BadRequestException('AI 返回的题目列表格式异常，请重试；原始材料和草稿已保留')
+    }
+    const result = parse(z.object({ questions: z.array(z.unknown()).max(200) }), rawResult)
+    let draft
+    try {
+      draft = parse(draftSchema, { questions: result.questions.map(q => {
+        const recognized = normalizeRecognitionQuestion(q)
+        const warnings = recognized.warnings
+        return {
+          ...recognized,
+          id: randomUUID(),
+          imageIds: [],
+          warnings: Array.isArray(warnings)
+            ? [...warnings, '请对照原卷确认识别与答案']
+            : warnings == null ? ['请对照原卷确认识别与答案'] : warnings,
+        }
+      }) })
+    } catch (error) {
+      if (error instanceof BadRequestException) throw new BadRequestException('AI 返回的题目格式异常，请重试；原始材料和草稿已保留')
+      throw error
+    }
     for (const q of draft.questions) {
       const answerFromAnswerSheet = q.answerSource && source.some(s => s.kind === 'answers' && s.assetId === q.answerSource?.assetId && s.page === q.answerSource?.page)
       if (!answerFromAnswerSheet) {
