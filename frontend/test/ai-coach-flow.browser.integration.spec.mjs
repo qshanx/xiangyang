@@ -101,43 +101,28 @@ test('聊天完成事件保留回答身份，显示反馈入口且不触发备�
   })
 })
 
-test('完成回答等待朗读身份时不能被停止改成未完成', { skip: skipReason, timeout: 20_000 }, async () => {
-  let historyReads = 0, identityRequest, identityStarted
-  const started = new Promise(resolve => { identityStarted = resolve })
-  await withMockedCoach({
-    streamBody: 'data: {"t":"第一轮完整回答"}\n\nevent: done\ndata: {}\n\n',
-    intercept: async request => {
-      if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/student/chat-sessions/31/messages' && ++historyReads > 1) {
-        identityRequest = request; identityStarted(); return true
-      }
-      return false
-    },
-  }, async page => {
-    await page.waitForSelector('.conv-select[aria-pressed="true"]')
-    await page.type('.chat-input', '第一轮提问')
-    await page.click('button[aria-label="发送"]')
-    await started
-    const stop = await page.$('button[aria-label="停止回复"]')
-    if (stop) await stop.click()
-    assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.trim()), '第一轮完整回答')
-    await identityRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [] }) })
-  })
-})
-
-for (const status of [200, 500]) {
-  test(`朗读身份查询${status === 200 ? '迟到' : '失败'}不阻塞下一轮也不结束新一轮生成`, { skip: skipReason, timeout: 20_000 }, async () => {
-    let historyReads = 0, streamCalls = 0, identityRequest, secondRequest, identityStarted, secondStarted
-    const identityReady = new Promise(resolve => { identityStarted = resolve })
-    const secondReady = new Promise(resolve => { secondStarted = resolve })
+for (const identity of [{ id: 901, createdAt: '2026-09-21T00:00:00.000Z' }, {}, { id: -1, createdAt: 'invalid' }]) {
+  test(`完成回答直接使用消息身份且不再查询历史：${identity.id ?? 'missing'}`, { skip: skipReason, timeout: 20_000 }, async () => {
+    let historyReads = 0, blockReads = 0, audioBody
     await withMockedCoach({
+      streamBody: 'data: {"t":"Hello world."}\n\nevent: done\ndata: ' + JSON.stringify(identity) + '\n\n',
       intercept: async request => {
         const path = new URL(request.url()).pathname
-        if (request.method() === 'GET' && path === '/api/student/chat-sessions/31/messages' && ++historyReads === 2) {
-          identityRequest = request; identityStarted(); return true
+        if (request.method() === 'GET' && path === '/api/student/chat-sessions/31/messages') historyReads++
+        if (path === '/api/student/chat-sessions/31/read-aloud') {
+          audioBody = JSON.parse(request.postData())
+          const wav = Buffer.alloc(46)
+          wav.write('RIFF'); wav.writeUInt32LE(38, 4); wav.write('WAVEfmt ', 8)
+          wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
+          wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28)
+          wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(2, 40)
+          await request.respond({ status: 200, contentType: 'audio/wav', body: wav })
+          return true
         }
-        if (path.endsWith('/31/messages/stream')) {
-          if (++streamCalls === 2) { secondRequest = request; secondStarted(); return true }
-          await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"第一轮完整回答"}\n\nevent: done\ndata: {}\n\n' })
+        if (path.includes('/read-aloud-blocks/')) {
+          blockReads++
+          assert.equal(path, '/api/student/chat-sessions/31/read-aloud-blocks/901')
+          await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { contentVersion: identity.createdAt, blocks: [{ id: 'english-block:0', displayText: 'Hello world.', text: 'Hello world.' }] } }) })
           return true
         }
         return false
@@ -146,51 +131,49 @@ for (const status of [200, 500]) {
       await page.waitForSelector('.conv-select[aria-pressed="true"]')
       await page.type('.chat-input', '第一轮提问')
       await page.click('button[aria-label="发送"]')
-      await identityReady
-      assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '发送')
+      await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('Hello world.') && !document.querySelector('.stop-btn'))
+      if (identity.id === 901) {
+        await page.waitForSelector('.inline-read-aloud')
+        const audioResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/read-aloud'))
+        await page.click('.inline-read-aloud')
+        await audioResponse
+        assert.deepEqual(audioBody, { sourceType: 'assistant_message', sourceRef: 'chat-message:901', readableBlockRef: 'english-block:0', contentVersion: identity.createdAt })
+      }
+      await page.waitForNetworkIdle({ idleTime: 150 })
+      assert.equal(historyReads, 1)
+      assert.equal(blockReads, identity.id === 901 ? 1 : 0)
+      assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.includes('未完成')), false)
       await page.type('.chat-input', '第二轮提问')
       await page.click('button[aria-label="发送"]')
-      await secondReady
-      await identityRequest.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data: [{ id: 901, role: 'assistant', content: '第一轮完整回答', createdAt: '2026-09-21T00:00:00Z' }] }) })
-      await page.waitForNetworkIdle({ idleTime: 150, concurrency: 1 })
-      assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '停止回复')
-      assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.trim()), '第一轮完整回答')
-      await secondRequest.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"第二轮完整回答"}\n\nevent: done\ndata: {}\n\n' })
-      await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('第二轮完整回答') && !document.querySelector('.stop-btn'))
+      await page.waitForFunction(() => document.querySelectorAll('.message-row.assistant').length === 2 && !document.querySelector('.stop-btn'))
+      assert.equal(historyReads, 1)
     })
   })
 }
 
-test('切换会话后迟到的朗读身份不改写当前会话', { skip: skipReason, timeout: 20_000 }, async () => {
-  let historyReads = 0, identityRequest, identityStarted
-  const identityReady = new Promise(resolve => { identityStarted = resolve })
-  await withMockedCoach({
-    sessions: [{ id: 31, title: '会话甲', selectedKbIds: '[]', selectedModel: { id: 1 } }, { id: 32, title: '会话乙', selectedKbIds: '[]', selectedModel: { id: 1 } }],
-    streamBody: 'data: {"t":"甲的完整回答"}\n\nevent: done\ndata: {}\n\n',
-    intercept: async request => {
-      const path = new URL(request.url()).pathname
-      if (request.method() === 'GET' && path === '/api/student/chat-sessions/31/messages' && ++historyReads === 2) {
-        identityRequest = request; identityStarted(); return true
-      }
-      if (path === '/api/student/chat-sessions/32/messages') {
-        await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 902, role: 'assistant', content: '乙的历史回答', createdAt: '2026-09-21T00:00:00Z' }] }) })
-        return true
-      }
-      return false
-    },
-  }, async page => {
+test('完成后的消息身份不会影响下一轮生成状态', { skip: skipReason, timeout: 20_000 }, async () => {
+  let calls = 0, secondRequest, started
+  const secondReady = new Promise(resolve => { started = resolve })
+  await withMockedCoach({ intercept: async request => {
+    if (!new URL(request.url()).pathname.endsWith('/31/messages/stream')) return false
+    if (++calls === 2) { secondRequest = request; started(); return true }
+    await request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"完整回答"}\n\nevent: done\ndata: {"id":901,"createdAt":"2026-09-21T00:00:00.000Z"}\n\n' })
+    return true
+  } }, async page => {
     await page.waitForSelector('.conv-select[aria-pressed="true"]')
-    await page.type('.chat-input', '甲的提问')
+    await page.type('.chat-input', '第一轮')
     await page.click('button[aria-label="发送"]')
-    await identityReady
-    assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '发送')
-    await page.click('.conv-select[aria-label="会话乙"]')
-    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('乙的历史回答'))
-    await identityRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 901, role: 'assistant', content: '甲的完整回答', createdAt: '2026-09-21T00:00:00Z' }] }) })
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('完整回答') && !document.querySelector('.stop-btn'))
+    await page.type('.chat-input', '第二轮')
+    await page.click('button[aria-label="发送"]')
+    await secondReady
+    assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '停止回复')
+    await page.click('button[aria-label="停止回复"]')
+    assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.trim()), '完整回答')
+    await secondRequest.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"迟到回答"}\n\nevent: done\ndata: {"id":902,"createdAt":"2026-09-21T00:00:01.000Z"}\n\n' }).catch(() => {})
     await page.waitForNetworkIdle({ idleTime: 150 })
-    assert.equal(new URL(page.url()).searchParams.get('session'), '32')
-    assert.equal(await page.$eval('.message-row.assistant .msg-text', el => el.textContent.trim()), '乙的历史回答')
     assert.equal(await page.$eval('.send-btn', el => el.getAttribute('aria-label')), '发送')
+    assert.doesNotMatch(await page.$eval('.messages-area', el => el.textContent), /迟到回答/)
   })
 })
 

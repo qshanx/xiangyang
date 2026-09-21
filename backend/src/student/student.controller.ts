@@ -25,6 +25,7 @@ import type {
   Intervention,
   ContentCatalog,
   LearningAttachment,
+  LearningOutcome,
   LearningProjection,
   LearningSourceCitation,
   LearningUnit,
@@ -530,14 +531,23 @@ export class StudentController {
       if (this.isCoachActionProposal(outcome)) return outcome
       const legacyResponse = readLegacyV1Response(outcome)
       if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-      if (!outcome.coachAction && !outcome.goalSuggestion) return legacyResponse
       return {
         ...legacyResponse,
+        ...this.toLegacyReplyIdentity(outcome),
         ...(outcome.coachAction ? { coachAction: outcome.coachAction } : {}),
         ...(outcome.goalSuggestion ? { goalSuggestion: outcome.goalSuggestion } : {}),
       }
     } catch (error) {
       throwLearningCoreHttpException(error)
+    }
+  }
+
+  private toLegacyReplyIdentity(outcome: LearningOutcome) {
+    const message = outcome.messages?.tutor
+    if (!message) return {}
+    return {
+      id: this.readNumericLearningRef(message.messageRef, 'student-v1-message'),
+      createdAt: message.occurredAt,
     }
   }
 
@@ -711,6 +721,7 @@ export class StudentController {
           const sources = legacyResponse?.sources || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
           res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({
             sources,
+            ...this.toLegacyReplyIdentity(event.outcome),
             ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           }) + '\n\n')
           res.end()
@@ -749,6 +760,7 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),
         }) + '\n\n')
