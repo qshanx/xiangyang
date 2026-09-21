@@ -322,8 +322,11 @@ test('latest reply prepares audio in order, joins an early click, and replays wi
     })
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, requests, controls))
+    const isAudioRequest = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/student/chat-sessions/31/read-aloud'
+    const firstRequest = page.waitForRequest(isAudioRequest, { timeout: 4_000 })
     await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    await firstRequest
     assert.equal(countAudioRequests(requests), 1, 'first paragraph starts without a click; later paragraphs wait')
     assert.equal(await page.evaluate(() => window.__plays), 0, 'preparation must not autoplay')
     await clickReadAloud(page, 0)
@@ -339,8 +342,10 @@ test('latest reply prepares audio in order, joins an early click, and replays wi
     assert.equal(countAudioRequests(requests), 2, 'replay reuses prepared audio')
     if (process.env.READ_ALOUD_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SCREENSHOT })
     controls.firstReady = new Promise(resolve => { releaseFirst = resolve })
+    const reloadedRequest = page.waitForRequest(isAudioRequest, { timeout: 4_000 })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => document.querySelector('.inline-read-aloud')?.textContent.includes('准备中'), { timeout: 4_000 })
+    await reloadedRequest
     assert.equal(countAudioRequests(requests), 3)
     await page.evaluate(() => document.querySelector('#app').__vue_app__.unmount())
     releaseFirst()
