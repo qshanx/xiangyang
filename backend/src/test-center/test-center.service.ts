@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp = require('sharp')
 import { z } from 'zod'
+import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTestCenterWrongQuestion } from '../learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder'
 import { TestCenterAi } from './test-center.ai'
 import { answersSchema, canWrite, draftSchema, gradesSchema, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from './test-center.domain'
 
@@ -288,9 +289,9 @@ export class TestCenterService {
         const q = questions.find(q => q.id === g.questionId)!
         if (g.earnedCenti >= q.maxCenti) continue
         const answer = answers.find(v => v.questionId === q.id)
-        await tx.wrongQuestion.upsert({ where: { userId_questionId: { userId: a.studentId, questionId: q.questionId! } }, create: { userId: a.studentId, questionId: q.questionId!, sourceType: 'test_center', sourceContextRef: `test-attempt:${id}`, sourceVersion: createHash('sha256').update(`${id}:${q.id}:${a.revision}`).digest('hex'), sourceContentVersion: createHash('sha256').update(JSON.stringify(q)).digest('hex'), userAnswer: answer?.text || (answer?.imageIds.length ? '手写作答，请查看测试结果原图' : '未作答'), correctAnswer: q.answer, errorReason: '测试未得满分', errorReasonDetail: g.comment, correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: new Date(), lastWrongAt: new Date() }, update: { wrongCount: { increment: 1 }, errorOccurrenceCount: { increment: 1 }, isMastered: 0, resolvedAt: null, correctionStatus: 'pending', stateVersion: { increment: 1 }, sourceContextRef: `test-attempt:${id}`, sourceVersion: createHash('sha256').update(`${id}:${q.id}:${a.revision}`).digest('hex'), sourceContentVersion: createHash('sha256').update(JSON.stringify(q)).digest('hex'), userAnswer: answer?.text || '手写作答或未作答，请查看测试结果', errorReasonDetail: g.comment, lastWrongAt: new Date(), lastOccurredAt: new Date() } })
+        await recordTeacherReviewedTestCenterWrongQuestion(tx, { attemptId: id, attemptRevision: a.revision, studentId: a.studentId, question: { id: q.id, questionId: q.questionId!, answer: q.answer }, answer, reviewComment: g.comment })
       }
-      await tx.wrongQuestionBookRevision.upsert({ where: { userId: a.studentId }, create: { userId: a.studentId, revision: 1 }, update: { revision: { increment: 1 } } })
+      await bumpTeacherReviewedWrongQuestionBookRevision(tx, a.studentId)
       await tx.testCenterAttempt.update({ where: { id }, data: { state: 'published', revision: { increment: 1 }, finalGrades: json(input.grades), totalCenti, reviewedAt: new Date(), reviewerId: userId } })
       await this.audit(tx, userId, id, 'publish', { grades: input.grades, totalCenti })
       return { success: true, totalCenti }

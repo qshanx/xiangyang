@@ -63,6 +63,7 @@ test('test center: private authoring, immutable dispatch, online answers, review
     await service.grade(teacher.id, id)
     const review = await service.readAttempt(teacher.id, 'teacher', id)
     const grades = [{ questionId: q.id, earnedCenti: 0, comment: '选错' }, { questionId: written.id, earnedCenti: 250, comment: '部分正确', recognizedText: '' }]
+    assert.equal(await db.wrongQuestion.count({ where: { userId: student.id } }), 0)
     const final = await service.publish(teacher.id, id, { revision: review.revision, grades })
     assert.equal(final.totalCenti, 250)
     await service.publish(teacher.id, id, { revision: review.revision, grades })
