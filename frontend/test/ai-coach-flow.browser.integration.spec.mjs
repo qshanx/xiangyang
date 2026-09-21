@@ -478,8 +478,11 @@ test('加载更早消息后，题卡草稿仍属于原题并可提交', { skip: 
 
 test('连接恢复只在页面数据刷新成功后提示，手动重试可恢复', { skip: skipReason, timeout: 25_000 }, async () => {
   let failModels = true, modelReads = 0
+  const sessionQueries = []
   await withMockedCoach({ intercept: async request => {
-    if (new URL(request.url()).pathname !== '/api/student/available-ai-models') return false
+    const url = new URL(request.url())
+    if (url.pathname === '/api/student/chat-sessions' && request.method() === 'GET') sessionQueries.push([...url.searchParams.keys()])
+    if (url.pathname !== '/api/student/available-ai-models') return false
     modelReads++
     if (!failModels) return false
     await request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) }); return true
@@ -494,6 +497,8 @@ test('连接恢复只在页面数据刷新成功后提示，手动重试可恢�
     await page.waitForFunction(() => !document.querySelector('.connection-error-banner'))
     await page.waitForFunction(() => document.body.textContent.includes('连接与页面数据已恢复'))
     assert.equal(modelReads, before + 1)
+    assert.ok(sessionQueries.length >= 2)
+    assert.ok(sessionQueries.every(keys => keys.length === 0), 'history includes every subject')
   })
 })
 
