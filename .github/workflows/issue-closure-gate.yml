@@ -1,0 +1,50 @@
+name: Issue 关闭验收门禁
+
+on:
+  issues:
+    types: [closed, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: '只读预检的 Issue 编号；不会关闭或重新打开'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  statuses: read
+  issues: write
+
+concurrency:
+  group: issue-closure-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.issue.pull_request && github.event.issue.state == 'closed' &&
+      (github.event_name == 'issues' || github.event.comment.user.type != 'Bot'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 核查验收记录并处理关闭
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          READ_ONLY: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ "$READ_ONLY" = true ]; then
+            node scripts/issue-closure-gate.mjs --check
+          else
+            node scripts/issue-closure-gate.mjs
+          fi
