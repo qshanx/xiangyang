@@ -1,8 +1,8 @@
 <template>
   <main class="test-page"><PreviewNotice />
-    <header class="page-head"><div><p class="eyebrow">教师工作台</p><h1>测试管理</h1><p>整理试卷，安排测试，复核每一次作答。</p></div><button v-if="!paper && !review" class="primary" @click="createOpen = true">＋ 上传试卷</button><button v-else @click="back">返回列表</button></header>
+    <header class="page-head"><div><p class="eyebrow">教师工作台</p><h1>测试管理</h1><p>整理试卷，安排测试，复核每一次作答。</p></div><button v-if="!paper && !review" class="primary" :disabled="servicePending" @click="createOpen = true">＋ 上传试卷</button><button v-else @click="back">返回列表</button></header>
     <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p><p v-if="busy" role="status">正在处理，请稍候。识别整卷可能需要几分钟。</p>
-    <template v-if="!paper && !review">
+    <section v-if="servicePending" class="empty-state test-center-pending"><h2>测试中心正在接入</h2><p>试卷上传、AI 识别、派发和复核将在服务接入后开放。</p></section><template v-else-if="!paper && !review">
       <div class="overview-line"><span><b>{{ papers.length }}</b> 份试卷</span><span><b>{{ papers.filter(p=>p.state!=='ready').length }}</b> 份待校对</span><span><b>{{ tasks.reduce((n,t)=>n+t.attempts.filter((a:any)=>a.state==='submitted').length,0) }}</b> 份作答待复核</span></div><nav class="tabs"><button :class="{ active: tab === 'papers' }" @click="tab = 'papers'">试卷管理</button><button :class="{ active: tab === 'tasks' }" @click="tab = 'tasks'">已派发测试</button></nav>
       <section v-if="tab === 'papers'" class="paper-library">
         <div class="library-heading"><div><h2>我的试卷 <span>{{ papers.length }}</span></h2><p>识别好的试卷都在这里，确认后即可派发。</p></div><div class="library-filters"><input v-model="search" placeholder="搜索试卷名称" aria-label="搜索试卷" /><select v-model="subjectFilter" aria-label="筛选学科"><option value="">全部学科</option><option>数学</option><option>语文</option><option>英语</option></select></div></div>
@@ -44,14 +44,14 @@ const papers = ref<any[]>([]), tasks = ref<any[]>([]), paper = ref<any>(null), r
 const search=ref(''), subjectFilter=ref(''), activeQuestion=ref(0)
 const filteredPapers=computed(()=>papers.value.filter(p=>(!subjectFilter.value||p.subject===subjectFilter.value)&&p.title.includes(search.value)))
 watch(()=>paper.value?.draft.questions.length, (length)=>{if(length)activeQuestion.value=Math.min(activeQuestion.value,length-1)})
-const busy = ref(false), error = ref(''), notice = ref(''), tab = ref('papers'), dirty = ref(false), preview = ref(false)
+const busy = ref(false), error = ref(''), notice = ref(''), servicePending = ref(false), tab = ref('papers'), dirty = ref(false), preview = ref(false)
 const createOpen = ref(false), newTitle = ref(''), newSubject = ref('数学'), uploadKind = ref('questions'), selectedAsset = ref<any>(null), recognitionIds = ref<string[]>([]), recognitionMode = ref('continuous')
 const dispatchOpen = ref(false), classes = ref<any[]>([]), classId = ref(0), studentIds = ref<number[]>([]), deadline = ref(''), requestKey = ref(''), extendTask = ref<any>(null), extension = ref('')
 const cropQuestion = ref<any>(null), cropForm = ref<Record<string,number>>({page:1,left:0,top:0,width:200,height:200})
 const members = computed(() => classes.value.find(c => c.id === classId.value)?.students.map((s: any) => s.student) || [])
 const date = (s: string) => new Date(s).toLocaleString('zh-CN')
 const state = (s: string) => ({assigned:'未开始',answering:'作答中',submitted:'待复核',published:'已公布'} as any)[s] || s
-async function run(fn: () => Promise<void>) { if (busy.value) return; busy.value = true; error.value = ''; notice.value = ''; try { await fn() } catch(e: any) { error.value = e.response?.data?.message || e.message || '操作失败，请重试' } finally { busy.value = false } }
+async function run(fn: () => Promise<void>) { if (busy.value) return; busy.value = true; error.value = ''; notice.value = ''; try { await fn() } catch(e: any) { if (!testCenterPreviewEnabled && e.response?.status === 404) { servicePending.value = true; notice.value = '测试中心服务正在接入，试卷上传与派发将在服务上线后开放。' } else error.value = e.response?.data?.message || e.message || '操作失败，请重试' } finally { busy.value = false } }
 async function load() { papers.value = await request.get(base+'/papers') as any; tasks.value = await request.get(base+'/tasks') as any }
 async function refreshPaper() { paper.value = await request.get(base+'/papers/'+paper.value.id) as any; dirty.value = false }
 function openPaper(id: string) { run(async () => { paper.value = await request.get(base+'/papers/'+id) as any; dirty.value = false; selectedAsset.value = paper.value.assets[0] || null; recognitionIds.value = []; preview.value = false; activeQuestion.value = 0 }) }
