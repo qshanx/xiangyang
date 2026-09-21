@@ -1,8 +1,6 @@
 import { computed, ref } from 'vue'
 
 export const installReminderStorageKey = 'xy-install-shortcut-reminder'
-const minimumVisitsBeforeReminder = 3
-const reminderDelayMs = 7 * 24 * 60 * 60 * 1000
 
 type NativeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -18,7 +16,8 @@ type BrowserEnvironment = {
 }
 
 type InstallReminderPreference = {
-  visits: number
+  seen?: boolean
+  visits?: number
   nextReminderAt?: number
   disabled?: boolean
 }
@@ -41,11 +40,12 @@ function isStandaloneBrowser(browser: BrowserEnvironment): boolean {
   return browser.matchMedia('(display-mode: standalone)').matches || browser.navigator.standalone === true
 }
 
-export function createInstallShortcutController(browser: BrowserEnvironment, now = () => Date.now()) {
+export function createInstallShortcutController(browser: BrowserEnvironment) {
   const isStandalone = ref(isStandaloneBrowser(browser))
   const isIos = ref(isIosBrowser(browser))
   const isMacSafari = ref(isMacSafariBrowser(browser))
   const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
+  const installedListeners = new Set<() => void>()
   const installMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => {
     if (isStandalone.value) return null
     if (nativePrompt.value) return 'native'
@@ -63,52 +63,40 @@ export function createInstallShortcutController(browser: BrowserEnvironment, now
   const onInstalled: EventListener = () => {
     nativePrompt.value = null
     isStandalone.value = true
+    installedListeners.forEach(listener => listener())
   }
 
   browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
   browser.addEventListener('appinstalled', onInstalled)
 
-  function readReminderPreference(): InstallReminderPreference {
+  let promptSeenForSession = false
+
+  function hasSeenInstallPrompt(): boolean {
     try {
       const stored = browser.localStorage.getItem(installReminderStorageKey)
-      if (!stored) return { visits: 0 }
+      if (!stored) return false
       const parsed = JSON.parse(stored) as Partial<InstallReminderPreference>
-      return {
-        visits: Number.isSafeInteger(parsed.visits) && parsed.visits! > 0 ? parsed.visits! : 0,
-        nextReminderAt: Number.isFinite(parsed.nextReminderAt) ? parsed.nextReminderAt : undefined,
-        disabled: parsed.disabled === true,
-      }
+      // The previous untracked reminder experiment displayed on the third
+      // profile visit. Preserve its choices so those devices are not prompted again.
+      return parsed.seen === true || parsed.disabled === true
+        || (Number.isSafeInteger(parsed.visits) && parsed.visits! >= 3)
+        || Number.isFinite(parsed.nextReminderAt)
     } catch {
-      return { visits: 0 }
+      return false
     }
   }
 
-  function saveReminderPreference(preference: InstallReminderPreference) {
+  function shouldPromptOnStudentLogout(): boolean {
+    return canOfferManualEntry.value && !promptSeenForSession && !hasSeenInstallPrompt()
+  }
+
+  function markPromptSeen() {
+    promptSeenForSession = true
     try {
-      browser.localStorage.setItem(installReminderStorageKey, JSON.stringify(preference))
+      browser.localStorage.setItem(installReminderStorageKey, JSON.stringify({ seen: true }))
     } catch {
       // 本地偏好不可写时，安装能力不能影响学习。
     }
-  }
-
-  function recordStudentVisit(): boolean {
-    if (!canOfferManualEntry.value) return false
-    const preference = readReminderPreference()
-    if (preference.disabled) return false
-    const nextPreference = { ...preference, visits: preference.visits + 1 }
-    saveReminderPreference(nextPreference)
-    return nextPreference.visits >= minimumVisitsBeforeReminder
-      && (nextPreference.nextReminderAt === undefined || now() >= nextPreference.nextReminderAt)
-  }
-
-  function remindLater() {
-    const preference = readReminderPreference()
-    saveReminderPreference({ ...preference, nextReminderAt: now() + reminderDelayMs })
-  }
-
-  function stopReminding() {
-    const preference = readReminderPreference()
-    saveReminderPreference({ ...preference, disabled: true })
   }
 
   async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
@@ -124,19 +112,25 @@ export function createInstallShortcutController(browser: BrowserEnvironment, now
     }
   }
 
+  function subscribeInstalled(listener: () => void): () => void {
+    installedListeners.add(listener)
+    return () => installedListeners.delete(listener)
+  }
+
   function dispose() {
     browser.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
     browser.removeEventListener('appinstalled', onInstalled)
+    installedListeners.clear()
   }
 
   return {
     isStandalone,
     installMethod,
     canOfferManualEntry,
-    recordStudentVisit,
-    remindLater,
-    stopReminding,
+    shouldPromptOnStudentLogout,
+    markPromptSeen,
     requestNativeInstall,
+    subscribeInstalled,
     dispose,
   }
 }
