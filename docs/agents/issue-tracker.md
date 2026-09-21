@@ -15,4 +15,4 @@
 - 发布 Spec/票据：`gh issue create`
 - 读取上下文：`gh issue view <number> --comments`
 - 更新/分流：`gh issue edit <number>`
-- 完成：`gh issue close <number> --comment "<验证证据>"`
+- 完成：先按 [关闭门禁](issue-closure-gate.md) 提交结构化证据和取得独立人工确认，再 `gh issue close <number>`；缺项会被自动重新打开。

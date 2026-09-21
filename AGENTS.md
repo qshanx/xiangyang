@@ -41,3 +41,9 @@
 - 已测任务分支使用 `bash scripts/verified-pr.sh create "标题" 正文文件` 推送、登记可信状态并创建 PR；任何一步失败即停止，禁止用分号连接后续 PR 操作掩盖前一步失败。
 - 已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`；检出并验证 PR 的实际 head，包含最新 main，并用 `--match-head-commit` 锁定合并对象。该入口本身不授予合并或部署授权。
 - 此本地流程不能替代 GitHub 分支保护；平台保护缺失时必须保留限制说明，不能声称服务端已强制 CI。合并提交仍需单独验证并登记，才能部署。
+
+## Issue 关闭门禁
+
+- 关闭前遵守 `docs/agents/issue-closure-gate.md`：AI 逐项核查当前需求及后续评论，提交真实验收证据和精确版本，等待指定验收人在 GitHub 的独立明确确认。
+- AI 不得代写 `/accept` 人工确认，不将本次实施授权当作最终验收。功能交付不能只凭模拟 API、构建或健康页关闭。
+- PR 使用“关联 #编号”，不使用 Closes/Fixes 自动关闭整个功能需求。关联总单填入验收记录 parents，由钩子回写子任务状态。
