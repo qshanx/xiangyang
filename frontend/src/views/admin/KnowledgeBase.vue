@@ -1,6 +1,5 @@
 <template>
   <div class="teacher-page">
-  <PageHeader title="知识库管理" description="维护AI知识库与教学资料" />
 
     <!-- List view -->
     <template v-if="view === 'list'">
@@ -67,7 +66,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="doFetch" style="margin-top:16px" />
+        <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="doFetch" style="margin-top:16px" />
       </el-card>
     </template>
 
@@ -485,7 +484,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'

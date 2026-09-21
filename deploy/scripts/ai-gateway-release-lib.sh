@@ -21,6 +21,7 @@ prepare_legacy_rollback_manifest() {
   install -m 644 "$release_dir/deploy/templates/ai-gateway-docker-compose.yml" "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml"
   install -m 755 "$release_dir/deploy/scripts/read-ai-gateway-env.mjs" "$legacy_release/deploy/scripts/read-ai-gateway-env.mjs"
   install -m 755 "$release_dir/deploy/scripts/verify-ai-gateway-model.sh" "$legacy_release/deploy/scripts/verify-ai-gateway-model.sh"
+  install -m 644 "$release_dir/deploy/scripts/speech-probe-failure.mjs" "$legacy_release/deploy/scripts/speech-probe-failure.mjs"
 }
 
 start_gateway() {
@@ -65,8 +66,22 @@ start_gateway() {
 
 verify_gateway() {
   local cwd="$1"
-  curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
-    "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  local attempt
+  local healthy=false
+  # Older curl does not retry connection resets with --retry alone. A newly
+  # started container can reset connections before Node begins listening.
+  for attempt in {1..6}; do
+    if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+      "http://127.0.0.1:$APP_PORT/health" >/dev/null; then
+      healthy=true
+      break
+    fi
+    if (( attempt < 6 )); then sleep 2; fi
+  done
+  if [[ "$healthy" != true ]]; then
+    echo "AI 网关启动健康检查失败" >&2
+    return 1
+  fi
   bash "$cwd/deploy/scripts/verify-ai-gateway-model.sh" \
     --env-file "$shared_env" \
     --runtime-env "$cwd/runtime.env" \

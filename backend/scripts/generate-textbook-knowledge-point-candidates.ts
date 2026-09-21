@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { gatewayRuntimeConfig } from '../src/learning-core/adapters/ai-gateway/gateway-runtime-config'
 import { ChatTextbookKnowledgePointCandidateGenerator } from '../src/courses-admin/chat-textbook-knowledge-point-candidate-generator'
 import { PrismaVersionedLessonKnowledgePointCandidateEvidenceReader } from '../src/courses-admin/prisma-versioned-lesson-knowledge-point-candidate-evidence-reader'
 import { TextbookKnowledgePointCandidateSupply } from '../src/courses-admin/textbook-knowledge-point-candidate-supply'
@@ -35,11 +36,10 @@ export async function generateTextbookKnowledgePointCandidates(input: Required<C
   try {
     const service = new TextbookKnowledgePointCandidateSupply(
       new PrismaVersionedLessonKnowledgePointCandidateEvidenceReader(prisma as any),
-      new ChatTextbookKnowledgePointCandidateGenerator(new HttpChatCompletionAdapter({
-        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
-        accessSecret: process.env.AI_GATEWAY_SECRET,
-        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
-      }), input.modelAlias),
+      new ChatTextbookKnowledgePointCandidateGenerator(
+        new HttpChatCompletionAdapter(gatewayRuntimeConfig(process.env)),
+        input.modelAlias,
+      ),
     )
     const result = await service.generate({ lessonRef: `lesson:${input.lessonId}` })
     if (result.status !== 'ready') throw new Error(result.code)

@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="教学项目" description="管理教学项目和课程发布进度" />
 
     <!-- ─── List View ─── -->
     <template v-if="!detailProject">
@@ -12,11 +11,11 @@
           <el-form-item label="状态"><el-select v-model="search.status" clearable placeholder="全部" @change="fetchData" style="width:120px"><el-option label="草稿" value="draft" /><el-option label="进行中" value="published" /><el-option label="已暂停" value="offline" /><el-option label="已结课" value="archived" /></el-select></el-form-item>
           <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
         </el-form>
-      </el-card>
       <div class="action-bar">
         <el-button type="primary" @click="openCreateDialog">+ 新建教学项目</el-button>
         <el-button type="danger" :disabled="selectedIds.length===0" :loading="batchDeleting" @click="batchDeleteProjects">🗑️ 批量删除{{ selectedIds.length > 0 ? '（' + selectedIds.length + '项）' : '' }}</el-button>
       </div>
+      </el-card>
       <el-card>
         <el-table :data="list" v-loading="loading" border stripe style="width:100%" @selection-change="onSelectionChange">
           <el-table-column type="selection" width="45" align="center" />
@@ -55,7 +54,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+        <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
       </el-card>
     </template>
 
@@ -343,7 +342,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

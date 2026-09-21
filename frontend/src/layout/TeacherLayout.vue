@@ -10,6 +10,7 @@
           <a class="nav-item" :href="router.resolve('/teacher/tasks').href" :class="{ 'router-link-active': isActive('/teacher/tasks') }" :aria-current="isActive('/teacher/tasks') ? 'page' : undefined" @click="goTo($event, '/teacher/tasks')">
             <span class="nav-icon" aria-hidden="true">✅</span><span class="nav-label">派发任务</span>
           </a>
+          <a class="nav-item" :href="router.resolve('/teacher/test-center').href" :class="{ 'router-link-active': isActive('/teacher/test-center') }" @click="goTo($event, '/teacher/test-center')"><span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">测试管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/paper-assessments').href" :class="{ 'router-link-active': isActive('/teacher/paper-assessments') }" :aria-current="isActive('/teacher/paper-assessments') ? 'page' : undefined" @click="goTo($event, '/teacher/paper-assessments')">
             <span class="nav-icon" aria-hidden="true">📝</span><span class="nav-label">试卷代收</span>
           </a>
@@ -87,6 +88,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import '@/styles/management-layout.scss'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import { useBatchGenerateStore } from '@/stores/batchGenerate'

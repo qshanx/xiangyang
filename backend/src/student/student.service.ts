@@ -1,5 +1,5 @@
 import { ConversationContext } from '../rag/conversation-context'
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
@@ -10,6 +10,8 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
+import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 import {
@@ -116,6 +118,8 @@ export class StudentService {
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
+    @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE)
+    private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -330,7 +334,7 @@ export class StudentService {
     return uniqueIds.filter(id => activeIds.has(id))
   }
 
-  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string) {
+  private async getAuthorizedSourceDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: documentId },
       include: { knowledgeBase: { select: { id: true, name: true, isActive: true } } },
@@ -338,12 +342,39 @@ export class StudentService {
     if (!document || document.knowledgeBase.isActive !== 1) throw new NotFoundException('来源不存在')
     const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
     if (!accessibleIds.has(document.knowledgeBaseId)) throw new NotFoundException('来源不存在')
-    if (expectedFileHash && document.fileHash !== expectedFileHash) throw new NotFoundException('该来源对应的教材版本已更新')
-    return document
+    if (!documentVersionId) {
+      if (expectedFileHash && document.fileHash !== expectedFileHash) throw new NotFoundException('该来源对应的教材版本已更新')
+      return document
+    }
+    const version = await (this.prisma as any).knowledgeDocumentVersion.findFirst({
+      where: {
+        id: documentVersionId, documentId, status: 'ready',
+        ...(expectedFileHash ? { sourceFileHash: expectedFileHash } : {}),
+      },
+      select: {
+        sourceFileNameSnapshot: true, sourceFileType: true, sourceFileSizeBytes: true, sourceFileHash: true,
+        source: { select: { storageObjectRef: true } },
+      },
+    })
+    if (!version?.source?.storageObjectRef) throw new NotFoundException('该来源对应的教材版本已更新')
+    let trustedPath: string
+    try {
+      trustedPath = (await this.versionSourceStorage.resolveImmutablePath(version.source.storageObjectRef)).trustedPath
+    } catch {
+      throw new NotFoundException('该来源对应的教材版本已更新')
+    }
+    return {
+      ...document,
+      filePath: trustedPath,
+      fileName: version.sourceFileNameSnapshot,
+      fileType: version.sourceFileType,
+      fileSizeBytes: version.sourceFileSizeBytes,
+      fileHash: version.sourceFileHash,
+    }
   }
 
-  async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string) {
-    const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash)
+  async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string, documentVersionId?: number) {
+    const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash, documentVersionId)
     return {
       filePath: document.filePath,
       fileName: document.fileName,

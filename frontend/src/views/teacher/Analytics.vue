@@ -1,6 +1,5 @@
 <template>
   <main class="teacher-analytics-page">
-    <PageHeader title="学情分析" description="查看授权范围内学生的证据化学习画像" />
 
     <section v-if="workspaceState.status === 'loading'" class="roster-state">
       <el-skeleton :rows="3" animated />
@@ -130,7 +129,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource, createTeacherWorklistResource } from '@/modules/learning-insight'

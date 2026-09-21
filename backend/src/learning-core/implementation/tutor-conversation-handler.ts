@@ -372,18 +372,18 @@ export class TutorConversationHandler {
     const conversationId = Number(query.conversationRef.slice('student-v1:'.length))
     const conversation = await this.store.chatSession.findFirst({ where: { id: conversationId, userId: learnerId } })
     if (!conversation) throw new LearningCoreError('not_found', '对话不存在')
-    const after = query.cursor ? this.openMessageCursor(query.cursor, query.actor.actorId, query.conversationRef) : undefined
+    const after = query.cursor ? this.openMessageCursor(query.cursor, query.actor.actorId, query.conversationRef, query.direction) : undefined
     const rows = await this.store.chatMessage.findMany({
       where: {
         sessionId: conversationId,
         ...(after ? {
           OR: [
-            { sequence: { gt: after.sequence } },
-            { sequence: after.sequence, id: { gt: after.id } },
+            { sequence: { [query.direction === 'older' ? 'lt' : 'gt']: after.sequence } },
+            { sequence: after.sequence, id: { [query.direction === 'older' ? 'lt' : 'gt']: after.id } },
           ],
         } : {}),
       },
-      orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
+      orderBy: [{ sequence: query.direction === 'older' ? 'desc' : 'asc' }, { id: query.direction === 'older' ? 'desc' : 'asc' }],
       take: query.limit + 1,
       include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } },
     })
@@ -391,9 +391,9 @@ export class TutorConversationHandler {
     const last = page.at(-1)
     return {
       view: 'tutor_conversation_messages',
-      messages: page.map(row => this.toMessage(row)),
+      messages: (query.direction === 'older' ? [...page].reverse() : page).map(row => this.toMessage(row)),
       nextCursor: rows.length > page.length && last
-        ? this.sealMessageCursor(last, query.actor.actorId, query.conversationRef)
+        ? this.sealMessageCursor(last, query.actor.actorId, query.conversationRef, query.direction)
         : null,
     }
   }
@@ -469,6 +469,7 @@ export class TutorConversationHandler {
       || query.actor.role !== 'student'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
       || !isCanonicalNumericLearningRef(query.conversationRef, 'student-v1')
+      || (query.direction !== undefined && query.direction !== 'older')
       || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100
       || (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096))
       || !this.hasReadContext(query.context)) {
@@ -673,13 +674,13 @@ export class TutorConversationHandler {
     return value === null || (Number.isSafeInteger(value) && value >= 0)
   }
 
-  private sealMessageCursor(row: TutorConversationMessageRow, actorRef: string, conversationRef: string): string {
+  private sealMessageCursor(row: TutorConversationMessageRow, actorRef: string, conversationRef: string, direction?: 'older'): string {
     const secret = this.requireMessageCursorSecret()
-    const payload = Buffer.from(JSON.stringify({ v: 1, actorRef, conversationRef, sequence: row.sequence, messageRef: `student-v1-message:${row.id}` })).toString('base64url')
+    const payload = Buffer.from(JSON.stringify({ v: 1, actorRef, conversationRef, ...(direction ? { direction } : {}), sequence: row.sequence, messageRef: `student-v1-message:${row.id}` })).toString('base64url')
     return `${payload}.${createHmac('sha256', secret).update(payload).digest('base64url')}`
   }
 
-  private openMessageCursor(value: string, actorRef: string, conversationRef: string): { id: number; sequence: number } {
+  private openMessageCursor(value: string, actorRef: string, conversationRef: string, direction?: 'older'): { id: number; sequence: number } {
     const secret = this.requireMessageCursorSecret()
     const [payload, signature, extra] = value.split('.')
     const expected = payload ? createHmac('sha256', secret).update(payload).digest('base64url') : ''
@@ -688,9 +689,9 @@ export class TutorConversationHandler {
     if (!payload || !signature || extra !== undefined || actual.length !== expectedBuffer.length || !timingSafeEqual(actual, expectedBuffer)) this.invalidMessageCursor()
     try {
       const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>
-      const expectedKeys = ['actorRef', 'conversationRef', 'messageRef', 'sequence', 'v']
+      const expectedKeys = ['actorRef', 'conversationRef', ...(direction ? ['direction'] : []), 'messageRef', 'sequence', 'v']
       if (!decoded || Object.keys(decoded).sort().join(',') !== expectedKeys.join(',')
-        || decoded.v !== 1 || decoded.actorRef !== actorRef || decoded.conversationRef !== conversationRef
+        || decoded.direction !== direction || decoded.v !== 1 || decoded.actorRef !== actorRef || decoded.conversationRef !== conversationRef
         || !isCanonicalNumericLearningRef(decoded.messageRef, 'student-v1-message')
         || !Number.isSafeInteger(decoded.sequence) || (decoded.sequence as number) < 1) this.invalidMessageCursor()
       return {

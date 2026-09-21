@@ -18,20 +18,27 @@ test('CI 只在本地执行，不恢复已删除的云端测试工作流', () =>
   assert.match(local, /run-core-learning-ci\.sh --prepared/)
 })
 
-test('生产发布必须要求目标 SHA 具有成功的 CI 记录', () => {
+test('生产发布必须要求目标 SHA 具有可信签名的本地 CI 证明', () => {
   const gatePath = resolve(projectRoot, 'scripts/require-successful-ci.sh')
   const gate = read('scripts/require-successful-ci.sh')
+  const publish = read('scripts/publish-local-ci.sh')
 
-  assert.equal(existsSync(gatePath), true, '缺少 CI 成功门禁脚本')
-  assert.match(gate, /commits\/\$deploy_sha\/status/)
-  assert.match(gate, /\.context == "local-ci"/)
-  assert.match(gate, /"\$state" != success/)
-  assert.match(gate, /拒绝发布/)
+  assert.equal(existsSync(gatePath), true, '缺少可信 CI 门禁脚本')
+  assert.equal(existsSync(resolve(projectRoot, 'scripts/local-ci-attestation.mjs')), true, '缺少签名证明验证器')
+  assert.equal(existsSync(resolve(projectRoot, '.github/local-ci-trusted-signers.json')), true, '缺少可信签发人配置')
+  assert.match(gate, /git\/commits\/\$deploy_sha/)
+  assert.match(gate, /commits\/\$deploy_sha\/statuses\?per_page=100/)
+  assert.match(gate, /local-ci-attestation\.mjs verify/)
+  assert.match(gate, /--sha "\$deploy_sha" --tree "\$tree"/)
+  assert.match(publish, /local-ci\.sh --verify/)
+  assert.match(publish, /local-ci-attestation\.mjs issue/)
+  assert.match(publish, /-f target_url="\$target_url"/)
 
   for (const workflowPath of [
     '.github/workflows/deploy-production.yml',
     '.github/workflows/deploy-domestic-production.yml',
     '.github/workflows/deploy-domestic-frontend.yml',
+    '.github/workflows/deploy-domestic-ai-gateway.yml',
   ]) {
     const workflow = read(workflowPath)
     assert.match(workflow, /statuses: read/)

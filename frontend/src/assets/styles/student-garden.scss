@@ -180,16 +180,17 @@
 }
 
 [data-student-garden] .student-dashboard {
-  .hero { padding: 28px 32px; min-height: 210px; margin-bottom: 28px; border: 1px solid #e5ecdf; border-radius: 12px; background: linear-gradient(105deg, #fff 20%, #f4f8ed); box-shadow: none; }
-  .hero-text { max-width: calc(100% - 210px); }
+  .hero { padding: 16px 20px; min-height: 0; margin-bottom: 16px; border: 1px solid #e5ecdf; border-radius: 12px; background: linear-gradient(105deg, #fff 20%, #f4f8ed); box-shadow: none; }
+  .hero-text { max-width: 100%; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; }
+  .hero-date, .greeting, .greeting-sub { grid-column: 1; }
   .hero-date { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
-  .greeting { font-size: 29px; font-weight: 650; letter-spacing: .015em; margin: 12px 0; }
+  .greeting { font-size: 24px; font-weight: 650; letter-spacing: .015em; margin: 4px 0; }
   .greeting-sun { color: #ec9a15; margin-left: 10px; font-size: 30px; }
   .greeting-sub { font-size: 13px; max-width: 580px; }
-  .hero-cta { margin-top: 20px; }
+  .hero-cta { grid-column: 2; grid-row: 1 / 4; align-self: center; margin-top: 0; }
   .hero-btn-primary, .hero-btn-ghost { padding: 9px 18px; border-radius: 7px; font-size: 13px; box-shadow: none; }
   .hero-btn-primary:hover { box-shadow: none; transform: none; filter: brightness(.96); }
-  .garden-botanical { position: absolute; right: 12px; bottom: -4px; width: 220px; height: 220px; pointer-events: none; }
+  .garden-botanical { display: none; position: absolute; right: 12px; bottom: -4px; width: 220px; height: 220px; pointer-events: none; }
   .garden-botanical img { width: 190px; height: 200px; position: absolute; bottom: 0; right: 0; opacity: .85; }
   .garden-botanical > span { position: absolute; top: 9px; left: 7px; color: #39623f; z-index: 1; font-family: "Kaiti SC", STKaiti, serif; font-size: 17px; letter-spacing: .12em; line-height: 1.8; transform: rotate(-10deg); }
   .section-header { margin: 24px 0 12px; }
@@ -206,9 +207,9 @@
   .score-card { padding: 16px 20px; margin-bottom: 14px; border-radius: 10px; }
   .score-info p br { display: none; }
   .score-info p b { margin-right: 12px; }
-  .stat-card { border-radius: 10px; padding: 20px; box-shadow: var(--shadow-sm); }
-  .garden-dashboard-summary { margin: 20px 0; }
-  .garden-stat-action { display: block; padding: 8px 10px; background: #f0f5ec; border-radius: 5px; margin-top: 12px; color: #396b3e; font-size: 12px; }
+  .stat-card { border-radius: 10px; padding: 12px 16px; box-shadow: var(--shadow-sm); }
+  .garden-dashboard-summary { margin: 12px 0; }
+  .garden-stat-action { display: block; padding: 4px 0; background: transparent; border-radius: 5px; margin-top: 4px; color: #396b3e; font-size: 12px; }
   .stat-k { font-size: 12px; color: var(--color-text-secondary); }
   .stat-v { font-size: 27px; font-weight: 600; color: var(--color-text-primary); }
   .stat-bar { height: 4px; }
@@ -333,10 +334,11 @@
     .student-notifications { width: 32px; }
   }
   [data-student-garden] .student-dashboard {
-    .hero { padding: 22px; min-height: 200px; }
-    .hero-text { max-width: 100%; }
+    .hero { padding: 14px 16px; min-height: 0; }
+    .hero-text { max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+    .hero-cta { grid-column: 1; grid-row: auto; margin-top: 10px; }
     .greeting { font-size: 23px; }
-    .greeting-sub { padding-right: 40px; }
+    .greeting-sub { padding-right: 0; }
     .garden-botanical { width: 100px; height: 110px; opacity: .3; }
     .garden-botanical img { width: 100px; height: 110px; }
     .garden-botanical > span { display: none; }

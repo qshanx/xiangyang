@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger, ServiceUnavailableException } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -25,6 +25,7 @@ import type {
   Intervention,
   ContentCatalog,
   LearningAttachment,
+  LearningOutcome,
   LearningProjection,
   LearningSourceCitation,
   LearningUnit,
@@ -72,6 +73,31 @@ const chatStorage = diskStorage({
     cb(null, name)
   },
 })
+
+function readAloudHttpFailure(error: SpeechSynthesisError) {
+  if (error.code === 'upstream_timeout') {
+    return { status: 504, body: { code: 'read_aloud_timeout', message: '英文朗读生成超时，请重试', retryable: true } }
+  }
+  if (error.code === 'upstream_rate_limited') {
+    return {
+      status: 429,
+      retryAfterSeconds: error.retryAfterSeconds,
+      body: {
+        code: 'read_aloud_rate_limited',
+        message: error.retryAfterSeconds ? `朗读请求较多，请 ${error.retryAfterSeconds} 秒后重试` : '朗读请求较多，请稍后重试',
+        retryable: true,
+        ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+      },
+    }
+  }
+  if (error.code === 'speech_not_configured') {
+    return { status: 503, body: { code: 'read_aloud_not_configured', message: '英文朗读服务正在维护，请稍后再试', retryable: false } }
+  }
+  if (error.code === 'unsupported_audio_format') {
+    return { status: 503, body: { code: 'read_aloud_unsupported_format', message: '当前音频格式暂不支持播放', retryable: false } }
+  }
+  return { status: 503, body: { code: 'read_aloud_unavailable', message: '英文朗读暂时不可用，请稍后重试', retryable: true } }
+}
 
 @ActiveRole('student')
 @Controller('student')
@@ -300,7 +326,7 @@ export class StudentController {
         conversationRef: `student-v1:${id}`,
       }
       if (query.paginated) {
-        const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) })
+        const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.direction ? { direction: query.direction } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) })
         return { items: await this.overlayTutorFeedback(id, req.user.id, page.messages), nextCursor: page.nextCursor }
       }
       const messages: TutorConversationMessagesProjection['messages'] = []
@@ -380,16 +406,17 @@ export class StudentController {
     }
   }
 
-  private readMessageQuery(raw: unknown): { paginated: false } | { paginated: true; limit: number; cursor?: string } {
+  private readMessageQuery(raw: unknown): { paginated: false } | { paginated: true; limit: number; cursor?: string; direction?: 'older' } {
     if (raw === undefined) return { paginated: false }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) this.invalidMessageQuery()
     const query = raw as Record<string, unknown>
     const keys = Object.keys(query)
     if (keys.length === 0) return { paginated: false }
-    if (keys.some(key => key !== 'cursor' && key !== 'limit')) this.invalidMessageQuery()
+    if (keys.some(key => key !== 'cursor' && key !== 'limit' && key !== 'direction')) this.invalidMessageQuery()
     if (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096)) this.invalidMessageQuery()
+    if (query.direction !== undefined && query.direction !== 'older') this.invalidMessageQuery()
     const limit = query.limit === undefined ? 30 : this.readMessageLimit(query.limit)
-    return { paginated: true, limit, ...(typeof query.cursor === 'string' ? { cursor: query.cursor } : {}) }
+    return { paginated: true, limit, ...(query.direction === 'older' ? { direction: 'older' as const } : {}), ...(typeof query.cursor === 'string' ? { cursor: query.cursor } : {}) }
   }
 
   private readMessageLimit(value: unknown): number {
@@ -449,14 +476,43 @@ export class StudentController {
   @Post('chat-sessions/:id/read-aloud')
   async readAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
     if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.deliverReadAloud(req, res, options => this.readAloudService!.synthesize(req.user.id, id, body as any, options))
+  }
+
+  @Get('wrong-questions/:id/read-aloud-blocks')
+  async getWrongQuestionReadAloudBlocks(@Param('id', ParseIntPipe) id: number, @Query('sourceRef') sourceRef: string, @Req() req: any) {
+    if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.readAloudService.wrongQuestionBlocks(req.user.id, id, sourceRef)
+  }
+
+  @Post('wrong-questions/:id/read-aloud')
+  async wrongQuestionReadAloud(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any, @Res() res: Response) {
+    if (!this.readAloudService) throw new Error('Read-aloud service is unavailable')
+    return this.deliverReadAloud(req, res, options => this.readAloudService!.synthesizeWrongQuestion(req.user.id, id, body as any, options))
+  }
+
+  private async deliverReadAloud(req: any, res: Response, synthesize: (options: { signal: AbortSignal; requestId: string }) => Promise<{ audio: Uint8Array; contentType: string; etag: string }>) {
+    const requestId = this.readAloudRequestId(req)
+    const waiter = new AbortController()
+    const onAborted = () => waiter.abort()
+    const onClosed = () => { if (!res.writableEnded) waiter.abort() }
+    req.once?.('aborted', onAborted)
+    res.once?.('close', onClosed)
+    res.setHeader('X-Request-ID', requestId)
     let audio
     try {
-      audio = await this.readAloudService.synthesize(req.user.id, id, body as any)
+      audio = await synthesize({ signal: waiter.signal, requestId })
     } catch (error) {
+      if (waiter.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       if (error instanceof SpeechSynthesisError) {
-        throw new ServiceUnavailableException('英文朗读暂时不可用，请稍后重试')
+        const failure = readAloudHttpFailure(error)
+        if (failure.retryAfterSeconds) res.setHeader('Retry-After', String(failure.retryAfterSeconds))
+        throw new HttpException(failure.body, failure.status)
       }
       throw error
+    } finally {
+      req.off?.('aborted', onAborted)
+      res.off?.('close', onClosed)
     }
     res.setHeader('Content-Type', audio.contentType)
     res.setHeader('Content-Length', String(audio.audio.byteLength))
@@ -476,14 +532,23 @@ export class StudentController {
       if (this.isCoachActionProposal(outcome)) return outcome
       const legacyResponse = readLegacyV1Response(outcome)
       if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-      if (!outcome.coachAction && !outcome.goalSuggestion) return legacyResponse
       return {
         ...legacyResponse,
+        ...this.toLegacyReplyIdentity(outcome),
         ...(outcome.coachAction ? { coachAction: outcome.coachAction } : {}),
         ...(outcome.goalSuggestion ? { goalSuggestion: outcome.goalSuggestion } : {}),
       }
     } catch (error) {
       throwLearningCoreHttpException(error)
+    }
+  }
+
+  private toLegacyReplyIdentity(outcome: LearningOutcome) {
+    const message = outcome.messages?.tutor
+    if (!message) return {}
+    return {
+      id: this.readNumericLearningRef(message.messageRef, 'student-v1-message'),
+      createdAt: message.occurredAt,
     }
   }
 
@@ -554,6 +619,11 @@ export class StudentController {
     return Array.isArray(value) ? value[0] : value
   }
 
+  private readAloudRequestId(req: any) {
+    const value = this.readLearningHeader(req, 'x-request-id')
+    return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : randomUUID()
+  }
+
   private writeStreamError(res: Response, error: unknown) {
     const responseBody = error instanceof HttpException ? error.getResponse() : undefined
     const details = responseBody && typeof responseBody === 'object'
@@ -590,6 +660,7 @@ export class StudentController {
       ...(source.knowledgeBaseName ? { knowledgeBaseName: source.knowledgeBaseName } : {}),
       documentId: this.readNumericLearningRef(source.documentRef, 'document'),
       ...(source.chunkRef ? { chunkId: this.readNumericLearningRef(source.chunkRef, 'chunk') } : {}),
+      ...(source.documentVersionId ? { documentVersionId: source.documentVersionId } : {}),
       ...(source.documentName ? { documentName: source.documentName } : {}),
       ...(source.fileType ? { fileType: source.fileType } : {}),
       ...(source.fileHash ? { fileHash: source.fileHash } : {}),
@@ -651,6 +722,7 @@ export class StudentController {
           const sources = legacyResponse?.sources || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
           res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({
             sources,
+            ...this.toLegacyReplyIdentity(event.outcome),
             ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           }) + '\n\n')
           res.end()
@@ -689,6 +761,7 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),
         }) + '\n\n')
@@ -1531,10 +1604,11 @@ export class StudentController {
   async getSourceFile(
     @Param('documentId', ParseIntPipe) documentId: number,
     @Query('fileHash') fileHash: string | undefined,
+    @Query('documentVersionId') documentVersionId: string | undefined,
     @Req() req: any,
     @Res() res: Response,
   ) {
-    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash, this.optionalPositiveInteger(documentVersionId))
     return this.sendSourceFile(res, file)
   }
 
@@ -1542,13 +1616,16 @@ export class StudentController {
   async getSourceFileAccessUrl(
     @Param('documentId', ParseIntPipe) documentId: number,
     @Query('fileHash') fileHash: string | undefined,
+    @Query('documentVersionId') documentVersionId: string | undefined,
     @Req() req: any,
   ) {
-    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    const versionId = this.optionalPositiveInteger(documentVersionId)
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash, versionId)
     const ticket = await this.sourceTickets.issue({
       userId: req.user.id,
       documentId,
       fileHash: file.fileHash,
+      ...(versionId ? { documentVersionId: versionId } : {}),
     })
     return {
       url: `/api/student/source-files/${documentId}?ticket=${encodeURIComponent(ticket)}`,
@@ -1564,7 +1641,7 @@ export class StudentController {
     @Res() res: Response,
   ) {
     const payload = await this.sourceTickets.verify(ticket, documentId)
-    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash)
+    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash, payload.documentVersionId)
     return this.sendSourceFile(res, file)
   }
 
@@ -1597,6 +1674,14 @@ export class StudentController {
     res.setHeader('ETag', `"sha256-${file.fileHash}"`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
     return res.sendFile(file.filePath)
+  }
+
+  private optionalPositiveInteger(value: unknown): number | undefined {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new BadRequestException('教材来源请求无效')
+    const parsed = Number(value)
+    if (!Number.isSafeInteger(parsed)) throw new BadRequestException('教材来源请求无效')
+    return parsed
   }
 
   /**

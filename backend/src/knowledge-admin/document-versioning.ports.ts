@@ -27,6 +27,8 @@ export interface DocumentVersionSourceStorage {
   authorizeStagingCleanup(storageObjectRef: string): Promise<DocumentVersionStagingCleanupAuthorization>
   cleanupStaging(input: { storageObjectRef: string; authorization: DocumentVersionStagingCleanupAuthorization }): Promise<void>
   stageImmutable(input: { storageObjectRef: string; sha256: string; sizeBytes: number; bytes?: Buffer }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
+  /** Resolve a verified immutable object to its trusted absolute filesystem path. */
+  resolveImmutablePath(storageObjectRef: string): Promise<{ trustedPath: string; sizeBytes: number }>
   openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }>
   authorizeCleanup(storageObjectRef: string): Promise<DocumentVersionSourceCleanupAuthorization>
   cleanupUnbound(input: { storageObjectRef: string; authorization: DocumentVersionSourceCleanupAuthorization }): Promise<void>

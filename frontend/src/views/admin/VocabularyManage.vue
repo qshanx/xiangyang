@@ -1,6 +1,5 @@
 <template>
   <main class="vocabulary-manage">
-    <h1>教材词汇</h1>
     <p>导入一行一个词条。可填写 <code>contextHintZh</code> 作为中译英语境题的中文提示；未填写时会使用例句翻译。系统生成英音和 IPA 后，才能发布给学生。</p>
     <textarea v-model="source" aria-label="词汇 JSON 导入" spellcheck="false" />
     <div class="actions"><button type="button" @click="importEntries">导入为草稿</button><span v-if="notice">{{ notice }}</span></div>

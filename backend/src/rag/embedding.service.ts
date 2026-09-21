@@ -6,6 +6,7 @@ import {
   type EmbeddingPort,
   type EmbeddingTextType as GatewayEmbeddingTextType,
 } from '../learning-core/ports/embedding.port'
+import type { RetrievalSnapshot } from './retrieval.service'
 
 export type EmbeddingTextType = 'query' | 'document'
 export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical' | 'gateway'
@@ -63,9 +64,11 @@ export class EmbeddingService {
     return this.config.provider === 'lexical'
   }
 
-  async areKnowledgeBasesReady(kbIds: number[]): Promise<boolean> {
+  async areKnowledgeBasesReady(kbIds: number[], snapshot?: RetrievalSnapshot): Promise<boolean> {
     const uniqueIds = [...new Set(kbIds)]
     if (uniqueIds.length === 0) return false
+    if (snapshot) return this.areSnapshotKnowledgeBasesReady(uniqueIds, snapshot)
+    if (this.versionedReadEnabled()) return this.areVersionedKnowledgeBasesReady(uniqueIds)
     if (this.isLexicalMode()) {
       const legacyChunkCount = await this.prisma.knowledgeChunk.count({
         where: { document: { knowledgeBaseId: { in: uniqueIds }, qualityStatus: { not: 3 } } },
@@ -99,6 +102,93 @@ export class EmbeddingService {
       }),
     ])
     return readyKbCount === uniqueIds.length && chunkCount > 0 && embeddingCount === chunkCount
+  }
+
+  private versionedReadEnabled(): boolean {
+    return String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+  }
+
+  private async areVersionedKnowledgeBasesReady(kbIds: number[]): Promise<boolean> {
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: { knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 } },
+      select: {
+        id: true,
+        currentReadyVersionId: true,
+        currentReadyVersion: { select: { status: true, retrievalPointer: { select: { embeddingGenerationId: true } } } },
+      },
+    })
+    if (documents.length === 0) return false
+    const versioned = documents.filter(document => document.currentReadyVersionId !== null)
+    const legacyDocumentIds = documents.filter(document => document.currentReadyVersionId === null).map(document => document.id)
+    if (versioned.some(document => document.currentReadyVersion?.status !== 'ready')) return false
+
+    const versionIds = versioned.map(document => document.currentReadyVersionId!).filter(Number.isSafeInteger)
+    const vectorPairs = versioned.flatMap(document => {
+      const embeddingGenerationId = document.currentReadyVersion?.retrievalPointer?.embeddingGenerationId
+      return Number.isSafeInteger(embeddingGenerationId)
+        ? [{ documentVersionId: document.currentReadyVersionId!, embeddingGenerationId }]
+        : []
+    })
+    if (!this.isLexicalMode() && versioned.length > 0 && vectorPairs.length !== versioned.length) return false
+
+    const [legacyChunkCount, legacyEmbeddingCount, versionChunkCount, versionVectorCount] = await Promise.all([
+      legacyDocumentIds.length > 0
+        ? this.prisma.knowledgeChunk.count({ where: { documentId: { in: legacyDocumentIds } } })
+        : Promise.resolve(0),
+      !this.isLexicalMode() && legacyDocumentIds.length > 0
+        ? this.prisma.knowledgeEmbedding.count({
+          where: { embeddingModel: this.config.model, dimension: this.config.dimension, chunk: { documentId: { in: legacyDocumentIds } } },
+        })
+        : Promise.resolve(0),
+      versionIds.length > 0
+        ? this.prisma.documentVersionChunk.count({ where: { documentVersionId: { in: versionIds } } })
+        : Promise.resolve(0),
+      !this.isLexicalMode() && vectorPairs.length > 0
+        ? this.prisma.documentEmbeddingVector.count({
+          where: {
+            OR: vectorPairs, dimension: this.config.dimension,
+            embeddingGeneration: { modelAlias: this.config.model, dimension: this.config.dimension, status: 'ready' },
+          },
+        })
+        : Promise.resolve(0),
+    ])
+    const legacyReady = legacyDocumentIds.length === 0
+      || (legacyChunkCount > 0 && (this.isLexicalMode() || legacyEmbeddingCount === legacyChunkCount))
+    const versionReady = versionIds.length === 0
+      || (versionChunkCount > 0 && (this.isLexicalMode() || versionVectorCount === versionChunkCount))
+    return legacyReady && versionReady
+  }
+
+  /** A learner round must validate exactly the versions selected at its start. */
+  private async areSnapshotKnowledgeBasesReady(kbIds: number[], snapshot: RetrievalSnapshot): Promise<boolean> {
+    const selected = [...snapshot.entries()]
+      .filter(([, value]) => kbIds.includes(value.knowledgeBaseId))
+    if (selected.length === 0) return false
+    const versioned = selected.filter(([, value]) => value.versionId !== null)
+    const legacyDocumentIds = selected.filter(([, value]) => value.versionId === null).map(([documentId]) => documentId)
+    const versionIds = versioned.map(([, value]) => value.versionId!).filter(Number.isSafeInteger)
+    const vectorPairs = versioned.flatMap(([, value]) => Number.isSafeInteger(value.embeddingGenerationId)
+      ? [{ documentVersionId: value.versionId!, embeddingGenerationId: value.embeddingGenerationId! }]
+      : [])
+    if (!this.isLexicalMode() && vectorPairs.length !== versioned.length) return false
+    const [legacyChunkCount, legacyEmbeddingCount, versionChunkCount, versionVectorCount] = await Promise.all([
+      legacyDocumentIds.length ? this.prisma.knowledgeChunk.count({ where: { documentId: { in: legacyDocumentIds } } }) : Promise.resolve(0),
+      !this.isLexicalMode() && legacyDocumentIds.length
+        ? this.prisma.knowledgeEmbedding.count({ where: { embeddingModel: this.config.model, dimension: this.config.dimension, chunk: { documentId: { in: legacyDocumentIds } } } })
+        : Promise.resolve(0),
+      versionIds.length ? this.prisma.documentVersionChunk.count({ where: { documentVersionId: { in: versionIds } } }) : Promise.resolve(0),
+      !this.isLexicalMode() && vectorPairs.length
+        ? this.prisma.documentEmbeddingVector.count({
+          where: {
+            OR: vectorPairs, dimension: this.config.dimension,
+            embeddingGeneration: { modelAlias: this.config.model, dimension: this.config.dimension, status: 'ready' },
+          },
+        })
+        : Promise.resolve(0),
+    ])
+    const legacyReady = legacyDocumentIds.length === 0 || (legacyChunkCount > 0 && (this.isLexicalMode() || legacyEmbeddingCount === legacyChunkCount))
+    const versionReady = versionIds.length === 0 || (versionChunkCount > 0 && (this.isLexicalMode() || versionVectorCount === versionChunkCount))
+    return legacyReady && versionReady
   }
 
   async embedText(text: string, textType: EmbeddingTextType = 'query'): Promise<number[]> {

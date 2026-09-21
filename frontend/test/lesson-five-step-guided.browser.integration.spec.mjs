@@ -176,7 +176,8 @@ test('引导学习在加载、空结果、失败重试和全部完成时始终�
   })
 })
 
-test('没有结构化知识点的课时自动进入带课文上下文的 AI 教练', { skip, timeout: 25_000 }, async () => {
+for (const switchDraft of [false, true]) test(switchDraft ? '课文读取期间改选新草稿，旧课时不得创建、发送或覆盖草稿' : '没有结构化知识点的课时自动进入带课文上下文的 AI 教练', { skip, timeout: 25_000 }, async () => {
+  let releaseLesson
   const prompts = []
   const instructions = []
   await withFiveStepPage({
@@ -194,13 +195,14 @@ test('没有结构化知识点的课时自动进入带课文上下文的 AI 教�
         return true
       }
       if (path === '/api/student/learning-lessons/lesson%3A1') {
-        request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', timestamp: '2026-09-20T00:00:00.000Z', data: {
+        releaseLesson = () => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', timestamp: '2026-09-20T00:00:00.000Z', data: {
           schemaVersion: 1, lesson: {
             lessonRef: 'lesson:1', courseRef: 'course:1', title: '自然特征与农业', content: '本课讨论自然条件怎样影响农业。',
             durationMinutes: 40, lessonSourceVersion: 'a'.repeat(64), progressVersion: 'b'.repeat(64), courseName: '地理', chapterTitle: '农业',
             completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 },
           },
         } }) })
+        if (!switchDraft) void releaseLesson()
         return true
       }
       if (path === '/api/student/chat-sessions' && request.method() === 'POST') {
@@ -219,6 +221,22 @@ test('没有结构化知识点的课时自动进入带课文上下文的 AI 教�
     },
   }, async ({ page }) => {
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
+    if (switchDraft) {
+      await page.waitForSelector('.ordinary-scope-button')
+      await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+      assert.equal(typeof releaseLesson, 'function', 'fixture must hold the actual lesson read')
+      await page.click('.ordinary-scope-button')
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
+      await page.type('.chat-input', '新的 B 草稿')
+      await releaseLesson()
+      await page.waitForNetworkIdle({ idleTime: 200 })
+      assert.equal(instructions.length, 0, 'late lesson must not create a conversation')
+      assert.equal(prompts.length, 0, 'late lesson must not send its opening')
+      assert.equal(await page.$eval('.chat-input', el => el.value), '新的 B 草稿')
+      assert.equal(new URL(page.url()).searchParams.has('session'), false)
+      assert.doesNotMatch(await page.$eval('.messages-area', el => el.innerText), /自然特征与农业/)
+      return
+    }
     await page.waitForFunction(() => document.body.innerText.includes('我们先从自然条件怎样影响农业开始。'))
     await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
     assert.equal(new URL(page.url()).searchParams.has('lessonCoach'), false, '完成五步学习入口识别后不保留内部跳转标记')

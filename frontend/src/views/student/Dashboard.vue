@@ -6,92 +6,7 @@
   </div>
 
   <template v-else-if="data">
-    <!-- ═══ 晨光田野 HERO：问候 + 学习指数（对齐 style-meadow 原型） ═══ -->
-    <div class="hero">
-      <div class="garden-botanical" aria-hidden="true"><span>让每一次学习<br />都向阳而生</span><img src="@/assets/brand/garden-leaves.svg" alt="" /></div>
-      <div class="hero-text">
-        <p class="hero-date">{{ todayText }}</p>
-        <h2 class="greeting">{{ data.profile.greeting }}，{{ data.profile.name }}！<span class="greeting-sun" aria-hidden="true">☀</span></h2>
-        <p class="greeting-sub">
-          新的一天，从专注学习开始。{{ data.profile.learningGoal || '' }}
-        </p>
-        <div class="hero-cta">
-          <button type="button" class="hero-btn-primary" :disabled="heroPrimaryDisabled" @click="startHeroAction">{{ heroPrimaryLabel }}</button>
-          <router-link to="/student/learn" class="hero-btn-ghost">去自主学习</router-link>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- ═══ 今日学习（LearningPlan 唯一入口：一个主行动 + 次行动列表） ═══ -->
-    <div class="section-header">
-      <h3 class="section-title">今日学习</h3>
-      <span class="section-note">系统按优先级为你排好的今天</span>
-    </div>
-    <div v-if="todayPlanState.status === 'loading'" class="empty-section">
-      <p class="empty-text">今日学习加载中…</p>
-    </div>
-    <div v-else-if="todayPlanState.status === 'failed'" class="empty-section">
-      <p class="empty-text">今日学习暂时没有加载出来</p>
-      <button type="button" class="empty-btn" @click="refreshTodayPlan">重试</button>
-    </div>
-    <template v-else-if="todayPlan && todayPlan.mainItem">
-      <div
-        class="plan-main-card"
-        :class="{ 'plan-retest-card': todayPlan.mainItem.sourceType === 'spaced_retest', 'plan-teacher-task-card': todayPlan.mainItem.sourceType === 'teacher_assignment' }"
-      >
-        <div class="plan-icon" :class="planItemIconClass(todayPlan.mainItem)">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
-          </svg>
-        </div>
-        <div class="plan-body">
-          <div class="plan-title">
-            <span v-if="todayPlan.mainItem.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
-            <span v-else-if="todayPlan.mainItem.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
-            {{ todayPlan.mainItem.title }}
-          </div>
-          <div class="plan-meta">
-            {{ todayPlan.mainItem.priorityReason }}
-            <template v-if="todayPlan.mainItem.description"> · {{ todayPlan.mainItem.description }}</template>
-          </div>
-          <p v-if="todayPlan.mainItem.sourceType === 'teacher_assignment'" class="plan-task-flow">复习方法 → 完成题卡 → 说明思路</p>
-        </div>
-        <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(todayPlan.mainItem)">
-          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.sourceType === 'teacher_assignment' ? '进入任务' : (todayPlan.mainItem.taskRef ? '进入学习' : '开始今日学习')) }}
-        </button>
-      </div>
-      <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
-        <div
-          :class="['plan-card', { 'plan-retest-card': item.sourceType === 'spaced_retest', 'plan-teacher-task-card': item.sourceType === 'teacher_assignment' }]"
-          v-for="item in todayPlan.optionalItems"
-          :key="item.itemRef"
-        >
-          <div class="plan-icon" :class="planItemIconClass(item)">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2">
-              <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
-            </svg>
-          </div>
-          <div class="plan-body">
-            <div class="plan-title">
-              <span v-if="item.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
-              <span v-else-if="item.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
-              {{ item.title }}
-            </div>
-          <div class="plan-meta">{{ item.priorityReason }}</div>
-          <p v-if="item.sourceType === 'teacher_assignment'" class="plan-task-flow">复习方法 → 完成题卡 → 说明思路</p>
-          </div>
-          <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(item)">
-            {{ startingItemRef === item.itemRef ? '提交中…' : (item.sourceType === 'teacher_assignment' ? '进入任务' : (item.taskRef ? '进入学习' : '开始这项学习')) }}
-          </button>
-          <button v-if="item.sourceType !== 'student_choice'" class="plan-choice-btn" @click.stop="choosePlanItem(item)">自主选择</button>
-        </div>
-      </div>
-    </template>
-    <div v-else class="empty-section">
-      <p class="empty-text">今天还没有学习安排，去课程里看看吧</p>
-      <router-link to="/student/courses" class="empty-btn">浏览课程</router-link>
-    </div>
+    <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
 
     <section class="garden-dashboard-summary" aria-label="学习数据">
       <div class="stats-row">
@@ -100,11 +15,6 @@
         <router-link to="/student/study-analysis" class="stat-card"><div class="stat-k">正确率</div><div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div><span class="garden-stat-action">查看学习分析 →</span></router-link>
         <router-link to="/student/study-records?tab=calendar" class="stat-card"><div class="stat-k">连续学习</div><div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div><span class="garden-stat-action">我的学习足迹 →</span></router-link>
       </div>
-    </section>
-
-    <section v-if="vocabularyToday" class="vocabulary-today-card" :class="{ recommended: vocabularyToday.isRecommendedNow }" aria-label="今日词汇学习">
-      <div><span class="tag tag-blue">词汇学习</span><h4>{{ vocabularyToday.isRecommendedNow ? '现在是你通常更容易完成词汇学习的时段' : '背教材单词，复习优先' }}</h4><p>{{ vocabularyToday.timing?.status === 'ready' ? `你的记录显示 ${vocabularyToday.timing.recommendedWindow} 通常更容易完成词汇学习；也可以随时开始。` : '默认从当前课时顺序学习 5 个新词，到期复习优先。' }}</p></div>
-      <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher/vocabulary')">开始背单词</button>
     </section>
 
     <section v-if="todayPlan?.coachAction" class="coach-action-card" aria-label="行动与追踪">
@@ -234,6 +144,7 @@ import {
 } from '@/modules/learning-plan'
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
+import TodayLearningSection from '@/components/TodayLearningSection.vue'
 import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
 
 const router = useRouter()
@@ -255,39 +166,12 @@ const {
 const todayPlan = computed(() => (
   todayPlanState.value.status === 'loaded' ? todayPlanState.value.plan : null
 ))
-const heroPrimaryDisabled = computed(() => todayPlanState.value.status === 'loading' || startingItemRef.value !== null)
-const heroPrimaryLabel = computed(() => {
-  if (todayPlanState.value.status === 'loading') return '正在加载今日学习…'
-  if (todayPlanState.value.status === 'failed') return '重试加载今日学习'
-  if (!todayPlan.value?.mainItem) return '去自主学习'
-  if (startingItemRef.value) return '进入学习中…'
-  return todayPlan.value.mainItem.action.kind === 'commit_plan_item' ? '开始今日学习' : '继续今日学习'
-})
-
 /** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
 const teachbackCount = computed(() => {
   const state = insightState.value
   if (state.status !== 'loaded') return 0
   return state.summary.groups.find(group => group.stage === 'awaiting_teachback')?.count ?? 0
 })
-
-function planItemIconClass(item: TodayPlanItem) {
-  if (item.sourceType === 'course_next_lesson') return 'plan-icon-course'
-  if (item.sourceType === 'teacher_assignment') return 'plan-icon-practice'
-  return 'plan-icon-review'
-}
-
-function startHeroAction() {
-  if (todayPlanState.value.status === 'failed') {
-    refreshTodayPlan()
-    return
-  }
-  if (todayPlan.value?.mainItem) {
-    void startPlanItem(todayPlan.value.mainItem)
-    return
-  }
-  if (todayPlanState.value.status === 'loaded') void router.push('/student/learn')
-}
 
 async function loadDashboard() {
   loading.value = true
@@ -330,17 +214,6 @@ async function startPlanItem(item: TodayPlanItem) {
   }
 }
 
-async function choosePlanItem(item: TodayPlanItem) {
-  if (startingItemRef.value) return
-  startingItemRef.value = item.itemRef
-  try {
-    await learningPlanHttpAdapter.selectPlanCandidate(item.candidateKey, newIdempotencyKey('student-choice'))
-    await refreshTodayPlan()
-  } catch (cause: any) {
-    ElMessage.error(cause?.response?.data?.message || '自主选择暂时没有保存，请重试')
-  } finally { startingItemRef.value = null }
-}
-
 async function completeCoachAction(actionRef: string) {
   if (completingCoachActionRef.value) return
   completingCoachActionRef.value = actionRef
@@ -356,37 +229,28 @@ async function completeCoachAction(actionRef: string) {
 
 function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?: string) {
   if (target.kind === 'teacher_task') {
-    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef } })
+    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef, from: 'today' } })
     return
   }
   if (target.kind === 'spaced_retest') {
-    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef } })
+    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef, from: 'today' } })
     return
   }
   if (target.kind === 'reinforcement_practice') {
     if (!planTaskRef) throw new Error('reinforcement_plan_task_missing')
-    router.push({ path: `/student/answer-workspace/targeted_practice/${planTaskRef}` })
+    router.push({ path: `/student/answer-workspace/targeted_practice/${planTaskRef}`, query: { from: 'today' } })
     return
   }
   if (target.kind === 'course_lesson') {
     const lessonId = target.lessonRef.replace(/^lesson:/, '')
     router.push({
       path: `/student/lesson/${lessonId}`,
-      ...(planTaskRef ? { query: { planTaskRef } } : {}),
+      query: { from: 'today', ...(planTaskRef ? { planTaskRef } : {}) },
     })
     return
   }
   throw new Error('today_plan_unknown_target')
 }
-
-/** 今日日期文案：8月26日 · 星期三 · 上午好 */
-const todayText = computed(() => {
-  const now = new Date()
-  const week = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()]
-  const h = now.getHours()
-  const period = h < 6 ? '凌晨好' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
-  return `${now.getMonth() + 1}月${now.getDate()}日 · 星期${week} · ${period}`
-})
 
 // 只消费服务端练习事实，不把无记录时的兼容默认分数呈现为评价。
 const hasLearningIndex = computed(() => {
@@ -457,28 +321,14 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .tag-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue-dark); }
 .tag-sun { background: rgba(255,149,0,.12); color: var(--color-primary-dark); }
 /* 闭环计划卡：白卡 + 1px 绿描边（原型 .card 语言） */
-.plan-main-card { background: var(--color-bg-card); border: 1px solid var(--color-secondary); border-radius: 16px; padding: 22px 26px; display: flex; gap: var(--space-md); align-items: center; transition: all var(--transition-normal); margin-bottom: 16px; box-shadow: 0 10px 26px rgba(124,181,24,.16); }
-.plan-main-card:hover { box-shadow: 0 16px 38px rgba(124,181,24,.2); transform: translateY(-2px); }
-.plan-main-card .plan-title { font-size: 16px; }
-.plan-retest-card { border-color: rgb(93 128 99 / .48); }
-.plan-teacher-task-card { border-color: rgba(255,149,0,.48); box-shadow: 0 10px 26px rgba(255,149,0,.12); }
-.plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.plan-card { min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; transition: all var(--transition-normal); }
-.plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
-.plan-icon { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 8px 20px rgba(124,181,24,.25); }
 .plan-icon-course { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); box-shadow: 0 8px 20px rgb(57 123 62 / .24); }
 .plan-icon-review { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); box-shadow: 0 8px 20px rgb(47 101 59 / .22); }
 .plan-icon-practice { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
-.plan-body { flex: 1; min-width: 0; }
 .plan-title { font-size: 15px; font-weight: 700; color: var(--color-brand-ink); white-space: normal; overflow-wrap: anywhere; }
-.plan-meta { font-size: 14px; line-height: 1.6; color: var(--color-text-placeholder); margin-top: 2px; }
-.plan-task-flow { margin: 7px 0 0; color: var(--color-primary-dark); font-size: 12px; font-weight: 650; }
 .plan-btn { min-height: 44px; padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
 .plan-btn-primary { color: var(--color-text-on-bright); background: var(--gradient-sun); box-shadow: var(--shadow-primary); }
-.plan-choice-btn { min-height: 44px; border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
 .coach-action-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 16px; padding: 18px 20px; border: 1px solid rgba(255,149,0,.35); border-radius: 16px; background: #fffaf0; }.coach-action-copy { min-width: 0; }.coach-action-copy h4 { margin: 6px 0 4px; color: var(--color-brand-ink); font-size: 15px; }.coach-action-copy p { margin: 0; color: var(--color-text-regular); font-size: 13px; line-height: 1.6; }.coach-action-copy .coach-action-date { margin-top: 4px; color: var(--color-text-placeholder); font-size: 12px; }.coach-action-copy .coach-action-reminder { margin-top: 6px; color: var(--color-danger); font-weight: 700; }
-.vocabulary-today-card { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); margin-top:16px; padding:18px 20px; border:1px solid var(--color-border); border-radius:16px; background:var(--color-bg-card); }.vocabulary-today-card.recommended { border-color:var(--color-secondary); background:var(--color-secondary-bg); }.vocabulary-today-card h4 { margin:6px 0 4px; color:var(--color-brand-ink); font-size:15px; }.vocabulary-today-card p { margin:0; color:var(--color-text-regular); font-size:13px; line-height:1.6; }
 .teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
 .teachback-body { flex: 1; min-width: 0; }
 .teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 14px; line-height: 1.6; }
@@ -520,8 +370,8 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .error-state { text-align: center; padding: 80px 20px; }
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
-@container (max-width: 980px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .hero-cta { flex-wrap: wrap; } .score-card { width: 100%; box-sizing: border-box; } .stats-row { grid-template-columns: repeat(2, minmax(0,1fr)); } .quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } .plan-cards, .bottom-row { grid-template-columns: 1fr; } .plan-main-card, .coach-action-card, .vocabulary-today-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .coach-action-card .plan-btn, .vocabulary-today-card .plan-btn { width: 100%; } }
-@container (max-width: 560px) { .greeting { font-size: 26px; } .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quick-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } .plan-main-card, .plan-card { padding: 18px; } .plan-card { align-items: flex-start; flex-wrap: wrap; } .plan-card .plan-btn { margin-left: 64px; } .plan-choice-btn { margin-left: 64px; } }
+@container (max-width: 980px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .hero-cta { flex-wrap: wrap; } .score-card { width: 100%; box-sizing: border-box; } .stats-row { grid-template-columns: repeat(2, minmax(0,1fr)); } .quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } .bottom-row { grid-template-columns: 1fr; } .coach-action-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .coach-action-card .plan-btn { width: 100%; } }
+@container (max-width: 560px) { .greeting { font-size: 26px; } .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quick-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 
 @container (max-width: 560px) {
   .hero { padding: 20px; gap: 16px; border-radius: 16px; }
@@ -533,9 +383,6 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
   .stat-card { padding: 14px; }
   .stat-v { font-size: 26px; }
   .section-header { flex-wrap: wrap; gap: 4px 12px; }
-  .plan-main-card .plan-body { width: 100%; }
-  .plan-main-card .plan-title { white-space: normal; overflow-wrap: anywhere; }
-  .plan-main-card .plan-btn { width: 100%; min-height: 44px; }
 }
 .hero-btn-primary:focus-visible, .hero-btn-ghost:focus-visible, .plan-btn:focus-visible {
   outline: 3px solid var(--color-focus-ring);

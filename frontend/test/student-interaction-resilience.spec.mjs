@@ -22,10 +22,12 @@ test('学生侧栏重复点击重置页面但不将实现参数留在地址栏',
 test('首页主 CTA 必须进入当天计划，而不是绕开计划跳到旧课程列表', () => {
   const dashboard = source('../src/views/student/Dashboard.vue')
 
-  assert.match(dashboard, /@click="startHeroAction"/)
-  assert.match(dashboard, /void startPlanItem\(todayPlan\.value\.mainItem\)/)
-  assert.match(dashboard, /if \(todayPlanState\.value\.status === 'failed'\) \{\s*refreshTodayPlan\(\)/)
-  assert.doesNotMatch(dashboard, /<router-link to="\/student\/courses" class="hero-btn-primary"/)
+  const today = source('../src/components/TodayLearningSection.vue')
+  assert.match(dashboard, /@start="startPlanItem"/)
+  assert.ok(today.includes("$emit('start', plan.mainItem)"))
+  assert.ok(today.includes("$emit('refresh')"))
+  assert.doesNotMatch(dashboard, /class="hero"/)
+
 })
 
 test('窄桌面按内容区宽度收拢首页和练习页，关键入口不会被固定侧栏裁切', () => {

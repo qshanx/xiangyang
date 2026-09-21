@@ -54,6 +54,7 @@
     "pdfjs-dist": "^3.11.174",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sharp": "^0.33.5",
     "ssh2": "^1.17.0",
     "tesseract.js": "^7.0.0",
     "uuid": "^14.0.1",
