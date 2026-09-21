@@ -123,12 +123,30 @@ export function plan() {
     const scopes = [...required].sort()
     return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
   }
+  const taskPartial = () => {
+    let reference = git('merge-base', 'HEAD', 'origin/main')
+    if (reference === git('rev-parse', 'HEAD')) reference = git('rev-parse', 'HEAD^')
+    const candidate = requireFailedScope(changes(reference, 'unverified'))
+    if (candidate.scope === 'full') return requireExplicitFull(candidate)
+    // Standing user policy: known task changes may certify only their components.
+    // This does not turn an unverified upstream tree into a successful full baseline.
+    return { ...candidate, scope: candidate.scope === 'docs' ? 'docs' : 'partial', baselineVerified: false,
+      reason: '一般修改按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
+  }
+  const select = candidate => {
+    if (candidate.scope !== 'full') return candidate
+    try {
+      const partial = taskPartial()
+      if (partial.scope !== 'full') return partial
+    } catch { /* An unknown task diff cannot narrow full CI. */ }
+    return requireExplicitFull(candidate)
+  }
   let local
   try {
     const candidates = localProofs().map(proof => requireFailedScope(changes(proof.sha, 'local')))
     candidates.sort((a, b) => Number(a.scope === 'full') - Number(b.scope === 'full') || a.files.length - b.files.length)
     local = candidates[0]
-    if (local) return requireExplicitFull(local)
+    if (local) return select(local)
   } catch { /* Unavailable local evidence must never narrow the gate. */ }
   const sha = git('rev-parse', 'HEAD')
   let base
@@ -145,17 +163,10 @@ export function plan() {
     })
     if (!base) throw Error('base has no successful local CI')
   } catch {
-    if (local) return requireExplicitFull(local)
-    // A missing status is not evidence of cross-component impact. Do not silently
-    // turn a known component-only edit into a long, unrequested full run.
-    try {
-      let reference = git('merge-base', 'HEAD', 'origin/main')
-      if (reference === sha) reference = git('rev-parse', 'HEAD^')
-      const candidate = requireFailedScope(changes(reference, 'unverified'))
-      if (candidate.scope !== 'full') return { ...candidate, blocked: true, reason: '改动属于局部范围，但缺少可信 CI 基线；先恢复成功证明，或使用 --check 诊断。建立新基线须显式 --full --reason 说明原因。' }
-    } catch { /* Unknown impact still requires a full baseline. */ }
+    if (local) return select(local)
+    try { return taskPartial() } catch { /* Unknown task impact still requires full CI. */ }
     return { scope: 'full', components: ['full'], base: null, blocked: true, reason: '无法确定变更范围；仅在阿磊明确要求时运行 --full --reason。' }
   }
-  return requireExplicitFull(requireFailedScope(changes(base, 'remote')))
+  return select(requireFailedScope(changes(base, 'remote')))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(plan()))
