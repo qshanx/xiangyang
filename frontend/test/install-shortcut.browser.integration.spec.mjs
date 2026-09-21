@@ -153,13 +153,21 @@ test('退出期间浏览器确认安装会完成退出，旧安装回调不会�
     await page.waitForFunction(() => location.pathname === '/login')
     assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), null)
 
+    // Keep the same document and pending browser Promise while logging in through
+    // the public UI; this also works against the production build served by preview.
+    await page.waitForSelector('#login-account')
+    await page.type('#login-account', 'student2')
+    await page.type('#login-password', 'secret')
+    await page.click('.login-form button[type="submit"]')
+    await page.waitForSelector('.logout-btn')
+    await page.waitForFunction(() => location.pathname === '/student/dashboard')
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'replacement-session')
     await page.evaluate(async () => {
-      const { useAuthStore } = await import('/src/stores/auth.ts')
-      await useAuthStore().login({ account: 'student2', password: 'secret', role: 'student' })
       window.__resolveInstallChoice({ outcome: 'accepted' })
       await new Promise(resolve => setTimeout(resolve, 50))
     })
     assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'replacement-session')
+    assert.equal(new URL(page.url()).pathname, '/student/dashboard')
   } finally {
     await browser.close()
   }
