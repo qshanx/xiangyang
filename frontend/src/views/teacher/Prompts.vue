@@ -11,8 +11,8 @@
         </el-form-item>
         <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
       </el-form>
-    </el-card>
     <div class="action-bar" v-if="canConfigure"><el-button type="primary" @click="openCreate">+ 新建指令</el-button></div>
+    </el-card>
     <el-card>
       <el-table :data="list" v-loading="loading" border stripe style="width:100%">
         <el-table-column prop="id" label="ID" width="60" align="center" />
@@ -44,7 +44,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑指令' : '新建指令'" width="min(680px, 94vw)" append-to-body class="coach-instruction-dialog">
