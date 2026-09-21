@@ -573,3 +573,29 @@ test('迟到的连接恢复不抢占新建草稿', { skip: skipReason, timeout: 
     assert.equal(requests.filter(r => r.method === 'POST' && r.path === '/api/student/chat-sessions').length, 0)
   })
 })
+
+test('预览关闭后打开历史来源：旧附件不串内容且完整传递文档版本', { skip: skipReason, timeout: 25_000 }, async () => {
+  let oldRequest, readVersion
+  const citation = { citationLabel: 'S1', documentRef: 'document:2', chunkRef: 'chunk:3', revisionRef: `sha256:${'a'.repeat(64)}`, documentVersionId: 19, documentName: '历史教材 B', fileType: 'docx', snippet: '摘录' }
+  await withMockedCoach({ messages: [{ id: 1, role: 'user', content: '问题', attachments: [{ type: 'txt', url: '/a.txt', fileName: 'A.txt', size: 1 }] }, { id: 2, role: 'assistant', content: '回答', sources: [citation] }], intercept: async request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/student/document-preview') { oldRequest = request; return true }
+    if (url.pathname === '/api/student/learning-sources/preview') {
+      readVersion = url.searchParams.get('documentVersionId')
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { documentRef: 'document:2', chunkRef: 'chunk:3', revisionRef: citation.revisionRef, documentName: '历史教材 B', fileType: 'docx', content: 'B 版本原文', truncated: false } }) }); return true
+    }
+    return false
+  } }, async page => {
+    await page.waitForSelector('.msg-att-file'); await page.click('.msg-att-file')
+    await page.waitForSelector('.preview-loading')
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 })
+    assert.ok(oldRequest)
+    await page.click('.preview-dialog-close'); await page.click('.source-section button')
+    await page.waitForFunction(() => document.querySelector('.preview-text')?.textContent === 'B 版本原文')
+    await oldRequest.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { content: 'A 迟到原文' } }) }).catch(() => {})
+    await page.waitForNetworkIdle({ idleTime: 100 })
+    assert.equal(await page.$eval('.preview-dialog-title', el => el.textContent), '历史教材 B')
+    assert.equal(await page.$eval('.preview-text', el => el.textContent), 'B 版本原文')
+    assert.equal(readVersion, '19')
+  })
+})
