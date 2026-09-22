@@ -117,6 +117,7 @@ async function submit() {
   } finally { pendingQuestion.value = ''; busy.value = false }
 }
 async function resumeConversation() {
+  if (auth.activeRole === 'parent') { await router.push('/parent/dashboard'); return }
   initializing.value = true; resumeFailed.value = false; error.value = ''
   nativeReady.value = false
   role.value = auth.activeRole === 'teacher' ? 'teacher' : 'student'
