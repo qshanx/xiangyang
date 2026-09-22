@@ -32,6 +32,7 @@ test('登录页和首页弹窗按所选家长身份登录，学生仍可接续�
           })
           await page.goto(`${base}${entry}`)
           if (entry === '/') {
+            await page.waitForSelector('.account-button')
             await page.waitForFunction(() => !document.querySelector('.chat-input')?.disabled)
             await page.click('.account-button')
             await page.waitForSelector('.el-dialog .role-card')
