@@ -36,3 +36,14 @@ test('教师上传会展示进度并自动进入逐题核对', async () => {
   assert.match(teacher, /每题答案只来自答案页/)
   assert.doesNotMatch(teacher, /AI 识别选中材料/)
 })
+
+test('教师可在已派发测试工作页签内查看总览、题目与学生作答', async () => {
+  const teacher = await source('views/teacher/TestManagement.vue')
+
+  assert.match(teacher, /打开测试/)
+  assert.match(teacher, /workspace-tabs/)
+  assert.match(teacher, /关闭 \$\{taskTitle\(taskId\)\}/)
+  assert.match(teacher, /已公布平均分/)
+  assert.match(teacher, /本页展示派发时的题目版本/)
+  assert.match(teacher, /返回本次测试/)
+})
