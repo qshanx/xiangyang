@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout page-title="后台管理" user-name="管理员">
+  <AppMainLayout page-title="后台管理" user-name="管理员" avatar-variant="blue" workspace-theme="admin">
     <template #sidebar>
       <div class="nav-section">
         <p class="nav-section-title">概览 · OVERVIEW</p>
@@ -131,7 +131,7 @@ import AppMainLayout from './AppMainLayout.vue'
 }
 
 .nav-item.router-link-active {
-  background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07));
+  background: var(--color-primary-bg);
   color: var(--color-secondary-dark);
   font-weight: var(--font-weight-bold);
   box-shadow: inset 3px 0 0 var(--color-secondary);

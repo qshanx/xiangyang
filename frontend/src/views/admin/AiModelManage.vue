@@ -739,11 +739,9 @@ function formatShortTime(isoStr: string): string {
 /* SortableJS 拖拽动画 */
 .drag-ghost {
   opacity: 0.4;
-  background: #E8F5FD !important;
+  background: var(--color-brand-blue-bg) !important;
 }
-.drag-chosen {
-  background: #F0F7E4 !important;
-}
+.drag-chosen { background: var(--el-color-success-light-9) !important; }
 .drag-dragging {
   box-shadow: 0 2px 12px rgba(0,0,0,0.12) !important;
   background: #fff !important;
@@ -775,7 +773,7 @@ function formatShortTime(isoStr: string): string {
   color: var(--color-text-primary);
   padding: 8px 0 4px;
   margin-bottom: 8px;
-  border-bottom: 1px solid #EAF4DA;
+  border-bottom: 1px solid var(--color-border-light);
 }
 .form-section-title.collapsible {
   cursor: pointer;
@@ -793,7 +791,7 @@ function formatShortTime(isoStr: string): string {
   gap: 10px;
   margin-bottom: 8px;
 }
-.key-status-label { font-size: 13px; color: #7CB518; font-weight: 500; }
+.key-status-label { font-size: 13px; color: var(--color-success); font-weight: 500; }
 .key-status-label.key-status-unset { color: var(--color-text-secondary); }
 .key-fingerprint {
   font-size: 12px;
@@ -811,7 +809,7 @@ function formatShortTime(isoStr: string): string {
   padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;
   font-size: 16px; font-weight: 600;
 }
-.test-status-banner.test-success { background: #F0F7E4; color: #7CB518; }
+.test-status-banner.test-success { background: var(--el-color-success-light-9); color: var(--color-success); }
 .test-status-banner.test-fail { background: #fef0f0; color: #f56c6c; }
 .test-icon { font-size: 22px; }
 .test-status-text { font-size: 16px; }
@@ -823,7 +821,7 @@ function formatShortTime(isoStr: string): string {
 .test-details { margin-top: 8px; }
 .response-body-text {
   max-height: 160px; overflow-y: auto;
-  background: #EAF4DA; padding: 8px 12px; border-radius: 4px;
+  background: var(--color-secondary-bg); padding: 8px 12px; border-radius: 4px;
   font-size: 12px; line-height: 1.6; white-space: pre-wrap;
   word-break: break-all; margin: 0;
 }
