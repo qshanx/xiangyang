@@ -281,10 +281,11 @@ export class TutorConversationHandler {
       ...(this.contentCatalog && scopeChanged ? { subject: subjects.length === 1 ? subjects[0] : subjects.length > 1 ? '跨学科' : '' } : {}),
       selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
     }
-    if (!scopeChanged) return this.toOutcome(await this.store.chatSession.update({ where: { id: conversationId }, data }))
     if (!this.store.chatSession.updateMany) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
     const updated = await this.store.chatSession.updateMany({
-      where: { id: conversationId, userId: learnerId, totalMessages: 0, selectedKbIds: session.selectedKbIds, messages: { none: {} } },
+      where: { id: conversationId, userId: learnerId, selectedKbIds: session.selectedKbIds,
+        ...(scopeChanged ? { totalMessages: 0, messages: { none: {} } } : {}),
+      },
       data,
     })
     if (updated.count !== 1) this.kbContextSwitchRequiresNewSession()
