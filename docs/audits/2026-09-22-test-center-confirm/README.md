@@ -35,3 +35,5 @@ PostgreSQL 23514: violates check constraint questions_authoring_state_check
 ## 同步 main 后的发布阻断
 
 首次全量门禁通过后，main 新合入 #836。按合并门禁同步并重新验证时，前端构建复现三处 TS2339：新消费者访问 `auth.permissions`，但 Pinia store 中已维护的 permissions 未被 return 导出。最小修复为导出该现有状态，不改变权限判定或赋权。`npm --prefix frontend run build` 已由失败转为成功；同步后的真实 PNG/PDF 完整 HTTP 验收也已再次通过。最终提交继续走完整门禁，失败版本未部署。
+
+同期新统计功能还使旧浏览器用例把 `/api/product-analytics/events` 上报误算为“修改对话”。已用 `projects remain visible above long history and composer stays compact` 单独复现（实际多出该请求），将独立统计请求从会话修改断言中排除后，同一用例通过；其余 POST/PATCH/PUT/DELETE 仍纳入原断言。此处修正验收边界，不更改线上交互或跳过用例。
