@@ -158,19 +158,19 @@
   --el-color-warning: #B77A32; --el-color-info: #687DA4; --el-border-color-light: #E3E9F2; --el-border-color-lighter: #EFF3F8; --el-fill-color-light: #EDF1F8;
 }
 
-// 家长端：温和的暖紫灰，传递陪伴感，同时保持信息阅读的清晰度。
+// 家长端：暖米白底、青灰主色，报告内容优先，提醒仅使用低饱和杏色。
 :root[data-workspace-theme='parent'] {
-  --color-primary: #785A92; --color-primary-light: #9374AC; --color-primary-dark: #5D436F; --color-primary-bg: #F2EAF6;
-  --color-secondary: #987A90; --color-secondary-light: #AD90A4; --color-secondary-dark: #775A70; --color-secondary-bg: #F4ECF1;
-  --color-brand-blue: #785A92; --color-brand-blue-dark: #5D436F; --color-brand-blue-bg: #F2EAF6; --color-brand-ink: #44334F;
-  --color-bg: #FBF8FB; --color-bg-secondary: #F5EFF6; --color-bg-card: #FFFFFF;
-  --color-text-primary: #44374A; --color-text-regular: #64576B; --color-text-secondary: #7A6C80; --color-text-placeholder: #8B7D90; --color-text-on-bright: #FFFFFF;
-  --color-border: #E2D7E5; --color-border-light: #F0E8F1; --color-divider: #E2D7E5; --color-control-border: #B8A8BC; --color-focus-ring: #5D436F;
-  --gradient-green: linear-gradient(135deg, #A7849E, #775A70); --gradient-sun: linear-gradient(135deg, #9374AC, #5D436F);
-  --gradient-hero: linear-gradient(160deg, #F5EDF7 0%, #FCFAFC 50%, #EEE3F2 100%); --gradient-panel-hero: linear-gradient(160deg, #F5EDF7, #FFFFFF 60%); --gradient-sun-deco: radial-gradient(circle at 40% 35%, #CDB5D7, #9374AC 55%, #5D436F);
-  --color-success: #3D806A; --color-warning: #AF7632; --color-info: #987A90;
-  --shadow-sm: 0 2px 8px rgb(68 51 79 / 5%); --shadow-md: 0 4px 16px rgb(68 51 79 / 7%); --shadow-lg: 0 8px 32px rgb(68 51 79 / 10%); --shadow-primary: 0 6px 18px rgb(120 90 146 / 28%); --shadow-secondary: 0 6px 18px rgb(152 122 144 / 25%); --shadow-card-hover: 0 8px 24px rgb(68 51 79 / 12%);
-  --el-color-primary: #785A92; --el-color-primary-light-3: #A18AAA; --el-color-primary-light-5: #BDAAC5; --el-color-primary-light-7: #D7C9DD; --el-color-primary-light-8: #E5DCE9; --el-color-primary-light-9: #F2EAF6; --el-color-primary-dark-2: #5D436F;
+  --color-primary: #55758B; --color-primary-light: #6F8FA3; --color-primary-dark: #3E596C; --color-primary-bg: #EAF1F4;
+  --color-secondary: #7F999D; --color-secondary-light: #9DB3B4; --color-secondary-dark: #5F7B80; --color-secondary-bg: #EEF4F2;
+  --color-brand-blue: #55758B; --color-brand-blue-dark: #3E596C; --color-brand-blue-bg: #EAF1F4; --color-brand-ink: #344B58;
+  --color-bg: #FBFAF7; --color-bg-secondary: #F3F1EB; --color-bg-card: #FFFFFF;
+  --color-text-primary: #374A54; --color-text-regular: #596A72; --color-text-secondary: #73818A; --color-text-placeholder: #89949A; --color-text-on-bright: #FFFFFF;
+  --color-border: #DCE4E2; --color-border-light: #E9EEEA; --color-divider: #DCE4E2; --color-control-border: #AAB9B8; --color-focus-ring: #3E596C;
+  --gradient-green: linear-gradient(135deg, #8FA9A5, #5F7B80); --gradient-sun: linear-gradient(135deg, #6F8FA3, #3E596C);
+  --gradient-hero: linear-gradient(160deg, #F6F6F1 0%, #FCFCFA 50%, #EDF3F2 100%); --gradient-panel-hero: linear-gradient(160deg, #F6F6F1, #FFFFFF 60%); --gradient-sun-deco: radial-gradient(circle at 40% 35%, #C6D7D5, #8FA9A5 55%, #5F7B80);
+  --color-success: #3D806A; --color-warning: #B9774F; --color-info: #7F999D;
+  --shadow-sm: 0 2px 8px rgb(52 75 88 / 5%); --shadow-md: 0 4px 16px rgb(52 75 88 / 7%); --shadow-lg: 0 8px 32px rgb(52 75 88 / 10%); --shadow-primary: 0 6px 18px rgb(85 117 139 / 22%); --shadow-secondary: 0 6px 18px rgb(127 153 157 / 20%); --shadow-card-hover: 0 8px 24px rgb(52 75 88 / 12%);
+  --el-color-primary: #55758B; --el-color-primary-light-3: #89A2B0; --el-color-primary-light-5: #AABDC7; --el-color-primary-light-7: #CBD8DE; --el-color-primary-light-8: #DCE6EA; --el-color-primary-light-9: #EAF1F4; --el-color-primary-dark-2: #3E596C;
   --el-color-success: #3D806A; --el-color-success-light-3: #76AC9B; --el-color-success-light-5: #A2C9BC; --el-color-success-light-7: #C9E1D8; --el-color-success-light-8: #DBEBE5; --el-color-success-light-9: #ECF5F1; --el-color-success-dark-2: #2B6553;
-  --el-color-warning: #AF7632; --el-color-info: #987A90; --el-border-color-light: #F0E8F1; --el-border-color-lighter: #F7F1F7; --el-fill-color-light: #F4ECF1;
+  --el-color-warning: #B9774F; --el-color-info: #7F999D; --el-border-color-light: #E9EEEA; --el-border-color-lighter: #F3F6F3; --el-fill-color-light: #EEF4F2;
 }
