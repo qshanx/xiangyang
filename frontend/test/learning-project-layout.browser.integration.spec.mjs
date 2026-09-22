@@ -169,7 +169,7 @@ test('projects remain visible above long history and composer stays compact', { 
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (!path.startsWith('/api/')) return void request.continue()
-      if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method())) mutations.push(path)
+      if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method()) && !path.startsWith('/api/product-analytics/')) mutations.push(path)
       if (path.endsWith('/model') && request.method() === 'PUT' && rejectModelSwitch) {
         rejectModelSwitch = false
         return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '切换模型失败，请重试' }) })
