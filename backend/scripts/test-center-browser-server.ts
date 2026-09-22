@@ -28,7 +28,7 @@ function acceptanceAi() {
  const modelKey = process.env.CC_SWITCH_MODEL_KEY || 'ANTHROPIC_DEFAULT_HAIKU_MODEL'
  const modelCode = env[modelKey]
  if (!env.ANTHROPIC_BASE_URL || !env.ANTHROPIC_AUTH_TOKEN || !modelCode) throw new Error('CC Switch Anthropic route is not configured')
- const model = { id: 999001, provider: 'anthropic', modelCode, apiEndpoint: new URL('/v1/messages', env.ANTHROPIC_BASE_URL).toString(), encryptedApiKey: encrypt(env.ANTHROPIC_AUTH_TOKEN), maxTokensLimit: 2000, timeoutMs: 60_000, isActive: 1, connectionStatus: 1 }
+ const model = { id: 999001, provider: 'anthropic', modelCode, apiEndpoint: new URL('/v1/messages', env.ANTHROPIC_BASE_URL).toString(), encryptedApiKey: encrypt(env.ANTHROPIC_AUTH_TOKEN), maxTokensLimit: 16000, timeoutMs: 60_000, isActive: 1, connectionStatus: 1 }
  const modelDb = { aiModel: { findFirst: async () => model, findUnique: async () => model } }
  return new TestCenterAi(modelDb as any, new LlmService(modelDb as any, new AdapterRegistry(), {} as any), {} as any, ChatGatewayRouting.disabled())
 }
