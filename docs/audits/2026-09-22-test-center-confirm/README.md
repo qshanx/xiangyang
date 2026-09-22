@@ -31,3 +31,7 @@ PostgreSQL 23514: violates check constraint questions_authoring_state_check
 第一次真实四题运行在结构化阶段返回 503／JSON 不完整，未计为通过。此前测试模型人为限制为 2000 tokens，本轮将验收配置调整到模块既有 16000 输出上限后，重新从上传开始跑完上述两个格式。不改变线上模型配置，不以此声明所有模型/年级/试卷都已通过。
 
 后端 CI 增加独立 test-center-postgres 阶段，避免专项因缺少 TEST_CENTER_DATABASE_URL 被静默跳过；CI 契约测试验证该阶段失败会阻止签发发布证明。
+
+## 同步 main 后的发布阻断
+
+首次全量门禁通过后，main 新合入 #836。按合并门禁同步并重新验证时，前端构建复现三处 TS2339：新消费者访问 `auth.permissions`，但 Pinia store 中已维护的 permissions 未被 return 导出。最小修复为导出该现有状态，不改变权限判定或赋权。`npm --prefix frontend run build` 已由失败转为成功；同步后的真实 PNG/PDF 完整 HTTP 验收也已再次通过。最终提交继续走完整门禁，失败版本未部署。
