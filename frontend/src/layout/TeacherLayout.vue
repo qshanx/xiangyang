@@ -57,6 +57,7 @@
           <a class="nav-item" :href="router.resolve('/teacher/models').href" :class="{ 'router-link-active': isActive('/teacher/models') }" :aria-current="isActive('/teacher/models') ? 'page' : undefined" @click="goTo($event, '/teacher/models')"><span class="nav-icon" aria-hidden="true">🤖</span><span class="nav-label">AI 模型管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/prompts').href" :class="{ 'router-link-active': isActive('/teacher/prompts') }" :aria-current="isActive('/teacher/prompts') ? 'page' : undefined" @click="goTo($event, '/teacher/prompts')"><span class="nav-icon" aria-hidden="true">🔧</span><span class="nav-label">指令库管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/tokens').href" :class="{ 'router-link-active': isActive('/teacher/tokens') }" :aria-current="isActive('/teacher/tokens') ? 'page' : undefined" @click="goTo($event, '/teacher/tokens')"><span class="nav-icon" aria-hidden="true">💰</span><span class="nav-label">Token 统计</span></a>
+          <a v-if="canViewProductAnalytics(authStore.activeRole, authStore.permissions)" class="nav-item" :href="router.resolve('/teacher/product-analytics').href" :class="{ 'router-link-active': isActive('/teacher/product-analytics') }" @click="goTo($event, '/teacher/product-analytics')"><span class="nav-icon" aria-hidden="true">📈</span><span class="nav-label">客户使用分析</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/login-logs').href" :class="{ 'router-link-active': isActive('/teacher/login-logs') }" :aria-current="isActive('/teacher/login-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/login-logs')"><span class="nav-icon" aria-hidden="true">🔑</span><span class="nav-label">登录日志</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/audit-logs').href" :class="{ 'router-link-active': isActive('/teacher/audit-logs') }" :aria-current="isActive('/teacher/audit-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/audit-logs')"><span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">审计日志</span></a>
         </div>
@@ -88,6 +89,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { canViewProductAnalytics } from '@/modules/product-analytics'
 import '@/styles/management-layout.scss'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'

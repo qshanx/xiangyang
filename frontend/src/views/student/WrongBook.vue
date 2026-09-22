@@ -97,6 +97,7 @@ import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import request from '@/api/request'
+import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
@@ -159,6 +160,7 @@ const trainingMessage = ref('')
 const trainingMastered = ref(false)
 const allUploadedAnswered = computed(() => !!uploadedTraining.value && uploadedTraining.value.questions.every(item => uploadedAnswers.value[item.id]?.trim()))
 const submissionKeys = new Map<string, string>()
+const viewedQuestions = new Set<number>()
 let listRun = 0
 let reviewRun = 0
 let aiRun = 0
@@ -203,6 +205,10 @@ function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
   resetReview()
   selectedId.value = id
+  if (id !== null && !viewedQuestions.has(id)) {
+    viewedQuestions.add(id)
+    trackProductEvent('wrong_book', 'question_viewed', id)
+  }
   mobileDetail.value = openMobile && id !== null
   if (selected.value) void startReview(selected.value)
   if (openMobile) revealQuestion()

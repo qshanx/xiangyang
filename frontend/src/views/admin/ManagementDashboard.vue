@@ -13,6 +13,7 @@
     </section>
 
     <div class="actions">
+      <RouterLink v-if="canViewProductAnalytics(auth.activeRole, auth.permissions)" to="/teacher/product-analytics">客户使用分析 →</RouterLink>
       <RouterLink to="/teacher/users">用户管理</RouterLink>
       <RouterLink to="/teacher/course-library">课程模板</RouterLink>
       <RouterLink to="/teacher/knowledge-base">知识库管理</RouterLink>
@@ -23,6 +24,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import request from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { canViewProductAnalytics } from '@/modules/product-analytics'
+const auth = useAuthStore()
 
 type ManagementStats = {
   students: number
