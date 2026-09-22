@@ -60,7 +60,6 @@
         </div></slot>
         <div class="topbar-right">
           <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
-            <span>当前身份</span>
             <select
               :value="authStore.activeRole"
               :disabled="switchingRole"
@@ -291,7 +290,7 @@ function roleLabel(role: string): string {
 
 async function handleRoleSwitch(event: Event) {
   const nextRole = (event.target as HTMLSelectElement).value
-  if (!nextRole || nextRole === authStore.activeRole) return
+  if (switchingRole.value || !authStore.availableRoles.includes(nextRole) || nextRole === authStore.activeRole) return
   switchingRole.value = true
   try {
     await authStore.switchActiveRole(nextRole)
@@ -479,22 +478,22 @@ async function handleRoleSwitch(event: Event) {
   gap: 12px;
 }
 
-.role-switcher {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
+.role-switcher { display: flex; align-items: center; flex-shrink: 0; }
 
 .role-switcher select {
-  height: 32px;
-  padding: 0 28px 0 10px;
+  min-width: 88px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
-  background: #fff;
+  background: var(--color-primary-bg);
   color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
+
+.role-switcher select:disabled { cursor: wait; opacity: .65; }
 
 .role-switch-status {
   position: absolute;
@@ -670,7 +669,8 @@ async function handleRoleSwitch(event: Event) {
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
-  .role-switcher > span:first-child { display: none; }
+  .role-switcher select { min-height: 44px; }
+  .user-avatar, .user-name { display: none; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }
   .content-body { padding: 16px; }

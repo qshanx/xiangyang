@@ -27,7 +27,7 @@ export function normalizeRecognitionQuestion(value: unknown): Record<string, unk
     rubric: normalizeRecognitionText(question.rubric),
     options: Array.isArray(question.options) ? question.options.map(normalizeRecognitionOption) : question.options,
     source: normalizeRecognitionSource(question.source),
-    answerSource: normalizeRecognitionSource(question.answerSource),
+    answerSource: question.answerSource === null ? undefined : normalizeRecognitionSource(question.answerSource),
   }
 }
 function normalizeRecognitionOption(value: unknown) {

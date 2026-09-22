@@ -1,3 +1,4 @@
+import { canViewProductAnalytics } from '@/modules/product-analytics'
 import type { Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
@@ -43,6 +44,11 @@ export function setupGuards(router: Router) {
     if (!authStore.activeRole) {
       authStore.logout()
       next({ path: '/login', query: { redirect: to.fullPath } })
+      return
+    }
+
+    if (to.path === '/teacher/product-analytics' && !canViewProductAnalytics(authStore.activeRole, authStore.permissions)) {
+      next(getDefaultRoute(authStore.activeRole))
       return
     }
 

@@ -172,6 +172,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       // 教师工作台
       { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台', workspace: 'teaching' } },
+      { path: 'product-analytics', name: 'ProductAnalytics', component: () => import('@/views/admin/ProductAnalytics.vue'), meta: { title: '客户使用分析', workspace: 'management' } },
       { path: 'management', name: 'TeacherManagement', component: () => import('@/views/admin/ManagementDashboard.vue'), meta: { title: '管理工作区', workspace: 'management' } },
       // 系统管理
       { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理', workspace: 'management' } },

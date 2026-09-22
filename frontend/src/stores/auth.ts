@@ -13,6 +13,8 @@ import {
 } from '@/modules/auth-session'
 
 type ServerSession = {
+  permissions?: string[]
+  user?: { permissions?: string[] }
   accessToken?: string
   refreshToken?: string
   activeRole: string
@@ -40,6 +42,7 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem('xy-token') || '')
   const refreshToken = ref(localStorage.getItem('xy-refresh-token') || '')
   const activeRole = ref('')
+  const permissions = ref<string[]>([])
   const availableRoles = ref<string[]>([])
   const sessionChecked = ref(false)
   const rememberMe = ref(false)
@@ -52,6 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = ''
     refreshToken.value = ''
     activeRole.value = ''
+    permissions.value = []
     availableRoles.value = []
     sessionChecked.value = true
     localStorage.removeItem('xy-token')
@@ -88,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.setItem('xy-refresh-token', session.refreshToken)
     }
     activeRole.value = session.activeRole
+    permissions.value = (session.permissions || session.user?.permissions || []).filter(value => typeof value === 'string')
     availableRoles.value = session.availableRoles
     localStorage.setItem('xy-role', toUserRole(session.activeRole))
     sessionChecked.value = true
@@ -161,6 +166,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     refreshToken,
     activeRole,
+    permissions,
     availableRoles,
     selectedRole,
     sessionChecked,

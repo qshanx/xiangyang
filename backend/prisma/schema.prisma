@@ -59,6 +59,7 @@ model VocabularyEntry {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  productAnalyticsEvents ProductAnalyticsEvent[]
   readAloudAudio ReadAloudAudio[]
   testCenterPapers TestCenterPaper[] @relation("TestCenterPaperTeacher")
   testCenterTasks TestCenterTask[] @relation("TestCenterTaskTeacher")
@@ -5289,5 +5290,29 @@ model TestCenterAudit {
   actor     User @relation("TestCenterAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
   @@index([entityId, createdAt])
   @@map("test_center_audits")
+  @@schema("public")
+}
+
+/// Product telemetry is separate from authoritative learning evidence.
+model ProductAnalyticsCollection {
+  timingStartedAt DateTime? @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("timing_started_at")
+  id Int @id @default(1)
+  startedAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("started_at")
+  @@map("product_analytics_collection")
+  @@schema("public")
+}
+
+model ProductAnalyticsEvent {
+  usageId String? @map("usage_id") @db.VarChar(100)
+  activeSeconds Int @default(0) @map("active_seconds") @db.SmallInt
+  userId Int @map("user_id")
+  eventId String @map("event_id") @db.VarChar(100)
+  module String @db.VarChar(20)
+  action String @db.VarChar(30)
+  receivedAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("received_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, eventId])
+  @@index([receivedAt])
+  @@map("product_analytics_events")
   @@schema("public")
 }

@@ -375,3 +375,7 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ## 2026-09-21 · #474 普通对话过程持久化
 
 修订失败/取消不保存半段的旧边界：复用 ChatMessage 增量保存，过程状态与成功身份/事实分离，刷新恢复及历史上下文过滤。真实隔离 PostgreSQL + 本地可控模型 HTTP + Chrome 验收通过；迁移/回滚与限制见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。未部署或关闭 Issue。
+
+## 2026-09-22
+
+- 新增客户使用分析：采集 AI 教练和错题本的访问、操作与前台活跃时长；管理员可按任意最近 90 天区间查看总览、趋势和单个学生的匿名化使用记录。

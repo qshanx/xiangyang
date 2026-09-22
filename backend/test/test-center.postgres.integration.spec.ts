@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { PDFDocument } from 'pdf-lib'
+import { BadRequestException } from '@nestjs/common'
 import { createPrismaWrongQuestionLifecycleStore, PrismaWrongQuestionLifecycleProcessor } from '../src/learning-core/correction/adapters/prisma-wrong-question-lifecycle-processor'
 import { PrismaClient } from '@prisma/client'
 import { TestCenterService } from '../src/test-center/test-center.service'
@@ -95,5 +96,30 @@ test('test center: private authoring, immutable dispatch, online answers, review
     await db.testCenterTask.update({ where: { id: task.id }, data: { deadline: new Date(0) } })
     await service.taskAction(teacher.id, task.id, { action: 'extend', deadline: new Date(Date.now() + 60000).toISOString() })
     await assert.rejects(service.saveAnswers(student.id, id, { revision: result.revision, answers }), /已交卷/)
+  } finally { await db.$disconnect() }
+})
+
+test('test center: malformed recognition output is rejected without an internal server error', { skip: !url }, async () => {
+  const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/test_center_test')
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  const suffix = randomUUID().slice(0, 8)
+  const ai = {
+    image: async () => '1. 1 + 1 = ( )',
+    json: async () => ({ questions: { invalid: true } }),
+  }
+  const service = new TestCenterService(db, ai as any)
+  try {
+    const teacher = await db.user.create({ data: { username: `tc-malformed-${suffix}`, password: 'test-only', name: '测试老师' } })
+    const paper = await service.createPaper(teacher.id, { title: '异常识别结果', subject: '数学' })
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+    const [source] = await service.upload(teacher.id, 'teacher', paper.id, 'questions', [{ buffer: image, size: image.length, originalname: 'sample.png' } as any])
+    await assert.rejects(
+      service.recognize(teacher.id, paper.id, { revision: paper.revision, assetIds: [source.id], mode: 'continuous' }),
+      (error: unknown) => {
+        assert.ok(error instanceof BadRequestException)
+        assert.match((error as Error).message, /题目列表格式异常/)
+        return true
+      },
+    )
   } finally { await db.$disconnect() }
 })
