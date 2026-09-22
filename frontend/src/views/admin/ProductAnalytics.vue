@@ -1,9 +1,5 @@
 <template>
   <main class="usage-page">
-    <header class="usage-header">
-      <div><h1>客户使用分析</h1></div>
-
-    </header>
     <form class="date-range" @submit.prevent="load()" aria-label="自选统计时段">
       <label>开始日期<input v-model="draftStart" type="date" :min="earliestDate" :max="todayDate" required /></label>
       <span class="range-separator">至</span>
