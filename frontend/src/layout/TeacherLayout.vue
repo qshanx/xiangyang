@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout class="teacher-layout" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue">
+  <AppMainLayout class="teacher-layout" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue" :workspace-theme="workspaceTheme">
     <template #sidebar>
       <template v-if="isTeachingWorkspace">
         <div class="nav-section nav-section--grouped">
@@ -108,6 +108,7 @@ const { navigateTo } = useNavigationReset()
 const isTeachingWorkspace = computed(() => authStore.activeRole === 'teacher')
 const isQualityReviewer = computed(() => authStore.activeRole === 'admin_quality_reviewer')
 const isManagementWorkspace = computed(() => managementRoles.has(authStore.activeRole))
+const workspaceTheme = computed<'teacher' | 'admin'>(() => isTeachingWorkspace.value ? 'teacher' : 'admin')
 const workspaceLabel = computed(() => isQualityReviewer.value ? '质量复核' : teacherWorkspaceV2Enabled && isManagementWorkspace.value ? '管理工作区' : '教师端 · 班级教学')
 const userDisplayName = computed(() => {
   if (authStore.activeRole === 'admin_super') return '超级管理员'
@@ -176,9 +177,9 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 </style>
 
 <style>
-.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #DFEECB; }
+.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: var(--color-bg-card); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid var(--color-border); }
 .batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
-.batch-mini-done { border-left: 4px solid #5E9A0E; }
+.batch-mini-done { border-left: 4px solid var(--color-success); }
 .bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .bmc-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 .bmc-icon { font-size: 16px; }

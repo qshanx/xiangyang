@@ -2,7 +2,7 @@
 .teacher-layout {
   .content-body { padding: 22px 24px 40px; }
   .topbar-crumb, .nav-section-en { display: none; }
-  .sidebar-header { background: #fff; }
+  .sidebar-header { background: var(--color-bg-card); }
   .sidebar .nav-section--grouped { background: transparent; padding: 0; }
   .sidebar .nav-section + .nav-section { margin-top: 18px; }
   .sidebar .nav-section-title { font-size: 12px; font-weight: 600; border: 0; padding: 0 10px 6px; margin-bottom: 4px; color: var(--color-text-secondary); }
@@ -20,11 +20,11 @@
   .teacher-content .search-bar .action-bar .el-button + .el-button { margin-left: 0; }
   .teacher-content .search-bar:has(+ .el-card) { margin-bottom: 0; border-bottom: 0; border-radius: 12px 12px 0 0; }
   .teacher-content .search-bar + .el-card { border-radius: 0 0 12px 12px; }
-  .teacher-content .el-table { --el-table-header-bg-color: #f7f9f4; --el-table-tr-bg-color: #fff; --el-table-row-hover-bg-color: #f7faf3; }
-  .teacher-content .el-table .el-table__cell { background: #fff; padding: 10px 0; }
-  .teacher-content .el-table th.el-table__cell { background: #f7f9f4; padding: 9px 0; font-size: 12px; }
-  .teacher-content .el-table.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell { background: #fff; }
-  .teacher-content .el-table .el-table__body tr:hover > td.el-table__cell { background: #f7faf3; }
+  .teacher-content .el-table { --el-table-header-bg-color: var(--color-secondary-bg); --el-table-tr-bg-color: var(--color-bg-card); --el-table-row-hover-bg-color: color-mix(in srgb, var(--color-secondary-bg) 52%, white); }
+  .teacher-content .el-table .el-table__cell { background: var(--color-bg-card); padding: 10px 0; }
+  .teacher-content .el-table th.el-table__cell { background: var(--color-secondary-bg); padding: 9px 0; font-size: 12px; }
+  .teacher-content .el-table.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell { background: var(--color-bg-card); }
+  .teacher-content .el-table .el-table__body tr:hover > td.el-table__cell { background: color-mix(in srgb, var(--color-secondary-bg) 52%, white); }
   .teacher-content .el-table .cell { padding-left: 14px; padding-right: 14px; }
   .teacher-content .el-table .el-button.is-link { font-size: 13px; }
   .teacher-content .el-pagination { flex-wrap: wrap; gap: 4px; }
