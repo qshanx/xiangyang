@@ -129,6 +129,7 @@ export class TestCenterService {
       throw new BadRequestException('AI 返回的题目列表格式异常，请重试；原始材料和草稿已保留')
     }
     const result = parse(z.object({ questions: z.array(z.unknown()).max(200) }), rawResult)
+    if (!result.questions.length) throw new BadRequestException('未识别到题目，请检查图片清晰度或更换识图模型后重试；原始材料和草稿已保留')
     let draft
     try {
       draft = parse(draftSchema, { questions: result.questions.map(q => {
