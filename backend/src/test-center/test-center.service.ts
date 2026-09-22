@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -96,7 +96,13 @@ export class TestCenterService {
       await promisify(execFile)('pdftoppm', ['-png', '-scale-to', '1800', '-f', '1', '-l', '31', join(dir, 'source.pdf'), join(dir, 'page')], { timeout: 90000, maxBuffer: 1024 * 1024 })
       const names = (await readdir(dir)).filter(n => n.endsWith('.png')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       if (!names.length || names.length > 30) throw new BadRequestException('PDF 需为 1–30 页，请拆分后上传')
-      return Promise.all(names.map(n => readFile(join(dir, n))))
+      return await Promise.all(names.map(n => readFile(join(dir, n))))
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ServiceUnavailableException('PDF 转页服务不可用，请管理员检查 pdftoppm；原始文件已保留，可稍后重试')
+      }
+      throw new BadRequestException('PDF 转页失败，请检查文件是否损坏或加密，或拆分后重试；原始文件已保留')
     } finally { await rm(dir, { recursive: true, force: true }) }
   }
   async recognize(userId: number, id: string, body: unknown) {
@@ -123,6 +129,7 @@ export class TestCenterService {
       throw new BadRequestException('AI 返回的题目列表格式异常，请重试；原始材料和草稿已保留')
     }
     const result = parse(z.object({ questions: z.array(z.unknown()).max(200) }), rawResult)
+    if (!result.questions.length) throw new BadRequestException('未识别到题目，请检查图片清晰度或更换识图模型后重试；原始材料和草稿已保留')
     let draft
     try {
       draft = parse(draftSchema, { questions: result.questions.map(q => {

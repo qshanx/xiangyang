@@ -103,9 +103,10 @@ test('test center: malformed recognition output is rejected without an internal 
   const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/test_center_test')
   const db = new PrismaClient({ datasources: { db: { url } } })
   const suffix = randomUUID().slice(0, 8)
+  let recognition: unknown = { questions: { invalid: true } }
   const ai = {
     image: async () => '1. 1 + 1 = ( )',
-    json: async () => ({ questions: { invalid: true } }),
+    json: async () => recognition,
   }
   const service = new TestCenterService(db, ai as any)
   try {
@@ -121,5 +122,18 @@ test('test center: malformed recognition output is rejected without an internal 
         return true
       },
     )
+    recognition = { questions: [] }
+    await assert.rejects(
+      service.recognize(teacher.id, paper.id, { revision: paper.revision, assetIds: [source.id], mode: 'continuous' }),
+      (error: unknown) => {
+        assert.ok(error instanceof BadRequestException)
+        assert.match(error.message, /未识别到题目/)
+        return true
+      },
+    )
+    const retained = await service.readPaper(teacher.id, paper.id)
+    assert.equal(retained.revision, paper.revision, 'failed recognition must not save a new revision')
+    assert.deepEqual(retained.draft, paper.draft)
+    assert.equal(retained.assets[0].id, source.id)
   } finally { await db.$disconnect() }
 })

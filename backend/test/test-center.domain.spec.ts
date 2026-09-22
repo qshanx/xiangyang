@@ -3,6 +3,18 @@ import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { canWrite, draftSchema, normalizeRecognitionQuestion, objectiveGrade, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from '../src/test-center/test-center.domain'
 const q: TestQuestion = { id: randomUUID(), number: '一、1', type: 'single', material: '', stem: '1+1=?', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], answer: 'A', analysis: '标准解析', rubric: '答案正确得分', maxCenti: 500, imageIds: [], warnings: [] }
+test('material-only recognition retains the entire geometry question in the visible stem', () => {
+  const material = '如图，在三角形 ABC 中，∠A=60°，∠B=80°。\n（1）求∠C；\n（2）核对中线。'
+  for (const stem of ['', '  ', null, undefined]) {
+    const result = normalizeRecognitionQuestion({ ...q, stem, material })
+    assert.equal(result.stem, material)
+    assert.equal(result.material, '')
+    assert.equal(result.answer, q.answer)
+  }
+  const normal = normalizeRecognitionQuestion({ ...q, material, stem: '求∠C' })
+  assert.equal(normal.material, material)
+  assert.equal(normal.stem, '求∠C')
+})
 test('unreviewed payload excludes answers, provenance, rubric and analysis', () => {
   const result = studentSnapshot({ title: '试卷', subject: '数学', questions: [{ ...q, source: { assetId: randomUUID(), page: 1 } }] }, false)
   for (const field of ['answer', 'analysis', 'rubric', 'source', 'answerSource', 'questionId']) assert.equal(field in result.questions[0], false)
