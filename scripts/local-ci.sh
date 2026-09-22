@@ -112,6 +112,7 @@ backend_checks() {
   install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+  step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
   step backend-build npm --prefix backend run build || true

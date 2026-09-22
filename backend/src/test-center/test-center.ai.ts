@@ -54,7 +54,7 @@ export class TestCenterAi {
     try {
       result = this.routing.enabled
         ? (await this.chat.complete({ modelAlias: alias!, messages, maxTokens: this.maxTokens(model, 16000), temperature: 0.1, topP: 1 })).content
-        : await this.llm.completeWithModelMessages(model.id, messages, this.maxTokens(model, 16000), 0.1)
+        : await this.llm.completeWithModelMessages(model.id, messages, this.maxTokens(model, 16000), 0.1, undefined, undefined, 60_000)
     } catch (error) { throw this.unavailable('试卷结构化', error) }
     try { return JSON.parse(result.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) }
     catch { throw new ServiceUnavailableException('AI 返回结构不完整，请重试；原始材料和草稿仍保留') }
@@ -71,7 +71,7 @@ export class TestCenterAi {
     try {
       return this.routing.enabled
         ? (await this.chat.complete({ modelAlias: alias!, messages, maxTokens: this.maxTokens(model, 12000), temperature: 0.1, topP: 1 })).content
-        : await this.llm.completeWithModelMessages(model.id, messages, this.maxTokens(model, 12000), 0.1)
+        : await this.llm.completeWithModelMessages(model.id, messages, this.maxTokens(model, 12000), 0.1, undefined, undefined, 60_000)
     } catch (error) { throw this.unavailable('图片识别', error) }
   }
 }

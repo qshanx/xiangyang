@@ -688,6 +688,7 @@ export class LlmService {
     temperature = 0.3,
     modelCodeOverride?: string,
     signal?: AbortSignal,
+    timeoutMsFloor?: number,
   ): Promise<string> {
     signal?.throwIfAborted()
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
@@ -698,7 +699,10 @@ export class LlmService {
       throw new ModelCompletionError('model_unconfigured', '模型凭据无效')
     }
 
-    const effectiveModel = modelCodeOverride ? { ...model, modelCode: modelCodeOverride } : model
+    const timeoutMs = Math.max(Number(model.timeoutMs) || 0, Number(timeoutMsFloor) || 0)
+    const effectiveModel = modelCodeOverride || timeoutMs
+      ? { ...model, ...(modelCodeOverride ? { modelCode: modelCodeOverride } : {}), ...(timeoutMs ? { timeoutMs } : {}) }
+      : model
     const content = await this.callAdapterChat('', undefined, effectiveModel, apiKey, maxTokens, undefined, temperature, signal, messages)
     if (!content.trim() || content === '（模型返回为空）') {
       throw new ModelCompletionError('empty_content', '模型返回内容为空')

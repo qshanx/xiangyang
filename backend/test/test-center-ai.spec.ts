@@ -23,6 +23,7 @@ test('未指定识图模型时只使用已验证的视觉模型，不跟随默�
     assert.deepEqual(query.orderBy, [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }])
     assert.equal(call[0], 3)
     assert.match(call[1][1].content[0].image_url.url, /^data:image\/png;base64,/)
+    assert.equal(call[6], 60_000)
   } finally {
     if (prior === undefined) delete process.env.TEST_CENTER_VISION_MODEL_ID
     else process.env.TEST_CENTER_VISION_MODEL_ID = prior
@@ -35,11 +36,13 @@ test('未指定结构化模型时复用已验证的视觉模型，避免识图�
   const model: any = { id: 3, provider: 'zhipu', modelCode: 'glm-5.3-flash', maxTokensLimit: 12000 }
   let query: any
   const db: any = { aiModel: { findFirst: async (input: any) => { query = input; return model } } }
-  const llm: any = { completeWithModelMessages: async () => '{"questions":[]}' }
+  let call: any
+  const llm: any = { completeWithModelMessages: async (...input: any[]) => { call = input; return '{"questions":[]}' } }
   try {
     const ai = new TestCenterAi(db, llm, {} as any, new ChatGatewayRouting(false, {}))
     assert.deepEqual(await ai.json('整理试卷', { text: '试卷文字' }), { questions: [] })
     assert.deepEqual(query.where, { isActive: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 })
+    assert.equal(call[6], 60_000)
   } finally {
     if (prior === undefined) delete process.env.TEST_CENTER_TEXT_MODEL_ID
     else process.env.TEST_CENTER_TEXT_MODEL_ID = prior
