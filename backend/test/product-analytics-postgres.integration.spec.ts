@@ -17,8 +17,10 @@ test('isolated PostgreSQL: migration, idempotency, authoritative facts, cohort m
   await db.question.deleteMany({ where: { createdById: { in: ids } } })
   await db.questionBank.deleteMany({ where: { createdById: { in: ids } } })
   await db.productAnalyticsEvent.deleteMany({ where: { userId: { in: ids } } })
+  await db.aiCallMetric.deleteMany({ where: { operation: { in: ['coach_chat', 'recognition'] } } })
   const now = new Date(), today = dayStart(localDay(now)), registered = new Date(today.getTime()-9*DAY+3600_000)
-  await db.$executeRaw`UPDATE product_analytics_collection SET started_at=${new Date(today.getTime()-40*DAY)} WHERE id=1`
+  await db.$executeRaw`INSERT INTO product_analytics_collection (id, started_at) VALUES (1, ${new Date(today.getTime()-40*DAY)})
+    ON CONFLICT (id) DO UPDATE SET started_at=EXCLUDED.started_at`
   const password = await require('bcryptjs').hash('analytics-check-only',4), roles: Record<string,number> = {}
   for (const name of ['student','teacher','parent','admin_super','admin_regular']) {
    const role = await db.role.upsert({ where:{name},create:{name,displayName:name},update:{} }); roles[name]=role.id
@@ -37,6 +39,11 @@ test('isolated PostgreSQL: migration, idempotency, authoritative facts, cohort m
    {sessionId:session.id,role:'user',content:'D7',sequence:4,createdAt:new Date(registered.getTime()+7*DAY)}]})
   const v2=await db.chatSessionV2.create({data:{userId:old.id,title:'V2',subject:'数学'}})
   await db.chatMessageV2.create({data:{sessionId:v2.id,role:'user',content:'old user',sequence:1,createdAt:new Date(now.getTime()-1000)}})
+  await db.aiCallMetric.createMany({ data: [
+   { operation: 'coach_chat', modelCode: 'analytics-fixture', provider: 'internal', route: 'provider_default', streaming: true, outcome: 'success', elapsedMs: 20, firstContentMs: 5, createdAt: registered },
+   { operation: 'coach_chat', modelCode: 'analytics-fixture', provider: 'internal', route: 'provider_default', streaming: true, outcome: 'failed', elapsedMs: 20, firstContentMs: null, createdAt: registered },
+   { operation: 'recognition', modelCode: 'analytics-fixture', provider: 'internal', route: 'provider_default', streaming: true, outcome: 'success', elapsedMs: 20, firstContentMs: 5, createdAt: registered },
+  ] })
   const service=new ProductAnalyticsService(db), event={eventId:'postgres-idempotent-event-0001',module:'wrong_book',action:'question_viewed',questionId:wrong.id}
   await Promise.all(Array.from({length:5},()=>service.captureEvent({id:student.id,activeRole:'student'},event)))
   assert.equal(await db.productAnalyticsEvent.count({where:{userId:student.id,eventId:event.eventId}}),1)
@@ -47,6 +54,9 @@ test('isolated PostgreSQL: migration, idempotency, authoritative facts, cohort m
   assert.equal(stats.retention.day1.rate,1);assert.equal(stats.retention.day7.rate,1)
   assert.equal(stats.modules[0].users,2);assert.equal(stats.modules[0].actions,4)
   assert.equal(stats.modules[1].uploads,1);assert.equal(stats.modules[1].details,1)
+  assert.deepEqual(stats.modules[0].reliability,{success:1,failed:1,cancelled:0})
+  assert.deepEqual(stats.modules[1].reliability,{success:1,failed:0,cancelled:0})
+  assert.ok(stats.comparison)
   assert.equal(JSON.stringify(stats).includes('private text'),false)
   assert.equal(stats.trend.at(-1)!.existingActive,1);assert.equal(stats.trend.at(-1)!.newActive,1)
   const seven=await service.readDashboard({activeRole:'admin_super'},{days:'7'});assert.equal(seven.newUsers,1);assert.equal(seven.activation.eligible,0)
