@@ -9,6 +9,7 @@ import { StudentService } from '../src/student/student.service'
 import { StudentController } from '../src/student/student.controller'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { LlmService } from '../src/rag/llm.service'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
 import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/implementation/tutor-answer-identity-transaction-participant'
@@ -25,8 +26,17 @@ test('ordinary chat: real PostgreSQL + HTTP model + controller + browser process
   assert.match(url!, /^postgresql:\/\/codex@127\.0\.0\.1:\d+\/chat_process_test$/)
   const db = new PrismaClient({ datasources: { db: { url } } })
   let mode: 'normal' | 'before' | 'partial' | 'hold' = 'normal', calls = 0, upstreamClosed = 0
+  let modelBarrier: (() => Promise<void>) | undefined
+  const modelRequests: Array<Array<{ role: string; content: string }>> = []
   const modelServer = createServer(async (req, res) => {
-    for await (const _ of req) {}
+    let body = ''; for await (const chunk of req) body += chunk
+    modelRequests.push(JSON.parse(body).messages)
+    await modelBarrier?.()
+    if (req.url === '/v1/chat/completions') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: '教练完整回答。' } }] }) + '\n\ndata: [DONE]\n\n')
+      return
+    }
     calls++
     res.on('close', () => upstreamClosed++)
     if (mode === 'before') { res.writeHead(503); res.end('synthetic-private-error'); return }
@@ -43,7 +53,7 @@ test('ordinary chat: real PostgreSQL + HTTP model + controller + browser process
   const sessions = new StudentChatSessionService(db, {} as any)
   const evidence = new PrismaLearningEvidenceAdapter(db as any)
   const identity = new TutorAnswerIdentityTransactionParticipant()
-  const service = new StudentService(db, {} as any, new LlmService(db, new AdapterRegistry(), {} as any), {} as any, {} as any, { selectForAnswer: () => [] } as any, undefined, undefined, sessions, undefined, identity)
+  const service = new StudentService(db, {} as any, new LlmService(db, new AdapterRegistry(), new HttpChatCompletionAdapter({ baseUrl: `http://127.0.0.1:${modelPort}`, accessSecret: 'synthetic-local-only' })), {} as any, {} as any, { selectForAnswer: () => [] } as any, undefined, undefined, sessions, undefined, identity)
   const routed = new RoutedLearningUnit(new LegacyTutorLearningUnit(service, {} as any, evidence, tx => evidence.inTransaction(tx)), {} as any)
   const conversation = new TutorConversationHandler(db as any, undefined, 'synthetic-cursor-secret-474-with-enough-length')
   const unit: any = { stream: routed.stream.bind(routed), read: (q: any) => q.view === 'tutor_conversation_messages' ? conversation.listMessages({ ...q, direction: q.direction || 'older' }) : q.view === 'tutor_conversations' ? conversation.list(q) : conversation.listModels(q) }
@@ -69,7 +79,7 @@ test('ordinary chat: real PostgreSQL + HTTP model + controller + browser process
   })
   const port = await listen(api, Number(process.env.CHAT_PROCESS_API_PORT || 55474))
   const session = () => db.chatSession.create({ data: { userId: student.id, subject: '数学', title: '过程保存验收', selectedKbIds: '[]', selectedModelId: model.id } })
-  const post = (id: number, key: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${port}/api/student/chat-sessions/${id}/messages/stream`, { method: 'POST', signal, headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ content: '合成问题', kbIds: [] }) })
+  const post = (id: number, key: string, signal?: AbortSignal, content = '合成问题') => fetch(`http://127.0.0.1:${port}/api/student/chat-sessions/${id}/messages/stream`, { method: 'POST', signal, headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ content, kbIds: [] }) })
   const rows = (id: number) => db.chatMessage.findMany({ where: { sessionId: id }, orderBy: { sequence: 'asc' } })
   let browser: any
   try {
@@ -130,6 +140,65 @@ test('ordinary chat: real PostgreSQL + HTTP model + controller + browser process
     const duplicateBodies = await Promise.all(duplicated.map(r => r.text()))
     assert.ok(duplicateBodies.some(body => body.includes('event: done')))
     assert.equal(calls, beforeConcurrent + 1); assert.equal((await rows(concurrent.id)).length, 2)
+    // Delay both turns after process claims but before either history query. The
+    // production queries, LLM request assembly, HTTP adapters and writes stay real.
+    for (const path of ['ordinary', 'configured'] as const) {
+      const overlapping = await session()
+      const prepare = (service as any).prepareTeachingInstruction
+      let entered = 0, release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      ;(service as any).prepareTeachingInstruction = async () => {
+        entered++
+        await gate
+        return path === 'ordinary' ? null : {
+          resolution: { kind: 'selected', instruction: { name: '合成教练', systemPrompt: '按当前问题回答', requiresKnowledgeBase: false } },
+          model: { modelAlias: 'synthetic', maxTokens: 100 }, kbIds: [],
+        }
+      }
+      const firstRequest = modelRequests.length
+      let finishModels!: () => void
+      const bothModels = new Promise<void>(resolve => { finishModels = resolve })
+      modelBarrier = async () => {
+        if (modelRequests.length === firstRequest + 2) finishModels()
+        await bothModels
+      }
+      const first = post(overlapping.id, `${path}-A`, undefined, `${path}问题A`).then(r => r.text())
+      let second: Promise<string> | undefined
+      try {
+        await until(async () => entered === 1)
+        second = post(overlapping.id, `${path}-B`, undefined, `${path}问题B`).then(r => r.text())
+        await until(async () => entered === 2)
+        const claimed = await rows(overlapping.id)
+        assert.deepEqual(claimed.map(r => [r.role, r.sequence]), [['user', 1], ['assistant', 2], ['user', 3], ['assistant', 4]])
+        assert.equal(claimed[1].contentType, 'process_pending')
+        release()
+        const replies = await Promise.all([first, second])
+        replies.forEach(body => assert.match(body, /event: done/))
+        const requests = modelRequests.slice(firstRequest).map(messages => messages.filter(m => m.role !== 'system'))
+        assert.equal(requests.length, 2)
+        const a = requests.find(messages => messages.at(-1)?.content === `${path}问题A`)
+        const b = requests.find(messages => messages.at(-1)?.content === `${path}问题B`)
+        assert.deepEqual(a, [{ role: 'user', content: `${path}问题A` }], `${path}: A must not read later B`)
+        assert.deepEqual(b, [{ role: 'user', content: `${path}问题A` }, { role: 'user', content: `${path}问题B` }], `${path}: B must not read pending assistant`)
+        const saved = await rows(overlapping.id)
+        for (const offset of [0, 2]) {
+          assert.equal(saved[offset + 1].contentType, null)
+          assert.ok(saved[offset + 1].content.length > 0)
+          const answer = await db.tutorAnswerIdentity.findUniqueOrThrow({ where: { v1MessageId: saved[offset + 1].id } })
+          assert.equal(answer.v1SessionId, overlapping.id)
+          assert.equal(answer.learnerId, student.id)
+          const facts = await db.learningEvidenceRecord.findMany({ where: { sourceRef: `student-v1:${overlapping.id}` } })
+          assert.equal(facts.length, 2)
+          assert.ok(facts.some(fact => JSON.stringify((fact.evidence as any)?.refs) === JSON.stringify([`student-v1-message:${saved[offset].id}`, `student-v1-message:${saved[offset + 1].id}`]) && (fact.result as any).stateVersion === saved[offset + 1].sequence))
+        }
+      } finally {
+        release()
+        finishModels()
+        modelBarrier = undefined
+        await Promise.allSettled([first, ...(second ? [second] : [])])
+        ;(service as any).prepareTeachingInstruction = prepare
+      }
+    }
     mode = 'hold'
     const crashed = await session()
     const child = fork(join(__dirname, 'fixtures/chat-process-crash.ts'), [String(crashed.id), String(student.id)], { execArgv: ['--require', 'ts-node/register'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })

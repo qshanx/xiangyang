@@ -446,7 +446,7 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId)
+      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       try {
         signal?.throwIfAborted()
@@ -1071,10 +1071,13 @@ export class StudentService {
 
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number) {
+  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number) {
     const where: any = { sessionId, role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }] }
     if (excludeMessageId) {
       where.id = { not: excludeMessageId }
+    }
+    if (beforeSequence !== undefined) {
+      where.sequence = { lt: beforeSequence }
     }
 
     const recentMessages = await this.prisma.chatMessage.findMany({
@@ -2283,6 +2286,7 @@ async *streamMessage(
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
       excludeMessageId: dto[processTurn]?.userMessageId,
+      beforeSequence: dto[processTurn]?.sequence,
       learningRequirements: session.learningRequirements,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
     })

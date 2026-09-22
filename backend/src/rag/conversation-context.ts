@@ -6,6 +6,8 @@ import type { AnswerOptions } from './llm.service'
 type History = NonNullable<AnswerOptions['historyMessages']>
 type TurnInput = {
   excludeMessageId?: number
+  /** Only messages preceding the persisted current user turn belong to its history. */
+  beforeSequence?: number
   sessionId: number
   /** Already checked against the current student's access. */
   knowledgeBaseIds: number[]
@@ -33,6 +35,7 @@ export class ConversationContext {
       this.prisma.chatMessage.findMany({
         where: { sessionId: input.sessionId, role: { in: ['user', 'assistant'] },
           ...(input.excludeMessageId ? { id: { not: input.excludeMessageId } } : {}),
+          ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
           OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 12,

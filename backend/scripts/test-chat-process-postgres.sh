@@ -8,7 +8,8 @@ cleanup() {
   rm -rf "$root"
 }
 trap cleanup EXIT
-port=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+port=$(free_port)
 export CHAT_PROCESS_DATABASE_URL="postgresql://codex@127.0.0.1:$port/chat_process_test"
 initdb -D "$root/data" -U codex --auth=trust >/dev/null
 pg_ctl -D "$root/data" -l "$root/pg.log" -o "-h 127.0.0.1 -p $port -k $root" -w start >/dev/null
@@ -21,9 +22,11 @@ JS
 DATABASE_URL="$CHAT_PROCESS_DATABASE_URL" ./backend/node_modules/.bin/prisma db push --schema "$root/baseline.prisma" --skip-generate >/dev/null
 psql "$CHAT_PROCESS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/prisma/migrations/20260921180000_chat_process/migration.sql >/dev/null
 if [[ "${1:-}" == --browser ]]; then
-  VITE_API_PROXY_TARGET=http://127.0.0.1:55474 ./frontend/node_modules/.bin/vite frontend --config frontend/vite.config.ts --host 127.0.0.1 --port 5179 > "$root/vite.log" 2>&1 &
+  export CHAT_PROCESS_API_PORT=$(free_port)
+  browser_port=$(free_port)
+  VITE_API_PROXY_TARGET=http://127.0.0.1:$CHAT_PROCESS_API_PORT ./frontend/node_modules/.bin/vite frontend --config frontend/vite.config.ts --host 127.0.0.1 --port "$browser_port" --strictPort > "$root/vite.log" 2>&1 &
   vite_pid=$!
-  export CHAT_PROCESS_BROWSER_URL=http://127.0.0.1:5179
+  export CHAT_PROCESS_BROWSER_URL=http://127.0.0.1:$browser_port
   for _ in $(seq 1 30); do curl --silent --fail "$CHAT_PROCESS_BROWSER_URL" >/dev/null && break; sleep 1; done
 fi
 cd backend
