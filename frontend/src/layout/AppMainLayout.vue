@@ -59,20 +59,20 @@
           <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
         </div></slot>
         <div class="topbar-right">
-          <div v-if="authStore.availableRoles.length > 1" class="role-switcher" role="group" aria-label="切换当前身份" :aria-busy="switchingRole">
-            <button
-              v-for="role in authStore.availableRoles"
-              :key="role"
-              type="button"
-              class="role-switch-button"
-              :class="{ active: role === authStore.activeRole }"
-              :aria-pressed="role === authStore.activeRole"
+          <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
+            <select
+              :value="authStore.activeRole"
               :disabled="switchingRole"
+              aria-label="切换当前身份"
               :aria-describedby="switchingRole ? 'role-switch-status' : undefined"
-              @click="handleRoleSwitch(role)"
-            >{{ roleLabel(role) }}</button>
+              @change="handleRoleSwitch"
+            >
+              <option v-for="role in authStore.availableRoles" :key="role" :value="role">
+                {{ roleLabel(role) }}
+              </option>
+            </select>
             <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
-          </div>
+          </label>
           <slot name="topbar-actions" />
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
@@ -288,7 +288,8 @@ function roleLabel(role: string): string {
   return '管理员'
 }
 
-async function handleRoleSwitch(nextRole: string) {
+async function handleRoleSwitch(event: Event) {
+  const nextRole = (event.target as HTMLSelectElement).value
   if (switchingRole.value || !authStore.availableRoles.includes(nextRole) || nextRole === authStore.activeRole) return
   switchingRole.value = true
   try {
@@ -477,39 +478,22 @@ async function handleRoleSwitch(nextRole: string) {
   gap: 12px;
 }
 
-.role-switcher {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 2px;
-  padding: 3px;
+.role-switcher { display: flex; align-items: center; flex-shrink: 0; }
+
+.role-switcher select {
+  min-width: 88px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
-  background: var(--color-bg);
-}
-
-.role-switch-button {
-  min-width: 44px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-text-secondary);
+  background: var(--color-primary-bg);
+  color: var(--color-text-primary);
   font: inherit;
   font-size: 13px;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-.role-switch-button.active {
-  background: var(--color-primary-bg);
-  color: var(--color-primary-dark);
-  font-weight: 700;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
-}
-
-.role-switch-button:disabled { cursor: wait; opacity: .65; }
+.role-switcher select:disabled { cursor: wait; opacity: .65; }
 
 .role-switch-status {
   position: absolute;
@@ -569,7 +553,7 @@ async function handleRoleSwitch(nextRole: string) {
 
 .collapse-btn:focus-visible,
 .sidebar-close:focus-visible,
-.role-switch-button:focus-visible,
+.role-switcher select:focus-visible,
 .logout-btn:focus-visible {
   outline: 3px solid var(--color-focus-ring, var(--color-primary-dark));
   outline-offset: 2px;
@@ -685,7 +669,7 @@ async function handleRoleSwitch(nextRole: string) {
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
-  .role-switch-button { min-height: 38px; padding: 6px 8px; }
+  .role-switcher select { min-height: 44px; }
   .user-avatar, .user-name { display: none; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }

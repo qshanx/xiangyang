@@ -2,6 +2,7 @@
   <ElDialog :model-value="modelValue" title="登录，继续这段对话" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" destroy-on-close @closed="$emit('closed')" @update:model-value="$emit('update:modelValue', $event)">
     <p class="hint">对话和还没发送的问题会保留，登录后继续。</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
+    <p v-if="selectedRole === 'parent'" class="parent-hint" aria-live="polite">家长请使用学生账号，以家长身份登录后查看学习报告。</p>
     <PasswordLoginForm ref="form" :role="selectedRole" @login="signIn" />
     <router-link class="register-link" to="/register?homeCoach=continue">还没有账号？注册账号</router-link>
   </ElDialog>
@@ -33,5 +34,5 @@ async function signIn(params: { account: string; password: string; role: UserRol
 }
 </script>
 <style scoped>
-.hint{margin:0 0 16px;color:#64736a;line-height:1.6}.login-form{margin-top:20px}.register-link{display:block;text-align:center;margin-top:18px;color:#397b3e;font-size:13px}
+.parent-hint{margin:12px 0 0;color:#64736a;font-size:13px;line-height:1.6}.hint{margin:0 0 16px;color:#64736a;line-height:1.6}.login-form{margin-top:20px}.register-link{display:block;text-align:center;margin-top:18px;color:#397b3e;font-size:13px}
 </style>
