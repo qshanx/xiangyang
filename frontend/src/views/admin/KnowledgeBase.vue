@@ -530,6 +530,9 @@ const previewBlocks = ref<any[]>([])
 const reparsingDocId = ref<number | null>(null)
 const processingByDocument = ref<Record<number, any>>({})
 let processingPollTimer: ReturnType<typeof setTimeout> | undefined
+let processingRun = 0
+let processingController: AbortController | undefined
+let processingDisposed = false
 const detail = ref<any>(null)
 const list = ref<any[]>([])
 const loading = ref(false)
@@ -823,13 +826,26 @@ function processingTagType(job: any) {
   return 'warning'
 }
 
+function stopProcessingPoll() {
+  ++processingRun
+  processingController?.abort()
+  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingPollTimer = undefined
+}
+
 async function refreshProcessing(documents = detail.value?.documents || []) {
+  stopProcessingPoll()
+  if (processingDisposed || view.value !== 'detail' || !detail.value) return
+  const current = processingRun
+  const controller = new AbortController()
+  processingController = controller
   const entries = await Promise.all(documents.map(async (document: any) => {
     try {
-      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`)
+      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`, { signal: controller.signal })
       return [document.id, response?.data || response] as const
     } catch { return [document.id, null] as const }
   }))
+  if (current !== processingRun) return
   processingByDocument.value = Object.fromEntries(entries.filter(([, job]) => job !== null))
   if (entries.some(([, job]) => job?.status === 'pending' || job?.status === 'processing')) {
     if (processingPollTimer) clearTimeout(processingPollTimer)
@@ -888,9 +904,15 @@ watch([view, activeTab, selectedOutlineDocument], ([currentView, tab, document])
   void openOutlinePage(document, firstPage)
 }, { flush: 'sync' })
 
+watch([view, () => detail.value?.id], () => {
+  stopProcessingPoll()
+  processingByDocument.value = {}
+}, { flush: 'sync' })
+
 onBeforeUnmount(() => {
   closeOutlinePreview()
-  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingDisposed = true
+  stopProcessingPoll()
 })
 
 function openCreate() { loadOptions(); isEdit.value = false; editingId.value = 0; form.name = ''; form.description = ''; form.subjectId = null; form.gradeId = null; form.textbookId = null; form.isActive = 1; dialogVisible.value = true }
