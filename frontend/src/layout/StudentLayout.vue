@@ -29,7 +29,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { trackProductEvent, startProductUsageTracking, usageModuleForPath } from '@/modules/product-analytics'
 import { useRoute, useRouter } from 'vue-router'
 import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
@@ -52,6 +53,16 @@ const { navigateTo, navigationResetVersion } = useNavigationReset()
 const { studentStyleTheme } = useStudentStyleTheme()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
+watch(() => route.path, path => {
+  if (path === '/student/ai-teacher' || path === '/student/ai-teacher-v2') trackProductEvent('ai_coach', 'module_viewed')
+  if (path === '/student/wrong-book') trackProductEvent('wrong_book', 'module_viewed')
+}, { immediate: true })
+let stopUsageTracking: (() => void) | undefined
+watch(() => usageModuleForPath(route.path), module => {
+  stopUsageTracking?.()
+  stopUsageTracking = module ? startProductUsageTracking(module) : undefined
+}, { immediate: true })
+onUnmounted(() => stopUsageTracking?.())
 const studentPageKey = computed(() => `${route.path}:${route.query.q || ''}:${navigationResetVersion.value}`)
 const navigationGroups = [
   { title: '学习 · STUDY', items: [
