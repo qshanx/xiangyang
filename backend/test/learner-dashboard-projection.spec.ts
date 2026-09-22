@@ -6,6 +6,7 @@ import { LearningProjectionHandler } from '../src/learning-core/projection/imple
 import { LearningCoreError } from '../src/learning-core/public/v1'
 import { PrismaLearnerPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-practice-source'
 import { PrismaLearnerSyncPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-sync-practice-source'
+import { PrismaLearnerDashboardSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-dashboard-source'
 import { StudentController } from '../src/student/student.controller'
 
 const dashboard = {
@@ -62,6 +63,31 @@ const syncPractice = [{
     lastPractice: new Date('2026-08-25T00:00:00.000Z'),
   }],
 }]
+
+test('the dashboard source reports today study minutes from the Shanghai calendar day', async () => {
+  const aggregateQueries: any[] = []
+  const source = new PrismaLearnerDashboardSource({
+    user: { findUnique: async () => ({ id: 8, name: '小满', avatar: '', studentProfile: { grade: { name: '七年级' }, learningGoal: null } }) },
+    studyRecord: {
+      aggregate: async (query: any) => {
+        aggregateQueries.push(query)
+        return { _sum: { durationMinutes: aggregateQueries.length === 1 ? 90 : 25 } }
+      },
+      findMany: async () => [],
+      count: async () => 0,
+    },
+    wrongQuestion: { groupBy: async () => [] },
+  })
+
+  const result = await source.read({ learnerRef: 'student:8', occurredAt: '2026-09-22T00:30:00.000Z' })
+
+  assert.equal(result.summary.weekStudyMinutes, 90)
+  assert.equal(result.today.studyMinutes, 25)
+  assert.deepEqual(aggregateQueries[1].where.recordDate, {
+    gte: new Date('2026-09-21T16:00:00.000Z'),
+    lt: new Date('2026-09-22T16:00:00.000Z'),
+  })
+})
 
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
   const calls: any[] = []

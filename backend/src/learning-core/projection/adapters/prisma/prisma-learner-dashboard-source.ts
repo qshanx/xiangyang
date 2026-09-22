@@ -8,14 +8,20 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
     const learnerId = this.toId(query.learnerRef)
     const occurredAt = new Date(query.occurredAt)
     const weekAgo = new Date(occurredAt.getTime() - 7 * 86400000)
+    const todayStart = startOfShanghaiDay(occurredAt)
+    const tomorrowStart = new Date(todayStart.getTime() + 86400000)
     try {
-      const [user, weeklyAggregate, practiceRecords, lessonRecords, unresolvedRows] = await Promise.all([
+      const [user, weeklyAggregate, todayAggregate, practiceRecords, lessonRecords, unresolvedRows] = await Promise.all([
         this.prisma.user.findUnique({
           where: { id: learnerId },
           include: { studentProfile: { include: { grade: { select: { name: true } } } } },
         }),
         this.prisma.studyRecord.aggregate({
           where: { userId: learnerId, recordDate: { gte: weekAgo } },
+          _sum: { durationMinutes: true },
+        }),
+        this.prisma.studyRecord.aggregate({
+          where: { userId: learnerId, recordDate: { gte: todayStart, lt: tomorrowStart } },
           _sum: { durationMinutes: true },
         }),
         this.prisma.studyRecord.findMany({
@@ -78,7 +84,7 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
           streakDays,
         },
         today: {
-          studyMinutes: weeklyAggregate._sum.durationMinutes || 0,
+          studyMinutes: todayAggregate._sum.durationMinutes || 0,
           completedLessons: lessonRecords.length,
           practiceQuestions: totalQuestions,
           correctQuestions: totalCorrect,
@@ -199,4 +205,12 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
     }
     return id
   }
+}
+
+function startOfShanghaiDay(value: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(value)
+  const date = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]))
+  return new Date(Date.UTC(Number(date.year), Number(date.month) - 1, Number(date.day)) - 8 * 60 * 60 * 1000)
 }

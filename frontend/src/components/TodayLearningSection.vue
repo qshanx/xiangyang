@@ -1,51 +1,110 @@
 <template>
   <section id="today-learning" class="today-learning" aria-labelledby="today-learning-title">
-    <header class="today-heading"><div><h3 id="today-learning-title">今日学习</h3><p>一次专心做一件，学完再继续。</p></div><button class="quiet" :disabled="refreshing" @click="refresh">刷新安排</button></header>
-
-    <div v-if="planStatus === 'loading'" class="state" role="status">正在读取学习安排…</div>
-    <div v-else-if="planStatus === 'failed'" class="state" role="alert">课程与练习安排暂时未加载。<button class="quiet" @click="$emit('refresh')">重试</button></div>
-    <article v-else-if="plan?.mainItem" class="current-item">
-      <div class="current-copy"><span class="eyebrow">建议先做 · {{ kindLabel(plan.mainItem) }}</span><h4>{{ plan.mainItem.title }}</h4><p>{{ plan.mainItem.priorityReason }}</p><p v-if="plan.mainItem.sourceType === 'teacher_assignment'" class="description">复习方法 → 完成题卡 → 说明思路</p><p v-if="plan.mainItem.description" class="description">{{ plan.mainItem.description }}</p></div>
-      <button class="primary" :disabled="!!startingItemRef" @click="$emit('start', plan.mainItem)">{{ startingItemRef === plan.mainItem.itemRef ? '正在进入…' : (plan.mainItem.sourceType === 'teacher_assignment' ? '进入任务' : '进入学习') }}<span aria-hidden="true"> →</span></button>
-    </article>
-    <div v-else class="state">暂无课程与练习安排。可以从下面选一项开始。</div>
-
-    <div class="choices-heading"><h4>也可以先做这些</h4><span>按自己的节奏选择</span></div>
-    <div class="learning-choices">
-      <section class="choice-row" aria-label="错题学习">
-        <span class="row-index" aria-hidden="true">01</span>
-        <div class="row-body"><h4>错题学习 <span v-if="wrongStatus === 'loaded' && pendingWrong.length" class="count">{{ pendingWrong.length }} 道待处理</span></h4>
-          <p v-if="wrongStatus === 'loading'" role="status">正在读取错题进度…</p>
-          <p v-else-if="wrongStatus === 'failed'" role="alert">错题进度暂时未加载。<button class="quiet inline" @click="loadWrong">重试</button></p>
-          <template v-else-if="nextWrong"><p>{{ nextWrong.subject || '错题' }}<template v-if="nextWrong.knowledgePoints.length"> · {{ nextWrong.knowledgePoints.join('、') }}</template></p><p class="description">{{ nextWrong.coachingStarted ? '接着上次的思路，继续处理这一题。' : '先处理一道错题，弄清思路再订正。' }}</p></template>
-          <p v-else>暂无待处理错题，已有记录可以随时回顾。</p>
+    <template v-if="!learningHubOpen">
+      <header class="overview-head">
+        <div>
+          <p class="eyebrow">今日学习</p>
+          <h2 id="today-learning-title">看清进度，再开始学习</h2>
         </div>
-        <router-link v-if="nextWrong" class="secondary" :to="{ name: 'StudentWrongQuestionCoach', params: { id: String(nextWrong.id) }, query: { from: 'today' } }">{{ nextWrong.coachingStarted ? '继续这一题' : '学习这一题' }} →</router-link>
-        <router-link v-else class="text-link" to="/student/wrong-book">查看错题本 →</router-link>
-      </section>
+        <p class="today-time"><span>今天已学习</span><strong>{{ todayStudyHours }}<small>小时</small></strong></p>
+      </header>
 
-      <section class="choice-row" aria-label="词汇学习">
-        <span class="row-index" aria-hidden="true">02</span>
-        <div class="row-body"><h4>背单词 <span v-if="selectedScope?.dueCount" class="count">{{ selectedScope.dueCount }} 词到期复习</span></h4>
-          <p v-if="vocabularyStatus === 'loading'" role="status">正在读取词汇进度…</p>
-          <p v-else-if="vocabularyStatus === 'failed'" role="alert">词汇进度暂时未加载。<button class="quiet inline" @click="loadVocabulary">重试</button></p>
-          <template v-else-if="scopes.length">
-            <p v-if="vocabularyTiming?.isRecommendedNow && vocabularyTiming.timing?.status === 'ready'" class="description">{{ vocabularyTiming.timing.recommendedWindow }} 是你通常更容易完成背词的时段。</p>
-            <label v-if="scopes.length > 1" class="scope-picker"><span class="sr-only">选择词汇教材</span><select v-model="selectedScopeKey"><option value="" disabled>选择你的教材</option><option v-for="scope in scopes" :key="vocabularyScopeKey(scope)" :value="vocabularyScopeKey(scope)">{{ scope.grade }} · {{ scope.edition }} · {{ scope.volume }}</option></select></label>
-            <p v-else>{{ selectedScope?.grade }} · {{ selectedScope?.edition }} · {{ selectedScope?.volume }}</p>
-            <p class="description">{{ selectedScope?.pausedCount ? '上次已暂停，可以回到词汇学习继续。' : selectedScope?.dueCount ? '先复习到期的单词，再接着学新词。' : selectedScope?.unfinishedCount ? '接着当前课时学新词，随时可以暂停。' : selectedScope ? '当前教材首学已完成，等待下次复习。' : '各教材进度分别保存。' }}</p>
-          </template>
-          <p v-else>教材词库准备好后，就可以开始学习。</p>
-        </div>
-        <router-link v-if="selectedScope" class="secondary" :to="{ path: '/student/ai-teacher/vocabulary', query: { ...scopeQuery, from: 'today' } }">{{ selectedScope.dueCount ? '去复习' : '进入背词' }} →</router-link>
-      </section>
-
-      <div v-if="plan?.optionalItems.length" class="more-arrangements">
-        <button class="more-toggle" :aria-expanded="showMore" @click="showMore = !showMore">其他课程与练习 <span>{{ plan.optionalItems.length }} 项</span><span aria-hidden="true">{{ showMore ? '−' : '+' }}</span></button>
-        <ul v-if="showMore"><li v-for="item in plan.optionalItems" :key="item.itemRef"><div><h4>{{ item.title }}</h4><p>{{ item.priorityReason }}</p></div><button class="secondary" :disabled="!!startingItemRef" @click="$emit('start', item)">{{ startingItemRef === item.itemRef ? '正在进入…' : '进入学习' }}</button></li></ul>
+      <div v-if="planStatus === 'loading'" class="state" role="status">正在读取课程安排…</div>
+      <div v-else-if="planStatus === 'failed'" class="state" role="alert">
+        课程安排暂时未加载。<button type="button" class="text-button" @click="refresh">重新加载</button>
       </div>
-    </div>
-    <footer class="today-footer"><span>未完成的学习，下次回来接着做。</span><router-link to="/student/learn">自主选课 →</router-link></footer>
+      <div v-else class="overview-layout">
+        <article class="course-panel" aria-labelledby="course-title">
+          <div v-if="courseItem">
+            <p class="course-kicker">课程学习 · 当前课程的下一课</p>
+            <h3 id="course-title">{{ courseItem.title }}</h3>
+            <p class="course-description">{{ courseItem.description || courseItem.priorityReason }}</p>
+          </div>
+          <div v-else>
+            <p class="course-kicker">课程学习</p>
+            <h3 id="course-title">从我的课程开始</h3>
+            <p class="course-description">当前没有待接续的课时，可以先选择一门课程。</p>
+          </div>
+          <div class="course-actions">
+            <button v-if="courseItem" type="button" class="button-primary" :disabled="!!startingItemRef" @click="$emit('start', courseItem)">
+              {{ startingItemRef === courseItem.itemRef ? '正在进入…' : '继续课程' }}
+            </button>
+            <router-link v-else class="button-primary" to="/student/courses">查看课程</router-link>
+            <button type="button" class="button-secondary" @click="openLearningHub">进入学习</button>
+          </div>
+        </article>
+
+        <aside class="summary-rail" aria-label="学习概况">
+          <p class="summary-heading">学习概况</p>
+          <div class="summary-row">
+            <span>错题本</span>
+            <strong v-if="wrongStatus === 'loaded'">{{ pendingWrong.length }}<small>题</small></strong>
+            <strong v-else><small>{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
+            <p>{{ pendingWrong.length ? '待处理错题' : '暂无待处理错题' }}</p>
+          </div>
+          <div class="summary-row">
+            <span>单词复习</span>
+            <strong v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount }}<small>个</small></strong>
+            <strong v-else><small>{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
+            <p>{{ vocabularyDueCount ? '今天待复习单词' : '当前没有到期单词' }}</p>
+          </div>
+          <p class="summary-note">进入学习后可查看并开始处理。</p>
+        </aside>
+      </div>
+    </template>
+
+    <template v-else>
+      <button type="button" class="back-link" @click="learningHubOpen = false">← 返回今日学习</button>
+      <header class="hub-head">
+        <p class="eyebrow">进入学习</p>
+        <h2 id="today-learning-title" tabindex="-1">从课程开始</h2>
+        <p>需要复习错题或单词时，在这里切换学习内容。</p>
+      </header>
+
+      <nav class="learning-tabs" aria-label="学习内容">
+        <button type="button" :aria-current="activeTab === 'course' ? 'page' : undefined" @click="activeTab = 'course'">课程学习</button>
+        <button type="button" :aria-current="activeTab === 'wrong' ? 'page' : undefined" @click="activeTab = 'wrong'">错题本 <span>{{ pendingWrong.length }}</span></button>
+        <button type="button" :aria-current="activeTab === 'words' ? 'page' : undefined" @click="activeTab = 'words'">单词复习 <span>{{ vocabularyDueCount }}</span></button>
+      </nav>
+
+      <article v-if="activeTab === 'course'" class="hub-panel">
+        <p class="eyebrow">课程学习</p>
+        <h3 v-if="courseItem">{{ courseItem.title }}</h3>
+        <h3 v-else>从我的课程开始</h3>
+        <p>{{ courseItem?.description || courseItem?.priorityReason || '选择一门课程后，可以从最近的学习位置继续。' }}</p>
+        <button v-if="courseItem" type="button" class="button-primary" :disabled="!!startingItemRef" @click="$emit('start', courseItem)">
+          {{ startingItemRef === courseItem.itemRef ? '正在进入…' : '继续课程' }}
+        </button>
+        <router-link v-else class="button-primary" to="/student/courses">查看课程</router-link>
+      </article>
+
+      <article v-else-if="activeTab === 'wrong'" class="hub-panel">
+        <p class="eyebrow">错题本</p>
+        <p v-if="wrongStatus === 'loading'" role="status">正在读取错题进度…</p>
+        <template v-else-if="wrongStatus === 'failed'"><h3>错题进度暂时未加载</h3><button type="button" class="button-secondary" @click="loadWrong">重新读取</button></template>
+        <template v-else-if="nextWrong">
+          <span class="status-line">{{ pendingWrong.length }} 题待处理</span>
+          <h3>从未完成的错题继续</h3>
+          <p>{{ nextWrong.coachingStarted ? '接着上次的思路，继续处理这一题。' : '先处理一道错题，弄清思路再订正。' }}</p>
+          <router-link class="button-primary" :to="{ name: 'StudentWrongQuestionCoach', params: { id: String(nextWrong.id) }, query: { from: 'today' } }">{{ nextWrong.coachingStarted ? '继续这一题' : '处理错题' }}</router-link>
+        </template>
+        <template v-else><h3>暂无待处理错题</h3><p>已有记录仍可在错题本中查看。</p><router-link class="button-secondary" to="/student/wrong-book">查看错题本</router-link></template>
+      </article>
+
+      <article v-else class="hub-panel">
+        <p class="eyebrow">单词复习</p>
+        <p v-if="vocabularyStatus === 'loading'" role="status">正在读取单词进度…</p>
+        <template v-else-if="vocabularyStatus === 'failed'"><h3>单词进度暂时未加载</h3><button type="button" class="button-secondary" @click="loadVocabulary">重新读取</button></template>
+        <template v-else-if="scopes.length">
+          <label v-if="scopes.length > 1" class="scope-picker"><span>选择教材</span><select v-model="selectedScopeKey"><option value="" disabled>选择你的教材</option><option v-for="scope in scopes" :key="vocabularyScopeKey(scope)" :value="vocabularyScopeKey(scope)">{{ scope.grade }} · {{ scope.edition }} · {{ scope.volume }}</option></select></label>
+          <span v-if="selectedScope?.dueCount" class="status-line">{{ selectedScope.dueCount }} 个待复习</span>
+          <h3>{{ selectedScope ? '选择教材后开始复习' : '先选择要复习的教材' }}</h3>
+          <p>{{ selectedScope?.pausedCount ? '上次已暂停，可以回到词汇学习继续。' : selectedScope?.dueCount ? '先复习到期的单词，再接着学新词。' : selectedScope ? '当前教材没有到期单词，可以继续学习新词。' : '各教材的学习进度分别保存。' }}</p>
+          <router-link v-if="selectedScope" class="button-primary" :to="{ path: '/student/ai-teacher/vocabulary', query: { ...scopeQuery, from: 'today' } }">{{ selectedScope.dueCount ? '开始复习' : '进入背词' }}</router-link>
+        </template>
+        <template v-else><h3>还没有可复习的单词</h3><p>教材词库准备好后，就可以从这里开始。</p></template>
+      </article>
+    </template>
   </section>
 </template>
 
@@ -57,55 +116,116 @@ import type { LearnerTodayPlan, TodayPlanItem } from '@/modules/learning-plan'
 import { decodeWrongQuestionList, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { decodeVocabularyOverview, vocabularyScopeKey, type VocabularyOverviewScope } from '@/modules/today-learning-overview'
 
-defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; vocabularyTiming?: { isRecommendedNow?: boolean; timing?: { status?: string; recommendedWindow?: string } } | null }>()
+const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number }>()
 const emit = defineEmits<{ start: [item: TodayPlanItem]; refresh: [] }>()
 type Status = 'loading' | 'loaded' | 'failed'
-const wrongStatus = ref<Status>('loading'), vocabularyStatus = ref<Status>('loading')
-const wrong = ref<WrongQuestionItem[]>([]), scopes = ref<VocabularyOverviewScope[]>([]), selectedScopeKey = ref(''), showMore = ref(false)
+type LearningTab = 'course' | 'wrong' | 'words'
+
+const wrongStatus = ref<Status>('loading')
+const vocabularyStatus = ref<Status>('loading')
+const wrong = ref<WrongQuestionItem[]>([])
+const scopes = ref<VocabularyOverviewScope[]>([])
+const selectedScopeKey = ref('')
+const learningHubOpen = ref(false)
+const activeTab = ref<LearningTab>('course')
 const pendingWrong = computed(() => wrong.value.filter(item => !item.isResolved))
 const nextWrong = computed(() => pendingWrong.value.find(item => item.coachingStarted) ?? pendingWrong.value[0])
+const vocabularyDueCount = computed(() => scopes.value.reduce((total, scope) => total + scope.dueCount, 0))
 const selectedScope = computed(() => scopes.value.find(scope => vocabularyScopeKey(scope) === selectedScopeKey.value))
 const scopeQuery = computed(() => selectedScope.value ? { grade: selectedScope.value.grade, edition: selectedScope.value.edition, volume: selectedScope.value.volume } : {})
-const refreshing = computed(() => wrongStatus.value === 'loading' || vocabularyStatus.value === 'loading')
-function kindLabel(item: TodayPlanItem) { return ({ teacher_assignment: '老师任务', spaced_retest: '到期复测', unmastered_reinforcement: '巩固练习', course_next_lesson: '课程学习', family_agreement: '家庭约定', student_choice: '自主选择' })[item.sourceType] }
-let disposed = false, wrongRun = 0, vocabularyRun = 0
+const todayStudyHours = computed(() => (Math.max(0, props.todayStudyMinutes) / 60).toFixed(1))
+const courseItem = computed(() => {
+  const items = props.plan ? [props.plan.mainItem, ...props.plan.optionalItems].filter((item): item is TodayPlanItem => item !== null) : []
+  return items.find(item => item.sourceType === 'course_next_lesson') ?? null
+})
+
+let disposed = false
+let wrongRun = 0
+let vocabularyRun = 0
+
 async function loadWrong() {
-  const run = ++wrongRun, epoch = captureSessionEpoch()
-  wrongStatus.value = 'loading'; wrong.value = []
+  const run = ++wrongRun
+  const epoch = captureSessionEpoch()
+  wrongStatus.value = 'loading'
+  wrong.value = []
   try {
     const result: any = await request.get('/student/wrong-questions')
     if (disposed || run !== wrongRun || !isSessionEpochCurrent(epoch)) return
-    wrong.value = decodeWrongQuestionList(result.data ?? result); wrongStatus.value = 'loaded'
-  } catch { if (!disposed && run === wrongRun && isSessionEpochCurrent(epoch)) wrongStatus.value = 'failed' }
+    wrong.value = decodeWrongQuestionList(result.data ?? result)
+    wrongStatus.value = 'loaded'
+  } catch {
+    if (!disposed && run === wrongRun && isSessionEpochCurrent(epoch)) wrongStatus.value = 'failed'
+  }
 }
+
 async function loadVocabulary() {
-  const run = ++vocabularyRun, epoch = captureSessionEpoch()
-  vocabularyStatus.value = 'loading'; scopes.value = []
+  const run = ++vocabularyRun
+  const epoch = captureSessionEpoch()
+  vocabularyStatus.value = 'loading'
+  scopes.value = []
   try {
     const result: any = await request.get('/student/vocabulary/overview')
     if (disposed || run !== vocabularyRun || !isSessionEpochCurrent(epoch)) return
     scopes.value = decodeVocabularyOverview(result.data ?? result)
     if (!scopes.value.some(scope => vocabularyScopeKey(scope) === selectedScopeKey.value)) selectedScopeKey.value = scopes.value.length === 1 ? vocabularyScopeKey(scopes.value[0]!) : ''
     vocabularyStatus.value = 'loaded'
-  } catch { if (!disposed && run === vocabularyRun && isSessionEpochCurrent(epoch)) vocabularyStatus.value = 'failed' }
+  } catch {
+    if (!disposed && run === vocabularyRun && isSessionEpochCurrent(epoch)) vocabularyStatus.value = 'failed'
+  }
 }
-function refresh() { emit('refresh'); void loadWrong(); void loadVocabulary() }
-function onVisible() { if (document.visibilityState === 'visible') refresh() }
-const unsubscribe = subscribeSessionEpoch(() => { ++wrongRun; ++vocabularyRun; wrong.value = []; scopes.value = []; selectedScopeKey.value = ''; wrongStatus.value = 'loading'; vocabularyStatus.value = 'loading' })
-onMounted(() => { void loadWrong(); void loadVocabulary(); document.addEventListener('visibilitychange', onVisible) })
-onUnmounted(() => { disposed = true; unsubscribe(); document.removeEventListener('visibilitychange', onVisible) })
+
+function refresh() {
+  emit('refresh')
+  void loadWrong()
+  void loadVocabulary()
+}
+
+function openLearningHub() {
+  activeTab.value = 'course'
+  learningHubOpen.value = true
+}
+
+function onVisible() {
+  if (document.visibilityState === 'visible') refresh()
+}
+
+const unsubscribe = subscribeSessionEpoch(() => {
+  ++wrongRun
+  ++vocabularyRun
+  wrong.value = []
+  scopes.value = []
+  selectedScopeKey.value = ''
+  wrongStatus.value = 'loading'
+  vocabularyStatus.value = 'loading'
+})
+
+onMounted(() => {
+  void loadWrong()
+  void loadVocabulary()
+  document.addEventListener('visibilitychange', onVisible)
+})
+onUnmounted(() => {
+  disposed = true
+  unsubscribe()
+  document.removeEventListener('visibilitychange', onVisible)
+})
 </script>
 
 <style scoped>
-.today-learning { color:var(--color-text-primary,#294334); margin:16px 0; }
-.today-heading,.choices-heading,.current-item,.choice-row,.today-footer,.more-arrangements li { display:flex; align-items:center; justify-content:space-between; gap:14px; }
-.today-heading { margin-bottom:10px; }.today-heading > div { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }.today-heading h3 { font-size:18px; margin:0; }.today-heading p { margin:0; font-size:13px; color:#68796e; }
-button,select { font:inherit; }button { cursor:pointer; }button:disabled { opacity:.55; cursor:wait; }button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid #80a77c; outline-offset:4px; }
-.quiet,.text-link,.today-footer a { color:#426c46; background:none; border:0; font-size:13px; text-decoration:none; }.quiet { min-height:40px; padding:8px 0; white-space:nowrap; }
-.current-item { background:#f0f5eb; border:1px solid #dce7d5; border-radius:14px; padding:14px 18px; }.current-copy { min-width:0; }.eyebrow { font-size:12px; color:#5b775b; }.current-item h4 { font-size:17px; line-height:1.4; margin:4px 0; overflow-wrap:anywhere; }.current-item p,.row-body p,.more-arrangements p { margin:4px 0 0; font-size:13px; line-height:1.5; color:#617366; }.current-item p.description,.row-body .description { color:#778379; font-size:13px; }
-.primary,.secondary { display:inline-flex; justify-content:center; align-items:center; gap:8px; min-height:44px; box-sizing:border-box; border-radius:8px; padding:10px 18px; white-space:nowrap; font-size:14px; text-decoration:none; flex-shrink:0; }.primary { background:#477744; border:1px solid #477744; color:white; font-weight:600; }.primary:hover { background:#386237; }.secondary { color:#426c46; border:1px solid #d6e1d2; background:#fff; }.secondary:hover { background:#f4f7f0; }
-.choices-heading { margin:12px 0 6px; }.choices-heading h4 { font-size:14px; margin:0; font-weight:600; }.choices-heading > span { color:#7c887e; font-size:12px; }.learning-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border:1px solid #e2e8dd; border-radius:12px; background:var(--color-bg-card,#fff); overflow:hidden; }.choice-row { padding:14px 16px; align-items:flex-start; gap:10px; flex-wrap:wrap; }.choice-row + .choice-row { border-left:1px solid #edf0e9; }.choice-row > .secondary,.choice-row > .text-link { margin-left:24px; }.row-body { flex-basis:calc(100% - 30px); }
-.more-arrangements { grid-column:1 / -1; border-top:1px solid #edf0e9; }.choice-row:last-child { border-bottom:0; }.row-index { font-size:12px; color:#98a391; align-self:flex-start; padding-top:5px; }.row-body { flex:1; min-width:0; }.row-body h4 { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:15px; margin:0 0 3px; }.count { font-size:12px; color:#788269; font-weight:400; }.scope-picker { display:block; margin:4px 0; }.scope-picker select { width:100%; max-width:360px; min-height:36px; color:#617366; background:transparent; border:1px solid #dce4d6; border-radius:6px; padding:5px 8px; font-size:13px; }.inline { padding:0 6px; }.state { padding:24px; background:#f7f9f4; border-radius:10px; color:#6a786b; font-size:14px; }
-.more-toggle { display:flex; align-items:center; gap:12px; width:100%; border:0; background:transparent; padding:10px 16px; color:#526b55; text-align:left; font-size:14px; }.more-toggle span { font-size:12px; color:#7c887e; }.more-toggle span:last-child { margin-left:auto; font-size:18px; }.more-arrangements ul { list-style:none; padding:0 16px; margin:0; }.more-arrangements li { border-top:1px solid #edf0e9; padding:10px 0; }.more-arrangements h4 { margin:0; font-size:14px; }.today-footer { margin-top:8px; color:#869080; font-size:12px; }.sr-only { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
-@media(max-width:760px) { .learning-choices { grid-template-columns:1fr; }.choice-row + .choice-row { border-left:0; border-top:1px solid #edf0e9; }.today-heading { gap:10px; }.today-heading > div { gap:2px; }.today-heading h3 { font-size:19px; }.current-item { align-items:flex-start; flex-direction:column; padding:14px 16px; gap:10px; }.current-item h4 { font-size:17px; }.current-item .primary { width:100%; }.choice-row { padding:12px 16px; gap:12px; flex-wrap:wrap; }.row-body { flex-basis:calc(100% - 34px); }.choice-row > .secondary,.choice-row > .text-link { margin-left:26px; }.choices-heading { gap:10px; }.choices-heading > span { font-size:11px; }.more-arrangements li { flex-wrap:wrap; gap:10px; }.today-footer { align-items:flex-start; gap:14px; line-height:1.6; }.today-footer a { white-space:nowrap; } }
+.today-learning { color:var(--color-text-primary,#294334); margin:0 0 34px; }
+button,select { font:inherit; } button { cursor:pointer; } button:disabled { cursor:wait; opacity:.58; }
+button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid #80a77c; outline-offset:3px; }
+.eyebrow { margin:0 0 8px; color:#477744; font-size:13px; font-weight:760; letter-spacing:.06em; }
+.overview-head { display:flex; align-items:end; justify-content:space-between; gap:32px; }
+.overview-head h2,.hub-head h2 { margin:0; color:var(--color-brand-ink,#294334); font-size:clamp(32px,4.3vw,48px); letter-spacing:-.055em; line-height:1.12; }
+.today-time { min-width:210px; margin:0; padding:4px 0 4px 24px; border-left:1px solid var(--color-border,#dce7dc); }
+.today-time span { display:block; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:650; }.today-time strong { display:block; margin-top:2px; color:#386237; font-size:34px; font-weight:780; letter-spacing:-.065em; line-height:1.05; font-variant-numeric:tabular-nums; }.today-time small { margin-left:4px; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:650; letter-spacing:0; }
+.overview-layout { display:grid; grid-template-columns:minmax(0,1.18fr) minmax(290px,.82fr); gap:54px; align-items:stretch; margin-top:44px; }
+.course-panel { display:flex; min-height:355px; flex-direction:column; justify-content:space-between; padding:42px; border:1px solid #c9dfc8; border-radius:22px; background:linear-gradient(135deg,#eef8ec 0%,#fafdf8 76%); }.course-kicker { margin:0 0 18px; color:#477744; font-size:15px; font-weight:760; }.course-panel h3,.hub-panel h3 { max-width:640px; margin:0 0 8px; color:var(--color-brand-ink,#294334); font-size:clamp(24px,2.4vw,31px); letter-spacing:-.045em; line-height:1.25; }.course-description,.hub-panel > p:not(.eyebrow) { max-width:590px; margin:0; color:var(--color-text-secondary,#68796e); font-size:15px; }
+.course-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:30px; }.button-primary,.button-secondary { display:inline-flex; min-height:46px; align-items:center; justify-content:center; border-radius:10px; padding:0 20px; font-size:14px; font-weight:720; text-decoration:none; transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease; }.button-primary { border:1px solid #477744; background:#477744; color:#fff; }.button-primary:hover { border-color:#386237; background:#386237; }.button-secondary { border:1px solid transparent; background:transparent; color:#386237; }.button-secondary:hover { border-color:#c4ddc1; background:#f8fcf6; }
+.summary-rail { display:flex; min-height:355px; flex-direction:column; justify-content:center; }.summary-heading { margin:0 0 16px; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:720; }.summary-row { padding:25px 0; border-top:1px solid var(--color-border,#dce7dc); }.summary-row:last-of-type { border-bottom:1px solid var(--color-border,#dce7dc); }.summary-row > span { display:block; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:650; }.summary-row strong { display:block; margin:6px 0 2px; color:var(--color-brand-ink,#294334); font-size:31px; font-weight:780; letter-spacing:-.065em; line-height:1.05; font-variant-numeric:tabular-nums; }.summary-row strong small { margin-left:4px; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:650; letter-spacing:0; }.summary-row p { margin:0; color:#477744; font-size:14px; font-weight:680; }.summary-note { margin:18px 0 0; color:var(--color-text-secondary,#68796e); font-size:13px; }
+.state { margin-top:32px; padding:24px; border-radius:14px; background:#f7f9f4; color:var(--color-text-secondary,#68796e); font-size:14px; }.text-button { min-height:40px; margin-left:8px; border:0; background:transparent; color:#386237; font-weight:700; }
+.back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:#386237; font-size:14px; font-weight:720; }.hub-head { margin:22px 0 30px; }.hub-head > p:not(.eyebrow) { max-width:600px; margin:10px 0 0; color:var(--color-text-secondary,#68796e); }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border,#dce7dc); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary,#68796e); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:#f2f7f0; color:#386237; }.learning-tabs button[aria-current="page"] { color:#386237; }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:#477744; content:""; }.learning-tabs span { margin-left:5px; color:#8d6420; font-size:12px; font-variant-numeric:tabular-nums; }
+.hub-panel { padding:clamp(28px,5vw,48px); border:1px solid var(--color-border,#dce7dc); border-radius:22px; background:var(--color-bg-card,#fff); }.hub-panel > p:not(.eyebrow) { margin-bottom:28px; }.status-line { display:inline-block; margin:0 0 20px; padding:6px 10px; border-radius:999px; background:#eff8ed; color:#386237; font-size:13px; font-weight:700; }.scope-picker { display:grid; gap:8px; max-width:440px; margin:0 0 20px; color:var(--color-text-secondary,#68796e); font-size:14px; font-weight:650; }.scope-picker select { min-height:42px; border:1px solid var(--color-border,#dce7dc); border-radius:8px; padding:0 10px; color:var(--color-text-primary,#294334); background:#fff; }
+@media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border,#dce7dc); border-left:0; }.overview-layout { grid-template-columns:1fr; gap:38px; margin-top:32px; }.course-panel { min-height:300px; padding:28px; }.summary-rail { min-height:0; }.summary-row { padding:21px 0; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-head { margin-bottom:22px; } }
 </style>
