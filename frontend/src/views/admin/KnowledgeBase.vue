@@ -518,6 +518,8 @@ const readerBlobUrl = ref('')
 const readerDocumentId = ref<number | null>(null)
 const readerPage = ref(1)
 const readerLoading = ref(false)
+let readerRun = 0
+let readerController: AbortController | undefined
 const bootstrappingCourse = ref(false)
 const sourceBundleInput = ref<HTMLInputElement | null>(null)
 const sourceBundleUploading = ref(false)
@@ -835,27 +837,43 @@ async function refreshProcessing(documents = detail.value?.documents || []) {
   }
 }
 
+function closeOutlinePreview() {
+  ++readerRun
+  readerController?.abort()
+  if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
+  readerBlobUrl.value = ''
+  readerDocumentId.value = null
+  openingOutlinePage.value = ''
+  readerLoading.value = false
+}
+
 async function openOutlinePage(document: any, pageNumber: number) {
-  const openingKey = `${document.id}-${pageNumber}`
-  if (openingOutlinePage.value) return
-  openingOutlinePage.value = openingKey
+  const current = ++readerRun
+  readerController?.abort()
+  const controller = new AbortController()
+  readerController = controller
+  openingOutlinePage.value = `${document.id}-${pageNumber}`
   readerLoading.value = true
   try {
     if (readerDocumentId.value !== document.id || !readerBlobUrl.value) {
-      const blob = await request.get(`/knowledge-admin/documents/${document.id}/file`, {
-        responseType: 'blob',
-        timeout: 120000,
-      }) as Blob
       if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
+      readerBlobUrl.value = ''
+      readerDocumentId.value = null
+      const blob = await request.get(`/knowledge-admin/documents/${document.id}/file`, {
+        responseType: 'blob', timeout: 120000, signal: controller.signal,
+      }) as Blob
+      if (current !== readerRun) return
       readerBlobUrl.value = URL.createObjectURL(blob)
       readerDocumentId.value = document.id
     }
     readerPage.value = pageNumber
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '教材原页打开失败')
+    if (current === readerRun) ElMessage.error(error?.response?.data?.message || '教材原页打开失败')
   } finally {
-    openingOutlinePage.value = ''
-    readerLoading.value = false
+    if (current === readerRun) {
+      openingOutlinePage.value = ''
+      readerLoading.value = false
+    }
   }
 }
 
@@ -864,14 +882,14 @@ function openReaderInNewWindow() {
   window.open(readerFrameUrl.value, '_blank', 'noopener,noreferrer')
 }
 
-watch([activeTab, selectedOutlineDocument], ([tab, document]) => {
-  if (tab !== 'outline' || !document) return
+watch([view, activeTab, selectedOutlineDocument], ([currentView, tab, document]) => {
+  if (currentView !== 'detail' || tab !== 'outline' || !document) { closeOutlinePreview(); return }
   const firstPage = document.outlines?.[0]?.pageStart || 1
   void openOutlinePage(document, firstPage)
-}, { flush: 'post' })
+}, { flush: 'sync' })
 
 onBeforeUnmount(() => {
-  if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
+  closeOutlinePreview()
   if (processingPollTimer) clearTimeout(processingPollTimer)
 })
 
