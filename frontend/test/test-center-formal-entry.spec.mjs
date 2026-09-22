@@ -33,7 +33,7 @@ test('教师上传会展示进度并自动进入逐题核对', async () => {
   assert.match(teacher, /正在上传 \$\{Math\.round\(event\.loaded \/ event\.total \* 100\)\}%/)
   assert.match(teacher, /正在识别题目…/)
   assert.match(teacher, /补充答案页（可选）/)
-  assert.match(teacher, /每题答案只来自答案页/)
+  assert.match(teacher, /答案已从答案页匹配/)
   assert.doesNotMatch(teacher, /AI 识别选中材料/)
 })
 
