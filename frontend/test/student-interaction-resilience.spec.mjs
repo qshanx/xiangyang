@@ -19,27 +19,28 @@ test('学生侧栏重复点击重置页面但不将实现参数留在地址栏',
   assert.match(layout, /route\.query\._navReset/)
 })
 
-test('首页主 CTA 必须进入当天计划，而不是绕开计划跳到旧课程列表', () => {
+test('首页主 CTA 从当前课程进入学习中枢，不绕开当天课程', () => {
   const dashboard = source('../src/views/student/Dashboard.vue')
 
   const today = source('../src/components/TodayLearningSection.vue')
   assert.match(dashboard, /@start="startPlanItem"/)
-  assert.ok(today.includes("$emit('start', plan.mainItem)"))
-  assert.ok(today.includes("$emit('refresh')"))
+  assert.ok(today.includes("$emit('start', courseItem)"))
+  assert.ok(today.includes('openLearningHub'))
+  assert.ok(today.includes("activeTab.value = 'course'"))
   assert.doesNotMatch(dashboard, /class="hero"/)
 
 })
 
 test('窄桌面按内容区宽度收拢首页和练习页，关键入口不会被固定侧栏裁切', () => {
   const shell = source('../src/layout/AppMainLayout.vue')
-  const dashboard = source('../src/views/student/Dashboard.vue')
+  const today = source('../src/components/TodayLearningSection.vue')
   const practice = source('../src/views/student/Practice.vue')
   const theme = source('../src/assets/styles/student-meadow.scss')
 
   assert.match(shell, /container-type: inline-size/)
   assert.match(theme, /\.content-body \{\s*width: 100%;\s*max-width: none;/)
-  assert.match(dashboard, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/)
-  assert.match(dashboard, /@container \(max-width: 980px\)/)
+  assert.match(today, /grid-template-columns:minmax\(0,1\.18fr\) minmax\(290px,\.82fr\)/)
+  assert.match(today, /@media \(max-width:760px\)/)
   assert.match(practice, /@container \(max-width: 900px\)/)
 })
 

@@ -47,12 +47,12 @@ test('反思和行动完成以稳定引用与幂等键写入，不允许页面�
   ])
 })
 
-test('反思卡留在已完成学习轮次，今日学习只呈现并完成服务端行动事实', () => {
+test('反思卡留在已完成学习轮次，今日学习首页不再塞入额外行动卡', () => {
   const coach = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   const dashboard = readFileSync(new URL('../src/views/student/Dashboard.vue', import.meta.url), 'utf8')
   assert.match(coach, /submitLearningRoundReflection/)
   assert.match(coach, /learningCoachActionHttpAdapter\.submitReflection/)
-  assert.match(dashboard, /todayPlan\.coachAction/)
-  assert.match(dashboard, /learningCoachActionHttpAdapter\.completeAction/)
+  assert.doesNotMatch(dashboard, /todayPlan\.coachAction/)
+  assert.doesNotMatch(dashboard, /learningCoachActionHttpAdapter\.completeAction/)
   assert.doesNotMatch(dashboard, /missedStreak\s*[+]=|reminder\s*=/)
 })

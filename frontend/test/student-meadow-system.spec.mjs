@@ -34,12 +34,12 @@ test('测试中心在学生侧栏使用可见的试卷图标', () => {
 })
 
 test('今日学习直接展示学习入口并保留暖色提醒', () => {
+  const today = source('src/components/TodayLearningSection.vue')
   assert.match(dashboard, /<TodayLearningSection/)
   assert.doesNotMatch(dashboard, /class="hero"|class="garden-botanical"/)
-  assert.match(dashboard, /plan-btn-primary \{[^}]*background: var\(--gradient-sun\)/)
-  assert.match(dashboard, /plan-btn-primary \{[^}]*color: var\(--color-text-on-bright\)/)
+  assert.match(today, /\.button-primary \{ border:1px solid #477744; background:#477744; color:#fff;/)
   assert.doesNotMatch(dashboard, /background: 'linear-gradient\(90deg,#1E9BE0,#1778C7\)'/)
-  assert.doesNotMatch(dashboard, /hero-sun,\s*\.hero-field \{ display: none/)
+  assert.doesNotMatch(today, /hero-sun,\s*\.hero-field \{ display: none/)
 })
 
 test('学生页面不覆盖 Meadow 的全局主题色', () => {

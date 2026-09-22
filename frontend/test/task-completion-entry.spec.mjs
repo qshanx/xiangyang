@@ -18,8 +18,8 @@ test('today-learning plan items enter only their displayed stable identity, neve
   // 单一「今日学习」区：CTA 只处理领域动作，不从日任务列表猜测任务或消费后端路由。
   assert.match(source, /@start="startPlanItem"/)
   const section = readFileSync(new URL('../src/components/TodayLearningSection.vue', import.meta.url), 'utf8')
-  assert.match(section, /\$emit\('start', item\)/)
-  assert.match(section, /\$emit\('start', plan\.mainItem\)/)
+  assert.match(section, /\$emit\('start', courseItem\)/)
+  assert.match(section, /courseItem\.itemRef/)
   assert.match(source, /item\.action\.kind === 'enter_task'/)
   assert.doesNotMatch(source, /resolvePlanItemStart/)
   assert.doesNotMatch(source, /completeDailyTask|teacherTasks|todayPlan\.items/)
