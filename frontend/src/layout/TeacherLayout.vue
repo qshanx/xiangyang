@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout class="teacher-layout" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue" :workspace-theme="workspaceTheme">
+  <AppMainLayout class="teacher-layout" :class="{ 'compact-teaching': isTeachingWorkspace }" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue" :workspace-theme="workspaceTheme">
     <template #sidebar>
       <template v-if="isTeachingWorkspace">
         <div class="nav-section nav-section--grouped">
@@ -175,6 +175,8 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 .teacher-context-tab:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
 @media (min-width: 769px) {
   .teacher-layout :deep(.sidebar:not(.collapsed)) { width: 260px; }
+  .teacher-layout.compact-teaching :deep(.sidebar:not(.collapsed)) { width: 200px; }
+  .teacher-layout.compact-teaching :deep(.sidebar:not(.collapsed) .sidebar-header) { padding: 0 14px; }
   .teacher-layout :deep(.sidebar.collapsed .sidebar-menu) { padding: 16px 8px; }
   .teacher-layout :deep(.sidebar.collapsed .nav-section) { padding: 0; background: transparent; }
   .teacher-layout :deep(.sidebar.collapsed .nav-section + .nav-section) { margin-top: 12px; }
