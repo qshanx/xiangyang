@@ -32,7 +32,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { trackProductEvent, startProductUsageTracking, usageModuleForPath } from '@/modules/product-analytics'
 import { useRoute, useRouter } from 'vue-router'
-import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting } from '@element-plus/icons-vue'
+import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 import AppMainLayout from './AppMainLayout.vue'
 import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
@@ -43,7 +43,7 @@ import { useStudentStyleTheme } from '@/modules/student-style-theme'
 const coachNavIcons: Record<string, Component> = {
   '/student/dashboard': House, '/student/learn': Reading, '/student/ai-teacher': ChatDotRound,
   '/student/ai-teacher-v2': MagicStick, '/student/wrong-book': Notebook, '/student/report': DataAnalysis,
-  '/student/profile': User,
+  '/student/test-center': DocumentChecked, '/student/profile': User,
 }
 const route = useRoute()
 const router = useRouter()

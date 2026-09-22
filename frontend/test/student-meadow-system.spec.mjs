@@ -28,6 +28,11 @@ test('学生侧栏保留成长入口，个人资料可从侧栏底部抽屉打�
   assert.doesNotMatch(layout, /label: '协作提醒'/)
 })
 
+test('测试中心在学生侧栏使用可见的试卷图标', () => {
+  assert.match(layout, /DocumentChecked/)
+  assert.match(layout, /'\/student\/test-center': DocumentChecked/)
+})
+
 test('今日学习直接展示学习入口并保留暖色提醒', () => {
   assert.match(dashboard, /<TodayLearningSection/)
   assert.doesNotMatch(dashboard, /class="hero"|class="garden-botanical"/)
