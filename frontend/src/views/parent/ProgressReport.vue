@@ -116,8 +116,6 @@ onUnmounted(() => { clear(); childResource.dispose(); unsubscribe() })
 
 <style scoped>
 .parent-report {
-  --font-size-md: 15px;
-  --font-size-sm: 14px;
   max-width: 1120px;
   width: 100%;
   margin: 0 auto;
