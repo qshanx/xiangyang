@@ -81,6 +81,8 @@
         </div>
       </header>
 
+      <slot name="context-navigation" />
+
       <main class="content">
         <div class="content-body">
           <slot />
