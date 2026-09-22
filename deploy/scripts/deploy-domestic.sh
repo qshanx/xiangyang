@@ -18,6 +18,8 @@ if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   exit 1
 fi
 
+bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
+
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
