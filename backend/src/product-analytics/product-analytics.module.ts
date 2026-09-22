@@ -22,5 +22,5 @@ class ProductAnalyticsController {
   }
 }
 
-@Module({ controllers: [ProductAnalyticsController], providers: [ProductAnalyticsService] })
+@Module({ controllers: [ProductAnalyticsController], providers: [ProductAnalyticsService], exports: [ProductAnalyticsService] })
 export class ProductAnalyticsModule {}

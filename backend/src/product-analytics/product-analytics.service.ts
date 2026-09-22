@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { DAY, analyticsWindow, dayStart, localDay, summarizeUsage, summarizeTiming, type TimingDay, type ActivityDay, type AnalyticsUser } from './product-analytics.metrics'
+import { DAY, analyticsWindow, dayStart, localDay, summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, type TimingDay, type ActivityDay, type AnalyticsUser, type TestCenterBlockAction, type TestCenterFunnelRow } from './product-analytics.metrics'
 
 export function canViewAnalytics(user: { activeRole?: string; permissions?: string[] } | undefined) {
   return !!user && (user.activeRole === 'admin_super' ||
@@ -14,6 +14,7 @@ type LearnerSearch = { search?: string; page?: string }
 type LearnerDetail = AnalyticsRange & { learnerId: number; page?: string }
 type AnalyticsTransaction = Prisma.TransactionClient
 const timestamp = (date: Date) => date.toISOString().slice(0, 23).replace('T', ' ')
+export type { TestCenterBlockAction } from './product-analytics.metrics'
 
 @Injectable()
 export class ProductAnalyticsService {
@@ -49,6 +50,16 @@ export class ProductAnalyticsService {
       VALUES (${user.id}, ${input.eventId}, ${String(input.module)}, ${String(input.action)}, ${input.usageId === undefined ? null : String(input.usageId)}, ${input.activeSeconds === undefined ? 0 : Number(input.activeSeconds)})
       ON CONFLICT (user_id, event_id) DO NOTHING`
     return { accepted: true }
+  }
+
+  /** Internal-only telemetry for server-confirmed test-center blocks; no client can declare these outcomes. */
+  async recordTestCenterBlocked(studentId: number, attemptId: string, action: TestCenterBlockAction) {
+    if (!Number.isSafeInteger(studentId) || studentId < 1 || !/^[0-9a-f-]{36}$/i.test(attemptId) || !['deadline_blocked', 'save_conflict'].includes(action)) return
+    if (this.excluded.includes(studentId)) return
+    const eventAction = action === 'deadline_blocked' ? 'test_deadline_blocked' : 'test_save_conflict'
+    await this.prisma.$executeRaw`INSERT INTO product_analytics_events (user_id, event_id, module, action)
+      VALUES (${studentId}, ${`test-center:${attemptId}:${action}`}, 'test_center', ${eventAction})
+      ON CONFLICT (user_id, event_id) DO NOTHING`
   }
 
   async readDashboard(user: AnalyticsActor, range: AnalyticsRange = {}) {
@@ -132,6 +143,30 @@ export class ProductAnalyticsService {
         ai_coach: reliability(operation => operation === 'coach_chat'),
         wrong_book: reliability(operation => operation !== 'coach_chat'),
       }
+      const testCenterRows = await tx.$queryRaw<TestCenterFunnelRow[]>(Prisma.sql`
+        SELECT a.id::text AS "attemptId", a.student_id AS "userId", 'started' AS action
+          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
+          WHERE ${students} AND a.started_at IS NOT NULL AND a.started_at >= ${coveredStartAt}::timestamp AND a.started_at < ${cutoffAt}::timestamp
+        UNION ALL
+        SELECT a.id::text, a.student_id, 'saved'
+          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
+          WHERE ${students} AND a.started_at IS NOT NULL AND a.started_at >= ${coveredStartAt}::timestamp AND a.started_at < ${cutoffAt}::timestamp
+        UNION ALL
+        SELECT a.id::text, a.student_id, 'submitted'
+          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
+          WHERE ${students} AND a.submitted_at IS NOT NULL AND a.submitted_at >= ${coveredStartAt}::timestamp AND a.submitted_at < ${cutoffAt}::timestamp
+        UNION ALL
+        SELECT a.id::text, a.student_id, 'published'
+          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
+          WHERE ${students} AND a.reviewed_at IS NOT NULL AND a.reviewed_at >= ${coveredStartAt}::timestamp AND a.reviewed_at < ${cutoffAt}::timestamp
+        UNION ALL
+        SELECT e.event_id, e.user_id,
+          CASE e.action WHEN 'test_deadline_blocked' THEN 'deadline_blocked' ELSE 'save_conflict' END
+          FROM product_analytics_events e JOIN users u ON u.id=e.user_id
+          WHERE ${students} AND e.module='test_center' AND e.action IN ('test_deadline_blocked', 'test_save_conflict')
+            AND e.received_at >= ${coveredStartAt}::timestamp AND e.received_at < ${cutoffAt}::timestamp
+        LIMIT 200001`)
+      if (testCenterRows.length > 200000) throw new ServiceUnavailableException('测试中心统计样本过多，请缩短日期区间')
       const summary = summarizeUsage(users, rows, days, cutoff, collectedAt, start)
       const timing = summarizeTiming(timingRows)
       const timingByDay = new Map<string, TimingDay[]>()
@@ -139,7 +174,7 @@ export class ProductAnalyticsService {
         const items = timingByDay.get(row.day) || []
         items.push(row); timingByDay.set(row.day, items)
       }
-      return { ...summary, asOf: now.toISOString(), timingStartedAt: state[0].timingStartedAt?.toISOString() ?? null,
+      return { ...summary, testCenter: summarizeTestCenterFunnel(testCenterRows), asOf: now.toISOString(), timingStartedAt: state[0].timingStartedAt?.toISOString() ?? null,
         modules: summary.modules.map(item => ({
           ...item,
           timing: timing.find(t => t.module === item.module)!,
