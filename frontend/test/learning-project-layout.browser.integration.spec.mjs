@@ -43,7 +43,7 @@ test('desktop return remains visible with history collapsed and restores student
       }))
       await checkHeaderPlacement()
       await page.click('.coach-desktop-return')
-      await page.waitForFunction(() => location.pathname === '/student/dashboard')
+      await page.waitForFunction(width => location.pathname === (width > 768 ? '/student/dashboard' : '/student/mobile-tools'), {}, width)
       await page.waitForSelector('[aria-label="学生导航"]')
       await page.close()
     }
@@ -431,7 +431,7 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       if (width === 390) await page.click('.question-detail .back-button')
-      await page.click('.home-wrongbook .upload')
+      await page.click(width === 390 ? '.home-wrongbook .mobile-capture-button' : '.home-wrongbook .upload')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
       await page.goto(process.env.TEST_BASE_URL)
