@@ -43,7 +43,7 @@ test('desktop return remains visible with history collapsed and restores student
       }))
       await checkHeaderPlacement()
       await page.click('.coach-desktop-return')
-      await page.waitForFunction(() => location.pathname === '/student/dashboard')
+      await page.waitForFunction(width => location.pathname === (width > 768 ? '/student/dashboard' : '/student/mobile-tools'), {}, width)
       await page.waitForSelector('[aria-label="学生导航"]')
       await page.close()
     }

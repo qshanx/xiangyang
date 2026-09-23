@@ -26,7 +26,7 @@
 import { ref,watch,nextTick,onUnmounted } from 'vue'
 import request from '@/api/request'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
-const props=defineProps<{open:boolean}>()
+const props=defineProps<{open:boolean;initialFile?:File|null}>()
 const emit=defineEmits<{close:[];confirmed:[value:any]}>()
 const file=ref<File|null>(null),previewUrl=ref(''),loading=ref(false),error=ref('')
 const {elapsedSeconds}=useRequestElapsed(loading)
@@ -44,7 +44,7 @@ let uploadVersion = 0
 function cancelUpload() { uploadVersion++; uploadController?.abort(); uploadController = null; loading.value = false }
 function closeDialog() { if (loading.value) return; closeImage(); cancelUpload(); emit('close') }
 watch(() => props.open, async open => {
-  if (open) { returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
+  if (open) { if(props.initialFile && props.initialFile !== file.value) acceptImage(props.initialFile); returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
   else { closeImage(); cancelUpload(); returnFocus?.focus() }
 })
 function handleKeydown(event: KeyboardEvent) {
