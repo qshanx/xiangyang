@@ -34,8 +34,8 @@
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
         <form class="composer" :class="{practice:chat.stage==='practice'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div class="stage-continue"><span>{{ currentStep.label }}</span><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
-          <button v-if="chat.stage==='practice'||hasReadAloudContent" class="mobile-more quiet" type="button" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">更多</button>
-          <div v-if="chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen}">
+          <button v-if="chat.stage==='practice'" class="mobile-more quiet" type="button" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">更多</button>
+          <div v-if="chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'}">
             <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
@@ -398,6 +398,7 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
   .composer { position:relative; flex:none; padding:8px 12px max(8px,env(safe-area-inset-bottom)); background:#f7f7f8; }
   .composer>.stage-continue,.composer>.composer-preferences { display:none; }
   .composer>.quick-actions { display:none; }
+  .composer>.quick-actions.mobile-read-aloud { display:flex; }
   .composer>.quick-actions.mobile-open { display:flex; position:absolute; bottom:100%; left:12px; right:12px; width:auto; flex-wrap:wrap; padding:10px; border:1px solid #dde5eb; border-radius:14px; background:#fff; box-shadow:0 -8px 24px #193d541a; }
   .quick-actions .quiet { min-height:44px; padding:8px 12px; font-size:14px; }
   .mobile-more { display:block; min-height:44px; margin-left:auto; padding:8px 12px; }
