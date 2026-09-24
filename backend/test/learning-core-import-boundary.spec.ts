@@ -17,7 +17,7 @@ import { join, relative } from 'node:path'
  * 必须同步删除快照条目，保持棘轮单向收紧。存量按 #474 轮次消化，
  * 不在本测试内一次性清零。
  *
- * 口径：扫描 ESM 静态导入的 `from '<path>'`；learning-core 下非深路径
+ * 口径：扫描 ESM 静态导入的 `from '<path>'`，匹配 learning-core 下任意深度的 implementation/adapters/compatibility 目录（含 round/journey/content/correction/intervention/five-step/tutor-quality 等子目录）；learning-core 下非深路径
  * 目录（如 learning-asset、public、round、journey 等领域子目录自身结构）
  * 不在本边界内。
  */
@@ -25,6 +25,17 @@ import { join, relative } from 'node:path'
 const SNAPSHOT: Record<string, string[]> = {
   'src/courses-admin/course-generation-ai.service.ts': [
     'learning-core/adapters/ai-gateway/chat-gateway-routing',
+  ],
+  'src/courses-admin/courses-admin.module.ts': [
+    'learning-core/content/adapters/prisma-question-authoring-scope-guard',
+  ],
+  'src/courses-admin/curriculum-question-bank-import.service.ts': [
+    'learning-core/content/implementation/reviewed-question-content',
+  ],
+  'src/courses-admin/lesson-fixed-question-bank.service.ts': [
+    'learning-core/content/adapters/prisma-question-authoring-scope-guard',
+    'learning-core/content/implementation/reviewed-question-content',
+    'learning-core/content/implementation/written-response-content',
   ],
   'src/courses-admin/prisma-versioned-lesson-knowledge-point-candidate-evidence-reader.ts': [
     'learning-core/implementation/canonical-learning-ref',
@@ -42,6 +53,33 @@ const SNAPSHOT: Record<string, string[]> = {
     'learning-core/adapters/ai-gateway/http-embedding.adapter',
     'learning-core/adapters/ai-gateway/http-speech-synthesis.adapter',
   ],
+  'src/student/student-chat-session.service.ts': [
+    'learning-core/round/implementation/learning-round-stream-participant',
+    'learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant',
+  ],
+  'src/student/student-course-coach.controller.ts': [
+    'learning-core/journey/adapters/prisma-learner-course-journey-reader',
+    'learning-core/journey/implementation/learner-course-journey-reader',
+  ],
+  'src/student/student-learning-assessment-question-bootstrap.service.ts': [
+    'learning-core/content/implementation/reviewed-question-content',
+  ],
+  'src/student/student-learning-assessment.controller.ts': [
+    'learning-core/assessment/implementation/learning-assessment-handler',
+    'learning-core/correction/adapters/prisma/post-class-wrong-questions',
+  ],
+  'src/student/student-lesson-five-step-guided.service.ts': [
+    'learning-core/assessment/implementation/learning-assessment-handler',
+    'learning-core/five-step/implementation/five-step-reflection-answers',
+    'learning-core/five-step/implementation/lesson-five-step-progress-handler',
+  ],
+  'src/student/student-lesson-five-step.controller.ts': [
+    'learning-core/five-step/implementation/lesson-five-step-progress-handler',
+  ],
+  'src/student/student-lesson-five-step.tokens.ts': [
+    'learning-core/five-step/adapters/prisma-lesson-five-step-store',
+    'learning-core/five-step/implementation/lesson-five-step-progress-handler',
+  ],
   'src/student/student-paper-assessment.controller.ts': [
     'learning-core/adapters/http/paper-assessment-candidate-review.dto',
     'learning-core/adapters/http/paper-assessment-confirm.dto',
@@ -51,8 +89,16 @@ const SNAPSHOT: Record<string, string[]> = {
   'src/student/student-paper-upload.guard.ts': [
     'learning-core/adapters/prisma/prisma-paper-assessment-access',
   ],
+  'src/student/student-uploaded-wrong-question.service.ts': [
+    'learning-core/correction/adapters/prisma/uploaded-wrong-question-state',
+  ],
   'src/student/student-wrong-question-ai-analysis.service.ts': [
     'learning-core/adapters/ai-gateway/chat-gateway-routing',
+  ],
+  'src/student/student-wrong-question-legacy-book.ts': [
+    'learning-core/correction/adapters/prisma-wrong-question-book-reader',
+    'learning-core/correction/implementation/wrong-question-book-handler',
+    'learning-core/correction/implementation/wrong-question-book-legacy',
   ],
   'src/student/student.controller.ts': [
     'learning-core/adapters/http/v1-legacy-response',
@@ -66,13 +112,20 @@ const SNAPSHOT: Record<string, string[]> = {
   'src/student/wrong-question-ai-request.ts': [
     'learning-core/adapters/ai-gateway/chat-gateway-routing',
   ],
+  'src/student/wrong-question-conversation.ts': [
+    'learning-core/correction/adapters/prisma/uploaded-wrong-question-state',
+  ],
   'src/student-v2/content-supply-compatibility.ts': [
     'learning-core/adapters/legacy/content-supply-compatibility',
+  ],
+  'src/student-v2/student-v2.controller.ts': [
+    'learning-core/tutor-quality/adapters/tutor-quality-feedback-v2-compatibility',
   ],
   'src/student-v2/student-v2.service.ts': [
     'learning-core/adapters/ai-gateway/chat-gateway-routing',
     'learning-core/compatibility/learning-unit-evidence-context',
     'learning-core/implementation/tutor-answer-identity-transaction-participant',
+    'learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant',
   ],
   'src/teacher/teacher-paper-assessment.controller.ts': [
     'learning-core/adapters/http/paper-assessment-candidate-review.dto',
@@ -89,6 +142,9 @@ const SNAPSHOT: Record<string, string[]> = {
   'src/teacher/teacher-paper-upload.guard.ts': [
     'learning-core/adapters/prisma/prisma-paper-assessment-access',
   ],
+  'src/teacher/teacher-question-authoring.controller.ts': [
+    'learning-core/content/implementation/question-authoring-owner',
+  ],
   'src/teacher/teacher-whole-paper-batch-ingress.ts': [
     'learning-core/adapters/http/paper-assessment-upload',
   ],
@@ -98,6 +154,9 @@ const SNAPSHOT: Record<string, string[]> = {
   ],
   'src/test-center/test-center.ai.ts': [
     'learning-core/adapters/ai-gateway/chat-gateway-routing',
+  ],
+  'src/test-center/test-center.service.ts': [
+    'learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder',
   ],
 }
 
@@ -121,7 +180,7 @@ function isExempt(normalizedPath: string): boolean {
 
 function currentViolations(): Record<string, string[]> {
   const violations: Record<string, string[]> = {}
-  const pattern = /(?:from|import)\s+['"]([^'"]*learning-core\/(?:implementation|adapters|compatibility)\/[^'"]*)['"]/g
+  const pattern = /(?:from|import)\s+['"]([^'"]*learning-core\/(?:[a-z0-9-]+\/)*(?:implementation|adapters|compatibility)\/[^'"]*)['"]/g
   for (const file of collectSourceFiles(SOURCE_ROOT)) {
     const normalized = relative(join(__dirname, '..'), file.split('\\').join('/'))
     if (isExempt(normalized)) continue
