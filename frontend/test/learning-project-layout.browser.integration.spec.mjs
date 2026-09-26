@@ -386,6 +386,15 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       const context = await browser.createBrowserContext()
       const page = await context.newPage()
       await page.setViewport({ width, height: 900 })
+      const openHomeCoach = async () => {
+        await page.goto(process.env.TEST_BASE_URL)
+        if (width === 390) {
+          await page.waitForSelector('.mobile-tools-page')
+          await page.click('.mobile-bottom-navigation button:nth-child(2)')
+        }
+      }
+      const wrongTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(3)' : '.home-navigation > button:nth-of-type(2)'
+      const chatTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(2)' : '.home-navigation > button:nth-of-type(1)'
       const messages = []
       let loggedIn = false, resumeReadFailed = false, pendingReply
       await page.setRequestInterception(true)
@@ -414,13 +423,13 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
         const data = path.startsWith('/api/home-coach/') ? { messages, remaining: Math.max(0, 3 - messages.length / 2) } : []
         void respond(200, data)
       })
-      await page.goto(process.env.TEST_BASE_URL)
+      await openHomeCoach()
       await page.waitForSelector('.chat-input:not([disabled])')
       assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '词汇学习', '修改作文', '练习英语'])
       assert.equal(await page.$('.conversation-sidebar'), null)
       assert.ok(await page.$eval('.composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - (innerWidth <= 768 ? 64 : 0) && r.left >= 0 && r.right <= innerWidth }))
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      await page.click('.home-navigation > button:nth-of-type(2)')
+      await page.click(wrongTab)
       await page.waitForSelector('.home-wrongbook .question-row')
       assert.match(await page.$eval('.home-wrongbook', el => el.textContent), /示例体验/)
       assert.equal(await page.$$eval('.question-row', es => es.length), 2)
@@ -434,18 +443,18 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       await page.click(width === 390 ? '.home-wrongbook .mobile-capture-button' : '.home-wrongbook .upload')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
-      await page.goto(process.env.TEST_BASE_URL)
+      await openHomeCoach()
       await page.waitForSelector('.chat-input:not([disabled])')
-      await page.click('.home-navigation > button:nth-of-type(2)')
+      await page.click(wrongTab)
       await page.waitForSelector('.home-wrongbook .text-answer textarea')
       if (width === 390) await page.click('.question-row')
       await page.type('.home-wrongbook .text-answer textarea', '3/4')
       await page.click('.home-wrongbook .practice-actions button[type="submit"]')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
-      await page.goto(process.env.TEST_BASE_URL)
+      await openHomeCoach()
       await page.waitForSelector('.chat-input:not([disabled])')
-      await page.click('.home-navigation > button:nth-of-type(1)')
+      await page.click(chatTab)
       for (let i = 0; i < 3; i++) {
         await page.type('.chat-input', `问题${i}`)
         await page.click('[aria-label="发送"]')
@@ -509,8 +518,9 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
     assert.equal(await page.$('.native-coach .conversation-sidebar'), null)
     assert.ok(await page.$('.native-coach input[type="file"]'), 'native uploader remains available')
     await page.setViewport({ width: 390, height: 844 })
+    await page.waitForSelector('.mobile-bottom-navigation', { visible: true })
     assert.ok(await page.$eval('.native-coach .composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - 64 && r.left >= 0 && r.right <= innerWidth }))
-    await page.click('.home-navigation > button:nth-of-type(2)')
+    await page.click('.mobile-bottom-navigation button:nth-child(3)')
     await page.waitForFunction(() => location.pathname === '/student/wrong-book')
   } finally { await browser.close() }
 })

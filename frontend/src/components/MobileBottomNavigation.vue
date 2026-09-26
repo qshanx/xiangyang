@@ -20,19 +20,20 @@ import type { Component } from 'vue'
 
 export type MobileNavigationItem = { label: string; to: string; icon: Component; activePaths?: string[] }
 
-const props = defineProps<{ items: MobileNavigationItem[] }>()
+const props = defineProps<{ items: MobileNavigationItem[]; activeTo?: string }>()
 
 const route = useRoute()
 const router = useRouter()
 
 function isActive(item: MobileNavigationItem) {
+  if (props.activeTo) return props.activeTo === item.to
   const specific = props.items.find(candidate => candidate.activePaths?.some(path => route.path === path || route.path.startsWith(path + '/')))
   if (specific) return specific === item
   return route.path === item.to || route.path.startsWith(item.to + '/')
 }
 
 function go(to: string) {
-  if (route.path !== to) void router.push(to)
+  if (route.fullPath !== to) void router.push(to)
 }
 </script>
 
