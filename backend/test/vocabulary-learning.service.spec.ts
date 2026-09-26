@@ -4,7 +4,7 @@ import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning
 
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
 const word = (id: string, text: string, sortOrder: number) => ({ id, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
-const directionStateFields = new Set(['learnerId', 'entryId', 'direction', 'state', 'correctStreak', 'intervalDays', 'dueAt', 'pausedAt', 'lastAnsweredAt', 'createdAt', 'updatedAt', 'id'])
+const directionStateFields = new Set(['learnerId', 'entryId', 'direction', 'state', 'correctStreak', 'intervalDays', 'dueAt', 'pausedAt', 'lastAnsweredAt', 'createdAt', 'updatedAt', 'id', 'lastOutcome', 'lastContextId'])
 
 function assertDirectionStateShape(data: Record<string, unknown>) {
   const invalid = Object.keys(data).find(key => !directionStateFields.has(key))
@@ -42,8 +42,9 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
       updateMany: async () => ({ count: 0 }),
     },
     vocabularyAttempt: {
+      findFirst: async ({ where }: any) => attempts.find(item => item.learnerId === where.learnerId && item.entryId === where.entryId && !item.isRetry && item.createdAt >= where.createdAt.gte) || null,
       findUnique: async ({ where }: any) => { const found = attempts.find(item => item.requestId === where.learnerId_requestId.requestId); return found ? { ...found, entry: entries.find(entry => entry.id === found.entryId) } : null },
-      create: async ({ data }: any) => { const createdAttempt = { id: attempts.length + 1, ...data }; attempts.push(createdAttempt); return createdAttempt },
+      create: async ({ data }: any) => { const createdAttempt = { id: attempts.length + 1, createdAt: new Date(), ...data }; attempts.push(createdAttempt); return createdAttempt },
       groupBy: async () => [],
     },
     vocabularyLearningRound: {
@@ -65,6 +66,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
       createMany: async ({ data }: any) => { for (const task of data) round.tasks.push({ id: `task:${round.tasks.length + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) }); return { count: data.length } },
     },
     $transaction: async (run: any) => run(prisma),
+    $queryRawUnsafe: async () => [],
   }
   prisma.__round = round
   return prisma
@@ -314,9 +316,14 @@ test('中译英复习卡提供可选中文语境提示，提示后答对按较�
   const card: any = await service.startRound(7, scope, 5)
   assert.equal(card.direction, 'chinese_to_english')
   assert.equal(card.contextPrompt, 'I ____ my bike to school.')
-  assert.equal(card.contextHintZh, '我每天骑自行车去上学。')
+  assert.equal(card.contextHintZh, undefined)
+  assert.equal(card.word, undefined)
+  assert.equal(card.audioRef, undefined)
+  assert.equal(card.hasContextHint, true)
+  const hint: any = await service.saveTaskInput(7, card.taskId, { hint: true })
+  assert.equal(hint.hint, '我每天骑自行车去上学。')
 
-  const result: any = await service.answer(7, card.taskId, card.direction, 'ride', false, 'request:context-hint', true)
+  const result: any = await service.answer(7, card.taskId, card.direction, 'ride', false, 'request:context-hint', false)
   assert.equal(result.verdict, 'correct')
   assert.equal(prisma.__attempts[0].hintUsed, true)
   assert.equal(prisma.__directionStates[0].intervalDays, 1)

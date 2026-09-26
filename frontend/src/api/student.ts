@@ -50,6 +50,7 @@ export type VocabularyLesson = { code: string; title: string; order: number; com
 export type VocabularyScope = { grade: string; edition: string; volume: string; recommended?: boolean; lessons: VocabularyLesson[] }
 export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number }
 export const vocabularyApi = {
+  taskInput: (taskId: string, input: { draft?: string; hint?: boolean; diagnostic?: string }) => request.post(`/student/vocabulary/round-tasks/${taskId}/input`, input),
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
   timing: () => request.get('/student/vocabulary/timing'),
   plan: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/plan', { params: scope }),
@@ -57,7 +58,7 @@ export const vocabularyApi = {
   next: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/next', { params: scope }),
   advance: (taskId: string) => request.post(`/student/vocabulary/round-tasks/${taskId}/advance`),
   reveal: (taskId: string, hintUsed = false) => request.post(`/student/vocabulary/round-tasks/${taskId}/reveal`, { hintUsed }),
-  answer: (input: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }) => request.post('/student/vocabulary/answers', input),
+  answer: (input: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english' | 'context'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }) => request.post('/student/vocabulary/answers', input),
   pause: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/pause', scope),
   resume: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/resume', scope),
   audioFeedback: (input: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }) => request.post('/student/vocabulary/audio-feedback', input),
