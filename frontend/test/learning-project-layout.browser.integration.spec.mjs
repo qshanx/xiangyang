@@ -438,7 +438,7 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
         assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      await page.click(width === 390 ? '.home-wrongbook .mobile-capture-button' : '.home-wrongbook .upload')
+      await page.click(width === 390 ? '.mobile-capture-button' : '.home-wrongbook .upload')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
       await openHomeCoach()

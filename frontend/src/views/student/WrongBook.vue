@@ -1,10 +1,10 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
-    <section class="mobile-capture-entry" aria-label="拍题学习">
+    <Teleport to="body"><section v-if="!(mobileDetail && selected)" class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="takePhoto"><Camera aria-hidden="true" />拍错题</button>
       <button v-if="mobilePhoto" class="quiet" type="button" @click="openUpload">继续上次拍题</button>
-    </section>
-    <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
+    </section></Teleport>
+    <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
         <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
@@ -126,7 +126,7 @@ const search = ref('')
 const uploadOpen = ref(false)
 const mobileCameraInput = ref<HTMLInputElement | null>(null), mobilePhoto = ref<File | null>(null)
 const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | null>(null), searchToggle = ref<HTMLButtonElement | null>(null)
-function takePhoto() { if (isPreview.value) emit('login-required'); else mobileCameraInput.value?.click() }
+function takePhoto() { if (isPreview.value) emit('login-required'); else { openUpload(); mobileCameraInput.value?.click() } }
 function selectMobilePhoto(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return; mobilePhoto.value = file; openUpload(); input.value = '' }
 async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
 function closeMobileSearch() { search.value = ''; changeSubject(''); mobileSearchOpen.value = false; searchToggle.value?.focus() }
@@ -535,8 +535,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .mobile-capture-entry,.mobile-search-toggle,.mobile-search-row,.mobile-question-meta { display:none; }
 @media (max-width:768px) {
   .wrongbook-page { padding-bottom:96px; }
-  .mobile-capture-entry { position:fixed; z-index:3; bottom:calc(76px + env(safe-area-inset-bottom)); left:16px; right:16px; display:grid; gap:4px; }
-  .detail-open .mobile-capture-entry { display:none; }
+  .mobile-capture-entry { position:fixed; z-index:90; bottom:calc(76px + env(safe-area-inset-bottom)); left:16px; right:16px; display:grid; gap:4px; }
   .mobile-capture-button { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:52px; border:0; border-radius:16px; background:#e1f2e9; color:#326f5c; font:inherit; font-weight:700; font-size:17px; cursor:pointer; }
   .mobile-capture-button svg { width:26px; height:26px; }
   .mobile-capture-entry > .quiet { background:#fff; border-radius:12px; min-height:44px; }
