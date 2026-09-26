@@ -1733,6 +1733,7 @@ model AiModel {
 
   // Phase24-D.2.1: 高级配置
   usageTag           String?  @map("usage_tag") @db.VarChar(50)
+  capability         String   @default("chat") @db.VarChar(32)
   temperature        Decimal? @default(0.3) @map("temperature") @db.Decimal(3, 2)
   topP               Decimal? @default(1.0) @map("top_p") @db.Decimal(3, 2)
   timeoutMs          Int      @default(15000) @map("timeout_ms")

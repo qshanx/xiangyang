@@ -1,0 +1,28 @@
+export type VoiceTranscriptionRequest = {
+  modelAlias: string
+  audio: Uint8Array
+  fileName: string
+  contentType: string
+  language: 'zh'
+  timeoutMs?: number
+}
+
+export type VoiceTranscriptionResult = {
+  text: string
+}
+
+export class VoiceTranscriptionError extends Error {
+  constructor(
+    readonly code: 'voice_not_configured' | 'upstream_unavailable' | 'upstream_rejected' | 'invalid_gateway_response',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'VoiceTranscriptionError'
+  }
+}
+
+export interface VoiceTranscriptionPort {
+  transcribe(request: VoiceTranscriptionRequest): Promise<VoiceTranscriptionResult>
+}
+
+export const VOICE_TRANSCRIPTION_PORT = Symbol('VOICE_TRANSCRIPTION_PORT')

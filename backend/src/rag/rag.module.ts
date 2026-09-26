@@ -9,6 +9,8 @@ import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/
 import { HttpEmbeddingAdapter } from '../learning-core/adapters/ai-gateway/http-embedding.adapter'
 import { HttpSpeechSynthesisAdapter } from '../learning-core/adapters/ai-gateway/http-speech-synthesis.adapter'
 import { SPEECH_SYNTHESIS_PORT } from '../learning-core/ports/speech-synthesis.port'
+import { HttpVoiceTranscriptionAdapter } from '../learning-core/adapters/ai-gateway/http-voice-transcription.adapter'
+import { VOICE_TRANSCRIPTION_PORT } from '../learning-core/ports/voice-transcription.port'
 import { AdapterRegistryModule } from '../ai-models/adapters/adapter-registry.module'
 import { OutlineModule } from '../outline/outline.module'
 import {
@@ -51,6 +53,17 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
       },
     },
     {
+      provide: VOICE_TRANSCRIPTION_PORT,
+      useFactory: () => {
+        const config = gatewayConfig()
+        return new HttpVoiceTranscriptionAdapter({
+          baseUrl: config.baseUrl,
+          accessSecret: config.accessSecret,
+          timeoutMs: config.timeoutMs,
+        })
+      },
+    },
+    {
       provide: ChatGatewayRouting,
       useFactory: () => ChatGatewayRouting.fromEnv(process.env),
     },
@@ -78,6 +91,7 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
     SourceCitationService,
     CHAT_COMPLETION_PORT,
     SPEECH_SYNTHESIS_PORT,
+    VOICE_TRANSCRIPTION_PORT,
     ChatGatewayRouting,
     COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
     STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,

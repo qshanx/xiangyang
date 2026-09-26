@@ -2,7 +2,7 @@
 <div class="teacher-page model-management">
     <el-card class="model-table-card">
       <div class="model-toolbar">
-        <p class="availability-hint">共 {{ p.total }} 个模型 · 测试通过后才会出现在学生的 AI 教练选择列表中</p>
+        <p class="availability-hint">共 {{ p.total }} 个模型 · 文字教练模型测试通过后才会出现在学生的 AI 教练选择列表中</p>
         <el-button v-if="canConfigure" type="primary" @click="openDialog()">+ 新增模型</el-button>
       </div>
       <p class="mobile-table-hint">左右滑动表格，查看状态和操作。</p>
@@ -22,6 +22,7 @@
               <div class="model-title-row">
                 <span class="model-display-name">{{ row.displayLabel }}</span>
                 <el-tag v-if="row.isDefault" size="small" effect="plain">默认</el-tag>
+                <el-tag v-if="row.capability === 'transcription'" type="warning" size="small" effect="plain">语音转写</el-tag>
               </div>
               <span class="model-code mono-text">{{ row.provider }} / {{ row.modelCode }}</span>
               <span v-if="row.usageTag" class="model-usage">{{ row.usageTag }}</span>
@@ -31,9 +32,10 @@
         <el-table-column label="API 密钥" min-width="145">
           <template #default="{ row }">
             <div class="model-status-stack">
-              <span :class="row.hasKey || row.provider === 'ollama' ? 'status-positive' : 'status-muted'">{{ row.provider === 'ollama' ? '无需密钥' : row.hasKey ? '已配置' : '未配置' }}</span>
-              <span v-if="row.hasKey && row.keyFingerprint" class="fingerprint-text">{{ row.keyFingerprint }}</span>
-              <span v-else-if="row.provider !== 'ollama'" class="status-note">编辑后填写 API Key</span>
+              <span v-if="row.capability === 'transcription'" class="status-positive">由统一网关托管</span>
+              <span v-else :class="row.hasKey || row.provider === 'ollama' ? 'status-positive' : 'status-muted'">{{ row.provider === 'ollama' ? '无需密钥' : row.hasKey ? '已配置' : '未配置' }}</span>
+              <span v-if="row.capability !== 'transcription' && row.hasKey && row.keyFingerprint" class="fingerprint-text">{{ row.keyFingerprint }}</span>
+              <span v-else-if="row.capability !== 'transcription' && row.provider !== 'ollama'" class="status-note">编辑后填写 API Key</span>
             </div>
           </template>
         </el-table-column>
@@ -58,7 +60,7 @@
           <template #default="{ row }">
             <div class="action-cell">
               <el-button type="primary" link size="small" @click="openDialog(row)">编辑</el-button>
-              <el-tooltip :content="!canTestModel(row) ? '请先配置 API Key' : ''" :disabled="canTestModel(row)" placement="top">
+              <el-tooltip :content="row.capability === 'transcription' ? '语音转写由统一网关测试' : !canTestModel(row) ? '请先配置 API Key' : ''" :disabled="canTestModel(row)" placement="top">
                 <span><el-button link size="small" :disabled="!canTestModel(row) || testingIds.includes(row.id)" @click="handleTestConnection(row)">{{ testingIds.includes(row.id) ? '测试中' : '测试' }}</el-button></span>
               </el-tooltip>
               <el-button :type="row.isActive ? 'warning' : 'success'" link size="small" @click="handleToggle(row)">{{ row.isActive ? '禁用' : '启用' }}</el-button>
@@ -85,7 +87,7 @@
             <el-option v-for="p in providerList" :key="p.value" :value="p.value" :label="p.label" />
           </el-select>
         </el-form-item>
-        <el-form-item label="模型编码" prop="modelCode">
+        <el-form-item :label="form.capability === 'transcription' ? '网关模型别名' : '模型编码'" prop="modelCode">
           <div class="model-code-wrap">
             <el-select v-model="form.modelCode" :placeholder="providerModelPlaceholder" filterable allow-create clearable style="width:100%" :loading="modelsLoading">
               <!-- 错误提示 -->
@@ -112,15 +114,24 @@
           </div>
           <div v-if="modelsSyncedAt" class="model-sync-hint">上次同步：{{ modelsSyncedAt }}</div>
         </el-form-item>
+        <el-form-item label="模型用途">
+          <el-radio-group v-model="form.capability">
+            <el-radio value="chat">文字教练</el-radio>
+            <el-radio value="transcription">语音转写</el-radio>
+          </el-radio-group>
+          <div class="form-hint">语音转写仅供长按语音输入使用，不出现在学生的文字教练选择器。</div>
+        </el-form-item>
         <el-form-item label="用途标签"><el-select v-model="form.usageTag" clearable placeholder="选择或手填" allow-create filterable style="width:100%"><el-option label="默认问答" value="默认问答" /><el-option label="高质量推理" value="高质量推理" /><el-option label="低成本问答" value="低成本问答" /><el-option label="语音陪练" value="语音陪练" /><el-option label="后台内容生成" value="后台内容生成" /><el-option label="备用模型" value="备用模型" /></el-select></el-form-item>
-        <el-form-item label="学生端可见">
+        <el-form-item v-if="form.capability === 'chat'" label="学生端可见">
           <el-switch v-model="form.allowStudentSelect" :active-value="1" :inactive-value="0" />
           <span class="form-hint" style="margin-left:8px">{{ form.allowStudentSelect ? '此模型将出现在学生端老师选择器' : '不出现在学生端（需开启后学生才可用）' }}</span>
         </el-form-item>
 
-        <p class="form-hint">保存后点击「测试」，连接成功并开启「学生端可见」后，孩子即可选择此模型。</p>
+        <p v-if="form.capability === 'chat'" class="form-hint">保存后点击「测试」，连接成功并开启「学生端可见」后，孩子即可选择此模型。</p>
+        <p v-else class="form-hint">模型编码必须与 AI Gateway 的转写路由别名一致；密钥和上游地址由网关托管。</p>
 
         <!-- API Key -->
+        <template v-if="form.capability === 'chat'">
         <div class="form-section-title">API 密钥</div>
         <el-form-item label="API Key">
           <template v-if="form.provider === 'ollama'">
@@ -142,6 +153,7 @@
           </template>
         </el-form-item>
         <el-form-item label="API 地址"><el-input v-model="form.apiBaseUrl" placeholder="自动填写完整接口地址，如 https://api.deepseek.com/v1/chat/completions" /></el-form-item>
+        </template>
 
         <!-- 高级配置 — 可折叠 -->
         <div class="form-section-title collapsible" @click="showAdvanced = !showAdvanced">
@@ -151,18 +163,18 @@
         <template v-if="showAdvanced">
           <el-row :gutter="16">
             <el-col :span="8">
-              <el-form-item label="温度"><el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="1" size="small" style="width:100%" /></el-form-item>
+              <el-form-item label="温度"><el-input-number v-model="form.temperature" :disabled="form.capability === 'transcription'" :min="0" :max="2" :step="0.1" :precision="1" size="small" style="width:100%" /></el-form-item>
             </el-col>
             <el-col :span="8">
-              <el-form-item label="Top P"><el-input-number v-model="form.topP" :min="0" :max="1" :step="0.05" :precision="2" size="small" style="width:100%" /></el-form-item>
+              <el-form-item label="Top P"><el-input-number v-model="form.topP" :disabled="form.capability === 'transcription'" :min="0" :max="1" :step="0.05" :precision="2" size="small" style="width:100%" /></el-form-item>
             </el-col>
             <el-col :span="8">
               <el-form-item label="超时(ms)"><el-input-number v-model="form.timeoutMs" :min="1000" :max="120000" :step="1000" size="small" style="width:100%" /></el-form-item>
             </el-col>
           </el-row>
-          <el-form-item label="Max Tokens"><el-input-number v-model="form.maxTokens" :min="1" :max="999999" /></el-form-item>
-          <el-form-item label="设为默认模型"><el-switch v-model="form.isDefault" :active-value="1" :inactive-value="0" /> <span class="form-hint">{{ form.isDefault ? '此模型为默认模型' : '取消默认' }}</span></el-form-item>
-          <el-form-item label="降级模型">
+          <el-form-item v-if="form.capability === 'chat'" label="Max Tokens"><el-input-number v-model="form.maxTokens" :min="1" :max="999999" /></el-form-item>
+          <el-form-item :label="form.capability === 'transcription' ? '设为默认转写模型' : '设为默认模型'"><el-switch v-model="form.isDefault" :active-value="1" :inactive-value="0" /> <span class="form-hint">{{ form.isDefault ? '此用途的默认模型' : '取消默认' }}</span></el-form-item>
+          <el-form-item v-if="form.capability === 'chat'" label="降级模型">
             <el-select v-model="form.fallbackModelId" clearable placeholder="选择降级模型" style="width:100%">
               <el-option v-for="am in activeModels" :key="am.id" :value="am.id" :disabled="am.id === editingId" :label="am.displayLabel + ' (' + am.provider + ')'" />
             </el-select>
@@ -170,7 +182,7 @@
           </el-form-item>
           <el-form-item label="排序"><el-input-number v-model="form.sortOrder" :min="0" /></el-form-item>
           <el-form-item label="状态" v-if="isEdit"><el-switch v-model="form.isActive" :active-value="1" :inactive-value="0" /></el-form-item>
-          <el-form-item label="系统提示词">
+          <el-form-item v-if="form.capability === 'chat'" label="系统提示词">
             <el-input v-model="form.systemPrompt" type="textarea" :rows="3" placeholder="可选。此提示词仅管理员可见，不出现在学生端" />
           </el-form-item>
         </template>
@@ -234,11 +246,13 @@ const p = reactive({ total: 0 })
 const activeModels = ref<any[]>([])
 
 function canTestModel(row: any): boolean {
+  if (row.capability === 'transcription') return false
   // 兼容尚未返回 canTest 字段的已部署后端。
   return row.canTest ?? Boolean(row.hasKey || row.provider === 'ollama')
 }
 
 function studentAvailability(row: any) {
+  if (row.capability === 'transcription') return { available: false, label: '语音输入专用', hint: '不显示在文字教练列表' }
   if (!row.isActive) return { available: false, label: '已禁用', hint: '学生端不显示' }
   if (!row.allowStudentSelect) return { available: false, label: '未向学生开放', hint: '可在编辑中开启' }
   if (row.connectionStatus !== 1 && !canTestModel(row)) return { available: false, label: '待配置', hint: '需要先填写 API Key' }
@@ -480,6 +494,7 @@ const form = reactive({
   provider: '',
   modelCode: '',
   usageTag: '',
+  capability: 'chat' as 'chat' | 'transcription',
   apiKey: '',
   apiBaseUrl: '',
   maxTokens: 4096,
@@ -515,6 +530,7 @@ function openDialog(row?: any) {
       provider: row.provider,
       modelCode: row.modelCode,
       usageTag: row.usageTag || '',
+      capability: row.capability || 'chat',
       apiKey: '',
       apiBaseUrl: row.apiEndpoint || '',
       maxTokens: row.maxTokensLimit,
@@ -536,7 +552,7 @@ function openDialog(row?: any) {
     editKeyFingerprint.value = ''
     originalFallbackId.value = undefined // 新增模式
     Object.assign(form, {
-      name: '', displayName: '', provider: '', modelCode: '', usageTag: '',
+      name: '', displayName: '', provider: '', modelCode: '', usageTag: '', capability: 'chat',
       apiKey: '', apiBaseUrl: '', maxTokens: 4096,
       temperature: 0.3, topP: 1, timeoutMs: 15000,
       allowStudentSelect: 1, isDefault: 0, fallbackModelId: null,
@@ -558,6 +574,7 @@ async function handleSubmit() {
     name: form.name,
     provider: form.provider,
     modelCode: form.modelCode,
+    capability: form.capability,
     sortOrder: form.sortOrder,
     maxTokens: form.maxTokens,
     apiBaseUrl: form.apiBaseUrl || undefined,

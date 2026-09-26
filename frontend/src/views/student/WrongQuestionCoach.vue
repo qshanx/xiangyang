@@ -32,7 +32,7 @@
           <div class="mobile-stage-continue"><button v-if="chat.stage!=='review'" type="button" class="secondary" :disabled="controlling" @click="navigateStage(steps[stepIndex+1]!.phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
-        <form class="composer" :class="{practice:chat.stage==='practice'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
+        <form class="composer" :class="{practice:chat.stage==='practice', 'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div class="stage-continue"><span>{{ currentStep.label }}</span><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
           <button v-if="chat.stage==='practice'" class="mobile-more quiet" type="button" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">更多</button>
           <div v-if="chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'}">
@@ -40,7 +40,8 @@
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy" @click="removeSelectedImage">移除图片</button></div>
-          <div class="input-row"><button class="quiet" type="button" aria-label="上传解题图片" :disabled="busy" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" placeholder="说说你的想法，或上传解题过程…" title="回车发送 · Shift+回车换行" @keydown="keydown" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="!input.trim()&&!pendingImage&&!hasPendingImage">发送</button></div>
+          <div class="input-row"><button class="quiet" type="button" aria-label="上传解题图片" :disabled="busy" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :placeholder="voiceInputState === 'recording' ? '正在听，请松开结束' : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @pointerleave="finishVoiceInput" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="!input.trim()&&!pendingImage&&!hasPendingImage">发送</button></div>
+          <p v-if="voiceInputAvailable && !input.trim()" class="voice-input-hint">{{ voiceInputState === 'recording' ? '松开后转为可编辑文字' : voiceInputState === 'transcribing' ? '正在识别语音…' : '按住输入框说话' }}</p>
           <div class="composer-preferences"><span>回车发送 · Shift+回车换行</span></div>
         </form>
         <dialog ref="draftViewer" class="draft-viewer" @click="($event.target===draftViewer)&&draftViewer?.close()"><button type="button" @click="draftViewer?.close()">关闭预览</button><img v-if="imagePreview" :src="imagePreview" alt="待发送图片大图" /></dialog>
@@ -61,6 +62,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
+import { useVoiceInput } from '@/composables/useVoiceInput'
 import { splitAiCoachMessage, parseAiCoachAnswer, buildAiCoachAnswerMessage } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
@@ -118,6 +120,23 @@ const route=useRoute(),router=useRouter(),id=Number(route.params.id),base=`/stud
 const controlling=ref(false)
 const draftViewer=ref<HTMLDialogElement|null>(null)
 const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=ref(''),input=ref(''),hasReply=ref(false)
+const voiceInput = useVoiceInput({
+  surface: 'wrong_question',
+  contextId: () => id,
+  onTranscript: text => {
+    input.value = text
+    void nextTick(() => composerInput.value?.focus())
+  },
+  onError: message => { error.value = message },
+})
+const voiceInputState = voiceInput.state
+const voiceInputAvailable = voiceInput.available
+function beginVoiceInput(event: PointerEvent) {
+  if (input.value.trim() || busy.value || waitingForSavedReply.value) return
+  voiceInput.begin(event)
+}
+function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
+function cancelVoiceInput() { voiceInput.cancel() }
 const drawingMapDiagram=ref(false)
 const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
 const mapReadAloud = computed(() => ({
@@ -343,6 +362,8 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .composer > .stage-continue { margin:0 auto 8px; }
 .composer > .quick-actions { margin:0 auto 6px; }
 .composer > .input-row { margin:0 auto; border-color:var(--color-control-border); padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
+.composer.voice-recording .input-row textarea { background:#e7f4fc; box-shadow:inset 0 0 0 1px #207fad; }
+.voice-input-hint { margin:5px 4px 0; color:#70818b; font-size:12px; }
 .input-row textarea { min-height:46px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.55; }
 .question-card { box-sizing:border-box; min-width:0; max-width:100%; }
 @media(max-width:899px) {

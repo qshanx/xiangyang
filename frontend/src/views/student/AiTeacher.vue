@@ -528,8 +528,9 @@
 
         <div class="input-row">
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <div class="chat-input-field">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+          <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :placeholder="voiceInputState === 'recording' ? '正在听，请松开结束' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @pointerleave="finishVoiceInput"></textarea>
+            <span class="chat-input-hint">{{ voiceInputState === 'recording' ? '松开后转为可编辑文字' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '按住输入框说话 · 回车发送' : '回车发送 · Shift+回车换行' }}</span>
           </div>
         </div>
         <div class="composer-toolbar">
@@ -709,6 +710,7 @@ import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAct
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
+import { useVoiceInput } from '@/composables/useVoiceInput'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
@@ -1487,6 +1489,23 @@ function handleHistoryKeydown(event: KeyboardEvent) {
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+const voiceInput = useVoiceInput({
+  surface: 'ai_coach',
+  contextId: () => currentSessionId.value,
+  onTranscript: text => {
+    userInput.value = text
+    void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+  },
+  onError: message => ElMessage.warning(message),
+})
+const voiceInputState = voiceInput.state
+const voiceInputAvailable = voiceInput.available
+function beginVoiceInput(event: PointerEvent) {
+  if (userInput.value.trim() || isLoading.value || isUploading.value || isCreatingSession.value) return
+  voiceInput.begin(event)
+}
+function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
+function cancelVoiceInput() { voiceInput.cancel() }
 
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
@@ -3198,6 +3217,7 @@ onUnmounted(() => {
 .input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
 .chat-input-field { overflow: hidden; border: 1px solid var(--meadow-green-line); border-radius: 11px; background: var(--meadow-panel); transition: border-color .15s, box-shadow .15s; }
 .chat-input-field:focus-within { border-color: var(--meadow-green); box-shadow: 0 0 0 3px rgb(124 181 24 / 14%); }
+.chat-input-field.voice-recording .chat-input { background: #eef8ec; box-shadow: inset 0 0 0 1px var(--meadow-green); }
 .chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
 .chat-input:focus { border-color: transparent; box-shadow: none; }
 .upload-btn { width: 44px; height: 44px; border-color: var(--meadow-green-line); border-radius: 10px; background: var(--meadow-green-soft); color: var(--meadow-green-deep); }

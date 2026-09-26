@@ -130,12 +130,16 @@ export class StudentService {
     id: number
     modelAlias: string
     maxTokens: number
+    temperature: number
+    topP: number
   } | null> {
     const models: Array<{
       id: number
       provider: string
       modelCode: string
       maxTokensLimit: number | null
+      temperature: unknown
+      topP: unknown
     }> = await this.prisma.aiModel.findMany({
       where: {
         ...(modelId ? { id: modelId } : {}),
@@ -148,6 +152,8 @@ export class StudentService {
         provider: true,
         modelCode: true,
         maxTokensLimit: true,
+        temperature: true,
+        topP: true,
       },
     })
     for (const model of models) {
@@ -157,6 +163,8 @@ export class StudentService {
           id: model.id,
           modelAlias,
           maxTokens: model.maxTokensLimit || 65536,
+          temperature: Number(model.temperature ?? 0.3),
+          topP: Number(model.topP ?? 1),
         }
       }
     }
@@ -2360,6 +2368,7 @@ async *streamMessage(
               gatewayModel.modelAlias,
               gatewayModel.maxTokens,
               options,
+              { temperature: gatewayModel.temperature, topP: gatewayModel.topP },
             )
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         let receivedFirstContent = false
@@ -2388,7 +2397,7 @@ async *streamMessage(
                 ? await this.findGatewayStreamModel(fallbackModelId)
                 : null
               const fallback = fallbackGateway
-                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options)
+                ? await this.llm.answerWithGatewayModelStream(llmQuestion, chunks, fallbackGateway.modelAlias, fallbackGateway.maxTokens, options, { temperature: fallbackGateway.temperature, topP: fallbackGateway.topP })
                 : await this.llm.answerWithModelStream(llmQuestion, chunks, fallbackModelId, options)
               for await (const token of fallback.stream) {
                 signal?.throwIfAborted()

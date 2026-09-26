@@ -93,6 +93,8 @@ export class StudentV2Service {
       isDefault: true,
       fallbackModelId: true,
       provider: true,
+      temperature: true,
+      topP: true,
     }
     if (this.chatGatewayRouting.enabled) {
       select.modelCode = true
@@ -123,6 +125,8 @@ export class StudentV2Service {
       isDefault: true,
       fallbackModelId: true,
       provider: true,
+      temperature: true,
+      topP: true,
       allowStudentSelect: true,
       connectionStatus: true,
     }
@@ -1101,6 +1105,7 @@ export class StudentV2Service {
                     modelAlias,
                     activeModel.maxTokensLimit || 65536,
                     answerOptions,
+                    { temperature: activeModel.temperature, topP: activeModel.topP },
                   )
                 } else {
                   try {
