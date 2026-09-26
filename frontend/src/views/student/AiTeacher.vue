@@ -529,8 +529,7 @@
         <div class="input-row">
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :placeholder="voiceInputState === 'recording' ? '正在听，请松开结束' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @pointerleave="finishVoiceInput"></textarea>
-            <span class="chat-input-hint">{{ voiceInputState === 'recording' ? '松开后转为可编辑文字' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '按住输入框说话 · 回车发送' : '回车发送 · Shift+回车换行' }}</span>
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :placeholder="voiceInputState === 'recording' ? '正在听，请松开结束' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，按住说话' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @pointerleave="finishVoiceInput"></textarea>
           </div>
         </div>
         <div class="composer-toolbar">
