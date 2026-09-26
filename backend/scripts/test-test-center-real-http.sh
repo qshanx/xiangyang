@@ -33,6 +33,10 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 curl --fail --silent http://127.0.0.1:55440/api/teacher/test-center/papers -H 'Authorization: Bearer teacher-fixture' >/dev/null
+if [[ -n "${TEST_CENTER_REAL_BATCH_DIR:-}" ]]; then
+  ./backend/node_modules/.bin/ts-node backend/scripts/test-center-real-materials-client.ts "$TEST_CENTER_REAL_BATCH_DIR"
+  exit
+fi
 node - "$test_root" <<'JS'
 const fs = require('node:fs/promises')
 const sharp = require('./backend/node_modules/sharp')

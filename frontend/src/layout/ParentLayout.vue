@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout class="parent-layout" page-title="学习报告" user-name="家长" brand-subtitle="家长端" avatar-variant="green">
+  <AppMainLayout class="parent-layout" page-title="学习报告" user-name="家长" brand-subtitle="家长端" avatar-variant="green" workspace-theme="parent">
     <template #sidebar="{ compact }">
       <nav aria-label="家长导航" :class="{ 'compact-nav': compact }">
         <div class="nav-section">

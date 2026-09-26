@@ -379,3 +379,7 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ## 2026-09-22
 
 - 新增客户使用分析：采集 AI 教练和错题本的访问、操作与前台活跃时长；管理员可按任意最近 90 天区间查看总览、趋势和单个学生的匿名化使用记录。
+
+## 2026-09-24
+
+- 新增 learning-core 依赖边界棘轮测试 `backend/test/learning-core-import-boundary.spec.ts`（#474 第一刀）：角色层与共享模块不得 import learning-core 下任意深度的 implementation/adapters/compatibility 深路径（含 round/journey/content/correction/intervention/five-step/tutor-quality 等子目录）；learning-core 自身、learning-runtime 组合层与 `*.nest-module.ts` 组合根豁免。现存 34 个文件 67 处存量进入快照白名单，快照只许减不许增：新增直接失败，存量修复后须同步删条目。初版正则只匹配顶层三个目录、漏护子目录深路径（自评审发现，17 文件 27 处漏网），已修正口径并将快照一次性扩全为初始基线。本轮只立边界零产品代码改动，存量按 #474 轮次消化（student.service.ts 等待 #833 合并后推进）。基线 `36c6cd84`，独立 worktree `issue474-import-boundary`。

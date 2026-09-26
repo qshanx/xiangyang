@@ -203,7 +203,7 @@ async function handleDelete(row: any) {
 .action-bar { margin-bottom: 16px; }
 .no-val { color: var(--color-text-placeholder); }
 .kb-more { font-size: 12px; color: var(--color-text-secondary); }
-.kb-occupied-hint { font-size: 11px; color: #FFB400; margin-left: 4px; }
+.kb-occupied-hint { font-size: 11px; color: var(--color-warning); margin-left: 4px; }
 </style>
 
 <style scoped>

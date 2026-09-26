@@ -81,11 +81,14 @@
         </div>
       </header>
 
+      <slot name="context-navigation" />
+
       <main class="content">
         <div class="content-body">
           <slot />
         </div>
       </main>
+      <div v-if="$slots['mobile-navigation']" class="mobile-navigation-slot"><slot name="mobile-navigation" /></div>
     </div>
     <InstallShortcutPrompt
       v-if="showInstallReminder && installPromptMethod"
@@ -118,12 +121,14 @@ const props = withDefaults(defineProps<{
   userName?: string
   brandSubtitle?: string
   avatarVariant?: 'sun' | 'green' | 'blue'
+  workspaceTheme?: 'student' | 'teacher' | 'admin' | 'parent'
   focusMode?: boolean
   hideNavigation?: boolean
 }>(), {
   userName: '',
   brandSubtitle: '',
   avatarVariant: 'green',
+  workspaceTheme: 'student',
   focusMode: false,
   hideNavigation: false,
 })
@@ -169,6 +174,12 @@ const sidebar = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 const mobileMenuOpen = computed(() => !props.hideNavigation && isMobile.value && !isCollapsed.value)
+
+function applyWorkspaceTheme(theme: typeof props.workspaceTheme) {
+  document.documentElement.dataset.workspaceTheme = theme
+}
+
+watch(() => props.workspaceTheme, applyWorkspaceTheme, { immediate: true })
 
 watch(mobileMenuOpen, async (open) => {
   await nextTick()
@@ -226,6 +237,7 @@ onBeforeUnmount(() => {
   unsubscribeInstalled()
   unsubscribeSessionEpoch()
   invalidatePendingLogout()
+  if (document.documentElement.dataset.workspaceTheme === props.workspaceTheme) delete document.documentElement.dataset.workspaceTheme
 })
 
 function handleLogout() {
@@ -350,7 +362,7 @@ async function handleRoleSwitch(event: Event) {
   object-fit: cover;
   flex-shrink: 0;
   background: #fff;
-  box-shadow: 0 4px 12px rgba(255, 149, 0, 0.25);
+  box-shadow: var(--shadow-primary);
 }
 
 .sidebar-brand-text {
@@ -519,7 +531,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .avatar-sun { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); }
-.avatar-green { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
+.avatar-green { background: var(--gradient-green); }
 .avatar-blue { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); }
 
 .user-name {
@@ -627,6 +639,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .focus-mode .topbar { display: none; }
+.mobile-navigation-slot { display:none; }
 @media (max-width: 768px) {
   .focus-mode .topbar { display: flex; min-height: 48px; height: 48px; padding: 4px 12px; }
   .focus-mode .topbar-crumb, .focus-mode .topbar-right { display: none; }
@@ -666,6 +679,8 @@ async function handleRoleSwitch(event: Event) {
   }
 
   .main-area { width: 100%; }
+  .mobile-navigation-slot { display:block; flex:0 0 auto; }
+  .main-area:has(.mobile-navigation-slot) .content { min-height:0; }
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }

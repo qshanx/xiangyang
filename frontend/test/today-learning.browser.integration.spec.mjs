@@ -4,14 +4,18 @@ import { mkdir } from 'node:fs/promises'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scope = { grade: '七年级', edition: '人教版', volume: '上册' }, otherScope = { ...scope, grade: '八年级' }
 const main = { itemRef: 'plan-item:1', candidateKey: 'lesson:1', sourceType: 'course_next_lesson', title: '继续学习：有理数的加法', description: '七年级数学 · 第一章', scheduledFor: null, priorityTier: 4, priorityReason: '当前课程的下一课', role: 'main', taskRef: 'daily-task:1', action: { kind: 'enter_task', target: { kind: 'course_lesson', lessonRef: 'lesson:1' } } }
-const dashboard = { profile: { name: '小满', greeting: '早上好', gradeName: '七年级', learningGoal: '每天进步一点点' }, summary: { totalPracticeQuestions: 155, accuracy: 65, weekStudyMinutes: 90, streakDays: 3 }, quickEntries: { courses: { count: 1 }, practice: { badge: '自主安排' }, teacherChat: { count: 0 }, wrongBook: { count: 2, badge: '2道待处理' }, profile: { completionRate: 100 } }, recentCourses: [] }
+const dashboard = { profile: { name: '小满', greeting: '早上好', gradeName: '七年级', learningGoal: '每天进步一点点' }, summary: { totalPracticeQuestions: 155, accuracy: 65, weekStudyMinutes: 90, streakDays: 3 }, today: { studyMinutes: 30 }, quickEntries: { courses: { count: 1 }, practice: { badge: '自主安排' }, teacherChat: { count: 0 }, wrongBook: { count: 2, badge: '2道待处理' }, profile: { completionRate: 100 } }, recentCourses: [] }
+async function openTab(page, text) {
+ if (!await page.$('.learning-tabs')) await page.locator('.course-actions .button-secondary').click()
+ await page.evaluate(text => [...document.querySelectorAll('.learning-tabs button')].find(button => button.textContent.includes(text)).click(), text)
+}
 test('今日学习独立读取来源、接续指定教材、返回刷新且不假完成', { skip: !base || !chrome, timeout: 120000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try { for (const width of [1440,390]) {
   const page = await browser.newPage(); await page.setViewport({ width, height:1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
-  let resolved = false, failVocabulary = false; const writes = [], wordRequests = []
+  let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = []
   await page.setRequestInterception(true)
   page.on('request', req => {
    const url = new URL(req.url()), path = url.pathname
@@ -20,7 +24,10 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    let data = []
    if (path === '/api/auth/me') data = { activeRole:'student', availableRoles:['student'] }
    if (path === '/api/student/dashboard') data = dashboard
-   if (path === '/api/student/today-learning') data = { planRef:'learning-plan:1', localDate:'2026-09-20', timezone:'Asia/Shanghai', version:1, changeReason:'initial', mainItem:main, optionalItems:[{...main,itemRef:'plan-item:2',role:'optional',title:'复习：有理数的大小比较'}],coachAction:null }
+   if (path === '/api/student/today-learning') {
+    if (failPlan) return void req.respond({status:503,contentType:'application/json',body:'{}'})
+    data = { planRef:'learning-plan:1', localDate:'2026-09-20', timezone:'Asia/Shanghai', version:1, changeReason:'initial', mainItem:main, optionalItems:[{...main,itemRef:'plan-item:2',role:'optional',title:'复习：有理数的大小比较'}],coachAction:null }
+   }
    if (path === '/api/student/wrong-questions') data = [1,2].map(id => ({ id, questionId:id,title:'计算有理数加法',subject:'数学',knowledgePoints:['有理数加法'],resolved,coachingStarted:id===2,wrongCount:1 }))
    if (path === '/api/student/vocabulary/overview') {
     if (failVocabulary) return void req.respond({status:503,contentType:'application/json',body:'{}'})
@@ -31,25 +38,84 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    if (path === '/api/student/family-agreements') data = {agreements:[]}
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
-  await page.goto(`${base}/student/dashboard`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
-  await page.waitForFunction(() => document.querySelector('[aria-label="错题学习"]')?.textContent.includes('2 道待处理'))
-  assert.match(await page.$eval('[aria-label="错题学习"] a',el=>el.getAttribute('href')), /\/2.*from=today/)
-  assert.equal(await page.$('[aria-label="词汇学习"] a'),null,'multiple textbooks require explicit choice')
-  await page.select('.scope-picker select',JSON.stringify([scope.grade,scope.edition,scope.volume]))
-  await page.waitForFunction(() => document.querySelector('[aria-label="词汇学习"]')?.textContent.includes('12 词到期复习'))
+  await page.goto(`${base}/student/dashboard#today-learning`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
+  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('2题'))
+  assert.match(await page.$eval('.today-time',el=>el.textContent),/0\.5小时/)
   assert.equal(await page.$('.more-arrangements ul'),null)
   await page.locator('.more-toggle').click(); await page.waitForSelector('.more-arrangements li'); assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),1); await page.locator('.more-toggle').click()
   assert.ok(await page.$eval('.today-learning',el=>el.scrollWidth<=el.clientWidth+1),'fits mobile')
   if (process.env.TODAY_SCREENSHOT_DIR) { await mkdir(process.env.TODAY_SCREENSHOT_DIR,{recursive:true}); await page.$eval('.today-learning',el=>el.scrollIntoView({behavior:'instant',block:'start'})); const box = await (await page.$('.today-learning')).boundingBox(); await page.screenshot({captureBeyondViewport:false,clip:box,path:`${process.env.TODAY_SCREENSHOT_DIR}/today-learning-${width}.png`}) }
-  await page.locator('[aria-label="词汇学习"] a').click(); await page.waitForSelector('.preparation')
+  await page.locator('.course-actions .button-secondary').click()
+  assert.equal(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),'课程学习')
+  await openTab(page,'错题本')
+  assert.match(await page.$eval('.hub-panel a',el=>el.getAttribute('href')), /\/2.*from=today/)
+  await openTab(page,'单词复习')
+  assert.equal(await page.$('.hub-panel a'),null,'multiple textbooks require explicit choice')
+  await page.select('.scope-picker select',JSON.stringify([scope.grade,scope.edition,scope.volume]))
+  await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('12 个待复习'))
+  await page.locator('.hub-panel a').click(); await page.waitForSelector('.preparation')
   assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',newWordQuota:'5'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
   resolved=true; await page.locator('.today-return a').click()
-  await page.waitForFunction(() => document.querySelector('[aria-label="错题学习"]')?.textContent.includes('暂无待处理错题'))
-  assert.equal(await page.$('[aria-label="错题学习"] .secondary'),null)
-  await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.today-heading .quiet')?.disabled); failVocabulary=true; await page.locator('.today-heading .quiet').click()
-  await page.waitForFunction(() => document.querySelector('[aria-label="词汇学习"]')?.textContent.includes('词汇进度暂时未加载'))
-  assert.ok(await page.$('.current-item'),'source failures stay isolated'); assert.equal(await page.$('[aria-label="词汇学习"] a'),null,'stale entry cleared')
+  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('暂无待处理错题'))
+  await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.refresh-arrangements')?.disabled)
+  await openTab(page,'错题本'); assert.match(await page.$eval('.hub-panel a',el=>el.getAttribute('href')),/\/student\/wrong-book$/)
+  await page.locator('.back-link').click()
+  failVocabulary=true; await page.locator('.refresh-arrangements').click()
+  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('暂时无法读取'))
+  assert.ok(await page.$('.current-item'),'source failures stay isolated')
+  assert.doesNotMatch(await page.$eval('.summary-rail',el=>el.textContent),/当前没有到期单词/)
+  await openTab(page,'单词复习')
+  await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('单词进度暂时未加载'))
+  assert.equal(await page.$('.hub-panel a'),null,'stale entry cleared')
+  await page.locator('.back-link').click(); failPlan=true
+  await page.locator('.refresh-arrangements').click()
+  await page.waitForFunction(() => document.querySelector('.current-item')?.textContent.includes('课程与练习安排暂时未加载'))
+  assert.ok(await page.$('.summary-rail'),'plan failure does not hide independent summaries')
+  await openTab(page,'课程学习')
+  await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('课程安排暂时未加载'))
+  await openTab(page,'错题本'); assert.ok(await page.$('.hub-panel a'),'wrong-book navigation remains available when plan fails')
   assert.deepEqual(writes,[],'navigation does not issue completion writes'); await page.close()
+ }} finally { await browser.close() }
+})
+
+test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入口替换', { skip: !base || !chrome, timeout: 90000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ try { for (const width of [1440,390]) {
+  const page = await browser.newPage(); await page.setViewport({ width, height: 1000 })
+  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-tasks'))
+  const writes = []
+  const task = { ...main, sourceType:'teacher_assignment', title:'老师布置：分数练习', candidateKey:'teacher:8', taskRef:'daily-task:8', action:{kind:'enter_task',target:{kind:'teacher_task',taskRef:'daily-task:8'}} }
+  const retest = { ...main, itemRef:'plan-item:9', sourceType:'spaced_retest', title:'到期复测：分数', candidateKey:'retest:9', role:'optional', taskRef:'daily-task:9', action:{kind:'enter_task',target:{kind:'spaced_retest',taskRef:'daily-task:9',cycleRef:'learning-evidence:9',lessonRef:'lesson:1'}} }
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+   const path = new URL(req.url()).pathname
+   if (!path.startsWith('/api/')) return void req.continue()
+   if (req.method() !== 'GET') writes.push(path)
+   let data = []
+   if (path === '/api/auth/me') data = { activeRole:'student', availableRoles:['student'] }
+   if (path === '/api/student/dashboard') data = dashboard
+   if (path === '/api/student/today-learning') data = {planRef:'learning-plan:1',localDate:'2026-09-20',timezone:'Asia/Shanghai',version:1,changeReason:'initial',mainItem:task,optionalItems:[retest,{...main,itemRef:'plan-item:3',role:'optional'}],coachAction:null}
+   if (path === '/api/student/vocabulary/overview') data = { scopes:[] }
+   if (path === '/api/student/family-agreements') data = { agreements:[] }
+   void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+  })
+  await page.goto(`${base}/student/dashboard#today-learning`)
+  await page.waitForFunction(() => document.querySelector('.current-item')?.textContent.includes('老师布置：分数练习'))
+  await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
+  assert.ok(await page.$('.garden-dashboard-summary'),'original dashboard statistics retained')
+  assert.equal(await page.$('.more-arrangements ul'),null)
+  await page.locator('.current-item .button-primary').click()
+  await page.waitForFunction(() => location.pathname === '/student/ai-teacher' && new URLSearchParams(location.search).get('taskRef') === 'daily-task:8')
+  await page.goBack(); await page.waitForSelector('.more-toggle')
+  await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
+  await page.locator('.more-toggle').click()
+  assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),2)
+  await page.locator('.more-arrangements li:first-child button').click()
+  await page.waitForFunction(() => location.pathname === '/student/ai-teacher' && new URLSearchParams(location.search).get('taskRef') === 'daily-task:9')
+  // Opening AI coach legitimately records usage; it must not commit or complete a learning task.
+  assert.deepEqual(writes.filter(path => path !== '/api/product-analytics/events'),[],'entering existing tasks does not complete or recommit them')
+  await page.close()
  }} finally { await browser.close() }
 })
 

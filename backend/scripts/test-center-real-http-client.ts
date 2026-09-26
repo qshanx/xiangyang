@@ -41,7 +41,8 @@ async function main() {
       assert.equal(q.source?.page, 1)
       assert.equal(q.answer, '', 'no answer sheet: AI must not invent a standard answer')
     })
-    assert.deepEqual(questions[1].options.map(o => [o.label, o.content.trim()]), [['A', '12'], ['B', '24'], ['C', '36']])
+    // Numeric choices may use valid inline LaTeX; compare their displayed value.
+    assert.deepEqual(questions[1].options.map(o => [o.label, o.content.trim().replace(/^\$(\d+)\$$/, '$1')]), [['A', '12'], ['B', '24'], ['C', '36']])
     const persisted = await api('teacher', `/papers/${paper.id}`)
     assert.deepEqual(persisted.draft.questions, questions)
     passed('real_recognition_and_reload')

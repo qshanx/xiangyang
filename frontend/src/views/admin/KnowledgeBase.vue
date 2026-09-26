@@ -72,7 +72,7 @@
 
     <!-- Detail view -->
     <template v-if="view === 'detail' && detail">
-      <button class="back-btn" @click="view = 'list'; detail = null">← 返回列表</button>
+      <button class="back-btn" @click="closeDetail">← 返回列表</button>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="基础信息" name="info">
           <el-card>
@@ -448,7 +448,7 @@
           <el-divider />
 
           <div v-if="deletePreview.stats?.courseBindings > 0 || deletePreview.stats?.projectBindings > 0 || deletePreview.stats?.chatSessionBindings > 0" style="margin-bottom:12px">
-            <div style="font-weight:bold;margin-bottom:8px;color:#FFB400">🔗 以下关联将被自动解除：</div>
+            <div style="font-weight:bold;margin-bottom:8px;color:var(--color-warning)">🔗 以下关联将被自动解除：</div>
             <el-tag v-if="deletePreview.stats?.courseBindings > 0" type="warning" style="margin:2px">课程绑定 {{ deletePreview.stats.courseBindings }} 个</el-tag>
             <el-tag v-if="deletePreview.stats?.projectBindings > 0" type="warning" style="margin:2px">项目引用 {{ deletePreview.stats.projectBindings }} 个</el-tag>
             <el-tag v-if="deletePreview.stats?.chatSessionBindings > 0" type="warning" style="margin:2px">会话引用 {{ deletePreview.stats.chatSessionBindings }} 个</el-tag>
@@ -456,7 +456,7 @@
             <el-tag v-if="deletePreview.stats?.linkedCoursePromptRefs > 0" type="warning" style="margin:2px">课程Prompt引用 {{ deletePreview.stats.linkedCoursePromptRefs }} 个</el-tag>
           </div>
 
-          <div v-if="deletePreview.hasLinkedPrompt" style="margin-bottom:12px;color:#FFB400">
+          <div v-if="deletePreview.hasLinkedPrompt" style="margin-bottom:12px;color:var(--color-warning)">
             📎 关联教学指令「{{ deletePreview.linkedPromptName }}」也将被一并删除
           </div>
 
@@ -530,7 +530,13 @@ const previewBlocks = ref<any[]>([])
 const reparsingDocId = ref<number | null>(null)
 const processingByDocument = ref<Record<number, any>>({})
 let processingPollTimer: ReturnType<typeof setTimeout> | undefined
+let processingRun = 0
+let processingController: AbortController | undefined
+let processingDisposed = false
 const detail = ref<any>(null)
+let detailRun = 0
+let detailController: AbortController | undefined
+let detailDisposed = false
 const list = ref<any[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -724,10 +730,26 @@ function resetFilters() { filterKeyword.value = ''; filterIsActive.value = ''; f
 function onFilterChange() { p.page = 1; doFetch() }
 function onIsActiveClick(val: string) { filterIsActive.value = val; p.page = 1; doFetch() }
 
+function closeDetail() {
+  ++detailRun
+  detailController?.abort()
+  loading.value = false
+  detail.value = null
+  sourceBundles.value = []
+  view.value = 'list'
+}
+
 async function openDetail(id: number) {
+  if (detailDisposed) return
+  const current = ++detailRun
+  detailController?.abort()
+  const controller = new AbortController()
+  detailController = controller
+  sourceBundles.value = []
   loading.value = true
   try {
-    const res = await request.get('/knowledge-admin/' + id)
+    const res = await request.get('/knowledge-admin/' + id, { signal: controller.signal })
+    if (current !== detailRun) return
     const data = (res as any)?.data || res
     if (!data || !data.id) throw new Error('数据异常')
     detail.value = data
@@ -737,18 +759,22 @@ async function openDetail(id: number) {
     selectedPromptId.value = defaultInst?.id || null
     await Promise.all([refreshProcessing(data.documents || []), refreshSourceBundles(id)])
   } catch (e: any) {
+    if (current !== detailRun) return
     detail.value = null; view.value = 'list'
     ElMessage.error(e?.response?.data?.message || '加载失败')
   }
-  loading.value = false
+  if (current === detailRun) loading.value = false
 }
 
 async function refreshSourceBundles(knowledgeBaseId = detail.value?.id) {
-  if (!knowledgeBaseId) return
+  if (!knowledgeBaseId || detailDisposed) return
+  const current = detailRun
   try {
-    const response: any = await request.get(`/knowledge-admin/${knowledgeBaseId}/source-bundles`)
+    const response: any = await request.get(`/knowledge-admin/${knowledgeBaseId}/source-bundles`, { signal: detailController?.signal })
+    if (current !== detailRun || detail.value?.id !== knowledgeBaseId) return
     sourceBundles.value = response?.data || response || []
   } catch {
+    if (current !== detailRun || detail.value?.id !== knowledgeBaseId) return
     sourceBundles.value = []
   }
 }
@@ -823,13 +849,26 @@ function processingTagType(job: any) {
   return 'warning'
 }
 
+function stopProcessingPoll() {
+  ++processingRun
+  processingController?.abort()
+  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingPollTimer = undefined
+}
+
 async function refreshProcessing(documents = detail.value?.documents || []) {
+  stopProcessingPoll()
+  if (processingDisposed || view.value !== 'detail' || !detail.value) return
+  const current = processingRun
+  const controller = new AbortController()
+  processingController = controller
   const entries = await Promise.all(documents.map(async (document: any) => {
     try {
-      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`)
+      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`, { signal: controller.signal })
       return [document.id, response?.data || response] as const
     } catch { return [document.id, null] as const }
   }))
+  if (current !== processingRun) return
   processingByDocument.value = Object.fromEntries(entries.filter(([, job]) => job !== null))
   if (entries.some(([, job]) => job?.status === 'pending' || job?.status === 'processing')) {
     if (processingPollTimer) clearTimeout(processingPollTimer)
@@ -888,9 +927,17 @@ watch([view, activeTab, selectedOutlineDocument], ([currentView, tab, document])
   void openOutlinePage(document, firstPage)
 }, { flush: 'sync' })
 
+watch([view, () => detail.value?.id], () => {
+  stopProcessingPoll()
+  processingByDocument.value = {}
+}, { flush: 'sync' })
+
 onBeforeUnmount(() => {
+  detailDisposed = true
+  closeDetail()
   closeOutlinePreview()
-  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingDisposed = true
+  stopProcessingPoll()
 })
 
 function openCreate() { loadOptions(); isEdit.value = false; editingId.value = 0; form.name = ''; form.description = ''; form.subjectId = null; form.gradeId = null; form.textbookId = null; form.isActive = 1; dialogVisible.value = true }
@@ -1289,7 +1336,7 @@ async function copyPreviewText() {
 .outline-empty { min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--color-text-secondary); text-align: center; padding: 28px; }
 .outline-empty strong { color: var(--color-text-primary); font-size: 15px; }
 .outline-empty span { font-size: 13px; line-height: 1.6; }
-.reader-panel { min-height: 720px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #EAF4DA; }
+.reader-panel { min-height: 720px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-bg-secondary); }
 .reader-toolbar { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-bottom: 1px solid var(--color-border-light); background: var(--color-bg-card); }
 .reader-toolbar > div { min-width: 0; display: grid; gap: 3px; }
 .reader-toolbar strong { color: var(--color-text-primary); font-size: 14px; }
@@ -1316,13 +1363,13 @@ async function copyPreviewText() {
 }
 
 /* Instruction */
-.inst-section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #EAF4DA; }
-.inst-readonly-card { background: #F3FAE9; border: 1px solid #DFEECB; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.inst-section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--color-border-light); }
+.inst-readonly-card { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
 .inst-readonly-header { display: flex; align-items: center; margin-bottom: 8px; }
 .inst-readonly-name { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 .inst-readonly-meta { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 12px; }
 .inst-readonly-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
-.inst-readonly-content { font-size: 13px; color: var(--color-text-regular); line-height: 1.7; white-space: pre-wrap; background: #fff; border: 1px solid #EAF4DA; border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
+.inst-readonly-content { font-size: 13px; color: var(--color-text-regular); line-height: 1.7; white-space: pre-wrap; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
 .bind-prompt-row { display: flex; align-items: center; gap: 8px; }
 .empty-state { text-align: center; padding: 40px 20px; }
 .empty-text { color: var(--color-text-secondary); font-size: 14px; margin-bottom: 12px; }
@@ -1339,8 +1386,8 @@ async function copyPreviewText() {
 
 
 /* Misc */
-.no-val { color: #A3B894; }
-.fail-reason { font-size: 12px; color: #FFB400; }
+.no-val { color: var(--color-info); }
+.fail-reason { font-size: 12px; color: var(--color-warning); }
 
 /* ─── 预览弹窗：教材阅读器样式 V2 ─── */
 .pv-dialog-custom .el-dialog__body { padding: 0; }
@@ -1350,23 +1397,23 @@ async function copyPreviewText() {
 .pv-header-wrap { padding: 16px 24px 6px; }
 .pv-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .pv-title-icon { font-size: 18px; line-height: 1; }
-.pv-title-text { font-size: 16px; font-weight: 600; color: #2C4420; line-height: 1.3; }
+.pv-title-text { font-size: 16px; font-weight: 600; color: var(--color-text-primary); line-height: 1.3; }
 .pv-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); margin-bottom: 4px; }
 .pv-meta-badge {
   display: inline-block; padding: 1px 8px; border-radius: 3px;
   font-size: 11px; font-weight: 500; line-height: 1.6;
 }
-.pv-meta-badge.file-type { background: #E8F5FD; color: #1E9BE0; }
-.pv-meta-badge.status-ok { background: #F0F7E4; color: #7CB518; }
+.pv-meta-badge.file-type { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
+.pv-meta-badge.status-ok { background: var(--el-color-success-light-9); color: var(--color-success); }
 .pv-meta-badge.status-err { background: #fef0f0; color: #f56c6c; }
-.pv-meta-dot { color: #DFEECB; }
+.pv-meta-dot { color: var(--color-divider); }
 .pv-meta-text { font-size: 12px; }
 .pv-warning-bar { margin-top: 4px; margin-bottom: 4px; }
 
 /* 工具条 */
 .pv-toolbar {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 24px; border-bottom: 1px solid #EAF4DA;
+  padding: 6px 24px; border-bottom: 1px solid var(--color-border-light);
   flex-wrap: wrap; gap: 6px;
 }
 .pv-toolbar-left, .pv-toolbar-right { display: flex; align-items: center; gap: 6px; }
@@ -1375,7 +1422,7 @@ async function copyPreviewText() {
 /* 内容容器：仿纸张 */
 .pv-body-wrap {
   min-height: 300px; max-height: 72vh; overflow: auto;
-  background: #EAF4DA;
+  background: var(--color-bg-secondary);
   padding: 40px 0;
 }
 
@@ -1385,11 +1432,11 @@ async function copyPreviewText() {
 }
 .pv-reader-inner {
   width: 100%; max-width: 920px;
-  background: #FFF6E0;
+  background: var(--color-bg-card);
   padding: 48px 60px;
   box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 2px 16px rgba(0,0,0,0.05);
   border-radius: 2px;
-  font-size: 15px; line-height: 1.95; color: #2C4420;
+  font-size: 15px; line-height: 1.95; color: var(--color-text-primary);
   text-align: justify;
   word-break: break-word;
 }
@@ -1399,10 +1446,10 @@ async function copyPreviewText() {
 
 /* ── 章标题（24px，左侧深蓝粗线，大气） ── */
 .pv-block-chapter {
-  font-size: 22px; font-weight: 700; color: #2C4420;
+  font-size: 22px; font-weight: 700; color: var(--color-text-primary);
   margin: 32px 0 16px 0;
   padding: 10px 0 10px 18px;
-  border-left: 5px solid #1778C7;
+  border-left: 5px solid var(--color-primary);
   text-indent: 0;
   letter-spacing: 1px;
   line-height: 1.4;
@@ -1410,10 +1457,10 @@ async function copyPreviewText() {
 
 /* ── 节标题（18px，底部分隔线） ── */
 .pv-block-section {
-  font-size: 18px; font-weight: 600; color: #2C4420;
+  font-size: 18px; font-weight: 600; color: var(--color-text-primary);
   margin: 24px 0 12px 0;
   padding-bottom: 6px;
-  border-bottom: 2px solid #DFEECB;
+  border-bottom: 2px solid var(--color-border);
   text-indent: 0;
 }
 
@@ -1464,7 +1511,7 @@ async function copyPreviewText() {
   color: #6B8460; font-size: 13.5px;
   margin-bottom: 8px; margin-top: 2px;
   padding: 3px 0 3px 14px;
-  border-left: 2px solid #DFEECB;
+  border-left: 2px solid var(--color-border);
   text-indent: 0;
   line-height: 1.65;
 }
@@ -1479,13 +1526,13 @@ async function copyPreviewText() {
 
 /* ── 三级标题（16px，深青色） ── */
 .pv-block-body.pv-st-thirdHeading {
-  font-size: 16px; font-weight: 600; color: #1778C7;
+  font-size: 16px; font-weight: 600; color: var(--color-primary);
   margin: 14px 0 6px 0; text-indent: 0;
 }
 
 /* ── 问题提示（蓝色左侧竖线） ── */
 .pv-block-body.pv-st-problem {
-  background: #E8F5FD;
+  background: var(--color-brand-blue-bg);
   padding: 8px 14px; margin: 10px 0;
   border-left: 3px solid #1E9BE0;
   border-radius: 2px;
@@ -1494,9 +1541,9 @@ async function copyPreviewText() {
 
 /* ── 例题（浅绿色底，左侧绿线） ── */
 .pv-block-body.pv-st-example {
-  background: #F0F7E4;
+  background: var(--el-color-success-light-9);
   padding: 8px 14px; margin: 10px 0;
-  border-left: 3px solid #8CC63F;
+  border-left: 3px solid var(--color-success);
   border-radius: 2px;
   font-size: 14.5px; text-indent: 0;
 }
@@ -1514,8 +1561,8 @@ async function copyPreviewText() {
 .pv-block-exercise {
   color: #9A6200; font-size: 14.5px;
   margin-bottom: 10px; margin-top: 14px; text-indent: 0;
-  border-left: 4px solid #FFB400; padding-left: 14px;
-  background: #FFF6E0;
+  border-left: 4px solid var(--color-warning); padding-left: 14px;
+  background: var(--color-primary-bg);
   padding: 8px 14px;
   border-radius: 2px;
 }
@@ -1554,21 +1601,21 @@ async function copyPreviewText() {
 /* ─── 编辑模式 ─── */
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
-.pv-edit-hint { font-size: 12px; color: #FFB400; background: #FFF6E0; padding: 2px 8px; border-radius: 4px; }/* ─── 编辑模式 ─── */
+.pv-edit-hint { font-size: 12px; color: var(--color-warning); background: var(--color-primary-bg); padding: 2px 8px; border-radius: 4px; }/* ─── 编辑模式 ─── */
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
-.pv-edit-hint { font-size: 12px; color: #FFB400; background: #FFF6E0; padding: 2px 8px; border-radius: 4px; }
+.pv-edit-hint { font-size: 12px; color: var(--color-warning); background: var(--color-primary-bg); padding: 2px 8px; border-radius: 4px; }
 
 /* ─── 拖拽上传区域 ─── */
-.upload-zone { border: 2px dashed #DFEECB; border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: #F3FAE9; }
-.upload-zone:hover { border-color: #1E9BE0; background: #E8F5FD; }
-.upload-zone-dragover { border-color: #1E9BE0; background: #E8F5FD; transform: scale(1.01); }
+.upload-zone { border: 2px dashed var(--color-border); border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: var(--color-bg); }
+.upload-zone:hover { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.upload-zone-dragover { border-color: var(--color-primary); background: var(--color-primary-bg); transform: scale(1.01); }
 .upload-zone-content { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.upload-icon { width: 48px; height: 48px; border: 2px solid #1E9BE0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #1E9BE0; font-weight: bold; background: #E8F5FD; }
+.upload-icon { width: 48px; height: 48px; border: 2px solid var(--color-primary); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--color-primary); font-weight: bold; background: var(--color-primary-bg); }
 .upload-text { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .upload-hint { color: var(--color-text-secondary); font-size: 13px; }
-.upload-formats { color: #A3B894; font-size: 12px; }
-.upload-selected { margin-top: 12px; padding: 8px 12px; background: #F0F7E4; border-radius: 6px; font-size: 13px; color: #7CB518; display: flex; align-items: center; }
+.upload-formats { color: var(--color-info); font-size: 12px; }
+.upload-selected { margin-top: 12px; padding: 8px 12px; background: var(--el-color-success-light-9); border-radius: 6px; font-size: 13px; color: var(--color-success); display: flex; align-items: center; }
 .course-bootstrap-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .course-bootstrap-row :deep(.el-alert) { flex: 1; }
 .source-bundle-row { margin-top: 16px; }

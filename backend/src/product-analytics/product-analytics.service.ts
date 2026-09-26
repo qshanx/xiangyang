@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { DAY, analyticsWindow, summarizeUsage, summarizeTiming, type TimingDay, type ActivityDay, type AnalyticsUser } from './product-analytics.metrics'
+import { DAY, analyticsWindow, dayStart, localDay, summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, type TimingDay, type ActivityDay, type AnalyticsUser, type TestCenterBlockAction, type TestCenterFunnelRow } from './product-analytics.metrics'
 
 export function canViewAnalytics(user: { activeRole?: string; permissions?: string[] } | undefined) {
   return !!user && (user.activeRole === 'admin_super' ||
@@ -13,6 +13,8 @@ type AnalyticsRange = { days?: string; startDate?: string; endDate?: string }
 type LearnerSearch = { search?: string; page?: string }
 type LearnerDetail = AnalyticsRange & { learnerId: number; page?: string }
 type AnalyticsTransaction = Prisma.TransactionClient
+const timestamp = (date: Date) => date.toISOString().slice(0, 23).replace('T', ' ')
+export type { TestCenterBlockAction } from './product-analytics.metrics'
 
 @Injectable()
 export class ProductAnalyticsService {
@@ -29,7 +31,7 @@ export class ProductAnalyticsService {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('无效事件')
     const input = body as Record<string, unknown>
     if (Object.keys(input).some(k => !['eventId', 'module', 'action', 'questionId', 'usageId', 'activeSeconds'].includes(k)) ||
-      typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.eventId) ||
+      typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.eventId) || input.eventId.startsWith('test-center:') ||
       typeof input.module !== 'string' || typeof input.action !== 'string' ||
       !['ai_coach', 'wrong_book'].includes(input.module) ||
       !['module_viewed', 'question_viewed', 'coaching_opened', 'active_time'].includes(String(input.action))) throw new BadRequestException('无效事件')
@@ -50,10 +52,47 @@ export class ProductAnalyticsService {
     return { accepted: true }
   }
 
+  /** Internal-only telemetry for server-confirmed test-center blocks; no client can declare these outcomes. */
+  async recordTestCenterBlocked(studentId: number, attemptId: string, action: TestCenterBlockAction) {
+    if (!Number.isSafeInteger(studentId) || studentId < 1 || !/^[0-9a-f-]{36}$/i.test(attemptId) || !['deadline_blocked', 'save_conflict'].includes(action)) return
+    if (this.excluded.includes(studentId)) return
+    const eventAction = action === 'deadline_blocked' ? 'test_deadline_blocked' : 'test_save_conflict'
+    await this.prisma.$executeRaw`INSERT INTO product_analytics_events (user_id, event_id, module, action)
+      VALUES (${studentId}, ${`test-center:${attemptId}:${action}`}, 'test_center', ${eventAction})
+      ON CONFLICT (user_id, event_id) DO NOTHING`
+  }
+
   async readDashboard(user: AnalyticsActor, range: AnalyticsRange = {}) {
     this.requireAdministrator(user)
     this.validateRange(range)
-    return this.prisma.$transaction(tx => this.readSummary(tx, range), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20000 })
+    return this.prisma.$transaction(async tx => {
+      const summary = await this.readSummary(tx, range)
+      const previousRange = this.previousRange(summary)
+      if (!previousRange) return { ...summary, comparison: null }
+      const previous = await this.readSummary(tx, previousRange)
+      return {
+        ...summary,
+        comparison: {
+          startDate: previous.startDate,
+          endDate: previous.endDate,
+          newUsers: previous.newUsers,
+          modules: previous.modules.map(item => ({
+            module: item.module, users: item.users, actions: item.actions, timing: item.timing,
+          })),
+        },
+      }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20000 })
+  }
+
+  private previousRange(summary: { start: string; days: number; asOf: string }) {
+    const currentStart = new Date(summary.start)
+    const previousStart = new Date(currentStart.getTime() - summary.days * DAY)
+    const earliest = new Date(dayStart(localDay(new Date(summary.asOf))).getTime() - 89 * DAY)
+    if (previousStart < earliest) return null
+    return {
+      startDate: localDay(previousStart),
+      endDate: localDay(new Date(currentStart.getTime() - DAY)),
+    }
   }
 
   private async readSummary(tx: AnalyticsTransaction, range: AnalyticsRange, learnerId?: number) {
@@ -65,14 +104,15 @@ export class ProductAnalyticsService {
       try { window = analyticsWindow(now, range.days || '7', range.startDate, range.endDate) } catch (error) { throw new BadRequestException((error as Error).message) }
       const { start, cutoff, days } = window
       const coveredStart = new Date(Math.max(start.getTime(), collectedAt.getTime()))
+      const startAt = timestamp(start), coveredStartAt = timestamp(coveredStart), cutoffAt = timestamp(cutoff)
       // Cleanup is isolated from learning writes and runs only on an authorized dashboard read.
-      await tx.$executeRaw`DELETE FROM product_analytics_events WHERE received_at < ${new Date(now.getTime() - 90 * DAY)}`
+      await tx.$executeRaw`DELETE FROM product_analytics_events WHERE received_at < ${timestamp(new Date(now.getTime() - 90 * DAY))}::timestamp`
       const exclusions = this.excluded.length ? Prisma.sql`AND u.id NOT IN (${Prisma.join(this.excluded)})` : Prisma.empty
       const students = Prisma.sql`EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.name='student') AND u.status <> -1 ${exclusions} ${learnerId === undefined ? Prisma.empty : Prisma.sql`AND u.id=${learnerId}`}`
       const users = await tx.$queryRaw<AnalyticsUser[]>(Prisma.sql`SELECT u.id, u.created_at AS "createdAt" FROM users u
-        WHERE ${students} AND u.created_at >= ${start} AND u.created_at < ${cutoff}`)
+        WHERE ${students} AND u.created_at >= ${startAt}::timestamp AND u.created_at < ${cutoffAt}::timestamp`)
       const rows = await tx.$queryRaw<ActivityDay[]>(Prisma.sql`
-        WITH activity AS (${this.activitySources(coveredStart, cutoff)})
+        WITH activity AS (${this.activitySources(coveredStartAt, cutoffAt)})
         SELECT u.id AS "userId", u.created_at AS "createdAt", to_char(a.at + interval '8 hours', 'YYYY-MM-DD') AS day,
           a.module, a.action, count(*)::int AS count,
           bool_or(a.at >= u.created_at AND a.at < u.created_at + interval '24 hours') AS activated
@@ -84,9 +124,50 @@ export class ProductAnalyticsService {
         SELECT e.user_id AS "userId", e.module, e.usage_id AS "usageId",
           to_char(e.received_at + interval '8 hours', 'YYYY-MM-DD') AS day, sum(e.active_seconds)::int AS seconds
         FROM product_analytics_events e JOIN users u ON u.id=e.user_id
-        WHERE ${students} AND e.action='active_time' AND e.received_at >= ${coveredStart} AND e.received_at < ${cutoff}
+        WHERE ${students} AND e.action='active_time' AND e.received_at >= ${coveredStartAt}::timestamp AND e.received_at < ${cutoffAt}::timestamp
         GROUP BY e.user_id, e.module, e.usage_id, day LIMIT 200001`)
       if (timingRows.length > 200000) throw new ServiceUnavailableException('计时样本过多，请缩短日期区间')
+      const reliabilityRows = await tx.$queryRaw<Array<{ operation: string; outcome: string; count: number }>>(Prisma.sql`
+        SELECT operation, outcome, count(*)::int AS count FROM ai_call_metrics
+        WHERE created_at >= ${coveredStartAt}::timestamp AND created_at < ${cutoffAt}::timestamp
+          AND (operation='coach_chat' OR operation IN ('recognition', 'learning_map', 'guidance', 'teachback') OR operation LIKE 'wrongbook_%')
+        GROUP BY operation, outcome`)
+      const reliability = (matches: (operation: string) => boolean) => reliabilityRows.reduce((total, row) => {
+        if (!matches(row.operation)) return total
+        if (row.outcome === 'success') total.success += row.count
+        else if (row.outcome === 'failed') total.failed += row.count
+        else if (row.outcome === 'cancelled') total.cancelled += row.count
+        return total
+      }, { success: 0, failed: 0, cancelled: 0 })
+      const reliabilityByModule = {
+        ai_coach: reliability(operation => operation === 'coach_chat'),
+        wrong_book: reliability(operation => operation !== 'coach_chat'),
+      }
+      const testCenterRows = await tx.$queryRaw<TestCenterFunnelRow[]>(Prisma.sql`
+        WITH cohort AS (
+          SELECT a.*
+          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
+          WHERE ${students} AND a.started_at IS NOT NULL AND a.started_at >= ${coveredStartAt}::timestamp AND a.started_at < ${cutoffAt}::timestamp
+        )
+        SELECT a.id::text AS "attemptId", a.student_id AS "userId", 'started' AS action FROM cohort a
+        UNION ALL
+        SELECT a.id::text, a.student_id, 'submitted'
+          FROM cohort a
+          WHERE a.submitted_at >= a.started_at AND a.submitted_at <= ${timestamp(now)}::timestamp
+        UNION ALL
+        SELECT a.id::text, a.student_id, 'published'
+          FROM cohort a
+          WHERE a.submitted_at >= a.started_at AND a.reviewed_at >= a.submitted_at AND a.reviewed_at <= ${timestamp(now)}::timestamp
+        UNION ALL
+        SELECT a.id::text, a.student_id,
+          CASE e.action WHEN 'test_deadline_blocked' THEN 'deadline_blocked' ELSE 'save_conflict' END
+          FROM cohort a JOIN product_analytics_events e ON e.user_id=a.student_id
+            AND e.event_id='test-center:' || a.id::text || ':' ||
+              CASE e.action WHEN 'test_deadline_blocked' THEN 'deadline_blocked' ELSE 'save_conflict' END
+          WHERE e.module='test_center' AND e.action IN ('test_deadline_blocked', 'test_save_conflict')
+            AND e.received_at >= a.started_at AND e.received_at <= ${timestamp(now)}::timestamp
+        LIMIT 200001`)
+      if (testCenterRows.length > 200000) throw new ServiceUnavailableException('测试中心统计样本过多，请缩短日期区间')
       const summary = summarizeUsage(users, rows, days, cutoff, collectedAt, start)
       const timing = summarizeTiming(timingRows)
       const timingByDay = new Map<string, TimingDay[]>()
@@ -94,8 +175,12 @@ export class ProductAnalyticsService {
         const items = timingByDay.get(row.day) || []
         items.push(row); timingByDay.set(row.day, items)
       }
-      return { ...summary, asOf: now.toISOString(), timingStartedAt: state[0].timingStartedAt?.toISOString() ?? null,
-        modules: summary.modules.map(item => ({ ...item, timing: timing.find(t => t.module === item.module)! })),
+      return { ...summary, testCenter: summarizeTestCenterFunnel(testCenterRows), asOf: now.toISOString(), timingStartedAt: state[0].timingStartedAt?.toISOString() ?? null,
+        modules: summary.modules.map(item => ({
+          ...item,
+          timing: timing.find(t => t.module === item.module)!,
+          reliability: reliabilityByModule[item.module as 'ai_coach' | 'wrong_book'],
+        })),
         trend: summary.trend.map(point => {
           const daily = summarizeTiming(timingByDay.get(point.date) || [])
           const covered = !!state[0].timingStartedAt && new Date(`${point.date}T00:00:00+08:00`).getTime() + DAY > state[0].timingStartedAt.getTime()
@@ -104,19 +189,19 @@ export class ProductAnalyticsService {
         }) }
   }
 
-  private activitySources(start: Date, cutoff: Date) {
+  private activitySources(start: string, cutoff: string) {
     return Prisma.sql`
       SELECT s.user_id, m.created_at AS at, 'ai_coach' AS module, 'question_sent' AS action, 'v1:' || m.id AS ref
-        FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id WHERE m.role='user' AND m.created_at >= ${start} AND m.created_at < ${cutoff}
+        FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id WHERE m.role='user' AND m.created_at >= ${start}::timestamp AND m.created_at < ${cutoff}::timestamp
       UNION ALL
       SELECT s.user_id, m.created_at, 'ai_coach', 'question_sent', 'v2:' || m.id
-        FROM chat_messages_v2 m JOIN chat_sessions_v2 s ON s.id=m.session_id WHERE m.role='user' AND m.created_at >= ${start} AND m.created_at < ${cutoff}
+        FROM chat_messages_v2 m JOIN chat_sessions_v2 s ON s.id=m.session_id WHERE m.role='user' AND m.created_at >= ${start}::timestamp AND m.created_at < ${cutoff}::timestamp
       UNION ALL
       SELECT user_id, created_at, 'wrong_book', 'question_uploaded', 'upload:' || id FROM wrong_questions
-        WHERE source_type='student_upload' AND created_at >= ${start} AND created_at < ${cutoff}
+        WHERE source_type='student_upload' AND created_at >= ${start}::timestamp AND created_at < ${cutoff}::timestamp
       UNION ALL
       SELECT user_id, received_at, module, action, event_id FROM product_analytics_events
-        WHERE action <> 'active_time' AND received_at >= ${start} AND received_at < ${cutoff}`
+        WHERE module IN ('ai_coach', 'wrong_book') AND action <> 'active_time' AND received_at >= ${start}::timestamp AND received_at < ${cutoff}::timestamp`
   }
 
   private requireAdministrator(user: AnalyticsActor) {
@@ -158,13 +243,14 @@ export class ProductAnalyticsService {
       if (!learner || this.excluded.includes(learnerId)) throw new ForbiddenException('该用户不在分析范围内')
       const summary = await this.readSummary(tx, { days: '7', startDate, endDate }, learnerId)
       const start = new Date(Math.max(new Date(summary.start).getTime(), new Date(summary.collectedAt).getTime()))
-      const cutoff = new Date(summary.observedThrough)
+      const cutoff = new Date(Math.min(dayStart(summary.endDate).getTime() + DAY, new Date(summary.observedThrough).getTime()))
+      const startAt = timestamp(start), cutoffAt = timestamp(cutoff)
       const records = await tx.$queryRaw<Array<{ module: string; action: string; at: Date; endedAt: Date; seconds: number }>>(Prisma.sql`
-      WITH activity AS (${this.activitySources(start, cutoff)}), records AS (
+      WITH activity AS (${this.activitySources(startAt, cutoffAt)}), records AS (
         SELECT module, action, at, at AS ended_at, 0 AS seconds, ref FROM activity WHERE user_id=${learnerId}
         UNION ALL
         SELECT module, 'active_time', min(received_at), max(received_at), sum(active_seconds)::int, usage_id
-          FROM product_analytics_events WHERE user_id=${learnerId} AND action='active_time' AND received_at >= ${start} AND received_at < ${cutoff}
+          FROM product_analytics_events WHERE user_id=${learnerId} AND action='active_time' AND received_at >= ${startAt}::timestamp AND received_at < ${cutoffAt}::timestamp
           GROUP BY module, usage_id
       ) SELECT module, action, at, ended_at AS "endedAt", seconds FROM records ORDER BY at DESC, action, ref LIMIT 51 OFFSET ${(page - 1) * 50}`)
       return { learner, summary, records: records.slice(0, 50), page, hasMore: records.length > 50 }

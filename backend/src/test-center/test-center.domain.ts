@@ -17,11 +17,14 @@ export type TestQuestion = z.infer<typeof questionSchema>
 export function normalizeRecognitionQuestion(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const question = value as Record<string, unknown>
+  const material = normalizeRecognitionText(question.material)
+  const stem = normalizeRecognitionText(question.stem)
+  const materialOnly = (stem == null || (typeof stem === 'string' && !stem.trim())) && typeof material === 'string' && !!material.trim()
   return {
     ...question,
     number: normalizeRecognitionText(question.number),
-    material: normalizeRecognitionText(question.material),
-    stem: normalizeRecognitionText(question.stem),
+    material: materialOnly ? '' : material,
+    stem: materialOnly ? material : stem,
     answer: normalizeRecognitionText(question.answer),
     analysis: normalizeRecognitionText(question.analysis),
     rubric: normalizeRecognitionText(question.rubric),

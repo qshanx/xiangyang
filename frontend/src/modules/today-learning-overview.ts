@@ -1,12 +1,12 @@
-import type { VocabularyScope } from '../api/student'
+type VocabularyScope = { grade: string; edition: string; volume: string }
 
-export type VocabularyOverviewScope = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & {
+export type VocabularyOverviewScope = VocabularyScope & {
   dueCount: number
   unfinishedCount: number
   pausedCount: number
 }
 
-export const vocabularyScopeKey = (scope: Pick<VocabularyScope, 'grade' | 'edition' | 'volume'>) => JSON.stringify([scope.grade, scope.edition, scope.volume])
+export const vocabularyScopeKey = (scope: VocabularyScope) => JSON.stringify([scope.grade, scope.edition, scope.volume])
 
 export function decodeVocabularyOverview(value: unknown): VocabularyOverviewScope[] {
   const body = value as { scopes?: unknown }

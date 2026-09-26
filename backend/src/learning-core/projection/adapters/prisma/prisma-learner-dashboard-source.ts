@@ -1,21 +1,28 @@
 import { LearningCoreError } from '../../../public/v1/errors'
+import type { LearningCalendarPolicy } from '../../../public/v1'
 import type { LearnerDashboardData, LearnerDashboardSource } from '../../implementation/learner-dashboard-source'
 
 export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
-  constructor(private readonly prisma: any) {}
+  constructor(private readonly prisma: any, private readonly calendar: Pick<LearningCalendarPolicy, 'localDate' | 'range'>) {}
 
   async read(query: { learnerRef: string; occurredAt: string }): Promise<LearnerDashboardData> {
     const learnerId = this.toId(query.learnerRef)
     const occurredAt = new Date(query.occurredAt)
     const weekAgo = new Date(occurredAt.getTime() - 7 * 86400000)
     try {
-      const [user, weeklyAggregate, practiceRecords, lessonRecords, unresolvedRows] = await Promise.all([
+      const { localDate } = await this.calendar.localDate({ learnerRef: `student:${learnerId}`, occurredAt: query.occurredAt })
+      const { periodStart, periodEnd } = await this.calendar.range({ startDate: localDate, endDate: localDate })
+      const [user, weeklyAggregate, todayAggregate, practiceRecords, lessonRecords, unresolvedRows] = await Promise.all([
         this.prisma.user.findUnique({
           where: { id: learnerId },
           include: { studentProfile: { include: { grade: { select: { name: true } } } } },
         }),
         this.prisma.studyRecord.aggregate({
           where: { userId: learnerId, recordDate: { gte: weekAgo } },
+          _sum: { durationMinutes: true },
+        }),
+        this.prisma.studyRecord.aggregate({
+          where: { userId: learnerId, recordDate: { gte: new Date(periodStart), lt: new Date(periodEnd) } },
           _sum: { durationMinutes: true },
         }),
         this.prisma.studyRecord.findMany({
@@ -78,7 +85,7 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
           streakDays,
         },
         today: {
-          studyMinutes: weeklyAggregate._sum.durationMinutes || 0,
+          studyMinutes: todayAggregate._sum.durationMinutes || 0,
           completedLessons: lessonRecords.length,
           practiceQuestions: totalQuestions,
           correctQuestions: totalCorrect,
