@@ -5,6 +5,57 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
+test('手机错题列表保持两状态，学科筛选按需展开，点题进入四步学习', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width: 390, height: 844 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'mobile-mint-fixture'))
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : path === '/api/student/wrong-questions' ? [{ id: 12, questionId: 12, subject: '数学', title: '计算 2 + 3', resolved: false, wrongCount: 1, knowledgePoints: ['加法'] }] : []
+      void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(`${base}/student/wrong-book`)
+    await page.waitForSelector('.question-row')
+    assert.equal(await page.$eval('.question-row', e => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)', '手机题卡不继承桌面绿色选中底色')
+    assert.equal(await page.$eval('.book-toolbar', e => getComputedStyle(e).borderTopWidth), '0px', '筛选区不再套桌面卡片边框')
+    if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook.png') }) }
+    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 2)
+    assert.equal(await page.$eval('.header-actions .subject-filter', e => getComputedStyle(e).display), 'none')
+    await page.click('[aria-label="搜索错题"]')
+    await page.waitForSelector('.mobile-search-row select', { visible: true })
+    await page.select('.mobile-search-row select', '数学')
+    await page.click('.mobile-search-row button')
+    await page.click('.question-row')
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/12')
+  } finally { await browser.close() }
+})
+test('手机默认进入 AI 教练，四栏按教练、错题本、工具、我的排列', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 390, height: 844 })
+    await page.setRequestInterception(true)
+    page.on('request', r => new URL(r.url()).pathname.startsWith('/api/')
+      ? void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { messages: [], remaining: 3 } }) })
+      : void r.continue())
+    await page.goto(base)
+    await page.waitForSelector('.mobile-bottom-navigation')
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+    await page.waitForSelector('.chat-input', { visible: true })
+    await page.click('.mobile-bottom-navigation button:nth-child(3)')
+    await page.waitForSelector('.mobile-tools-page', { visible: true })
+    await page.goBack()
+    await page.waitForSelector('.chat-input', { visible: true })
+  } finally { await browser.close() }
+})
 test('手机从官网进入独立四栏首页，游客登录后不返回旧体验布局', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
@@ -26,26 +77,27 @@ test('手机从官网进入独立四栏首页，游客登录后不返回旧体�
     for (const width of [320, 390, 667]) {
       await page.setViewport({ width, height: width === 667 ? 375 : 844 })
       await page.goto(base)
-      await page.waitForSelector('.mobile-tools-page', { visible: true })
+      await page.waitForSelector('.chat-input', { visible: true })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       assert.ok(await page.$eval('.mobile-bottom-navigation', e => e.getBoundingClientRect().bottom <= innerHeight + 1))
-      await page.click('.mobile-bottom-navigation button:nth-child(2)')
-      await page.waitForSelector('.chat-input', { visible: true })
       assert.ok(await page.$eval('.composer-shell', e => e.getBoundingClientRect().bottom <= document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top + 1))
-      await page.goBack()
+      await page.click('.mobile-bottom-navigation button:nth-child(3)')
       await page.waitForSelector('.mobile-tools-page', { visible: true })
+      await page.goBack()
+      await page.waitForSelector('.chat-input', { visible: true })
     }
     await page.setViewport({ width: 390, height: 844 })
     const shots = process.env.MOBILE_RELEASE_ARTIFACTS
     if (shots) {
       await mkdir(shots, { recursive: true })
-      await page.screenshot({ path: join(shots, 'public-mobile-home.png') })
-      await page.click('.mobile-bottom-navigation button:nth-child(2)')
-      await page.waitForSelector('.chat-input', { visible: true })
       await page.screenshot({ path: join(shots, 'public-mobile-chat.png') })
+      await page.click('.mobile-bottom-navigation button:nth-child(3)')
+      await page.waitForSelector('.mobile-tools-page', { visible: true })
+      await page.screenshot({ path: join(shots, 'public-mobile-tools.png') })
       await page.goBack()
+      await page.waitForSelector('.chat-input', { visible: true })
     }
-    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['首页', 'AI 教练', '错题本', '我的'])
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
     assert.equal(await page.$('.home-navigation'), null, '不再套用桌面三栏体验导航')
     await page.click('.mobile-bottom-navigation button:nth-child(4)')
     await page.waitForSelector('.mobile-guest-profile', { visible: true })
@@ -55,10 +107,11 @@ test('手机从官网进入独立四栏首页，游客登录后不返回旧体�
     await page.type('#login-account', 'synthetic-student')
     await page.type('#login-password', 'synthetic-password')
     await page.click('.el-dialog button[type=submit]')
-    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
-    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['首页', 'AI 教练', '错题本', '我的'])
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
     await page.goto(base)
-    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
+    await page.waitForSelector('.chat-input', { visible: true })
+    if (shots) await page.screenshot({ path: join(shots, 'student-mobile-chat.png') })
     assert.equal(await page.$('.home-navigation'), null)
   } finally { await browser.close() }
 })
@@ -81,11 +134,13 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
       await page.setViewport({ width, height: width === 667 ? 375 : 844 })
       await page.goto(`${base}/student/dashboard`)
       await page.waitForSelector('.mobile-bottom-navigation')
-      assert.equal(new URL(page.url()).pathname, '/student/mobile-tools')
-      assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['首页', 'AI 教练', '错题本', '我的'])
+      assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
+      assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+      await page.click('.mobile-bottom-navigation button:nth-child(3)')
+      await page.waitForSelector('.mobile-tools-page', { visible: true })
       assert.equal(await page.$eval('.mobile-tools-page input[type=file]', e => e.hasAttribute('capture')), false)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      await page.click('.mobile-bottom-navigation button:nth-child(3)')
+      await page.click('.mobile-bottom-navigation button:nth-child(2)')
       await page.waitForSelector('.mobile-capture-button')
       await page.click('[aria-label="搜索错题"]')
       await page.waitForSelector('.mobile-search-row input')

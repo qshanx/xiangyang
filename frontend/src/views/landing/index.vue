@@ -1,17 +1,18 @@
 <template>
   <div class="home-entry" :class="{ 'mobile-public-entry': mobile }">
     <HomeCoachLoginDialog v-model="loginOpen" :role="role" :entry-only="mobile && page !== 'chat'" @authenticated="resumeConversation" @closed="focusInput" />
-    <header v-if="mobile && (page === 'home' || page === 'profile')" class="mobile-public-header"><h1>{{ page === 'home' ? '首页' : '我的' }}</h1><button type="button" @click="login()">登录</button></header>
+    <header v-if="mobile && (page === 'home' || page === 'profile')" class="mobile-public-header"><h1>{{ page === 'home' ? '工具' : '我的' }}</h1><button type="button" @click="login()">登录</button></header>
     <div v-if="mobile && page === 'home'" class="mobile-home-content"><MobileTools :guest="!auth.isLoggedIn" /></div>
     <main v-else-if="mobile && page === 'profile'" class="mobile-guest-profile"><User aria-hidden="true" /><h2>登录，继续学习</h2><button type="button" @click="login()">登录 / 注册</button></main>
     <div v-else-if="nativeReady && page === 'chat'" class="native-coach"><AiTeacher :key="nativeKey">
-      <template #navigation><HomeNavigation v-if="!mobile" :logged-in="true" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="router.push('/student/ai-teacher')" @new="nativeKey++" /></template>
+      <template v-if="!mobile" #navigation><HomeNavigation :logged-in="true" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="router.push('/student/ai-teacher')" @new="nativeKey++" /></template>
     </AiTeacher></div>
     <div v-else class="ai-teacher-page">
       <div class="ai-teacher-layout">
         <HomeNavigation v-if="!mobile" :wrong="page === 'wrong'" :logged-in="auth.isLoggedIn" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="enterWorkspace" @new="startNew" />
         <div class="chat-main" :class="{ 'wrongbook-main': page === 'wrong' }">
-          <header class="chat-header">
+          <header class="chat-header" :class="{ 'mobile-chat-heading': mobile && page === 'chat' }">
+            <button v-if="mobile && page === 'chat'" class="mobile-new-chat" type="button" :aria-label="auth.isLoggedIn ? '查看最近对话' : '登录查看最近对话'" @click="auth.isLoggedIn ? enterWorkspace() : login()"><Expand aria-hidden="true" /></button>
             <div class="chat-header-left"><span class="chat-header-icon" v-if="!mobile">AI</span><strong>{{ page === 'wrong' ? '错题本' : mobile ? 'AI 教练' : '普通对话 · Seven老师' }}</strong></div>
             <select v-if="!mobile" v-model="role" aria-label="体验身份" :disabled="busy"><option value="student">学生体验</option><option value="teacher">教师体验</option></select>
             <button class="account-button" @click="auth.isLoggedIn ? enterWorkspace() : login()"><Sunny />{{ auth.isLoggedIn ? '个人中心' : '登录' }}</button>
@@ -19,10 +20,11 @@
           <template v-if="page === 'chat'">
             <div class="messages-area" ref="messageArea" aria-live="polite">
               <div v-if="!displayedMessages.length" class="welcome-message">
+                <div class="mobile-coach-greeting"><Sunny aria-hidden="true" /><span>我是 Seven 老师。<br />学习上的问题，尽管问我。</span></div>
                 <h3>今天，我们一起弄懂什么？</h3>
                 <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
                 <div class="welcome-actions" aria-label="选择学习任务">
-                  <button v-for="task in welcomeTasks" :key="task.title" type="button" :disabled="busy || initializing" @click="task.to ? openAccountTool(task.to) : fillPrompt(task.prompt)">
+                  <button v-for="task in welcomeTasks" :key="task.title" :class="{ 'vocabulary-welcome-task': task.to === '/student/ai-teacher/vocabulary' }" type="button" :disabled="busy || initializing" @click="task.to ? openAccountTool(task.to) : fillPrompt(task.prompt)">
                     <span class="welcome-task-icon"><component :is="task.icon" /></span><span class="welcome-task-copy"><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight />
                   </button>
                 </div>
@@ -38,7 +40,7 @@
               <form class="composer-shell" @submit.prevent="submit">
                 <div class="input-row"><div class="chat-input-field"><textarea ref="inputField" v-model="question" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" rows="2" maxlength="1200" :disabled="busy || initializing" @keydown.enter.exact="onEnter" /></div></div>
                 <div class="composer-toolbar">
-                  <button type="button" class="upload-btn" @click="openAccountTool()" title="登录后上传题目"><Plus /><span>上传题目</span></button>
+                  <button type="button" class="upload-btn" @click="openAccountTool()" aria-label="上传题目或图片" title="登录后上传题目"><Plus class="desktop-upload-icon" /><Camera class="mobile-camera-icon" /><span class="upload-label">上传题目</span></button>
                   <button v-if="!mobile" type="button" class="material-tool" @click="openAccountTool()" title="登录后选择教材"><Folder />教材</button>
                   <button v-if="!mobile" type="button" class="model-selector" @click="openAccountTool()" title="登录后选择模型">AI 教练<ArrowDown /></button>
                   <button v-if="!mobile" type="button" class="instruction-settings-button" @click="openAccountTool()" title="登录后设置指令"><EditPen />指令</button>
@@ -72,7 +74,7 @@ import WrongBook from '../student/WrongBook.vue'
 import { homeWrongbookExamples } from './homeWrongbookExamples'
 import { welcomeTasks } from '../student/coachWelcomeTasks'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { Sunny, ArrowRight, ArrowDown, Plus, Folder, EditPen, Top, House, ChatDotRound, Reading, User } from '@element-plus/icons-vue'
+import { Sunny, ArrowRight, ArrowDown, Plus, Camera, Expand, Folder, EditPen, Top, Grid, ChatDotRound, Reading, User } from '@element-plus/icons-vue'
 import 'katex/dist/katex.min.css'
 const AiTeacher = defineAsyncComponent(() => import('../student/AiTeacher.vue'))
 const nativeReady = ref(false), nativeKey = ref(0)
@@ -86,12 +88,12 @@ function startNew() { if (busy.value || initializing.value) return; if (auth.isL
 const router = useRouter(), route = useRoute(), auth = useAuthStore()
 const mobileQuery = window.matchMedia('(max-width: 768px)')
 const mobile = ref(mobileQuery.matches)
-function entryPage() { return mobile.value ? (['home', 'chat', 'wrong', 'profile'].includes(String(route.query.tab)) ? String(route.query.tab) : route.query.homeCoach === 'continue' ? 'chat' : 'home') : 'chat' }
+function entryPage() { return mobile.value && ['home', 'chat', 'wrong', 'profile'].includes(String(route.query.tab)) ? String(route.query.tab) : 'chat' }
 const role = ref<'student' | 'teacher'>('student'), page = ref(entryPage())
 const publicNavigation = computed(() => [
-  { to: auth.isLoggedIn ? '/student/mobile-tools' : '/?tab=home', label:'首页', icon:House },
   { to:'/?tab=chat', label:'AI 教练', icon:ChatDotRound },
   { to: auth.isLoggedIn ? '/student/wrong-book' : '/?tab=wrong', label:'错题本', icon:Reading },
+  { to: auth.isLoggedIn ? '/student/mobile-tools' : '/?tab=home', label:'工具', icon:Grid },
   { to: auth.isLoggedIn ? '/student/profile' : '/?tab=profile', label:'我的', icon:User },
 ])
 watch(() => route.query.tab, () => { page.value = entryPage() })
@@ -139,7 +141,7 @@ async function submit() {
 async function resumeConversation() {
   if (auth.activeRole === 'parent') { await router.push('/parent/dashboard'); return }
   if (mobile.value && auth.activeRole === 'teacher') { await router.push('/teacher/dashboard'); return }
-  if (mobile.value && auth.activeRole === 'student' && page.value !== 'chat') { await router.push('/student/mobile-tools'); return }
+  if (mobile.value && auth.activeRole === 'student' && page.value !== 'chat') { await router.push('/student/ai-teacher'); return }
   initializing.value = true; resumeFailed.value = false; error.value = ''
   nativeReady.value = false
   role.value = auth.activeRole === 'teacher' ? 'teacher' : 'student'
@@ -166,3 +168,4 @@ onMounted(async () => {
 </script>
 <style scoped src="../student/aiTeacherWorkspace.css"></style>
 <style scoped src="./homeCoachLayout.css"></style>
+<style scoped src="../student/mobileCoach.css"></style>
