@@ -5,6 +5,7 @@ import { QuestionCoachingService, newCoaching } from '../src/student/question-co
 import type { CoachTarget, QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
+import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
 
@@ -128,4 +129,43 @@ test('每条拍题教学模型入口拒绝非官方地址和网关；修复也�
   route = null
   assert.equal((await service.discussLearning(discussion)).reply, 'legacy')
   assert.equal(llmCalls, 1)
+})
+
+for (const [provider, modelCode, destination] of [
+  ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/v1/chat/completions'],
+  ['zhipu', 'glm-5.3-flash', 'https://open.bigmodel.cn/api/paas/v4/chat/completions'],
+]) for (const operation of ['chat', 'map']) test(`${provider} 拍题${operation}流缺结束标记不保存，原请求可重试完整回复`, async () => {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const model = { id: 9, provider, modelCode, apiEndpoint: destination, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-stream-test-key') }
+  const urls: string[] = []
+  let complete = false, llmCalls = 0
+  // Well-formed prose with closed math is deliberately insufficient as a completion signal.
+  const content = '先检查题目条件，中间项应当为两数乘积的两倍，即 $2ab$。'
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ ...model }] }, $executeRaw: async () => 1 } as any,
+    { get: () => provider === 'deepseek' ? new DeepSeekAdapter() : new GenericOpenAiCompatibleAdapter('zhipu', 'GLM', destination) } as any,
+    {} as any, ChatGatewayRouting.disabled(), async url => {
+      urls.push(url)
+      return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n' + (complete ? 'data: [DONE]\n\n' : ''))
+    }, { completeWithModelMessages: async () => { llmCalls++; throw Error('must use checked snapshot') } } as any)
+  const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
+  const common = new QuestionCoachingService(f.store, service), previews: string[] = []
+  const command = { action: 'chat', message: '请解释关键关系', version: 0, requestId: 'retry-eof-0001' }
+  const run = async () => {
+    if (operation === 'chat') return common.learningAction(8, target, command, { signal: new AbortController().signal, onDelta: chunk => previews.push(chunk) })
+    for await (const event of common.prepareLearningMapStream(8, target)) if (event.type === 'delta') previews.push(event.content)
+    return common.coaching(8, target)
+  }
+  const before = (await f.store.load(8, target)).coachingState
+  await assert.rejects(run(), (error: any) => error.failure === 'incomplete_stream')
+  assert.deepEqual(previews, [content])
+  assert.deepEqual((await f.store.load(8, target)).coachingState, before)
+  assert.equal((await f.store.load(8, target)).coachingState?.learningRequests, undefined)
+  complete = true
+  const saved = await run()
+  assert.equal(saved.version, 1)
+  if (operation === 'chat') assert.equal(saved.messages.at(-1)?.content, content)
+  else assert.equal(saved.learningMap?.content, content)
+  await run()
+  assert.equal((await common.coaching(8, target)).version, 1)
+  assert.deepEqual(urls, [destination, destination]); assert.equal(llmCalls, 0)
 })
