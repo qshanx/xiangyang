@@ -529,15 +529,15 @@ function validateConfirmedQuestion(card: UploadedWrongQuestionCard) {
 
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || ![1, 5].includes(value.length) || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
-// 展示层答案归一（#538）：去 LaTeX 定界符/空白/中文句点，全角 ASCII 转半角，忽略大小写。
-// 保留小数点、不做 NFKC（避免上标 ² ³ 被压成普通数字）。与 learning-core 的
-// answer-normalization.normalizeAnswer 等价；此处原地实现以保持本模块不新增深路径依赖。
+// 展示层答案归一（#538）：先全角 ASCII 转半角（含全角小数点 ．→.），再删中文句号，
+// 去 LaTeX 定界符/空白，忽略大小写。保留小数点、不做 NFKC（避免上标 ² ³ 被压成普通数字）。
+// 与 learning-core 的 answer-normalization.normalizeAnswer 等价；此处原地实现以保持本模块不新增深路径依赖。
 function normalized(value: string) {
   return value
+    .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
     .replace(/\\(?:\(|\)|\[|\])|\$/g, '')
     .replace(/\s+/g, '')
-    .replace(/[。．]/g, '')
-    .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .replace(/。/g, '')
     .toUpperCase()
 }
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }

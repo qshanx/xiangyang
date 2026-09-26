@@ -10,7 +10,7 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
     { id: 2, title: 'x', options: [], correctAnswer: '2.5', analysis: '' },
     { id: 3, title: 'x', options: [], correctAnswer: '2³', analysis: '' },
     { id: 4, title: 'x', options: [], correctAnswer: 'B', analysis: '' },
-    { id: 5, title: 'x', options: [], correctAnswer: 'C', analysis: '' },
+    { id: 5, title: 'x', options: [], correctAnswer: '２．５', analysis: '' },
   ]
   let savedResults: any = null
   const prisma: any = {
@@ -38,7 +38,7 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
       { questionId: 2, answer: '25' }, // 小数点 2.5 ≠ 25 → 判错（R2 回归）
       { questionId: 3, answer: '23' }, // 上标 2³ ≠ 23 → 判错（R3 回归）
       { questionId: 4, answer: 'b' }, // 大小写 → 判对
-      { questionId: 5, answer: 'D' }, // 真错误 → 判错
+      { questionId: 5, answer: '25' }, // 全角小数点 ２．５ ≠ 25 → 判错（第二轮复评补充）
     ],
   })
 
@@ -47,5 +47,5 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
   assert.equal(byId[2], false, '小数点被删会误判，应判错')
   assert.equal(byId[3], false, '上标被压平会误判，应判错')
   assert.equal(byId[4], true, '大小写差异应判对')
-  assert.equal(byId[5], false, '内容错误应判错')
+  assert.equal(byId[5], false, '全角小数点被删会误判，应判错')
 })

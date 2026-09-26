@@ -386,4 +386,4 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 
 ## 2026-09-26
 
-- 修复 #538 变式判分字符串误判：新增 `answer-normalization.ts` 的 `normalizeAnswer`（NFKC、去 LaTeX 定界符、去空白、去中英文句点、忽略大小写），变式判分（prisma + in-memory 两处）由 `trim().toUpperCase()` 裸比较改为规范化比较，数学正确但 LaTeX 包裹/空白/大小写差异的答案不再误判。数值等价与代数等价明确不在范围。订正与微测判分未动（#538 仅涉变式）。基线 `8d0f3066`。
+- 修复 #538 变式判分字符串误判：新增 `answer-normalization.ts` 的 `normalizeAnswer`（先全角 ASCII 转半角保留小数点、去 LaTeX 定界符、去空白、去中文句号、忽略大小写；不做 NFKC 避免上标压平），变式判分（prisma + in-memory）与上传错题五题提交 `submitTraining`（#538 原始复现的真实入口）两处由 `trim().toUpperCase()` 裸比较改为规范化比较。数学正确但 LaTeX 包裹/空白/大小写/全角差异的答案不再误判。数值等价与代数等价明确不在范围；订正与微测判分未动。历经三轮评审修复：改入口、保留半角小数点、去 NFKC、保留全角小数点。基线 `8d0f3066`。
