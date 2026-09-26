@@ -19,13 +19,14 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import PhotoCamera from '@/components/photo-study/PhotoCamera.vue'
 import PhotoRegionPicker from '@/components/photo-study/PhotoRegionPicker.vue'
 import PhotoBatchReview from '@/components/photo-study/PhotoBatchReview.vue'
 import { photoStudyApi } from '@/api/photo-study'
 import { createPhotoSaveQueue } from '@/modules/photo-study-save'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '@/modules/photo-study-image'
+import { photoRouteDecision } from '@/modules/photo-study-navigation'
 import { photoError, type BatchView, type CandidateView, type EditableCard, type PhotoMode, type Rect, type Region } from '@/modules/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 const route = useRoute(), router = useRouter()
@@ -50,6 +51,7 @@ const leaveTarget = ref<{ kind: 'close' | 'mode' | 'route'; mode?: PhotoMode; pa
 const leaveDialog = ref<HTMLElement | null>(null)
 let returnFocus: HTMLElement | null = null
 let disposed = false
+let internalRoutePath: string | null = null
 const imageAttempts: Record<string,number> = {}
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
 function selectCandidate(id: string) { candidateId.value = id; const item = batch.value?.candidates.find(candidate => candidate.id === id); if (item && !item.regions.some(region => region.pageId === pageId.value)) pageId.value = item.regions[0]?.pageId || pageId.value }
@@ -76,7 +78,8 @@ async function loadImage(id: string, retry = false) {
     if (!disposed && imageAttempts[id] === attempt) { imageStates[id] = 'failed'; error.value = photoError(cause) }
   }
 }
-async function updateRoute(view: BatchView) { await router.replace({ path: '/student/photo-study', query: { ...route.query, mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } }) }
+async function replaceInternalRoute(target: Parameters<typeof router.replace>[0]) { const path = router.resolve(target).fullPath; internalRoutePath = path; try { await router.replace(target) } finally { if (internalRoutePath === path) internalRoutePath = null } }
+async function updateRoute(view: BatchView) { await replaceInternalRoute({ path: '/student/photo-study', query: { ...route.query, mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } }) }
 async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, mode.value === 'collect' ? requestedNotebook.value : null); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { error.value = '请选择 10 MB 以内的 JPEG、PNG 或 WebP 图片。'; return false }; return true }
 async function uploadFiles(files: File[]) { if (initializing.value || busy.value || pending.length || saveError.value || !files.length) return; if (!files.every(validFile)) return; busy.value = true; error.value = ''; try { let view = await ensureBatch(); for (const file of files) { activity.value = `正在保存 ${file.name}…`; view = await photoStudyApi.page(view.id, file); setBatch(view); const page = view.pages.at(-1)!; pageId.value = page.id; activity.value = '正在定位题目…'; try { view = await photoStudyApi.locate(page.id, view.revision); setBatch(view) } catch (cause) { error.value = photoError(cause); continue } if (view.candidates.length === 1 && view.pages.length === 1) { activity.value = '正在识别题目…'; const result = await recognizeCandidate(view.candidates[0]); if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。'; view = await photoStudyApi.batch(view.id); setBatch(view) } } stage.value = 'review' } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } }
@@ -92,7 +95,7 @@ async function setTarget(id: number | null) { if (!batch.value || busy.value || 
 async function createNotebook(name: string) { if (busy.value) return; busy.value = true; try { const book = await photoStudyApi.createNotebook(name); notebooks.value = [...notebooks.value, book]; if (batch.value) { const view = await photoStudyApi.target(batch.value, book.id); setBatch(view); await updateRoute(view) } } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function collect(ids: string[]) { if (!batch.value || !ids.length || busy.value || pending.length || saveError.value) return; busy.value = true; activity.value = '正在逐题收录…'; error.value = ''; let completed = false; try { const results = await photoStudyApi.collect(batch.value.id, ids); const saved = results.filter(item => item.wrongQuestionId && !item.error).length; const failures = results.filter(item => item.error); collectionMessage.value = `已收录 ${saved} 道，失败 ${failures.length} 道。`; if (failures.length) error.value = failures.map(item => item.error).join('；'); setBatch(await photoStudyApi.batch(batch.value.id)); completed = !failures.length && batch.value?.status === 'completed' } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } if (completed) await goNotebook() }
 async function goNotebook() { await router.push({ path: '/student/wrong-book', query: batch.value?.targetNotebookId ? { notebook: String(batch.value.targetNotebookId) } : {} }) }
-function completeModeSwitch(value: PhotoMode) { mode.value = value; if (batch.value?.mode !== value) { patchQueue.discard(); cardDirty.value = false; stage.value = 'capture' }; void router.replace({ path: route.path, query: { ...route.query, mode: value, batch: undefined } }); if (value === 'collect') { initializing.value = true; void refreshDrafts().catch(cause => { error.value = photoError(cause) }).finally(() => { initializing.value = false }) } }
+function completeModeSwitch(value: PhotoMode) { mode.value = value; if (batch.value?.mode !== value) { patchQueue.discard(); cardDirty.value = false; stage.value = 'capture' }; void replaceInternalRoute({ path: route.path, query: { ...route.query, mode: value, batch: undefined } }); if (value === 'collect') { initializing.value = true; void refreshDrafts().catch(cause => { error.value = photoError(cause) }).finally(() => { initializing.value = false }) } }
 function askLeave(target: typeof leaveTarget.value) { returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null; leaveTarget.value = target }
 function onLeaveKeydown(event: KeyboardEvent) { if (event.key === 'Escape') { event.preventDefault(); leaveTarget.value = null; return }; if (event.key !== 'Tab') return; const buttons = [...(leaveDialog.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])]; if (!buttons.length) return; const first = buttons[0], last = buttons.at(-1)!; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() } }
 function switchMode(value: PhotoMode) { if (value === mode.value) return; if (busy.value || hasLocalChanges()) { askLeave({ kind: 'mode', mode: value }); return }; completeModeSwitch(value) }
@@ -104,6 +107,16 @@ async function loadMoreDrafts() { if (nextDraftOffset.value === null || loadingD
 async function refreshDrafts() { const result = await photoStudyApi.drafts(0); drafts.value = result.items; nextDraftOffset.value = result.nextOffset; if (result.items.length) stage.value = 'draft-choice' }
 function beforeUnload(event: BeforeUnloadEvent) { if (busy.value || hasLocalChanges()) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(to => { if (!busy.value && !hasLocalChanges()) return; askLeave({ kind: 'route', path: to.fullPath }); return false })
+onBeforeRouteUpdate(async to => {
+  const next = { batch: typeof to.query.batch === 'string' ? to.query.batch : null, mode: validMode(to.query.mode) }
+  const decision = photoRouteDecision({ batch: typeof route.query.batch === 'string' ? route.query.batch : null, mode: mode.value }, next, hasLocalChanges(), busy.value, internalRoutePath === to.fullPath)
+  if (decision === 'internal' || decision === 'same') return
+  if (decision === 'block') { askLeave({ kind: 'route', path: to.fullPath }); return false }
+  try {
+    if (next.batch) { const view = await photoStudyApi.batch(next.batch); patchQueue.discard(); cardDirty.value = false; reviewKey.value++; mode.value = view.mode; setBatch(view) }
+    else { const result = next.mode === 'collect' ? await photoStudyApi.drafts(0) : null; patchQueue.discard(); cardDirty.value = false; reviewKey.value++; mode.value = next.mode; pageId.value = null; candidateId.value = null; stage.value = result?.items.length ? 'draft-choice' : 'capture'; if (result) { drafts.value = result.items; nextDraftOffset.value = result.nextOffset } }
+  } catch (cause) { error.value = photoError(cause); return false }
+})
 onMounted(async () => { mobileQuery.addEventListener('change', updateMobile); window.addEventListener('beforeunload', beforeUnload); try { notebooks.value = decodeNotebooks(await photoStudyApi.notebooks()); if (typeof route.query.batch === 'string') { const view = await photoStudyApi.batch(route.query.batch); mode.value = view.mode; setBatch(view) } else if (mode.value === 'collect') await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } })
 onUnmounted(() => { disposed = true; patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => route.query.batch, () => { collectionMessage.value = '' })

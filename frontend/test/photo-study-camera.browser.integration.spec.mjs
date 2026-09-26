@@ -16,7 +16,10 @@ test('camera permission race, decoded region drag, failed-save leave guard, and 
   const page = await browser.newPage()
   const origin = process.env.PHOTO_STUDY_BROWSER_BASE.replace(/\/$/, '')
   const token = process.env.PHOTO_STUDY_BROWSER_TOKEN
-  const candidate = { id: 'candidate-fixture', revision: 1, regions: [{ pageId: 'page-fixture', rect: { x: 10, y: 10, width: 60, height: 60 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }
+  const card = title => ({ title, type: 'short_answer', subject: '数学', options: [], userAnswer: '' })
+  const candidate = { id: 'candidate-fixture', revision: 1, regions: [{ pageId: 'page-fixture', rect: { x: 10, y: 10, width: 30, height: 30 } }, { pageId: 'page-fixture', rect: { x: 45, y: 10, width: 30, height: 30 } }], selected: true, status: 'ready', card: card('合成题一'), wrongQuestionId: null, error: null }
+  const secondCandidate = { id: 'candidate-fixture-2', revision: 1, regions: [{ pageId: 'page-fixture', rect: { x: 10, y: 55, width: 30, height: 30 } }], selected: true, status: 'ready', card: card('合成题二'), wrongQuestionId: null, error: null }
+  const candidates = [candidate, secondCandidate]
   let batch = null
   let failNextPatch = false
   const wrap = data => JSON.stringify({ code: 200, message: '操作成功', data })
@@ -40,14 +43,17 @@ test('camera permission race, decoded region drag, failed-save leave guard, and 
     if (path === '/batches' && request.method() === 'POST') { batch = { id: 'batch-fixture', revision: 1, mode: 'collect', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }; return void reply(request, batch, 201) }
     if (path === '/batches/batch-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: batch.revision + 1, pages: [{ id: 'page-fixture', order: 1, width: 100, height: 100 }] }; return void reply(request, batch, 201) }
     if (path === '/pages/page-fixture/image') return void request.respond({ status: 200, contentType: 'image/png', body: image })
-    if (path === '/pages/page-fixture/locate') { batch = { ...batch, revision: batch.revision + 1, candidates: [candidate] }; return void reply(request, batch) }
-    if (path === '/candidates/candidate-fixture/recognize') { candidate.status = 'ready'; candidate.card = { title: '合成题', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }; candidate.revision++; return void reply(request, candidate) }
+    if (path === '/pages/page-fixture/locate') { batch = { ...batch, revision: batch.revision + 1, candidates: candidates.map(item => ({ ...item })) }; return void reply(request, batch) }
+    if (path.startsWith('/candidates/') && path.endsWith('/recognize')) return void request.respond({ status: 500, body: 'browser fixture must not call recognition' })
     if (path === '/batches/batch-fixture') return void reply(request, batch)
-    if (path === '/batches/batch-fixture/candidates/candidate-fixture' && request.method() === 'PATCH') {
+    const patchId = path.match(/^\/batches\/batch-fixture\/candidates\/([^/]+)$/)?.[1]
+    if (patchId && request.method() === 'PATCH') {
       if (failNextPatch) { failNextPatch = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'fixture save failed' }) }) }
       const patch = JSON.parse(request.postData()).patch
-      Object.assign(candidate, patch, { revision: candidate.revision + 1 })
-      batch = { ...batch, revision: batch.revision + 1, candidates: [{ ...candidate }] }
+      const target = candidates.find(item => item.id === patchId)
+      if (!target) return void request.respond({ status: 404, body: '{}' })
+      Object.assign(target, patch, { revision: target.revision + 1 })
+      batch = { ...batch, revision: batch.revision + 1, candidates: candidates.map(item => ({ ...item })) }
       return void reply(request, batch)
     }
     return void request.respond({ status: 404, body: '{}' })
@@ -61,22 +67,37 @@ test('camera permission race, decoded region drag, failed-save leave guard, and 
     await page.evaluate(() => window.__resolveCamera())
     await page.waitForFunction(() => window.__cameraStopped === 1)
 
-    await page.setViewport({ width: 1200, height: 900 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.goto(`${origin}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
-    const upload = await page.waitForSelector('.desktop-upload input[type=file]')
-    await upload.uploadFile(process.env.PHOTO_STUDY_BROWSER_IMAGE)
+    await page.waitForSelector('.desktop-modes button')
+    const switchMode = async (label, expected) => { await page.evaluate(text => [...document.querySelectorAll('.desktop-modes button')].find(button => button.textContent.trim() === text).click(), label); await page.waitForFunction(mode => new URL(location.href).searchParams.get('mode') === mode, {}, expected); assert.equal(await page.$eval('.desktop-modes button[aria-pressed=true]', button => button.textContent.trim()), label) }
+    await switchMode('解题', 'solve')
+    await switchMode('AI 教练', 'teacher')
+    await switchMode('录错题', 'collect')
+    await page.waitForSelector('.desktop-upload .upload-target button:not(:disabled)')
+    const chooserPromise = page.waitForFileChooser()
+    await page.click('.desktop-upload .upload-target button')
+    await (await chooserPromise).accept([process.env.PHOTO_STUDY_BROWSER_IMAGE])
     await page.waitForSelector('.region-stage img')
     await page.waitForSelector('.region-box')
+    assert.equal((await page.$$('.region-box')).length, 3, 'both candidates and the extra material region are visible')
+    await page.evaluate(() => [...document.querySelectorAll('.region-buttons button')].find(button => button.textContent.trim() === '区域 2').click())
+    assert.equal(await page.$eval('.region-buttons button[aria-pressed=true]', button => button.textContent.trim()), '区域 2')
+    await page.click('.candidate-card:nth-child(2) .candidate-title')
+    assert.equal(await page.$eval('.candidate-card:nth-child(2) .candidate-title', button => button.getAttribute('aria-pressed')), 'true')
+    await page.click('.candidate-card:nth-child(1) .candidate-title')
     const handle = await page.$('.gesture-handle.move')
     const bounds = await handle.boundingBox()
     assert.ok(bounds, 'decoded image exposes draggable region handle')
     const draggedPatch = page.waitForResponse(response => response.url().includes('/candidates/candidate-fixture') && response.request().method() === 'PATCH' && response.status() === 200)
     await page.mouse.move(bounds.x + 20, bounds.y + 20)
     await page.mouse.down()
-    await page.mouse.move(bounds.x + 45, bounds.y + 45, { steps: 5 })
+    await page.mouse.move(1380, 850, { steps: 5 })
     await page.mouse.up()
     await draggedPatch
-    assert.ok(candidate.regions[0].rect.x > 10, 'drag persisted a changed natural-pixel region')
+    const moved = candidate.regions[0].rect
+    assert.ok(moved.x > 10, 'drag persisted a changed natural-pixel region')
+    assert.ok(moved.x >= 0 && moved.y >= 0 && moved.width >= 1 && moved.height >= 1 && moved.x + moved.width <= 100 && moved.y + moved.height <= 100, 'drag stays inside natural-image bounds')
 
     failNextPatch = true
     await page.click('.candidate-top input[type=checkbox]')
@@ -93,6 +114,7 @@ test('camera permission race, decoded region drag, failed-save leave guard, and 
     await page.waitForSelector('.draft-choice')
     await page.click('.draft-choice button')
     await page.waitForSelector('.region-box')
+    assert.equal((await page.$$('.region-box')).length, 3)
     assert.equal(new URL(page.url()).searchParams.get('batch'), 'batch-fixture')
   } finally { await browser.close() }
 })

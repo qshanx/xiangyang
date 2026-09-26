@@ -6,6 +6,7 @@ import { decodeWrongQuestionList } from '../src/modules/wrong-question-correctio
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
 import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
+import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
 
 test('three photo modes choose the next real step', () => {
   assert.equal(nextPhotoStep('teacher', 2), 'select-one')
@@ -96,4 +97,15 @@ test('private original remains non-editable until image decode; failed decode re
   assert.equal(url, 'blob:two')
   assert.equal(canEditPhotoRegion(state), true)
   assert.deepEqual(revoked, ['blob:one'])
+})
+
+test('same-component history navigation blocks unsaved A→B and reconciles only clean external changes', () => {
+  const a = { batch: 'batch-a', mode: 'collect' }
+  const b = { batch: 'batch-b', mode: 'collect' }
+  assert.equal(photoRouteDecision(a, b, true, false, false), 'block')
+  assert.equal(photoRouteDecision(a, b, false, true, false), 'block')
+  assert.equal(photoRouteDecision(a, b, false, false, false), 'reconcile')
+  assert.equal(photoRouteDecision(a, b, true, true, true), 'internal')
+  assert.equal(photoRouteDecision(a, a, true, false, false), 'same')
+  assert.equal(photoRouteDecision(a, { batch: null, mode: 'solve' }, true, false, false), 'block')
 })
