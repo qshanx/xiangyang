@@ -9,6 +9,7 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { encrypt } from '../src/common/crypto.util'
+import sharp = require('sharp')
 
 process.env.ENCRYPTION_KEY ||= 'photo-recognition-test-encryption-key-32-characters'
 
@@ -72,28 +73,38 @@ test('manual candidate creation checks owned pages and batch revision before per
 })
 
 test('photo location sends synthetic image only to approved official endpoints', async () => {
+  const synthetic = await sharp({ create: { width: 1000, height: 650, channels: 3, background: '#ffffff' } }).png().toBuffer()
   for (const [provider, modelCode, destination] of [
     ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/v1/chat/completions'],
     ['zhipu', 'glm-5.3-flash', 'https://open.bigmodel.cn/api/paas/v4/chat/completions'],
   ]) {
     const model = { id: 1, provider, modelCode, apiEndpoint: destination, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
-    const urls: string[] = []
+    const urls: string[] = [], prompts: string[] = []
+    let response = { coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 650, questions: [{ rect: { x: 49, y: 277, width: 282, height: 45 }, materialRects: [] }] }
     const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] }, $executeRaw: async () => 1 } as any,
       { get: (name: string) => name === 'deepseek' ? new DeepSeekAdapter() : new GenericOpenAiCompatibleAdapter('zhipu', 'GLM', destination) } as any,
-      {} as any, ChatGatewayRouting.disabled(), async url => {
-        urls.push(url)
-        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ questions: [{ rect: { x: 0, y: 0, width: 2, height: 2 }, materialRects: [] }] }) } }] }), { status: 200 })
+      {} as any, ChatGatewayRouting.disabled(), async (url, options) => {
+        urls.push(url); prompts.push(JSON.stringify(JSON.parse(options!.body as string).messages))
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(response) } }] }), { status: 200 })
       })
-    const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-image') })
+    const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic })
     assert.equal(result.length, 1)
+    assert.deepEqual(result[0].rect, { x: 49, y: 180, width: 282, height: 30 })
+    assert.match(prompts[0], /normalized_1000/)
+    assert.match(prompts[0], /1000.*650|650.*1000/)
     assert.deepEqual(urls, [destination])
+    response = { ...response, pageHeight: 1000 }
+    await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic }), /题目区域/)
+    response = { ...response, pageHeight: 650, coordinateSpace: 'pixels' }
+    await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic }), /题目区域/)
     model.apiEndpoint = 'https://unapproved.example/chat/completions'
-    await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-image') }), /官方接口/)
-    assert.deepEqual(urls, [destination])
+    await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic }), /官方接口/)
+    assert.deepEqual(urls, [destination, destination, destination])
   }
 })
 
 test('photo location rejects an unapproved gateway before any image dispatch', async () => {
+  const synthetic = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()
   const model = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
   let calls = 0
   const routing = new ChatGatewayRouting(true, { 'deepseek:deepseek-flash': 'vision-gateway' })
@@ -101,7 +112,7 @@ test('photo location rejects an unapproved gateway before any image dispatch', a
     { get: () => new DeepSeekAdapter() } as any,
     { complete: async () => { calls++; return { content: '{}' } } } as any,
     routing, async () => { calls++; return new Response('{}') })
-  await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-image') }), /官方接口/)
+  await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic }), /官方接口/)
   assert.equal(calls, 0)
 })
 

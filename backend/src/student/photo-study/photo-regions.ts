@@ -11,6 +11,17 @@ export function validateRect(r: Rect, width: number, height: number): Rect {
   return { x: r.x, y: r.y, width: r.width, height: r.height }
 }
 
+/** Converts explicit 0–1000 model coordinates to the normalized image's natural pixels. */
+export function normalizedRectToPixels(rect: Rect, width: number, height: number): Rect {
+  validateRect(rect, 1000, 1000)
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new BadRequestException('题图尺寸无效')
+  const x = Math.floor(rect.x * width / 1000)
+  const y = Math.floor(rect.y * height / 1000)
+  const right = Math.ceil((rect.x + rect.width) * width / 1000)
+  const bottom = Math.ceil((rect.y + rect.height) * height / 1000)
+  return validateRect({ x, y, width: right - x, height: bottom - y }, width, height)
+}
+
 export function validateRegions(regions: Region[], pages: Array<{ id: string; width: number; height: number }>): Region[] {
   if (!Array.isArray(regions) || regions.length === 0 || regions.length > 20) throw new BadRequestException('请选择题目区域')
   return regions.map(region => {
@@ -26,7 +37,13 @@ export function validateLocatedQuestions(value: unknown, page: { id: string; wid
     if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.materialRects) || item.materialRects.length > 20) {
       throw new BadRequestException('AI 返回的题目区域无效，请手动框选')
     }
-    return [...item.materialRects, item.rect].map(rect => ({ pageId: page.id, rect: validateRect(rect, page.width, page.height) }))
+    const seen = new Set<string>()
+    return [...item.materialRects, item.rect].map(rect => ({ pageId: page.id, rect: validateRect(rect, page.width, page.height) })).filter(region => {
+      const key = JSON.stringify(region.rect)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
   })
 }
 

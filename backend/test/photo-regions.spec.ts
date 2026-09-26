@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { cropRegions, validateLocatedQuestions, validateRect } from '../src/student/photo-study/photo-regions'
+import { cropRegions, normalizedRectToPixels, validateLocatedQuestions, validateRect } from '../src/student/photo-study/photo-regions'
 import sharp = require('sharp')
 
 test('rectangle validation keeps normalized pixel boundaries exact', () => {
@@ -30,6 +30,16 @@ test('location validates the entire result before yielding ordered material', ()
   assert.deepEqual(validateLocatedQuestions([], page), [])
   assert.throws(() => validateLocatedQuestions([{ rect: question, materialRects: [] }, { rect: { ...question, x: 1199 }, materialRects: [] }], page))
   assert.throws(() => validateLocatedQuestions([{ rect: question }], page))
+  assert.deepEqual(validateLocatedQuestions([{ rect: question, materialRects: [question, material, material] }], page), [[
+    { pageId: 'page', rect: question }, { pageId: 'page', rect: material },
+  ]], 'identical source rectangles appear once per candidate, in first-seen order')
+})
+
+test('explicit thousandth coordinates map deterministically into natural pixels', () => {
+  assert.deepEqual(normalizedRectToPixels({ x: 49, y: 277, width: 282, height: 45 }, 1000, 650), { x: 49, y: 180, width: 282, height: 30 })
+  assert.deepEqual(normalizedRectToPixels({ x: 0, y: 0, width: 1000, height: 1000 }, 1000, 650), { x: 0, y: 0, width: 1000, height: 650 })
+  assert.throws(() => normalizedRectToPixels({ x: 990, y: 0, width: 20, height: 100 }, 1000, 650))
+  assert.throws(() => normalizedRectToPixels({ x: 0.5, y: 0, width: 100, height: 100 }, 1000, 650))
 })
 
 test('crop keeps ordered material and question pixels from two normalized pages', async () => {

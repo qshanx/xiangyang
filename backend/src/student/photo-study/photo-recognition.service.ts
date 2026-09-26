@@ -10,6 +10,17 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const validId = (value: string) => { if (!idPattern.test(value)) throw new BadRequestException('编号无效'); return value }
 const validRevision = (value: number) => { if (!Number.isSafeInteger(value) || value < 1) throw new BadRequestException('版本号无效'); return value }
 const usesPage = (candidate: { regions: unknown }, pageId: string) => Array.isArray(candidate.regions) && candidate.regions.some((region: any) => region?.pageId === pageId)
+const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认|无法确定|未知|暂无解析|unknown|unreadable|n\/a)[\s。.!！?？]*$/i
+const readable = (value: unknown) => typeof value === 'string' && !!value.trim() && !placeholder.test(value.trim())
+const completeCard = (card: UploadedWrongQuestionCard): boolean => {
+  if (!readable(card.title) || !readable(card.correctAnswer) || !readable(card.analysis) || !Array.isArray(card.options)) return false
+  if (['choice', 'single_choice', 'multiple_choice'].includes(card.type)) {
+    if (card.options.length < 2 || card.options.some(option => !readable(option.label) || !readable(option.content))) return false
+    const labels = card.correctAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean)
+    if (!labels.length || labels.some(label => !card.options.some(option => option.label.toUpperCase() === label))) return false
+  }
+  return true
+}
 
 @Injectable()
 export class PhotoRecognitionService {
@@ -63,6 +74,7 @@ export class PhotoRecognitionService {
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })
     let card: UploadedWrongQuestionCard
+    let editableRecovery: EditableCard | undefined
     try {
       const image = await cropRegions(claimed.regions, claimed.pages)
       card = await this.ai.recognizePhotoStudyQuestionImage(image)
@@ -77,10 +89,14 @@ export class PhotoRecognitionService {
           card = { ...card, ...reviewed }
         }
       }
+      if (!completeCard(card)) {
+        editableRecovery = { title: card.title, type: card.type, subject: card.subject, options: card.options, userAnswer: card.userAnswer }
+        throw new BadRequestException('题卡不完整，请手动调整题目区域或题干后重试识别')
+      }
     } catch (error) {
       const message = error instanceof BadRequestException || error instanceof WrongQuestionAnalysisUnavailableError && /官方接口|未配置可用的图片模型/.test(error.message)
         ? error.message : '识别失败，请重试'
-      return this.settleRecognition(userId, candidateId, claimed, { status: 'failed', error: message })
+      return this.settleRecognition(userId, candidateId, claimed, { status: 'failed', ...(editableRecovery ? { card: editableRecovery as Prisma.InputJsonValue } : {}), error: message })
     }
     return this.settleRecognition(userId, candidateId, claimed, { status: 'ready', card: card as unknown as Prisma.InputJsonValue, error: null })
   }

@@ -15,6 +15,8 @@ import { WrongQuestionAnalysisUnavailableError, canTryNextWrongQuestionModel } f
 import { repairWrongQuestionTeachingJson, repairWrongQuestionTeachingResponse } from './wrong-question-teaching-response'
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import type { Rect } from './photo-study/photo-study.types'
+import { normalizedRectToPixels } from './photo-study/photo-regions'
+import sharp = require('sharp')
 import {
   ChatGatewayRouting,
   STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
@@ -163,22 +165,31 @@ export class StudentWrongQuestionAiAnalysisService {
 
   async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }): Promise<Array<{ rect: Rect; materialRects: Rect[] }>> {
     this.assertRecognizableImage(image)
+    const dimensions = await sharp(image.data).metadata()
+    const pageWidth = dimensions.width, pageHeight = dimensions.height
+    if (!pageWidth || !pageHeight || !Number.isSafeInteger(pageWidth) || !Number.isSafeInteger(pageHeight)) throw new WrongQuestionAnalysisUnavailableError('题图尺寸无效，请重新上传')
     const model = await this.uploadedCoachRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 定位暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
     return this.measureAttempt('recognition', randomUUID(), 1, model, async () => {
       const content = await this.requests.complete({ model, purpose: 'recognition', maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
-        { role: 'system', content: '定位图片内各道独立题目和相关共用材料。坐标使用输入图片的原始像素，左上角为原点，x、y、width、height 均为整数。只输出 JSON：{"questions":[{"rect":{"x":0,"y":0,"width":1,"height":1},"materialRects":[]}]}。每道题的材料框按阅读顺序列出，不能漏掉关联的图、表和文字。不要解题、评分或猜测缺失文字。无法可靠定位时 questions 为 []。' },
+        { role: 'system', content: '定位图片内各道独立题目和相关共用材料。坐标统一使用归一化千分坐标，不是原图像素：左上角为(0,0)，右下角为(1000,1000)，x、y、width、height 均为整数。完整题干、条件、选项、学生作答及关联图表必须被题框或材料框覆盖；框可适当留白，不能截断文字。每道题的材料框按阅读顺序列出，不要解题、评分或猜测缺失文字。只输出 JSON：{"coordinateSpace":"normalized_1000","pageWidth":原图宽度,"pageHeight":原图高度,"questions":[{"rect":{"x":0,"y":0,"width":100,"height":100},"materialRects":[]}]}。无法可靠定位时 questions 为 []。' },
         { role: 'user', content: [
-          { type: 'text', text: '请定位每道题及其共用材料的像素矩形。' },
+          { type: 'text', text: `本次归一化图片的自然像素尺寸是宽 ${pageWidth}、高 ${pageHeight}。只输出 normalized_1000 千分坐标，并在 pageWidth/pageHeight 原样回填这两个尺寸；不要输出像素坐标。请定位每道题及其共用材料。` },
           { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
         ] },
       ] })
       const parsed = parseJson(content) as any
-      if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length > 50 || parsed.questions.some((item: any) => !item || !item.rect || !Array.isArray(item.materialRects) || item.materialRects.length > 20)) {
+      if (!parsed || parsed.coordinateSpace !== 'normalized_1000' || parsed.pageWidth !== pageWidth || parsed.pageHeight !== pageHeight
+        || !Array.isArray(parsed.questions) || parsed.questions.length > 50 || parsed.questions.some((item: any) => !item || !item.rect || !Array.isArray(item.materialRects) || item.materialRects.length > 20)) {
         throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选')
       }
-      return parsed.questions
+      try {
+        return parsed.questions.map((item: { rect: Rect; materialRects: Rect[] }) => ({
+          rect: normalizedRectToPixels(item.rect, pageWidth, pageHeight),
+          materialRects: item.materialRects.map(rect => normalizedRectToPixels(rect, pageWidth, pageHeight)),
+        }))
+      } catch { throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选') }
     })
   }
 
