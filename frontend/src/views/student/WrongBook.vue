@@ -2,8 +2,8 @@
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
-      <button type="button" class="mobile-capture-button" :disabled="submitting" @click="takePhoto"><Camera aria-hidden="true" />拍错题</button>
-      <button v-if="mobilePhoto" class="quiet" type="button" @click="openUpload">继续上次拍题</button>
+      <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
+      <button v-if="latestDraft" class="quiet" type="button" @click="resumeCapture">继续上次整理</button>
     </section>
     <div class="mobile-book-statuses" aria-label="按订正状态查看">
       <button v-for="status in statuses.slice(0, 2)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
@@ -15,7 +15,6 @@
     </div></section>
     </section>
     <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
-    <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
         <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
@@ -24,7 +23,7 @@
           <button ref="searchToggle" class="mobile-search-toggle quiet" type="button" aria-label="搜索错题" :aria-expanded="mobileSearchOpen" aria-controls="mobile-wrongbook-search" @click="toggleMobileSearch"><Search aria-hidden="true" /></button>
           <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
           <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
-          <button type="button" class="quiet upload" :disabled="submitting" @click="openUpload">上传错题</button>
+          <button type="button" class="quiet upload" :disabled="submitting" @click="openCapture">录入错题</button>
           <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
@@ -33,9 +32,10 @@
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected }">
+      <aside class="notebook-directory" aria-label="我的错题本"><div class="notebook-heading"><strong>我的错题本</strong><button type="button" class="quiet" @click="openCreateNotebook">＋ 新建</button></div><button type="button" :class="{ active: !notebookFilter }" :aria-pressed="!notebookFilter" @click="selectNotebook('')">全部错题 <span>{{ wrongList.length }}</span></button><button v-for="book in notebooks" :key="book.id" type="button" :class="{ active: notebookFilter === String(book.id) }" :aria-pressed="notebookFilter === String(book.id)" @click="selectNotebook(String(book.id))">{{ book.name }} <span>{{ book.count }}</span></button><button type="button" :class="{ active: notebookFilter === 'unfiled' }" :aria-pressed="notebookFilter === 'unfiled'" @click="selectNotebook('unfiled')">未分类 <span>{{ wrongList.filter(q => q.notebookId === null).length }}</span></button><p v-if="notebookState === 'failed'" role="alert">错题本目录暂时无法加载。<button type="button" @click="loadNotebooks">重试</button></p><button v-if="latestDraft" type="button" class="resume-draft" @click="resumeCapture">继续上次整理</button></aside>
       <aside class="question-list" aria-label="错题目录">
         <div class="list-heading"><strong>{{ filteredList.length }} 道错题</strong><span>最近收录在前</span></div>
-        <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他学科、状态或关键词。' : '完成练习后，判错的题目会显示在这里。' }}</p></div>
+        <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
           <div class="row-meta"><span class="desktop-question-meta">{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="mobile-question-meta">{{ question.subject || '未分类' }} · {{ knowledgePointLabel(question) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span><span class="mobile-question-meta" aria-hidden="true">›</span></div>
           <div class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
@@ -104,7 +104,6 @@
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
   </div>
-  <WrongQuestionUploadDialog :open="uploadOpen" :initial-file="mobilePhoto" @close="uploadOpen = false" @confirmed="onMobileUploadConfirmed" />
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
   <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
     <template #header><button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button></template>
@@ -129,10 +128,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Camera, Reading, Search } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
-import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
+import { photoStudyApi } from '@/api/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
+import type { BatchView } from '@/modules/photo-study'
 import request from '@/api/request'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -143,7 +143,8 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openUpload() { if (isPreview.value) emit('login-required'); else uploadOpen.value = true }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', notebook: selectedNotebookId.value || undefined, returnTo: route.fullPath } }) }
+function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
@@ -155,7 +156,12 @@ const filterStatus = ref<Status>('pending')
 const notebooks = ref<WrongQuestionNotebook[]>([])
 const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
 const createNotebookOpen = ref(false)
+const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
+const selectedNotebookId = computed(() => {
+  const id = Number(notebookFilter.value)
+  return Number.isSafeInteger(id) && id > 0 ? id : notebooks.value[0]?.id || null
+})
 const currentNotebookLabel = computed(() => notebookFilter.value === 'unfiled' ? '未分类' : notebooks.value.find(b => String(b.id) === notebookFilter.value)?.name || (filterSubject.value ? filterSubject.value + '错题本' : '我的错题'))
 let notebookRun = 0
 async function loadNotebooks() {
@@ -168,6 +174,16 @@ async function loadNotebooks() {
     notebooks.value = decodeNotebooks(unwrap(response)); notebookState.value = 'ready'
   } catch { if (current(epoch) && run === notebookRun) { notebooks.value = []; notebookState.value = 'failed' } }
 }
+async function loadDraft() {
+  if (isPreview.value) return
+  const epoch = captureSessionEpoch()
+  try {
+    const value = await photoStudyApi.draft()
+    if (current(epoch)) latestDraft.value = value
+  } catch {
+    if (current(epoch)) latestDraft.value = null
+  }
+}
 function openCreateNotebook() { if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
 async function notebookCreated(book: WrongQuestionNotebook) {
   createNotebookOpen.value = false
@@ -177,6 +193,9 @@ async function notebookCreated(book: WrongQuestionNotebook) {
 }
 async function changeNotebook(event: Event) {
   await router.push({query:{...route.query, notebook:(event.target as HTMLSelectElement).value || undefined, detail:undefined}})
+}
+async function selectNotebook(value: string) {
+  await router.push({query:{...route.query, notebook:value || undefined, detail:undefined}})
 }
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
@@ -210,14 +229,9 @@ async function returnToMobileHome() {
   await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined } })
 }
 const search = ref('')
-const uploadOpen = ref(false)
-const mobileCameraInput = ref<HTMLInputElement | null>(null), mobilePhoto = ref<File | null>(null)
 const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | null>(null), searchToggle = ref<HTMLButtonElement | null>(null)
-function takePhoto() { if (isPreview.value) emit('login-required'); else { openUpload(); mobileCameraInput.value?.click() } }
-function selectMobilePhoto(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return; mobilePhoto.value = file; openUpload(); input.value = '' }
 async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
 function closeMobileSearch() { search.value = ''; mobileSearchOpen.value = false; searchToggle.value?.focus() }
-function onMobileUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) { mobilePhoto.value = null; void onUploadConfirmed(result) }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
@@ -375,17 +389,6 @@ function beginPractice() {
     revealQuestion()
   }
 }
-async function onUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) {
-  uploadOpen.value = false
-  const destination = wrongQuestionCoachRoute(result?.wrongQuestionId)
-  if (result?.startCoaching !== false && destination) {
-    await router.push(destination)
-    return
-  }
-  await loadWrongQuestions()
-  if (destination) selectQuestion(Number(destination.params.id), true)
-  else ElMessage.error('未收到有效的错题编号，请在错题本中查看。')
-}
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return
   resetReview()
@@ -481,12 +484,13 @@ const unsubscribe = subscribeSessionEpoch(() => {
   notebooks.value = []
   notebookState.value = 'loading'
   createNotebookOpen.value = false
+  latestDraft.value = null
   submitting.value = false
   selectQuestion(null)
   wrongList.value = []
   loadState.value = 'loading'
 })
-onMounted(() => { void loadWrongQuestions(); void loadNotebooks() })
+onMounted(() => { void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
 onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
 </script>
 
@@ -504,6 +508,8 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 @media (max-width:768px) { .header-actions .desktop-notebooks { display:none; } :global(.notebook-detail-drawer.el-drawer) { width:100vw !important; } .notebook-question-detail { color:var(--color-mobile-notebook-ink); } .notebook-question-detail .primary { background:var(--color-mobile-notebook-soft); color:var(--color-mobile-notebook-action); border:0; box-shadow:none; } }
 .wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
+.notebook-mobile{display:none}.desktop-notebook-select{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}.desktop-notebook-select select{max-width:150px;min-height:44px;padding:6px;border:1px solid var(--color-control-border);border-radius:9px;background:var(--color-bg-card);color:var(--color-text-primary)}
+.notebook-directory{display:grid;align-content:start;gap:4px;min-width:0;padding:12px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-bg-card)}.notebook-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 6px 10px}.notebook-heading .quiet{min-height:44px;padding:4px 8px;white-space:nowrap}.notebook-directory>button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);text-align:left;overflow-wrap:anywhere}.notebook-directory>button.active{background:var(--color-secondary-bg);color:var(--color-brand-ink);font-weight:700}.notebook-directory>button span{flex:none}.notebook-directory .resume-draft{margin-top:10px;border:1px solid var(--color-control-border)}.notebook-directory p{font-size:13px;line-height:1.5}.notebook-directory p button{min-height:44px;border:0;background:transparent;color:var(--color-brand-ink)}
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
@@ -535,7 +541,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .search input { width: 200px; min-height: 40px; box-sizing: border-box; padding: 9px 12px 9px 36px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
 .header-actions .upload { color: var(--accent, #397b3e); padding: 10px 8px; }
 .header-actions .upload:hover:not(:disabled) { background: #f1f5ed; }
-.book-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.book-workspace { display: grid; grid-template-columns: minmax(165px, 205px) clamp(240px, 25%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .question-list { min-width: 0; background: #fff; border: 1px solid #e0e8d8; border-radius: 14px; overflow: hidden; }
 .list-heading { display: flex; justify-content: space-between; padding: 16px 18px; font-size: 12px; border-bottom: 1px solid #edf0e8; }
 .list-heading span { color: #87917c; }
@@ -622,6 +628,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
+  .notebook-directory,.desktop-notebook-select{display:none}.notebook-mobile{display:flex;align-items:end;gap:8px;min-width:0;flex-wrap:wrap}.notebook-mobile label{display:grid;gap:4px;flex:1;min-width:0}.notebook-mobile select{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary)}.notebook-mobile button{min-height:44px;white-space:nowrap}.notebook-mobile p[role=alert]{flex-basis:100%;margin:0;color:var(--el-color-danger)}
   .command-bar { align-items: stretch; flex-direction: column; gap: 12px; }
   .header-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
   .statuses { width: 100%; }

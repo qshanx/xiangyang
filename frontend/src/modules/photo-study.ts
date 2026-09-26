@@ -1,0 +1,45 @@
+export type PhotoMode = 'solve' | 'teacher' | 'collect'
+export type Rect = { x: number; y: number; width: number; height: number }
+export type Region = { pageId: string; rect: Rect }
+export type EditableCard = { title: string; type: string; subject: string | null; options: Array<{ label: string; content: string }>; userAnswer: string }
+export type CandidateView = { id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'ready' | 'failed' | 'collected'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
+export type BatchView = { id: string; revision: number; mode: PhotoMode; targetNotebookId: number | null; status: 'draft' | 'completed' | 'abandoned'; pages: Array<{ id: string; order: number; width: number; height: number }>; candidates: CandidateView[] }
+export type CollectionResult = { candidateId: string; wrongQuestionId: number | null; error: string | null }
+export type DisplayBounds = { left: number; top: number; width: number; height: number }
+
+export function nextPhotoStep(mode: PhotoMode, count: number): 'manual-region' | 'select-one' | 'review-many' | 'solve' | 'teacher' {
+  if (count < 1) return 'manual-region'
+  if (mode === 'collect') return 'review-many'
+  if (count > 1) return 'select-one'
+  return mode
+}
+
+export function displayedImageBounds(imageWidth: number, imageHeight: number, boxWidth: number, boxHeight: number): DisplayBounds {
+  const scale = Math.min(boxWidth / imageWidth, boxHeight / imageHeight)
+  const width = imageWidth * scale, height = imageHeight * scale
+  return { left: (boxWidth - width) / 2, top: (boxHeight - height) / 2, width, height }
+}
+
+export function naturalRectToDisplay(rect: Rect, bounds: DisplayBounds, imageWidth: number, imageHeight: number): Rect {
+  return { x: bounds.left + rect.x * bounds.width / imageWidth, y: bounds.top + rect.y * bounds.height / imageHeight,
+    width: rect.width * bounds.width / imageWidth, height: rect.height * bounds.height / imageHeight }
+}
+
+export function displayRectToNatural(rect: Rect, bounds: DisplayBounds, imageWidth: number, imageHeight: number): Rect {
+  const x = Math.max(0, Math.min(imageWidth - 1, Math.round((rect.x - bounds.left) * imageWidth / bounds.width)))
+  const y = Math.max(0, Math.min(imageHeight - 1, Math.round((rect.y - bounds.top) * imageHeight / bounds.height)))
+  const right = Math.max(x + 1, Math.min(imageWidth, Math.round((rect.x + rect.width - bounds.left) * imageWidth / bounds.width)))
+  const bottom = Math.max(y + 1, Math.min(imageHeight, Math.round((rect.y + rect.height - bounds.top) * imageHeight / bounds.height)))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
+export function photoError(error: unknown): string {
+  const value = error as { response?: { data?: { message?: string | string[] } } }
+  const message = value?.response?.data?.message
+  return Array.isArray(message) ? message.join('；') : message || '操作未确认，请检查网络后重试。'
+}
+
+export function unwrapPhotoResponse<T>(value: unknown): T {
+  if (value && typeof value === 'object' && 'data' in value) return (value as { data: T }).data
+  return value as T
+}
