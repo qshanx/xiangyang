@@ -35,6 +35,7 @@
         </section>
         <section v-if="vocabularySummary" class="content-card vocabulary-summary" aria-label="词汇学习"><header><h2>词汇学习</h2><span>今天</span></header>
           <dl class="metrics"><div><dt>新学单词</dt><dd>{{ vocabularySummary.today.newWordCount }}</dd></div><div><dt>复习单词</dt><dd>{{ vocabularySummary.today.reviewWordCount }}</dd></div><div class="metric-complete"><dt>完成词数</dt><dd>{{ vocabularySummary.today.completedWordCount }}</dd></div><div><dt>待复习</dt><dd>{{ vocabularySummary.today.dueReviewCount }}</dd></div></dl>
+          <p v-if="vocabularySummary.today.effectiveAnswerCount === 0" class="empty">暂无有效判定</p>
           <ul class="vocabulary-days"><li v-for="day in vocabularySummary.recentDays" :key="day.localDate"><span>{{ day.localDate.slice(5).replace('-', '/') }}</span><span>新学 {{ day.newWordCount }}</span><span>复习 {{ day.reviewWordCount }}</span><strong>完成 {{ day.completedWordCount }}</strong></li></ul>
         </section>
         <details v-if="report.legacyItems.length" class="content-card legacy-evidence" aria-label="旧题当前状态">

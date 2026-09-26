@@ -10,18 +10,22 @@ const scope = { grade: '七年级', edition: '词汇真实库验收', volume: '�
 
 databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍持久化为待确认，不返回 500', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-  const suffix = randomUUID()
+  const suffix = randomUUID(), testScope = { ...scope, edition: `词汇真实库验收-${suffix.slice(0, 12)}` }
   const unavailableChat = { complete: async () => { throw new Error('semantic judge unavailable') } }
   try {
     const learner = await prisma.user.create({ data: { username: `vocabulary-${suffix}`, password: 'test-only', name: '词汇验收学生' } })
-    const entries = await Promise.all(Array.from({ length: 12 }, (_, index) => prisma.vocabularyEntry.create({
-      data: {
-        ...scope,
+    const entries = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+      const word = index === 0 ? 'ride' : `word${index}`
+      const identity = await prisma.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`vocabulary-word-${suffix}-${index}`).digest('hex'), ...testScope, word } })
+      return prisma.vocabularyEntry.create({ data: {
+        ...testScope,
+        wordId: identity.id,
+        isCurrent: true,
         unitTitle: '第一课时',
         sortOrder: index + 1,
         status: 'published',
         publishedAt: new Date(),
-        word: index === 0 ? 'ride' : `word${index}`,
+        word,
         partOfSpeech: 'verb',
         meaning: index === 0 ? '骑车' : `词义${index}`,
         phonetic: '/raɪd/',
@@ -32,20 +36,20 @@ databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍�
         accent: 'en-GB',
         sourceNote: 'test-only',
         contentHash: createHash('sha256').update(`vocabulary-postgres-${suffix}-${index}`).digest('hex'),
-      },
-    })))
+      } })
+    }))
     const entry = entries[0]
     const service = new VocabularyLearningService(prisma as any, unavailableChat as any)
 
     const overview = await service.overviewForLearner(learner.id)
-    assert.deepEqual(overview.scopes.find(item => item.edition === scope.edition), {
-      grade: scope.grade, edition: scope.edition, volume: scope.volume,
+    assert.deepEqual(overview.scopes.find(item => item.edition === testScope.edition), {
+      grade: testScope.grade, edition: testScope.edition, volume: testScope.volume,
       dueCount: 0, unfinishedCount: 12, pausedCount: 0,
     })
     assert.equal(await prisma.vocabularyLearningState.count({ where: { learnerId: learner.id } }), 0)
     assert.equal(await prisma.vocabularyLearningRound.count({ where: { learnerId: learner.id } }), 0)
 
-    const card: any = await service.startRound(learner.id, scope, 5)
+    const card: any = await service.startRound(learner.id, testScope, 5)
     const result: any = await service.answer(learner.id, card.taskId, card.direction, '骑行', false, `request:${suffix}`)
 
     assert.equal(card.direction, 'english_to_chinese')

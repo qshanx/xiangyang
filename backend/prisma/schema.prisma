@@ -25,6 +25,8 @@ model VocabularyEntry {
   unitTitle           String @map("unit_title") @db.VarChar(200)
   sortOrder           Int @map("sort_order")
   version             Int @default(1)
+  wordId              String @map("word_id") @db.Uuid
+  isCurrent           Boolean @default(false) @map("is_current")
   status              String @default("draft") @db.VarChar(20)
   publishedAt         DateTime? @map("published_at")
   word                String @db.VarChar(150)
@@ -43,14 +45,42 @@ model VocabularyEntry {
   sourceNote          String @map("source_note") @db.Text
   contentHash         String @unique @map("content_hash") @db.Char(64)
   createdAt           DateTime @default(now()) @map("created_at")
+  wordIdentity        VocabularyWord @relation("VocabularyWordVersions", fields: [wordId], references: [id], onDelete: Restrict)
+  currentForWord      VocabularyWord? @relation("VocabularyWordCurrentEntry")
   learningStates      VocabularyLearningState[]
   directionStates     VocabularyDirectionState[]
   attempts            VocabularyAttempt[]
   audioFeedbacks      VocabularyAudioFeedback[]
   roundTasks          VocabularyLearningRoundTask[]
+  roundContents       VocabularyLearningRoundContent[]
+  contentInvalidations VocabularyContentInvalidation[]
   @@index([word])
+  @@unique([wordId, version])
+  @@index([wordId, isCurrent])
   @@index([status, grade, edition, volume, version, unitCode, sortOrder], map: "vocabulary_entries_scope_idx")
   @@map("vocabulary_entries")
+  @@schema("public")
+}
+
+/// Stable textbook-word identity. Versions are immutable learning content;
+/// the current pointer is changed only by an explicit publication transaction.
+model VocabularyWord {
+  id             String @id @default(uuid()) @db.Uuid
+  identityKey    String @unique @map("identity_key") @db.Char(64)
+  grade          String @db.VarChar(50)
+  edition        String @db.VarChar(100)
+  volume         String @db.VarChar(50)
+  unitCode       String @map("unit_code") @db.VarChar(100)
+  word           String @db.VarChar(150)
+  currentEntryId String? @unique @map("current_entry_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  versions       VocabularyEntry[] @relation("VocabularyWordVersions")
+  currentEntry   VocabularyEntry? @relation("VocabularyWordCurrentEntry", fields: [currentEntryId], references: [id], onDelete: Restrict)
+  roundContents  VocabularyLearningRoundContent[]
+
+  @@index([grade, edition, volume, unitCode])
+  @@map("vocabulary_words")
   @@schema("public")
 }
 
@@ -196,6 +226,7 @@ model User {
   vocabularyAttempts VocabularyAttempt[]
   vocabularyAudioFeedbacks VocabularyAudioFeedback[]
   vocabularyStudySessions VocabularyStudySession[]
+  vocabularyContentInvalidations VocabularyContentInvalidation[]
 
   @@index([status])
   @@index([phone])
@@ -269,9 +300,28 @@ model VocabularyLearningRound {
   completedAt DateTime? @map("completed_at")
   learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   tasks      VocabularyLearningRoundTask[]
+  contents   VocabularyLearningRoundContent[]
   studySessions VocabularyStudySession[]
   @@index([learnerId, grade, edition, volume, unitCode, status])
   @@map("vocabulary_learning_rounds")
+  @@schema("public")
+}
+
+/// Frozen version map for all content a started round can receive. Increasing
+/// the quota must read this map rather than newly published content.
+model VocabularyLearningRoundContent {
+  id        String @id @default(uuid()) @db.Uuid
+  roundId   String @map("round_id") @db.Uuid
+  wordId    String @map("word_id") @db.Uuid
+  entryId   String @map("entry_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  round     VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  word      VocabularyWord @relation(fields: [wordId], references: [id], onDelete: Restrict)
+  entry     VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@unique([roundId, wordId])
+  @@index([roundId, entryId])
+  @@map("vocabulary_learning_round_contents")
   @@schema("public")
 }
 
@@ -339,6 +389,24 @@ model VocabularyAttempt {
   @@index([entryId, createdAt])
   @@unique([learnerId, requestId])
   @@map("vocabulary_attempts")
+  @@schema("public")
+}
+
+/// An append-only administrator decision that a published content version
+/// could not fairly assess one recall direction. It never overwrites answers.
+model VocabularyContentInvalidation {
+  id             String @id @default(uuid()) @db.Uuid
+  entryId        String @map("entry_id") @db.Uuid
+  direction      String? @db.VarChar(32)
+  reason         String @db.VarChar(500)
+  actorId        Int @map("actor_id")
+  idempotencyKey String @unique @map("idempotency_key") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at")
+  entry          VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  actor          User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entryId, direction, createdAt])
+  @@map("vocabulary_content_invalidations")
   @@schema("public")
 }
 

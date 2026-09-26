@@ -1,5 +1,6 @@
 import { copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { gradeSevenStarterVocabulary, vocabularyStarterContentHash } from './vocabulary-starter-content'
 
@@ -14,6 +15,8 @@ async function main() {
   for (const entry of gradeSevenStarterVocabulary) {
     await copyFile(join(sourceAudioDirectory, entry.audioFile), join(targetAudioDirectory, entry.audioFile))
     const contentHash = vocabularyStarterContentHash(entry)
+    const identityKey = createHash('sha256').update(JSON.stringify(['七年级', '人教版', '上册', entry.unitCode, entry.word])).digest('hex')
+    const word = await prisma.vocabularyWord.upsert({ where: { identityKey }, update: {}, create: { identityKey, grade: '七年级', edition: '人教版', volume: '上册', unitCode: entry.unitCode, word: entry.word } })
     const data = {
       grade: '七年级',
       edition: '人教版',
@@ -22,6 +25,8 @@ async function main() {
       unitTitle: entry.unitTitle,
       sortOrder: entry.sortOrder,
       version: 1,
+      wordId: word.id,
+      isCurrent: true,
       status: 'published',
       publishedAt: new Date(),
       word: entry.word,
@@ -38,7 +43,8 @@ async function main() {
       sourceNote: '开发初始词库：Kokoro bf_emma 英音',
       contentHash,
     }
-    await prisma.vocabularyEntry.upsert({ where: { contentHash }, update: data, create: data })
+    const saved = await prisma.vocabularyEntry.upsert({ where: { contentHash }, update: data, create: data })
+    await prisma.vocabularyWord.update({ where: { id: word.id }, data: { currentEntryId: saved.id } })
   }
 
   console.log(`已发布 ${gradeSevenStarterVocabulary.length} 个七年级英音样例词条。`)
