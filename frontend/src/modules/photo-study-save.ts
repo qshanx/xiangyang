@@ -42,7 +42,7 @@ export function createPhotoSaveQueue(
         intent.expectedRevision ??= candidate.revision
         const next = await save(acknowledged.id, { ...candidate, revision: intent.expectedRevision }, intent)
         if (run !== generation) return
-        acknowledged = next
+        if (next.revision >= acknowledged.revision) acknowledged = next
         pending.shift()
         publish()
       } catch (cause) {
@@ -63,7 +63,7 @@ export function createPhotoSaveQueue(
     /** A same-batch server response must not erase queued edits or invalidate its retry identity. */
     reconcile(view: BatchView) {
       if (!acknowledged || acknowledged.id !== view.id) { load(view); return }
-      acknowledged = view
+      if (view.revision >= acknowledged.revision) acknowledged = view
       publish()
       onState()
     },
