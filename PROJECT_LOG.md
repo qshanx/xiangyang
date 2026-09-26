@@ -383,3 +383,7 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ## 2026-09-24
 
 - 新增 learning-core 依赖边界棘轮测试 `backend/test/learning-core-import-boundary.spec.ts`（#474 第一刀）：角色层与共享模块不得 import learning-core 下任意深度的 implementation/adapters/compatibility 深路径（含 round/journey/content/correction/intervention/five-step/tutor-quality 等子目录）；learning-core 自身、learning-runtime 组合层与 `*.nest-module.ts` 组合根豁免。现存 34 个文件 67 处存量进入快照白名单，快照只许减不许增：新增直接失败，存量修复后须同步删条目。初版正则只匹配顶层三个目录、漏护子目录深路径（自评审发现，17 文件 27 处漏网），已修正口径并将快照一次性扩全为初始基线。本轮只立边界零产品代码改动，存量按 #474 轮次消化（student.service.ts 等待 #833 合并后推进）。基线 `36c6cd84`，独立 worktree `issue474-import-boundary`。
+
+## 2026-09-26
+
+- 修复 #538 变式判分字符串误判：新增 `answer-normalization.ts` 的 `normalizeAnswer`（NFKC、去 LaTeX 定界符、去空白、去中英文句点、忽略大小写），变式判分（prisma + in-memory 两处）由 `trim().toUpperCase()` 裸比较改为规范化比较，数学正确但 LaTeX 包裹/空白/大小写差异的答案不再误判。数值等价与代数等价明确不在范围。订正与微测判分未动（#538 仅涉变式）。基线 `8d0f3066`。

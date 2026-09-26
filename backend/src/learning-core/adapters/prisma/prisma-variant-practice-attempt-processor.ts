@@ -7,6 +7,7 @@ import type {
   VariantPracticeAttemptResult,
 } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { normalizeAnswer } from '../../implementation/answer-normalization'
 
 type OriginalWrongQuestion = {
   id: number
@@ -67,7 +68,7 @@ export class PrismaVariantPracticeAttemptProcessor implements VariantPracticeAtt
           transaction,
           request,
         )
-        const correct = request.answer === variant.correctAnswer.trim().toUpperCase()
+        const correct = normalizeAnswer(request.answer) === normalizeAnswer(variant.correctAnswer)
         const occurredAt = new Date(request.context.occurredAt)
         const studyRecord = await transaction.studyRecord.create({
           data: {
