@@ -11,6 +11,7 @@ const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(cano
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonicalJson(value))).digest('hex')
 const validId = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('编号无效') }
 const validRequest = (id: string) => { if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) throw new BadRequestException('requestId 无效') }
+const reviewAgain = '内容或目标错题本已更新，请重新加载并核对后再收录。'
 
 @Injectable()
 export class PhotoCollectionService {
@@ -36,9 +37,10 @@ export class PhotoCollectionService {
     await this.prisma.$transaction(async tx => {
       await this.lockReceipt(tx, userId, operation, requestId)
       if (!await this.replay(tx, userId, operation, requestId, fingerprint)) {
-        const current = await tx.photoStudyBatch.findFirst({ where: { id: batchId, userId }, select: { revision: true, targetNotebookId: true } })
+        const current = await tx.photoStudyBatch.findFirst({ where: { id: batchId, userId }, select: { revision: true, targetNotebookId: true, candidates: { select: { id: true, revision: true } } } })
         if (!current) throw new NotFoundException('拍题批次不存在')
-        if (current.revision !== command.expectedBatchRevision || current.targetNotebookId !== command.targetNotebookId) throw new ConflictException('内容已更新，请重新加载')
+        if (current.revision !== command.expectedBatchRevision || current.targetNotebookId !== command.targetNotebookId
+          || command.candidates.some(expected => current.candidates.find(candidate => candidate.id === expected.id)?.revision !== expected.expectedRevision)) throw new ConflictException(reviewAgain)
         await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result: command } })
       }
     })
@@ -60,8 +62,8 @@ export class PhotoCollectionService {
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
     if (replay) return replay as CollectionResult
     if (initial.wrongQuestionId) return { candidateId, wrongQuestionId: initial.wrongQuestionId, error: null }
-    if (initial.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
-    if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException('目标错题本已更新，请重新加载')
+    if (initial.revision !== expectedRevision) throw new ConflictException(reviewAgain)
+    if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException(reviewAgain)
     if (initial.batch.status !== 'draft' || !initial.selected) throw new ConflictException('请先选择待收录题目')
     if (!initial.batch.targetNotebookId) throw new BadRequestException('请选择目标错题本')
     const book = await this.prisma.studentWrongQuestionNotebook.findFirst({ where: { id: initial.batch.targetNotebookId, userId }, select: { id: true } })
@@ -78,13 +80,13 @@ export class PhotoCollectionService {
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.wrongQuestionId) return { candidateId, wrongQuestionId: candidate.wrongQuestionId, error: null }
-      if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException('内容已更新，请重新加载')
+      if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null
       if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
       // Candidate before batch, matching teaching/edit lock order. Target changes fence the AI result.
       const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId: book.id, status: 'draft' }, data: { revision: { increment: 1 } } })
-      if (claimed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      if (claimed.count !== 1) throw new ConflictException(reviewAgain)
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
       const wrong = await this.owner.create({ userId, notebookId: book.id, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,

@@ -3,8 +3,8 @@ import type { BatchView, CandidateView, EditableCard, Region } from './photo-stu
 export type CandidateIntent = {
   id: string
   patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }
-  requestId?: string
-  expectedRevision?: number
+  requestId: string
+  expectedRevision: number
 }
 
 export function createPhotoSaveQueue(
@@ -38,8 +38,6 @@ export function createPhotoSaveQueue(
       const candidate = acknowledged.candidates.find(item => item.id === intent.id)
       if (!candidate) { error = '题目已经变化，请查看服务端最新版本。'; onError(error); break }
       try {
-        intent.requestId ||= crypto.randomUUID()
-        intent.expectedRevision ??= candidate.revision
         const next = await save(acknowledged.id, { ...candidate, revision: intent.expectedRevision }, intent)
         if (run !== generation) return
         if (next.revision >= acknowledged.revision) acknowledged = next
@@ -67,7 +65,16 @@ export function createPhotoSaveQueue(
       publish()
       onState()
     },
-    enqueue(id: string, patch: CandidateIntent['patch']) { if (!acknowledged) return; pending.push({ id, patch }); publish(); void drain() },
+    enqueue(id: string, patch: CandidateIntent['patch']) {
+      const candidate = acknowledged?.candidates.find(item => item.id === id)
+      if (!candidate) return
+      const previous = [...pending].reverse().find(intent => intent.id === id)
+      // Each earlier edit advances this candidate once, including a commit whose response was lost.
+      const expectedRevision = previous ? previous.expectedRevision + 1 : candidate.revision
+      pending.push({ id, patch: JSON.parse(JSON.stringify(patch)), requestId: crypto.randomUUID(), expectedRevision })
+      publish()
+      void drain()
+    },
     retry() { error = ''; onError(''); void drain() },
     discard() { generation++; acknowledged = null; pending.splice(0); saving = false; error = ''; onError(''); onView(null); onState() },
   }

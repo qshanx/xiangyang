@@ -14,6 +14,16 @@ export type CollectionIntent = {
 }
 export type DisplayBounds = { left: number; top: number; width: number; height: number }
 
+export function photoCollectionIntent(view: BatchView, ids: string[], previous: CollectionIntent | null): CollectionIntent | null {
+  const candidates = ids.map(id => view.candidates.find(item => item.id === id)).filter((item): item is CandidateView => !!item).map(item => ({ id: item.id, expectedRevision: item.revision }))
+  if (!view.targetNotebookId || !ids.length || candidates.length !== ids.length) return null
+  // Successful items disappear from the button's ready selection, but remain in the replay manifest.
+  const remaining = previous?.candidates.filter(item => view.candidates.find(candidate => candidate.id === item.id)?.status !== 'collected')
+  const sameSelection = previous?.batchId === view.id && previous.targetNotebookId === view.targetNotebookId
+    && remaining?.length === candidates.length && remaining.every((item, index) => item.id === candidates[index].id && item.expectedRevision === candidates[index].expectedRevision)
+  return sameSelection ? previous : { batchId: view.id, expectedBatchRevision: view.revision, targetNotebookId: view.targetNotebookId, candidates, requestId: crypto.randomUUID() }
+}
+
 export function nextPhotoStep(mode: PhotoMode, count: number): 'manual-region' | 'select-one' | 'review-many' | 'solve' | 'teacher' {
   if (count < 1) return 'manual-region'
   if (mode === 'collect') return 'review-many'

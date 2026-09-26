@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse } from '../src/modules/photo-study.ts'
+import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent } from '../src/modules/photo-study.ts'
 import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
 import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
@@ -44,6 +44,32 @@ test('camera shutdown stops every acquired track', () => {
 })
 
 const batchView = revision => ({ id: 'batch-1', revision, mode: 'collect', status: 'draft', targetNotebookId: null, pages: [], candidates: [{ id: 'candidate-1', revision, selected: true, regions: [], status: 'located', card: null, wrongQuestionId: null, error: null }] })
+
+test('partial collection retry retains the complete reviewed manifest including successful receipts', () => {
+  const first = { ...batchView(1), targetNotebookId: 7 }
+  first.candidates[0].status = 'ready'
+  first.candidates.push({ ...first.candidates[0], id: 'candidate-2' })
+  const intent = photoCollectionIntent(first, ['candidate-1', 'candidate-2'], null)
+  assert.equal(photoCollectionIntent(first, ['candidate-1', 'candidate-2'], intent), intent, 'lost response retries the same command')
+  const partial = structuredClone(first)
+  partial.revision++
+  Object.assign(partial.candidates[0], { status: 'collected', revision: 2, wrongQuestionId: 42 })
+  assert.equal(photoCollectionIntent(partial, ['candidate-2'], intent), intent, 'successful item stays in immutable replay manifest')
+  assert.deepEqual(intent.candidates, [{ id: 'candidate-1', expectedRevision: 1 }, { id: 'candidate-2', expectedRevision: 1 }])
+})
+
+test('a new confirmation after editing the same selected card binds its newly reviewed revision', () => {
+  const first = { ...batchView(1), targetNotebookId: 7 }
+  const intent = photoCollectionIntent(first, ['candidate-1'], null)
+  const revised = { ...batchView(2), targetNotebookId: 7 }
+  const next = photoCollectionIntent(revised, ['candidate-1'], intent)
+  assert.notEqual(next.requestId, intent.requestId)
+  assert.equal(next.expectedBatchRevision, 2)
+  assert.equal(next.candidates[0].expectedRevision, 2)
+  const moved = photoCollectionIntent({ ...revised, targetNotebookId: 8 }, ['candidate-1'], next)
+  assert.notEqual(moved.requestId, next.requestId)
+  assert.equal(moved.targetNotebookId, 8)
+})
 
 test('pending patch blocks leaving; a late save cannot restore a discarded batch', async () => {
   let resolveSave

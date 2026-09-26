@@ -112,13 +112,19 @@ test('partial failure, edited titles, target races, authorization and collection
       let fail = true
       review = async c => { if (c.title === '失败题' && fail) throw new Error('model unavailable'); return { correctAnswer: '5', analysis: '完整解析' } }
       const ids = candidates.map(c => c.id)
-      const first = await service.collect(user.id, batch.id, ids, 'partial')
+      const view = await photos.readBatch(user.id, batch.id)
+      const command = { expectedBatchRevision: view.revision, targetNotebookId: book.id, candidates: candidates.map(item => ({ id: item.id, expectedRevision: item.revision })) }
+      const first = await service.collect(user.id, batch.id, command, 'partial')
       assert.ok(first[0].wrongQuestionId); assert.equal(first[1].wrongQuestionId, null); assert.equal(first[1].error, '收录未完成，请重试')
       assert.equal((await photos.readBatch(user.id, batch.id)).status, 'draft')
       fail = false; const beforeCalls = calls
-      const retried = await service.collect(user.id, batch.id, ids, 'partial')
+      const retried = await service.collect(user.id, batch.id, command, 'partial')
       assert.equal(retried[0].wrongQuestionId, first[0].wrongQuestionId); assert.ok(retried[1].wrongQuestionId); assert.equal(calls - beforeCalls, 1)
       assert.equal((await photos.readBatch(user.id, batch.id)).status, 'completed')
+      assert.deepEqual(await service.collect(user.id, batch.id, command, 'partial'), retried)
+      await assert.rejects(service.collect(user.id, batch.id, { ...command, targetNotebookId: another.id }, 'partial'), /请求编号/)
+      await assert.rejects(service.collect(user.id, batch.id, { ...command, expectedBatchRevision: command.expectedBatchRevision + 1 }, 'partial'), /请求编号/)
+      await assert.rejects(service.collect(user.id, batch.id, { ...command, candidates: command.candidates.map(item => ({ ...item, expectedRevision: item.expectedRevision + 1 })) }, 'partial'), /请求编号/)
       await assert.rejects(service.collect(user.id, batch.id, [ids[1]], 'partial'))
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, sourceContextRef: { in: ids.map(id => `photo-study:${id}`) } } }), 2)
     })
@@ -243,6 +249,7 @@ test('partial failure, edited titles, target races, authorization and collection
       assert.equal(stored.notebookId, another.id)
     })
     await t.test('collection rejects the reviewed target and candidate versions after another device changes them', async () => {
+      const beforeCalls = calls, beforeQuestions = await prisma.question.count()
       const { batch, candidates: [candidate] } = await fixture()
       const reviewed = await photos.readBatch(user.id, batch.id)
       const item = reviewed.candidates.find(value => value.id === candidate.id)!
@@ -256,6 +263,20 @@ test('partial failure, edited titles, target races, authorization and collection
       const staleCard = { expectedBatchRevision: current.revision, targetNotebookId: current.targetNotebookId!, candidates: [{ id: secondItem.id, expectedRevision: secondItem.revision }] }
       await photos.saveCandidate(user.id, second.batch.id, secondItem.id, secondItem.revision, { card: { title: '设备 B 已修改', type: card.type, subject: card.subject, options: [], userAnswer: '' } }, 'other-device-card')
       await assert.rejects(service.collect(user.id, second.batch.id, staleCard, 'stale-card-confirm'), /更新/)
+      assert.equal(calls, beforeCalls)
+      assert.equal(await prisma.question.count(), beforeQuestions)
+      assert.equal(await prisma.photoStudyReceipt.count({ where: { userId: user.id, requestId: { in: ['stale-target-confirm', 'stale-card-confirm'] } } }), 0)
+    })
+    await t.test('every selected card revision is validated before accepting a mixed snapshot manifest', async () => {
+      const { batch, candidates } = await fixture(['已核对题', '设备 B 修改题'])
+      await photos.saveCandidate(user.id, batch.id, candidates[1].id, candidates[1].revision, { card: { title: '设备 B 新题面', type: card.type, subject: card.subject, options: [], userAnswer: '' } }, 'mixed-snapshot-edit')
+      const current = await photos.readBatch(user.id, batch.id)
+      const command = { expectedBatchRevision: current.revision, targetNotebookId: book.id, candidates: candidates.map(item => ({ id: item.id, expectedRevision: item.revision })) }
+      const beforeCalls = calls, beforeQuestions = await prisma.question.count()
+      await assert.rejects(service.collect(user.id, batch.id, command, 'mixed-snapshot-confirm'), /重新加载.*核对/)
+      assert.equal(calls, beforeCalls)
+      assert.equal(await prisma.question.count(), beforeQuestions)
+      assert.equal(await prisma.photoStudyReceipt.count({ where: { userId: user.id, requestId: 'mixed-snapshot-confirm' } }), 0)
     })
     await t.test('collection without teaching retains the image and cannot create a competing photo session later', async () => {
       const { batch, candidates: [candidate] } = await fixture()
