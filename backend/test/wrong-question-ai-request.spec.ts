@@ -10,7 +10,7 @@ const request = { model: { id: 1, provider: 'test', modelCode: 'test', encrypted
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
 
 for (const route of ['gateway', 'compatibility']) {
-  function fixture(content?: string, done = false) {
+  function fixture(content?: string, done = false, delay = 0) {
     let signal: AbortSignal | undefined, closed = 0
     const bytes = new TextEncoder()
     const module = new WrongQuestionAiRequest(
@@ -21,6 +21,7 @@ for (const route of ['gateway', 'compatibility']) {
       { stream: async function* (input: any) {
         signal = input.signal
         try {
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay))
           if (content) yield { content }
           if (done) return
           await new Promise((_, reject) => {
@@ -32,11 +33,16 @@ for (const route of ['gateway', 'compatibility']) {
       { resolve: () => route === 'gateway' ? 'test-alias' : null } as any,
       async (_, options) => {
         signal = options!.signal ?? undefined
+        let emitTimer: ReturnType<typeof setTimeout> | undefined
         const stream = new ReadableStream({
           start(controller) {
-            if (content) controller.enqueue(bytes.encode(content + '\n'))
-            if (done) controller.enqueue(bytes.encode('done\n'))
-          }, cancel() { closed++ },
+            const emit = () => {
+              if (content) controller.enqueue(bytes.encode(content + '\n'))
+              if (done) controller.enqueue(bytes.encode('done\n'))
+            }
+            if (delay) emitTimer = setTimeout(emit, delay)
+            else emit()
+          }, cancel() { clearTimeout(emitTimer); closed++ },
         })
         return new Response(stream)
       },
@@ -60,12 +66,32 @@ for (const route of ['gateway', 'compatibility']) {
     await flush()
     assert.deepEqual(chunks, ['answer']); assert.equal(f.closed, 1)
   })
-  test(`${route}: connection/body first-content deadline is enforced`, async t => {
+  test(`${route}: recognition first-content deadline is enforced`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const f = fixture()
-    const next = f.module.stream(request)[Symbol.asyncIterator]().next()
+    const next = f.module.stream({ ...request, purpose: 'recognition' })[Symbol.asyncIterator]().next()
     const rejected = assert.rejects(next, (error: any) => error.failure === 'first_content_timeout')
-    await flush(); t.mock.timers.tick(12_000); await rejected; await flush()
+    await flush(); t.mock.timers.tick(15_000); await rejected; await flush()
+    assert.equal(f.signal?.aborted, true); assert.equal(f.closed, 1)
+  })
+  test(`${route}: guidance accepts a first answer after the former 12-second cutoff`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const f = fixture('answer', true, 20_000)
+    const pending = (async () => {
+      const chunks: string[] = []
+      for await (const chunk of f.module.stream(request)) chunks.push(chunk)
+      return chunks
+    })()
+    const result = assert.doesNotReject(async () => assert.deepEqual(await pending, ['answer']))
+    await flush(); t.mock.timers.tick(20_000); await result; await flush()
+    assert.equal(f.closed, 1)
+  })
+  test(`${route}: silent guidance still aborts at the total deadline`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const f = fixture()
+    const pending = f.module.stream(request)[Symbol.asyncIterator]().next()
+    const rejected = assert.rejects(pending, (error: any) => error.failure === 'timeout')
+    await flush(); t.mock.timers.tick(90_000); await rejected; await flush()
     assert.equal(f.signal?.aborted, true); assert.equal(f.closed, 1)
   })
   test(`${route}: total deadline survives receipt of the first content`, async t => {
