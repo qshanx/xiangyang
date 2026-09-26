@@ -81,14 +81,12 @@ test('学生首页交互审查回归（本地浏览器 + 确定性接口夹具�
     await t.test('零练习不渲染默认分数或评价；手机任务先于统计且主动作在首屏', async () => {
       await load(390)
       assert.equal(await page.$('.score-ring'), null)
-      assert.match(await page.$eval('.score-empty', e => e.textContent), /待生成/)
+      assert.equal(await page.$('.stats-line'), null)
       assert.doesNotMatch(await page.$eval('.student-dashboard', e => e.textContent), /需要加强学习/)
       const layout = await page.evaluate(() => {
         const plan = document.querySelector('.current-item')
-        const stats = document.querySelector('.stats-row')
-        return { buttonBottom: plan.querySelector('button').getBoundingClientRect().bottom, beforeStats: !!(plan.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING), overflow: document.documentElement.scrollWidth > innerWidth }
+        return { buttonBottom: plan.querySelector('button').getBoundingClientRect().bottom, overflow: document.documentElement.scrollWidth > innerWidth }
       })
-      assert.ok(layout.beforeStats)
       assert.ok(layout.buttonBottom <= 844, `primary action bottom ${layout.buttonBottom}`)
       assert.equal(layout.overflow, false)
       await capture('03-mobile-fixed')

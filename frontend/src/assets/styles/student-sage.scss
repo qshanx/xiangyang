@@ -142,18 +142,13 @@
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-retest-card { border-color: rgba(72, 121, 154, .48); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-teacher-task-card { border-color: rgba(243, 181, 68, .48); box-shadow: 0 10px 26px rgba(243, 181, 68, .12); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-main-card.plan-teacher-task-card:hover { box-shadow: 0 16px 38px rgba(63, 122, 69, .2); }
-[data-student-garden][data-student-style="garden"] .student-dashboard :is(.stat-card, .plan-card, .quick-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(63, 122, 69, .14); }
+[data-student-garden][data-student-style="garden"] .student-dashboard :is(.plan-card, .recent-course):hover { box-shadow: 0 14px 34px rgba(63, 122, 69, .14); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon { box-shadow: 0 8px 20px rgba(63, 122, 69, .25); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-course { box-shadow: 0 8px 20px rgba(243, 181, 68, .3); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-review { box-shadow: 0 8px 20px rgba(72, 121, 154, .3); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .plan-icon-practice { background: linear-gradient(135deg, #4d8047, var(--color-secondary-dark)); }
 [data-student-garden][data-student-style="garden"] .student-dashboard :is(.coach-action-card, .teachback-card) { border-color: rgba(243, 181, 68, .35); }
 [data-student-garden][data-student-style="garden"] .student-dashboard .coach-action-card { background-color: var(--color-primary-bg); }
-/* 统计条原本在模板内写色值；仅用颜色覆盖，保留动态 width 与 90deg 渐变。 */
-[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(1) .stat-bar i { background: linear-gradient(90deg, #f5bf5c, #f3b544) !important; }
-[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(2) .stat-bar i { background: linear-gradient(90deg, #48799a, #436b8b) !important; }
-[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(3) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
-[data-student-garden][data-student-style="garden"] .student-dashboard .stat-card:nth-child(4) .stat-bar i { background: linear-gradient(90deg, #4d8047, #3f7a45) !important; }
 
 /* 我的课程：卡片仍保留原有学科色区分，改用低饱和色。 */
 [data-student-garden][data-student-style="garden"] .self-directed-page .course-count { border-color: rgba(72, 121, 154, .32); }
