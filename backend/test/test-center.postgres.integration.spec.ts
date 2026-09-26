@@ -20,7 +20,8 @@ test('test center: private authoring, immutable dispatch, online answers, review
       : { earnedCenti: 250, comment: '过程有部分正确，待老师复核' },
     image: async () => '学生手写过程',
   }
-  const service = new TestCenterService(db, ai as any)
+  const analyticsBlocks: Array<{ studentId: number; attemptId: string; action: string }> = []
+  const service = new TestCenterService(db, ai as any, { recordTestCenterBlocked: async (studentId: number, attemptId: string, action: string) => { analyticsBlocks.push({ studentId, attemptId, action }) } } as any)
   try {
     const teacher = await db.user.create({ data: { username: `tc-t-${suffix}`, password: 'test-only', name: '测试老师' } })
     const student = await db.user.create({ data: { username: `tc-s-${suffix}`, password: 'test-only', name: '测试学生' } })
@@ -71,6 +72,14 @@ test('test center: private authoring, immutable dispatch, online answers, review
     const saved = await service.saveAnswers(student.id, id, { revision: initial.revision, answers })
     assert.equal(((await service.readAttempt(student.id, 'student', id)).answers as any)[0].text, 'B')
     await assert.rejects(service.taskAction(teacher.id, task.id, { action: 'withdraw' }), /已.*开始/)
+    await db.testCenterTask.update({ where: { id: task.id }, data: { deadline: new Date(0) } })
+    await assert.rejects(service.saveAnswers(student.id, id, { revision: saved.revision, answers }), /已截止/)
+    await service.taskAction(teacher.id, task.id, { action: 'extend', deadline: new Date(Date.now() + 60000).toISOString() })
+    await assert.rejects(service.saveAnswers(student.id, id, { revision: initial.revision, answers }), /另一页面更新/)
+    assert.deepEqual(analyticsBlocks, [
+      { studentId: student.id, attemptId: id, action: 'deadline_blocked' },
+      { studentId: student.id, attemptId: id, action: 'save_conflict' },
+    ])
     const submitted = await service.saveAnswers(student.id, id, { revision: saved.revision, answers }, true)
     await assert.rejects(service.saveAnswers(student.id, id, { revision: submitted.revision, answers }), /已交卷/)
     assert.equal((await service.readAttempt(student.id, 'student', id)).totalCenti, undefined)

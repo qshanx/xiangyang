@@ -84,6 +84,17 @@ export function setupGuards(router: Router) {
       return
     }
 
+    if (authStore.activeRole === 'student') {
+      const mobile = window.matchMedia('(max-width: 768px)').matches
+      if (mobile && to.path === '/student/dashboard' && to.hash !== '#today-learning') {
+        next({ path: '/student/ai-teacher', query: to.query, replace: true })
+        return
+      }
+      if (!mobile && to.path === '/student/mobile-tools') {
+        next({ path: '/student/dashboard', query: to.query, replace: true })
+        return
+      }
+    }
     next()
   })
 }

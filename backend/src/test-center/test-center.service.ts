@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -11,19 +11,23 @@ import { z } from 'zod'
 import { bumpTeacherReviewedWrongQuestionBookRevision, recordTeacherReviewedTestCenterWrongQuestion } from '../learning-core/correction/adapters/test-center-teacher-reviewed-wrong-question-recorder'
 import { TestCenterAi } from './test-center.ai'
 import { answersSchema, canWrite, draftSchema, gradesSchema, normalizeRecognitionQuestion, objectiveGrade, parse, readyQuestions, studentSnapshot, TestQuestion, validateAnswers } from './test-center.domain'
+import { ProductAnalyticsService, type TestCenterBlockAction } from '../product-analytics/product-analytics.service'
 
 const json = (value: unknown) => value as Prisma.InputJsonValue
 const revisionSchema = z.number().int().positive()
 const assetMeta = { id: true, name: true, kind: true, mime: true, createdAt: true } as const
 @Injectable()
 export class TestCenterService {
-  constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly ai: TestCenterAi) {}
+  constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly ai: TestCenterAi, @Optional() @Inject(ProductAnalyticsService) private readonly analytics?: Pick<ProductAnalyticsService, 'recordTestCenterBlocked'>) {}
   private async transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try { return await this.db.$transaction(fn, { isolationLevel: 'Serializable', timeout: 20000 }) }
     catch (e: any) { if (['P2034', 'P2002'].includes(e.code)) throw new ConflictException('数据已变化，请刷新后重试'); throw e }
   }
   private audit(tx: Prisma.TransactionClient, actorId: number, entityId: string, action: string, detail: unknown) {
     return tx.testCenterAudit.create({ data: { actorId, entityId, action, detail: json(detail) } })
+  }
+  private recordBlocked(studentId: number, attemptId: string, action: TestCenterBlockAction) {
+    void this.analytics?.recordTestCenterBlocked(studentId, attemptId, action).catch(() => undefined)
   }
   private async paper(userId: number, id: string, db: Prisma.TransactionClient = this.db) {
     const p = await db.testCenterPaper.findFirst({ where: { id, teacherId: userId } })
@@ -265,6 +269,7 @@ export class TestCenterService {
     return this.transaction(async tx => {
       const a = await this.attempt(userId, 'student', id, tx)
       if (submit && ['submitted', 'published'].includes(a.state)) return { state: a.state, revision: a.revision }
+      if (a.task.deadline && a.task.deadline <= new Date()) this.recordBlocked(userId, id, 'deadline_blocked')
       canWrite(a, a.task)
       const questions = (a.task.version.snapshot as any).questions as TestQuestion[]
       validateAnswers(questions, input.answers)
@@ -273,7 +278,10 @@ export class TestCenterService {
       if (owned !== new Set(imageIds).size) throw new BadRequestException('作答图片不属于本次测试')
       const preliminary = questions.map(q => { const answer = input.answers.find(a => a.questionId === q.id); return { questionId: q.id, earnedCenti: objectiveGrade(q, answer?.text || ''), comment: q.type === 'written' ? '待 AI 初评' : objectiveGrade(q, answer?.text || '') === q.maxCenti ? '答案正确' : '与标准答案不一致' } })
       const changed = await tx.testCenterAttempt.updateMany({ where: { id, revision: input.revision }, data: { answers: json(input.answers), state: submit ? 'submitted' : 'answering', startedAt: a.startedAt || new Date(), revision: { increment: 1 }, ...(submit ? { submittedAt: new Date(), preliminary: json(preliminary) } : {}) } })
-      if (!changed.count) throw new ConflictException('答案已在另一页面更新，请刷新后继续')
+      if (!changed.count) {
+        this.recordBlocked(userId, id, 'save_conflict')
+        throw new ConflictException('答案已在另一页面更新，请刷新后继续')
+      }
       if (submit) await this.audit(tx, userId, id, 'submit', { revision: input.revision + 1 })
       return { state: submit ? 'submitted' : 'answering', revision: input.revision + 1 }
     })

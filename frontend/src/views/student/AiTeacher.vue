@@ -61,6 +61,7 @@
     </div>
     <div v-show="!vocabularyPreviewOpen" class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
+        <strong class="mobile-coach-title">AI 教练</strong>
         <div class="chat-header-left">
           <button v-if="!$slots.navigation" ref="historyToggle" type="button" class="mobile-history-toggle" aria-label="查看最近对话" :aria-expanded="mobileHistoryOpen" aria-controls="mobile-conversation-drawer" @click="mobileHistoryOpen = true"><Expand aria-hidden="true" /></button>
           <button v-if="!$slots.navigation" type="button" class="history-expand" aria-label="展开历史对话" @click="desktopHistoryOpen = true"><Expand /></button>
@@ -75,6 +76,7 @@
         <button v-if="!newChatInSidebar" type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
+        <button type="button" class="mobile-new-chat" aria-label="新建对话" :disabled="isCreatingSession" @click="startNewSessionDraft(activeLearningProject)"><Plus aria-hidden="true" /></button>
       </div>
 
       <section v-if="activeLearningProject && !currentSessionId" class="project-conversation-panel" aria-label="项目内对话">
@@ -472,6 +474,7 @@
         </div>
         
         <div v-if="!currentSessionId && !messages.length" class="welcome-message">
+          <div class="mobile-coach-greeting"><Sunny aria-hidden="true" /><span>我是 Seven 老师。<br />学习上的问题，尽管问我。</span></div>
           <h3>今天，我们一起弄懂什么？</h3>
           <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
           <button v-if="$slots.vocabularyDemo" type="button" class="vocabulary-preview-entry" @click="vocabularyPreviewOpen = true"><span class="vocabulary-preview-symbol">Aa</span><span><strong>背单词 · 听读音</strong><small>中英双向卡片，滑动复习</small></span><span aria-hidden="true">→</span></button>
@@ -529,7 +532,7 @@
           </div>
         </div>
         <div class="composer-toolbar">
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
           <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
@@ -692,7 +695,7 @@ import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
 import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
-import { Folder, ArrowRight, Plus, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
+import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
 import coachLogo from '@/assets/brand/logo-mark.png'
 import { coachModelLabel } from '@/modules/coach-model-label'
@@ -3617,3 +3620,4 @@ onUnmounted(() => {
 }
 </style>
 <style scoped src="./aiTeacherWorkspace.css"></style>
+<style scoped src="./mobileCoach.css"></style>

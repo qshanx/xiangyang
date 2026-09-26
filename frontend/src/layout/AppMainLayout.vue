@@ -81,11 +81,14 @@
         </div>
       </header>
 
+      <slot name="context-navigation" />
+
       <main class="content">
         <div class="content-body">
           <slot />
         </div>
       </main>
+      <div v-if="$slots['mobile-navigation']" class="mobile-navigation-slot"><slot name="mobile-navigation" /></div>
     </div>
     <InstallShortcutPrompt
       v-if="showInstallReminder && installPromptMethod"
@@ -636,6 +639,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .focus-mode .topbar { display: none; }
+.mobile-navigation-slot { display:none; }
 @media (max-width: 768px) {
   .focus-mode .topbar { display: flex; min-height: 48px; height: 48px; padding: 4px 12px; }
   .focus-mode .topbar-crumb, .focus-mode .topbar-right { display: none; }
@@ -675,6 +679,8 @@ async function handleRoleSwitch(event: Event) {
   }
 
   .main-area { width: 100%; }
+  .mobile-navigation-slot { display:block; flex:0 0 auto; }
+  .main-area:has(.mobile-navigation-slot) .content { min-height:0; }
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }

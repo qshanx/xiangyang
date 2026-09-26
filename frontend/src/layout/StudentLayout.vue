@@ -1,6 +1,7 @@
 <template>
   <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'learning-from-today': route.query.from === 'today' }">
     <template #topbar-leading>
+      <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
     </template>
     <template #topbar-actions><router-link class="student-notifications" to="/student/attention-center" aria-label="查看待回应消息"><Bell /></router-link></template>
@@ -23,6 +24,7 @@
       </nav>
     </template>
     <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
+    <template #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
     <router-view :key="studentPageKey" />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
@@ -32,9 +34,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { trackProductEvent, startProductUsageTracking, usageModuleForPath } from '@/modules/product-analytics'
 import { useRoute, useRouter } from 'vue-router'
-import { House, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked } from '@element-plus/icons-vue'
+import { House, Grid, Reading, ChatDotRound, Notebook, DataAnalysis, User, MagicStick, Search, Bell, Setting, DocumentChecked } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 import AppMainLayout from './AppMainLayout.vue'
+import MobileBottomNavigation from '@/components/MobileBottomNavigation.vue'
 import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
 import { useNavigationReset } from '@/composables/useNavigationReset'
 import { isStudentAiV1EntryMode } from '@/config/student-ai-entry-mode'
@@ -47,6 +50,12 @@ const coachNavIcons: Record<string, Component> = {
 }
 const route = useRoute()
 const router = useRouter()
+const mobileNavigation = [
+  { to: '/student/ai-teacher', label: 'AI 教练', icon: ChatDotRound },
+  { to: '/student/wrong-book', label: '错题本', icon: Reading, activePaths: ['/student/wrong-book', '/student/ai-teacher/wrong-question'] },
+  { to: '/student/mobile-tools', label: '工具', icon: Grid, activePaths: ['/student/mobile-tools', '/student/dashboard', '/student/test-center', '/student/learn', '/student/learning-courses', '/student/learning-lessons', '/student/ai-teacher/vocabulary'] },
+  { to: '/student/profile', label: '我的', icon: User, activePaths: ['/student/profile', '/student/study-records', '/student/study-analysis', '/student/report', '/student/attention-center', '/student/collaboration-reminders'] },
+]
 const courseQuery = ref('')
 function searchCourses() { void router.push({ path: '/student/learn', query: courseQuery.value.trim() ? { q: courseQuery.value.trim() } : {} }) }
 const { navigateTo, navigationResetVersion } = useNavigationReset()
@@ -112,6 +121,18 @@ function isActive(basePath: string): boolean {
 </script>
 
 <style scoped>
+.mobile-page-title { display:none; }
+@media (max-width:768px) {
+  .mobile-page-title { display:block; margin:0; font-size:18px; flex:1; }
+  [data-student-garden] { --color-bg:#f7faf8; --color-bg-page:#f7faf8; --color-text-primary:#253630; --color-text-regular:#4c6156; --color-primary:#3d806a; --color-primary-dark:#326f5c; --color-brand-ink:#253630; --color-border:#dce6e0; --color-border-light:#e6eee9; --color-focus-ring:#3d806a; background:#f7faf8; }
+  [data-student-garden] :deep(.content-body) { background:#f7faf8; }
+  [data-student-garden].focus-mode :deep(.content-body) { display:flex; flex-direction:column; min-height:0; }
+  [data-student-garden].focus-mode :deep(.ai-teacher-page) { height:100%; min-height:0; flex:1; --workspace-canvas:#f7faf8; --workspace-sidebar:#fff; --workspace-ink:#253630; --workspace-tint:#e1f2e9; --workspace-green:#326f5c; }
+  [data-student-garden] :deep(.student-global-search) { display:none; }
+  [data-student-garden] :deep(.welcome-message p), [data-student-garden] :deep(.welcome-actions small) { display:none; }
+  [data-student-garden] :deep(.chat-main::before) { display:none; }
+  [data-student-garden] :deep(.chat-main), [data-student-garden] :deep(.messages-area) { background:#f7faf8; }
+}
 .learning-from-today.focus-mode :deep(.content-body) { display:flex; flex-direction:column; }
 .learning-from-today.focus-mode :deep(.ai-teacher-page) { flex:1; min-height:0; height:auto; }
 .today-return { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 16px; margin-bottom:16px; border:1px solid #dce7d5; border-radius:8px; background:#f5f8f0; color:#6b7a66; font-size:13px; flex-shrink:0; }
