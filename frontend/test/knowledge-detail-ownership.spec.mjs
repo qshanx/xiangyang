@@ -15,7 +15,7 @@ function page() {
   const requests = [], errors = [], hooks = []
   const bindings = { ...state, AbortController, request: { get: (url, options) => new Promise((resolve,reject) => requests.push({url,options,resolve,reject})) },
     ElMessage: { error: e => errors.push(e) }, preferredOutlineDocument: docs => docs[0], refreshProcessing: async () => {},
-    closeOutlinePreview() {}, processingPollTimer: undefined, clearTimeout, onBeforeUnmount: fn => hooks.push(fn) }
+    closeOutlinePreview() {}, processingDisposed: false, stopProcessingPoll() {}, processingPollTimer: undefined, clearTimeout, onBeforeUnmount: fn => hooks.push(fn) }
   const js = ts.transpileModule(nodes.map(n => n.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const handlers = new Function(...Object.keys(bindings), `${js}; return {openDetail,closeDetail,refreshSourceBundles}`)(...Object.values(bindings))
   return { ...handlers, state, requests, errors, unmount: () => hooks.forEach(fn=>fn()) }
