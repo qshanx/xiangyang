@@ -168,6 +168,8 @@ model User {
   learningAssetCleanupIntents  LearningAssetCleanupIntent[] @relation("LearningAssetCleanupIntentOwner")
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
+  wrongQuestionNotebooks StudentWrongQuestionNotebook[]
+  wrongQuestionNotebookBootstrap StudentWrongQuestionNotebookBootstrap?
   wrongQuestionReviews WrongQuestionReview[]
   uploadedWrongQuestionDrafts StudentUploadedWrongQuestionDraft[]
   uploadedWrongQuestionTrainingSets StudentUploadedWrongQuestionTrainingSet[]
@@ -4614,10 +4616,37 @@ model LearnerInsightProcessedEvent {
 }
 
 /// 错题本（四级权限隔离）
+model StudentWrongQuestionNotebook {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  name      String   @db.VarChar(24)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id])
+  wrongQuestions WrongQuestion[]
+
+  @@unique([userId, name])
+  @@unique([userId, id])
+  @@map("student_wrong_question_notebooks")
+  @@schema("public")
+}
+
+model StudentWrongQuestionNotebookBootstrap {
+  userId        Int      @id @map("user_id")
+  initializedAt DateTime @default(now()) @map("initialized_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("student_wrong_question_notebook_bootstraps")
+  @@schema("public")
+}
+
 model WrongQuestion {
   coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
+  notebookId        Int?      @map("notebook_id")
   questionId        Int       @map("question_id")
   projectId         Int?      @map("project_id")
   sourceType        String    @map("source_type") @db.VarChar(20)
@@ -4646,6 +4675,7 @@ model WrongQuestion {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   user     User     @relation(fields: [userId], references: [id])
+  notebook StudentWrongQuestionNotebook? @relation(fields: [userId, notebookId], references: [userId, id])
   question Question @relation(fields: [questionId], references: [id])
 
   reviews           WrongQuestionReview[]
@@ -4657,6 +4687,7 @@ model WrongQuestion {
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
   @@index([userId, correctionStatus, lastOccurredAt])
+  @@index([userId, notebookId])
   @@index([errorReason])
   @@map("wrong_questions")
   @@schema("public")
