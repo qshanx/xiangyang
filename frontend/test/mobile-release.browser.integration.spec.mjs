@@ -290,7 +290,9 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
       const photoPath = path.replace('/api/student/photo-study', '')
       if(path.startsWith('/api/student/photo-study/')){
         if(r.method() === 'POST') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
-        if(photoPath==='/batches' && r.method()==='POST'){
+        if(photoPath==='/drafts' && r.method()==='GET'){
+          data={items:[],nextOffset:null}
+        }else if(photoPath==='/batches' && r.method()==='POST'){
           batch={id:batchId,revision:1,mode:'solve',targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
         }else if(photoPath===`/batches/${batchId}/pages` && r.method()==='POST'){
           batch={...batch,revision:2,pages:[{id:pageId,order:1,width:240,height:160}]};data=batch
@@ -320,6 +322,15 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'solve')
     assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
     assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '解题')
+    for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:3,label:'录错题',mode:'collect'},{index:1,label:'解题',mode:'solve'}]){
+      await page.click(`.photo-camera .mode-switch button:nth-child(${index})`)
+      await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode
+        && document.querySelector('.photo-camera .mode-switch button[aria-pressed=true]')?.textContent.trim()===label, {}, {label,mode})
+      assert.deepEqual(await page.$$eval('.photo-camera .mode-switch button[aria-pressed=true]',els=>els.map(e=>e.textContent.trim())),[label])
+      assert.equal(await page.$eval('.camera-top > span',e=>e.textContent.trim()),label,'相机标题跟随当前模式')
+      assert.equal(new URL(page.url()).searchParams.get('mode'),mode)
+    }
+    assert.equal(writes.length,0,'仅切换模式不创建拍题批次')
     for(const size of [{width:320,height:700},{width:390,height:844},{width:667,height:375}]){
       await page.setViewport(size)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
