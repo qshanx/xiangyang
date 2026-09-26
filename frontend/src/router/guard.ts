@@ -87,7 +87,7 @@ export function setupGuards(router: Router) {
     if (authStore.activeRole === 'student') {
       const mobile = window.matchMedia('(max-width: 768px)').matches
       if (mobile && to.path === '/student/dashboard' && to.hash !== '#today-learning') {
-        next({ path: '/student/mobile-tools', query: to.query, replace: true })
+        next({ path: '/student/ai-teacher', query: to.query, replace: true })
         return
       }
       if (!mobile && to.path === '/student/mobile-tools') {

@@ -1,0 +1,42 @@
+/* Phone presentation only. Conversation state and desktop styles remain shared. */
+.mobile-coach-title, .mobile-new-chat, .mobile-coach-greeting, .mobile-camera-icon { display:none; }
+@media (max-width:768px) {
+  .ai-teacher-page, .home-entry.mobile-public-entry {
+    --workspace-canvas:#f7faf8; --workspace-panel:#fff; --workspace-sidebar:#fff;
+    --workspace-ink:#253630; --workspace-muted:#697b72; --workspace-line:#e6eee9;
+    --workspace-tint:#e1f2e9; --workspace-green:#326f5c;
+  }
+  .chat-main, .messages-area, .input-area { background:#f7faf8; }
+  .chat-main::before, .chat-main::after { display:none; }
+  .chat-header { position:relative; background:#fff; min-height:60px; border:0; }
+  .mobile-coach-title { display:block; position:absolute; left:50%; transform:translateX(-50%); font-size:18px; color:#253630; }
+  .mobile-chat-heading .chat-header-left { position:absolute; left:50%; transform:translateX(-50%); }
+  .chat-header-title { display:none; }
+  .coach-desktop-return { display:none; }
+  .mobile-new-chat { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:8px; border:0; border-radius:12px; background:transparent; color:#253630; cursor:pointer; }
+  .mobile-new-chat svg { width:24px; height:24px; }
+  .mobile-new-chat:focus-visible { outline:3px solid #3d806a; outline-offset:2px; }
+  .messages-area:has(.welcome-message) { justify-content:flex-start; padding:24px 16px; }
+  .welcome-message, .mobile-public-entry .welcome-message { margin:0; padding:0; text-align:left; }
+  .welcome-message h3, .welcome-message > p { display:none; }
+  .mobile-coach-greeting { display:flex; align-items:center; gap:16px; margin:8px 0 28px; font-size:18px; line-height:1.8; color:#253630; }
+  .mobile-coach-greeting > svg { flex:none; width:48px; height:48px; padding:10px; box-sizing:content-box; border-radius:22px; background:#e1f2e9; color:#568d75; }
+  .welcome-actions, .mobile-public-entry .welcome-actions { grid-template-columns:1fr; gap:12px; margin-top:0; }
+  .welcome-actions .welcome-action-link, .welcome-actions .vocabulary-welcome-task { display:none; }
+  .welcome-actions button, .mobile-public-entry .welcome-actions button { min-height:58px; padding:12px 18px; gap:12px; border:0; border-radius:28px; background:#fff; box-shadow:0 4px 20px #25363004; }
+  .welcome-actions strong, .mobile-public-entry .welcome-actions strong { font-size:16px; font-weight:500; }
+  .welcome-actions small { display:none; }
+  .welcome-task-icon { width:26px; height:28px; background:transparent; }
+  .welcome-actions .welcome-task-icon svg { color:#568d75; width:23px; height:23px; }
+  .composer-shell, .mobile-public-entry .composer-shell { border:1px solid #e6eee9; border-radius:24px; background:#fff; box-shadow:none; }
+  .composer-shell .composer-toolbar { background:transparent; }
+  .composer-toolbar .send-btn, .mobile-public-entry .composer-toolbar .send-btn { background:#326f5c; color:#fff; }
+  .composer-toolbar .upload-btn { width:44px; min-width:44px; padding:8px; background:transparent; }
+  .upload-btn .desktop-upload-icon, .upload-btn .upload-label { display:none; }
+  .upload-btn .mobile-camera-icon { display:block; width:24px; height:24px; color:#326f5c; }
+  .mobile-public-entry .home-wrongbook, .mobile-home-content { background:#f7faf8; }
+  .mobile-public-entry .wrongbook-preview-note { font-size:12px; margin:0 0 12px; }
+  .mobile-public-entry .wrongbook-preview-note > span { display:none; }
+  .mobile-public-entry .wrongbook-preview-note button { min-height:44px; color:#326f5c; }
+  .mobile-public-header button, .mobile-guest-profile button { background:#e1f2e9; color:#326f5c; }
+}
