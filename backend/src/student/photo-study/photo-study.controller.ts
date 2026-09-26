@@ -3,12 +3,13 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
+import { PhotoRecognitionService } from './photo-recognition.service'
 import type { CandidatePatch, PhotoMode, Region } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
 export class PhotoStudyController {
-  constructor(private readonly photos: PhotoStudyService) {}
+  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService) {}
 
   private studentId(req: any): number {
     const id = Number(req.user?.id)
@@ -68,6 +69,22 @@ export class PhotoStudyController {
   createCandidate(@Req() req: any, @Param('id') id: string, @Body() body: { regions: Region[]; expectedRevision: number; requestId: string }) {
     if (!body || Object.keys(body).some(key => !['regions', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('题目区域无效')
     return this.photos.createCandidate(this.studentId(req), id, body.regions, body.expectedRevision, body.requestId)
+  }
+
+  @Post('pages/:id/locate')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedBatchRevision')) throw new BadRequestException('版本号无效')
+    return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision)
+  }
+
+  @Post('candidates/:id/recognize')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  recognize(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedRevision')) throw new BadRequestException('版本号无效')
+    return this.recognition.recognize(this.studentId(req), id, body.expectedRevision)
   }
 
   @Post('batches/:id/abandon')

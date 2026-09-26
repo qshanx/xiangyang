@@ -7,6 +7,7 @@ import { StudentNotebooksController } from './notebooks/student-notebooks.contro
 import { StudentNotebooksService } from './notebooks/student-notebooks.service'
 import { PhotoStudyController } from './photo-study/photo-study.controller'
 import { PhotoStudyService } from './photo-study/photo-study.service'
+import { PhotoRecognitionService } from './photo-study/photo-recognition.service'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -88,6 +89,7 @@ import {
     StudentService,
     StudentNotebooksService,
     PhotoStudyService,
+    PhotoRecognitionService,
     StudentChatSessionService,
     StudentReadAloudService,
     StudentVoiceInputService,

@@ -8,9 +8,10 @@ import { PassportModule } from '@nestjs/passport'
 import { PrismaClient } from '@prisma/client'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
-import { JwtStrategy } from '../src/auth/strategies/jwt.strategy'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { PhotoRecognitionService } from '../src/student/photo-study/photo-recognition.service'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import sharp = require('sharp')
 
@@ -22,8 +23,16 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
   const secret = 'photo-study-isolated-secret'
   const before = process.env.JWT_SECRET
   process.env.JWT_SECRET = secret
+  const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
+  let locateCalls = 0, recognizeCalls = 0, reviewCalls = 0
+  let recognizeImage: () => Promise<any> = async () => ({ title: '题一', type: 'single_choice', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController], providers: [
-    JwtStrategy, PhotoStudyService,
+    JwtStrategy, PhotoStudyService, PhotoRecognitionService,
+    { provide: StudentWrongQuestionAiAnalysisService, useValue: {
+      locateUploadedQuestionImage: async () => { locateCalls++; return [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }] },
+      recognizePhotoStudyQuestionImage: async () => { recognizeCalls++; return recognizeImage() },
+      reviewUploadedQuestion: async (card: any, officialOnly: boolean) => { reviewCalls++; assert.equal(officialOnly, true); assert.equal(card.title, '修改后的题'); return { correctAnswer: 'B', analysis: '重新核对' } },
+    } },
     { provide: StudentNotebooksService, useValue: { requireOwned: async (userId: number, id: number) => {
       const found = await prisma.studentWrongQuestionNotebook.findFirst({ where: { id, userId } })
       if (!found) { const { NotFoundException } = await import('@nestjs/common'); throw new NotFoundException('错题本不存在') }
@@ -137,5 +146,83 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
       await prisma.$executeRawUnsafe('DROP TRIGGER photo_study_test_delay ON photo_study_batches')
       await prisma.$executeRawUnsafe('DROP FUNCTION photo_study_test_delay()')
     }
+    const recognitionBatchResponse = await send(studentToken, '/batches', json({ mode: 'solve', requestId: 'recognition-batch' }))
+    const recognitionBatch = await recognitionBatchResponse.json() as any
+    const recognitionForm = new FormData()
+    recognitionForm.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'question.png')
+    recognitionForm.append('requestId', 'recognition-page')
+    const recognitionPageResponse = await send(studentToken, `/batches/${recognitionBatch.id}/pages`, { method: 'POST', body: recognitionForm })
+    const recognitionPageBatch = await recognitionPageResponse.json() as any
+    const recognitionPage = recognitionPageBatch.pages[0]
+    const locate = (bearer: string, revision: number) => send(bearer, `/pages/${recognitionPage.id}/locate`, json({ expectedBatchRevision: revision }))
+    assert.equal((await locate(otherStudentToken, recognitionPageBatch.revision)).status, 404)
+    assert.equal(locateCalls, 0)
+    const locatedResponse = await locate(studentToken, recognitionPageBatch.revision)
+    assert.equal(locatedResponse.status, 200, await locatedResponse.clone().text())
+    const located = await locatedResponse.json() as any
+    assert.equal(located.candidates.length, 1)
+    assert.equal(located.candidates[0].regions.length, 2)
+    assert.equal((await locate(studentToken, located.revision)).status, 409)
+    assert.equal(locateCalls, 1)
+    const wrongBefore = await prisma.wrongQuestion.count({ where: { userId: student.id } })
+    const recognize = (id: string, revision: number) => send(studentToken, `/candidates/${id}/recognize`, json({ expectedRevision: revision }))
+    const recognizedResponse = await recognize(located.candidates[0].id, 1)
+    assert.equal(recognizedResponse.status, 200, await recognizedResponse.clone().text())
+    const recognized = await recognizedResponse.json() as any
+    assert.equal(recognized.status, 'ready')
+    assert.equal(recognized.card.correctAnswer, undefined)
+    assert.equal(recognizeCalls, 1)
+    assert.equal(await prisma.wrongQuestion.count({ where: { userId: student.id } }), wrongBefore)
+    const editRecognized = await send(studentToken, `/batches/${recognitionBatch.id}/candidates/${recognized.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: recognized.revision, requestId: 'edit-recognized-text', patch: { card: { title: '修改后的题', type: 'single_choice', subject: '数学', options: [{ label: 'B', content: '新的正确项' }], userAnswer: '' } } }) })
+    assert.equal(editRecognized.status, 200, await editRecognized.clone().text())
+    const revised = await editRecognized.json() as any
+    const reviewedResponse = await recognize(recognized.id, revised.candidates[0].revision)
+    assert.equal(reviewedResponse.status, 200, await reviewedResponse.clone().text())
+    const reviewed = await reviewedResponse.json() as any
+    assert.equal(reviewed.card.title, '修改后的题')
+    assert.equal(reviewCalls, 1)
+    assert.equal(((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: recognized.id } })).card as any).correctAnswer, 'B')
+    const freshBatch = await fresh.readBatch(student.id, recognitionBatch.id)
+    const manualResponse = await send(studentToken, `/batches/${recognitionBatch.id}/candidates`, json({ expectedRevision: freshBatch.revision, requestId: 'manual-stale', regions: [{ pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 2, height: 1 } }] }))
+    assert.equal(manualResponse.status, 201, await manualResponse.clone().text())
+    const manual = await manualResponse.json() as any
+    const manualCandidate = manual.candidates.find((candidate: any) => candidate.id !== recognized.id)
+    let entered!: () => void, release!: () => void
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    recognizeImage = async () => { entered(); await gate; return { title: '过期识别', type: 'single_choice', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] } }
+    const pending = recognize(manualCandidate.id, 1)
+    await started
+    const editedResponse = await send(studentToken, `/batches/${recognitionBatch.id}/candidates/${manualCandidate.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 2, requestId: 'crop-during-recognition', patch: { regions: [{ pageId: recognitionPage.id, rect: { x: 1, y: 1, width: 2, height: 1 } }] } }) })
+    assert.equal(editedResponse.status, 200, await editedResponse.clone().text())
+    release()
+    assert.equal((await pending).status, 409)
+    assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manualCandidate.id } })).card, null)
+    assert.equal(await prisma.wrongQuestion.count({ where: { userId: student.id } }), wrongBefore)
+    recognizeImage = async () => { throw new Error('synthetic model failure') }
+    const failedResponse = await recognize(manualCandidate.id, 3)
+    assert.equal(failedResponse.status, 200, await failedResponse.clone().text())
+    const failed = await failedResponse.json() as any
+    assert.equal(failed.status, 'failed')
+    assert.equal(failed.error, '识别失败，请重试')
+    recognizeImage = async () => ({ title: '重试成功', type: 'single_choice', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
+    const retriedResponse = await recognize(manualCandidate.id, failed.revision)
+    assert.equal(retriedResponse.status, 200, await retriedResponse.clone().text())
+    const retried = await retriedResponse.json() as any
+    assert.equal(retried.status, 'ready')
+    let startedAgain!: () => void, releaseAgain!: () => void
+    const secondStart = new Promise<void>(resolve => { startedAgain = resolve })
+    const secondGate = new Promise<void>(resolve => { releaseAgain = resolve })
+    recognizeImage = async () => { startedAgain(); await secondGate; return { title: '过期结果', type: 'single_choice', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] } }
+    const pendingBatchChange = recognize(manualCandidate.id, retried.revision)
+    await secondStart
+    const beforeTarget = await fresh.readBatch(student.id, recognitionBatch.id)
+    const targetDuringRecognition = await send(studentToken, `/batches/${recognitionBatch.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetNotebookId: null, expectedRevision: beforeTarget.revision, requestId: 'target-during-recognition' }) })
+    assert.equal(targetDuringRecognition.status, 200, await targetDuringRecognition.clone().text())
+    releaseAgain()
+    assert.equal((await pendingBatchChange).status, 409)
+    const staleCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manualCandidate.id } })
+    assert.equal(staleCandidate.status, 'failed')
+    assert.equal(staleCandidate.error, '内容已更新，请重试识别')
   } finally { await app.close(); await prisma.$disconnect(); if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before }
 })

@@ -157,6 +157,7 @@ export class PhotoStudyService {
       const contentChanged = patch.regions !== undefined || patch.card !== undefined
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, batchId, revision: expectedRevision, status: { not: 'collected' }, wrongQuestionId: null, session: { is: null } }, data: {
         ...(patch.selected !== undefined ? { selected: patch.selected } : {}),
+        ...(patch.selected === false && candidate.status === 'recognizing' ? { status: 'located', error: null } : {}),
         ...(checkedRegions !== undefined ? { regions: checkedRegions as unknown as Prisma.InputJsonValue } : {}),
         ...(patch.card !== undefined ? { card: patch.card === null ? Prisma.DbNull : patch.card as Prisma.InputJsonValue } : patch.regions !== undefined ? { card: Prisma.DbNull } : {}),
         ...(contentChanged ? { solution: Prisma.DbNull, status: 'located', error: null } : {}),
