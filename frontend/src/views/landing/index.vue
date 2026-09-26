@@ -24,7 +24,7 @@
                 <h3>今天，我们一起弄懂什么？</h3>
                 <p>写下题目、卡住的步骤，或上传题目图片，我会一步步陪你分析。</p>
                 <div class="welcome-actions" aria-label="选择学习任务">
-                  <button v-for="task in welcomeTasks" :key="task.title" :class="{ 'vocabulary-welcome-task': !!task.to }" type="button" :disabled="busy || initializing" @click="task.to ? openAccountTool(task.to) : fillPrompt(task.prompt)">
+                  <button v-for="task in welcomeTasks" :key="task.title" :class="{ 'vocabulary-welcome-task': task.to === '/student/ai-teacher/vocabulary' }" type="button" :disabled="busy || initializing" @click="task.to ? openAccountTool(task.to) : fillPrompt(task.prompt)">
                     <span class="welcome-task-icon"><component :is="task.icon" /></span><span class="welcome-task-copy"><strong>{{ task.title }}</strong><small>{{ task.description }}</small></span><ArrowRight />
                   </button>
                 </div>

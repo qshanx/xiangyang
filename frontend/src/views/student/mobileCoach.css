@@ -22,7 +22,7 @@
   .mobile-coach-greeting { display:flex; align-items:center; gap:16px; margin:8px 0 28px; font-size:18px; line-height:1.8; color:#253630; }
   .mobile-coach-greeting > svg { flex:none; width:48px; height:48px; padding:10px; box-sizing:content-box; border-radius:22px; background:#e1f2e9; color:#568d75; }
   .welcome-actions, .mobile-public-entry .welcome-actions { grid-template-columns:1fr; gap:12px; margin-top:0; }
-  .welcome-actions .welcome-action-link, .welcome-actions .vocabulary-welcome-task { display:none; }
+  .welcome-actions a[href="/student/ai-teacher/vocabulary"], .welcome-actions .vocabulary-welcome-task { display:none; }
   .welcome-actions button, .mobile-public-entry .welcome-actions button { min-height:58px; padding:12px 18px; gap:12px; border:0; border-radius:28px; background:#fff; box-shadow:0 4px 20px #25363004; }
   .welcome-actions strong, .mobile-public-entry .welcome-actions strong { font-size:16px; font-weight:500; }
   .welcome-actions small { display:none; }
