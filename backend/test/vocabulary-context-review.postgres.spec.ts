@@ -5,14 +5,15 @@ import { PrismaClient } from '@prisma/client'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
 import { scheduleRecall } from '../src/vocabulary/vocabulary-review'
 const url = process.env.VOCABULARY_ADAPTATION_DATABASE_URL
-if (url && (new URL(url).hostname !== '127.0.0.1' || new URL(url).pathname !== '/vocabulary_adaptation')) throw new Error('Dedicated local vocabulary_adaptation only')
+if (url && (new URL(url).hostname !== '127.0.0.1' || !new URL(url).pathname.startsWith('/vocabulary_'))) throw new Error('Dedicated local vocabulary test database only')
 const db = url ? new PrismaClient({ datasources: { db: { url } } }) : null
 after(async () => db?.$disconnect())
 const question = { id: 'one', sense: '接受', sentence: 'Will you accept the invitation?', question: '对方问你是否愿意做什么？', options: ['接受邀请', '发出邀请'], correctIndex: 0, explanation: 'accept the invitation 表示接受邀请。', source: '本地验收，非生产词库', hint: '注意 invitation。', diagnostic: { question: 'accept 在此表示什么？', options: ['接受', '拒绝'], correctIndex: 0 } }
 async function fixture(direction: string, contexts = true) {
   const id = randomUUID(), scope = { grade: '验收年级', edition: id, volume: '上册', unitCode: 'U1' }
   const user = await db!.user.create({ data: { username: id, password: 'test-only', name: '验收同学' } })
-  const entry = await db!.vocabularyEntry.create({ data: { ...scope, unitTitle: '第一课时', sortOrder: 1, word: 'accept', partOfSpeech: 'verb', meaning: '接受', phonetic: '/əkˈsept/', example: 'Will you accept it?', contextHintZh: '你愿意接受吗？', sourceNote: 'fixture only', status: 'published', wordAudioRef: '/fixture.wav', contentHash: createHash('sha256').update(id).digest('hex'), contexts: contexts ? [question] : [] } })
+  const word = await db!.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`word:${id}`).digest('hex'), ...scope, word: 'accept' } })
+  const entry = await db!.vocabularyEntry.create({ data: { ...scope, wordId: word.id, isCurrent: true, unitTitle: '第一课时', sortOrder: 1, word: 'accept', partOfSpeech: 'verb', meaning: '接受', phonetic: '/əkˈsept/', example: 'Will you accept it?', contextHintZh: '你愿意接受吗？', sourceNote: 'fixture only', status: 'published', wordAudioRef: '/fixture.wav', contentHash: createHash('sha256').update(id).digest('hex'), contexts: contexts ? [question] : [] } })
   const yesterday = new Date(Date.now() - 2 * 86400000), later = new Date(Date.now() + 7 * 86400000)
   await db!.vocabularyLearningState.create({ data: { learnerId: user.id, entryId: entry.id, firstDirectionDone: true, reverseDirectionDone: true, createdAt: yesterday, lastAnsweredAt: yesterday } })
   for (const d of ['english_to_chinese', 'chinese_to_english', ...(contexts ? ['context'] : [])]) await db!.vocabularyDirectionState.create({ data: { learnerId: user.id, entryId: entry.id, direction: d, state: 'learning', correctStreak: 1, intervalDays: 3, dueAt: d === direction ? yesterday : later } })

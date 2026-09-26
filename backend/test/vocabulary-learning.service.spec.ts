@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
 
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
-const word = (id: string, text: string, sortOrder: number) => ({ id, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
+const word = (id: string, text: string, sortOrder: number) => ({ id, wordId: `stable:${id}`, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
 const directionStateFields = new Set(['learnerId', 'entryId', 'direction', 'state', 'correctStreak', 'intervalDays', 'dueAt', 'pausedAt', 'lastAnsweredAt', 'createdAt', 'updatedAt', 'id', 'lastOutcome', 'lastContextId'])
 
 function assertDirectionStateShape(data: Record<string, unknown>) {
@@ -28,9 +28,18 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     __directionStates: directionStates,
     __sessions: sessions,
     studentProfile: { findUnique: async () => ({ grade: { name: '七年级' } }) },
-    vocabularyEntry: { findMany: async (query: any) => query.select ? entries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : entries },
+    vocabularyEntry: { findMany: async () => entries },
     vocabularyLearningState: {
-      findMany: async () => states,
+      findMany: async () => states.map(state => ({ ...state, entry: entries.find(entry => entry.id === state.entryId) })),
+      findFirst: async ({ where }: any) => {
+        const state = states.find(item => item.entryId === entries.find(entry => entry.wordId === where.entry.wordId)?.id)
+        return state ? { ...state, entry: entries.find(entry => entry.id === state.entryId) } : null
+      },
+      create: async ({ data }: any) => {
+        const state = { id: `state:${data.entryId}`, ...data, firstDirectionDone: false, reverseDirectionDone: false, state: 'new', correctStreak: 0, intervalDays: 0, dueAt: new Date(), createdAt: new Date() }
+        states.push(state)
+        return { ...state, entry: entries.find(entry => entry.id === state.entryId) }
+      },
       upsert: async ({ where, create }: any) => states.find(state => state.entryId === where.learnerId_entryId.entryId) || (() => { const state = { id: `state:${create.entryId}`, entryId: create.entryId, firstDirectionDone: false, reverseDirectionDone: false, state: 'new', correctStreak: 0, intervalDays: 0, dueAt: new Date(), createdAt: new Date() }; states.push(state); return state })(),
       update: async ({ where, data }: any) => { const state = states.find(item => item.id === where.id); Object.assign(state, data); return state },
     },
@@ -45,11 +54,18 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
       findFirst: async ({ where }: any) => attempts.find(item => item.learnerId === where.learnerId && item.entryId === where.entryId && !item.isRetry && item.createdAt >= where.createdAt.gte) || null,
       findUnique: async ({ where }: any) => { const found = attempts.find(item => item.requestId === where.learnerId_requestId.requestId); return found ? { ...found, entry: entries.find(entry => entry.id === found.entryId) } : null },
       create: async ({ data }: any) => { const createdAttempt = { id: attempts.length + 1, createdAt: new Date(), ...data }; attempts.push(createdAttempt); return createdAttempt },
+      findMany: async () => attempts,
       groupBy: async () => [],
     },
+    vocabularyContentInvalidation: { findFirst: async () => null, findMany: async () => [] },
     vocabularyLearningRound: {
       findFirst: async () => activeRound(),
-      create: async ({ data }: any) => { created = true; round.tasks = data.tasks.create.map((task: any, index: number) => ({ id: `task:${index + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) })); return round },
+      create: async ({ data }: any) => {
+        created = true
+        round.contents = data.contents.create.map((content: any) => ({ ...content, entry: entries.find(entry => entry.id === content.entryId) }))
+        round.tasks = data.tasks.create.map((task: any, index: number) => ({ id: `task:${index + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) }))
+        return round
+      },
       update: async ({ data }: any) => { Object.assign(round, data); return round },
     },
     vocabularyStudySession: {
@@ -281,7 +297,7 @@ test('到期复习在当前课时新词前进入同一轮任务', async () => {
   prisma.__entries.unshift(dueEntry)
   prisma.__states.push({ id: 'state:old', entryId: dueEntry.id, firstDirectionDone: true, reverseDirectionDone: true, state: 'learning', correctStreak: 1, intervalDays: 1, dueAt: new Date(0) })
   const originalEntries = await prisma.vocabularyEntry.findMany({})
-  prisma.vocabularyEntry.findMany = async (query: any) => query.select ? originalEntries.map(({ id, grade, edition, volume, unitCode, unitTitle, sortOrder }: any) => ({ id, grade, edition, volume, unitCode, unitTitle, sortOrder })) : [dueEntry, ...originalEntries]
+  prisma.vocabularyEntry.findMany = async () => [dueEntry, ...originalEntries]
   prisma.vocabularyDirectionState.findMany = async () => [{ learnerId: 7, entryId: dueEntry.id, direction: 'chinese_to_english', entry: dueEntry, dueAt: new Date(0) }]
   const service = new VocabularyLearningService(prisma, {} as any)
   const plan: any = await service.planForLearner(7, scope)
@@ -333,8 +349,11 @@ test('中译英复习卡提供可选中文语境提示，提示后答对按较�
 test('管理员导入的中文语境提示可单独维护，缺省时沿用例句翻译', async () => {
   const created: any[] = []
   const prisma: any = {
-    vocabularyEntry: {
+    vocabularyWord: {
       findFirst: async () => null,
+      create: async ({ data }: any) => ({ id: `word:${created.length + 1}`, ...data }),
+    },
+    vocabularyEntry: {
       create: async ({ data }: any) => { const entry = { id: `entry:${created.length + 1}`, ...data }; created.push(entry); return entry },
     },
   }
