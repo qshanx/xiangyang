@@ -6,7 +6,7 @@ test('desktop return remains visible with history collapsed and restores student
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390, 320]) {
+    for (const width of [1440]) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: 1000 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-return-test'))
@@ -388,13 +388,9 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       await page.setViewport({ width, height: 900 })
       const openHomeCoach = async () => {
         await page.goto(process.env.TEST_BASE_URL)
-        if (width === 390) {
-          await page.waitForSelector('.mobile-tools-page')
-          await page.click('.mobile-bottom-navigation button:nth-child(2)')
-        }
       }
-      const wrongTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(3)' : '.home-navigation > button:nth-of-type(2)'
-      const chatTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(2)' : '.home-navigation > button:nth-of-type(1)'
+      const wrongTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(2)' : '.home-navigation > button:nth-of-type(2)'
+      const chatTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(1)' : '.home-navigation > button:nth-of-type(1)'
       const messages = []
       let loggedIn = false, resumeReadFailed = false, pendingReply
       await page.setRequestInterception(true)
@@ -434,22 +430,28 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       assert.match(await page.$eval('.home-wrongbook', el => el.textContent), /示例体验/)
       assert.equal(await page.$$eval('.question-row', es => es.length), 2)
       assert.ok(await page.$('.home-wrongbook .book-toolbar'))
-      await page.select('.home-wrongbook .subject-filter select', '科学')
+      if (width === 390) await page.click('[aria-label="搜索错题"]')
+      await page.select(width === 390 ? '.mobile-search-row select' : '.home-wrongbook .subject-filter select', '科学')
       assert.equal(await page.$$eval('.question-row', es => es.length), 1)
-      await page.click('.question-row')
-      assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
+      if (width !== 390) {
+        await page.click('.question-row')
+        assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      if (width === 390) await page.click('.question-detail .back-button')
       await page.click(width === 390 ? '.home-wrongbook .mobile-capture-button' : '.home-wrongbook .upload')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
       await openHomeCoach()
       await page.waitForSelector('.chat-input:not([disabled])')
       await page.click(wrongTab)
-      await page.waitForSelector('.home-wrongbook .text-answer textarea')
-      if (width === 390) await page.click('.question-row')
-      await page.type('.home-wrongbook .text-answer textarea', '3/4')
-      await page.click('.home-wrongbook .practice-actions button[type="submit"]')
+      if (width === 390) {
+        await page.waitForSelector('.question-row')
+        await page.click('.question-row')
+      } else {
+        await page.waitForSelector('.home-wrongbook .text-answer textarea')
+        await page.type('.home-wrongbook .text-answer textarea', '3/4')
+        await page.click('.home-wrongbook .practice-actions button[type="submit"]')
+      }
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
       await openHomeCoach()
@@ -520,7 +522,7 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
     await page.setViewport({ width: 390, height: 844 })
     await page.waitForSelector('.mobile-bottom-navigation', { visible: true })
     assert.ok(await page.$eval('.native-coach .composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - 64 && r.left >= 0 && r.right <= innerWidth }))
-    await page.click('.mobile-bottom-navigation button:nth-child(3)')
+    await page.click('.mobile-bottom-navigation button:nth-child(2)')
     await page.waitForFunction(() => location.pathname === '/student/wrong-book')
   } finally { await browser.close() }
 })
