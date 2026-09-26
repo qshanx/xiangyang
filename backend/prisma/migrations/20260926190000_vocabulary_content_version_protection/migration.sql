@@ -57,7 +57,11 @@ ALTER TABLE "vocabulary_entries" ADD COLUMN "is_current" BOOLEAN NOT NULL DEFAUL
 
 INSERT INTO "vocabulary_words" ("identity_key", "grade", "edition", "volume", "unit_code", "word")
 SELECT
-  encode(digest(concat_ws(chr(31), "grade", "edition", "volume", "unit_code", "word"), 'sha256'), 'hex'),
+  -- Match JSON.stringify used by the service and seed scripts, including
+  -- string escaping but without PostgreSQL's default spaces between items.
+  encode(digest('[' || to_json("grade")::text || ',' || to_json("edition")::text
+    || ',' || to_json("volume")::text || ',' || to_json("unit_code")::text
+    || ',' || to_json("word")::text || ']', 'sha256'), 'hex'),
   "grade", "edition", "volume", "unit_code", "word"
 FROM "vocabulary_entries"
 GROUP BY "grade", "edition", "volume", "unit_code", "word";

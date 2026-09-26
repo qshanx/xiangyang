@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -56,6 +57,7 @@ test('real Prisma vocabulary migration and guarded failed-release recovery', asy
     }
     const assertSuccess = (result: any) => assert.equal(result.status, 0, result.stdout + result.stderr)
     const assertOriginalVersion = (db: ReturnType<typeof scenario>) => {
+      assert.equal(db.sql('SELECT identity_key FROM vocabulary_words'), createHash('sha256').update(JSON.stringify(['G', 'E', 'V', 'U', 'word'])).digest('hex'))
       assert.equal(db.sql('SELECT count(*) FROM vocabulary_learning_round_tasks'), '2')
       assert.equal(db.sql('SELECT entry_id FROM vocabulary_learning_round_contents'), '00000000-0000-0000-0000-000000000001')
       assert.equal(db.sql('SELECT current_entry_id FROM vocabulary_words'), '00000000-0000-0000-0000-000000000002')
@@ -67,6 +69,16 @@ test('real Prisma vocabulary migration and guarded failed-release recovery', asy
       assertSuccess(db.recover())
       assertSuccess(db.migrate())
       assertOriginalVersion(db)
+    })
+    await t.test('migration identities match service JSON escaping and seed upserts reuse the word', () => {
+      const specialWord = '中文 "引号" \\路径\n下一行'
+      const db = scenario('escaped_identity', migration, fixture + `UPDATE vocabulary_entries SET word=$word$${specialWord}$word$;`)
+      assertSuccess(db.migrate())
+      const key = createHash('sha256').update(JSON.stringify(['G', 'E', 'V', 'U', specialWord])).digest('hex')
+      assert.equal(db.sql('SELECT identity_key FROM vocabulary_words'), key)
+      const original = db.sql('SELECT id FROM vocabulary_words')
+      assert.equal(db.sql(`INSERT INTO vocabulary_words(identity_key,grade,edition,volume,unit_code,word) VALUES ('${key}','G','E','V','U',$word$${specialWord}$word$) ON CONFLICT(identity_key) DO UPDATE SET identity_key=EXCLUDED.identity_key RETURNING id`), original + '\nINSERT 0 1')
+      assert.equal(db.sql('SELECT count(*) FROM vocabulary_words'), '1')
     })
     await t.test('a mixed-version active round fails before schema changes and cannot auto-recover', () => {
       const db = scenario('mixed_versions', migration, fixture + `UPDATE vocabulary_learning_round_tasks SET entry_id='00000000-0000-0000-0000-000000000002' WHERE direction='chinese_to_english';`)
@@ -104,4 +116,30 @@ test('real Prisma vocabulary migration and guarded failed-release recovery', asy
     if (started) execFileSync('pg_ctl', ['-D', pg, '-m', 'fast', '-w', 'stop'], { stdio: 'pipe' })
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('release phase backs up, recovers known failure, then runs the global migration guard', () => {
+  const release = readFileSync(resolve('../deploy/scripts/deploy-domestic.sh'), 'utf8')
+  const phase = release.slice(release.indexOf('  npx ts-node scripts/backup-postgres.ts'), release.indexOf('  cleanup_marker='))
+  assert.ok(phase.includes('recover-vocabulary-version-migration.cjs'))
+  // Execute the real release phase against stateful command boundaries. The RAG
+  // hook rejects any unresolved failed migration, even when RAG is already applied.
+  const result = spawnSync('bash', ['-c', `set -euo pipefail
+    backed_up=false; failed=true; guarded=false
+    npx() {
+      if [[ "$1" == ts-node ]]; then backed_up=true
+      elif [[ "$1 $2 $3" == 'prisma migrate deploy' ]]; then [[ "$guarded" == true ]]
+      else return 2; fi
+    }
+    node() {
+      case "$*" in
+        *recover-vocabulary-version-migration.cjs*) [[ "$backed_up" == true ]] || return 40; failed=false ;;
+        *apply-rag-cutover.cjs*) [[ "$failed" == false ]] || return 41; guarded=true ;;
+        *) return 2 ;;
+      esac
+    }
+    ${phase}
+    [[ "$guarded" == true ]]
+  `], { encoding: 'utf8', env: { ...process.env, PROJECT_DIR: '/test-source', release_dir: '/test-release', backup_dir: '/test-backup', rag_maintenance_marker: '/test-marker', BACKEND_PM2_NAME: 'xiangyang-backend' } })
+  assert.equal(result.status, 0, result.stdout + result.stderr + 'failed migration reached the global RAG guard before recovery')
 })
