@@ -266,3 +266,19 @@ function setEnvironment(name: string, value: string | undefined) {
   if (value === undefined) delete process.env[name]
   else process.env[name] = value
 }
+
+test('cancellation while the gateway health check waits never reserves capacity or starts transcription', async () => {
+  enableVoiceTest()
+  let resolveHealth: (value: boolean) => void = () => {}
+  let reserved = 0, upstream = 0
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) }, wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+    $queryRawUnsafe: async () => { reserved++; return [{ user_id: 7 }] },
+  }, { isModelAvailable: async (_model: string, signal?: AbortSignal) => await new Promise(resolve => { resolveHealth = value => resolve(value); signal?.addEventListener('abort', () => resolve(false), { once: true }) }), transcribe: async () => { upstream++; return { text: '不应调用' } } })
+  const controller = new AbortController()
+  const pending = service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile(), signal: controller.signal })
+  await flush(); controller.abort(); resolveHealth(true)
+  await assert.rejects(pending, error => error instanceof Error)
+  assert.equal(reserved, 0); assert.equal(upstream, 0)
+})

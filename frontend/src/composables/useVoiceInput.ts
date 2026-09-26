@@ -140,7 +140,12 @@ export function useVoiceInput(options: VoiceInputOptions) {
       return
     }
     state.value = 'transcribing'
-    const timeout = window.setTimeout(() => current.controller.abort(), TRANSCRIPTION_TIMEOUT_MS)
+    const timeout = window.setTimeout(() => {
+      if (!owns(current)) return
+      current.controller.abort()
+      invalidate('idle')
+      options.onError('语音识别超时，请重试。')
+    }, TRANSCRIPTION_TIMEOUT_MS)
     try {
       const form = new FormData()
       form.set('surface', options.surface)
@@ -160,11 +165,11 @@ export function useVoiceInput(options: VoiceInputOptions) {
       }
       options.onTranscript(text)
     } catch (error: any) {
-      if (!isCurrent(current) || error?.name === 'CanceledError' || error?.name === 'AbortError') return
+      if (!owns(current) || error?.name === 'CanceledError' || error?.name === 'AbortError') return
       options.onError(error?.response?.data?.message || error?.message || '语音识别暂时不可用，请重试。')
     } finally {
       window.clearTimeout(timeout)
-      if (isCurrent(current)) invalidate('idle')
+      if (owns(current)) invalidate('idle')
     }
   }
 
@@ -179,8 +184,10 @@ export function useVoiceInput(options: VoiceInputOptions) {
     state.value = nextState
   }
 
+  function owns(current: VoiceOperation) { return operation?.id === current.id }
+
   function isCurrent(current: VoiceOperation) {
-    return operation?.id === current.id
+    return owns(current)
       && !current.controller.signal.aborted
       && (!current.targetKey || targetKeyFor(current.contextId!) === current.targetKey)
   }

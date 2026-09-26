@@ -4,7 +4,7 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const flush = async () => { for (let index = 0; index < 8; index++) await Promise.resolve() }
-const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail }); return { promise, resolve, reject } }
 
 function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision = () => 0 } = {}) {
   let nextTimer = 0
@@ -142,4 +142,20 @@ test('switching the conversation target cancels the active microphone operation'
   fixture.watches[0].callback(fixture.watches[0].source())
   assert.equal(fixture.tracks[0].track.stopped, true)
   assert.equal(fixture.voice.state.value, 'idle')
+})
+
+test('transcription timeout restores text input and ignores the late result', async () => {
+  const fixture = createVoiceInput()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  fixture.voice.finish(fixture.event(1)); await flush()
+  fixture.runNextTimer()
+  assert.equal(fixture.voice.state.value, 'idle')
+  assert.deepEqual(fixture.errors, ['语音识别超时，请重试。'])
+  fixture.requests[0].resolve({ data: { text: '迟到的结果' } }); await flush()
+  assert.deepEqual(fixture.transcripts, [])
+  assert.deepEqual(fixture.errors, ['语音识别超时，请重试。'])
+  fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 2)
 })

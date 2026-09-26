@@ -28,40 +28,45 @@ export class StudentVoiceInputService {
   }
 
   async transcribe(userId: number, input: { surface?: unknown; contextId?: unknown; file?: Express.Multer.File; signal?: AbortSignal }) {
-    const model = await this.defaultTranscriptionModel()
-    if (!this.isTestEnabled(userId) || !model || !await this.isModelAvailable(model.modelCode)) {
-      throw new ForbiddenException('语音输入当前未对你的测试账号开放')
-    }
-    const surface = this.surface(input.surface)
-    const contextId = this.id(input.contextId)
-    const file = input.file
-    if (!file || !file.buffer?.length) throw new BadRequestException('没有收到录音，请重试')
-    if (file.size > MAX_AUDIO_BYTES || file.buffer.byteLength > MAX_AUDIO_BYTES) throw new BadRequestException('录音过长，请控制在 60 秒内')
-    const contentType = file.mimetype.split(';', 1)[0].toLowerCase()
-    if (!SUPPORTED_AUDIO_TYPES.has(contentType)) throw new BadRequestException('暂只支持浏览器录制的 WebM、Ogg 或 MP4 音频')
-
-    await this.assertOwnsContext(userId, surface, contextId)
-    if (this.activeUsers.has(userId)) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
-    this.activeUsers.add(userId)
-    let activeTaskAcquired = false
-    try {
-      activeTaskAcquired = await this.acquireActiveTask(userId)
-      if (!activeTaskAcquired) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
-      await this.reserveDailyCapacity(userId)
-    } catch (error) {
-      this.activeUsers.delete(userId)
-      if (activeTaskAcquired) await this.releaseActiveTask(userId)
-      throw error
-    }
     const controller = new AbortController()
     const abortForClient = () => controller.abort()
     input.signal?.addEventListener('abort', abortForClient, { once: true })
-    const modelGuard = setInterval(() => {
-      void this.isStillEnabled(userId, model.modelCode).then(enabled => {
-        if (!enabled) controller.abort()
-      }).catch(() => controller.abort())
-    }, MODEL_RECHECK_MS)
+    if (input.signal?.aborted) controller.abort()
+    let activeUser = false
+    let activeTaskAcquired = false
+    let modelGuard: ReturnType<typeof setInterval> | undefined
     try {
+      this.assertNotCancelled(controller)
+      const model = await this.defaultTranscriptionModel()
+      this.assertNotCancelled(controller)
+      if (!this.isTestEnabled(userId) || !model || !await this.isModelAvailable(model.modelCode, controller.signal)) {
+        this.assertNotCancelled(controller)
+        throw new ForbiddenException('语音输入当前未对你的测试账号开放')
+      }
+      this.assertNotCancelled(controller)
+      const surface = this.surface(input.surface)
+      const contextId = this.id(input.contextId)
+      const file = input.file
+      if (!file || !file.buffer?.length) throw new BadRequestException('没有收到录音，请重试')
+      if (file.size > MAX_AUDIO_BYTES || file.buffer.byteLength > MAX_AUDIO_BYTES) throw new BadRequestException('录音过长，请控制在 60 秒内')
+      const contentType = file.mimetype.split(';', 1)[0].toLowerCase()
+      if (!SUPPORTED_AUDIO_TYPES.has(contentType)) throw new BadRequestException('暂只支持浏览器录制的 WebM、Ogg 或 MP4 音频')
+
+      await this.assertOwnsContext(userId, surface, contextId)
+      this.assertNotCancelled(controller)
+      if (this.activeUsers.has(userId)) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
+      this.activeUsers.add(userId)
+      activeUser = true
+      activeTaskAcquired = await this.acquireActiveTask(userId)
+      this.assertNotCancelled(controller)
+      if (!activeTaskAcquired) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
+      await this.reserveDailyCapacity(userId)
+      this.assertNotCancelled(controller)
+      modelGuard = setInterval(() => {
+        void this.isStillEnabled(userId, model.modelCode).then(enabled => {
+          if (!enabled) controller.abort()
+        }).catch(() => controller.abort())
+      }, MODEL_RECHECK_MS)
       const result = await this.transcription.transcribe({
         modelAlias: model.modelCode,
         audio: file.buffer,
@@ -71,19 +76,21 @@ export class StudentVoiceInputService {
         timeoutMs: Math.min(model.timeoutMs || TRANSCRIPTION_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS),
         signal: controller.signal,
       })
-      if (controller.signal.aborted) throw new ServiceUnavailableException('语音测试已关闭，请稍后再试')
+      this.assertNotCancelled(controller)
       return result
     } catch (error) {
-      if (error instanceof VoiceTranscriptionError) {
-        throw new ServiceUnavailableException({ code: error.code, message: error.message })
-      }
+      if (error instanceof VoiceTranscriptionError) throw new ServiceUnavailableException({ code: error.code, message: error.message })
       throw error
     } finally {
-      clearInterval(modelGuard)
+      if (modelGuard) clearInterval(modelGuard)
       input.signal?.removeEventListener('abort', abortForClient)
-      this.activeUsers.delete(userId)
+      if (activeUser) this.activeUsers.delete(userId)
       if (activeTaskAcquired) await this.releaseActiveTask(userId)
     }
+  }
+
+  private assertNotCancelled(controller: AbortController) {
+    if (controller.signal.aborted) throw new ServiceUnavailableException('语音识别已取消')
   }
 
   private async assertOwnsContext(userId: number, surface: VoiceInputSurface, contextId: number) {
@@ -164,8 +171,8 @@ export class StudentVoiceInputService {
     }))
   }
 
-  private async isModelAvailable(modelAlias: string) {
-    return this.transcription.isModelAvailable ? await this.transcription.isModelAvailable(modelAlias) : true
+  private async isModelAvailable(modelAlias: string, signal?: AbortSignal) {
+    return this.transcription.isModelAvailable ? await this.transcription.isModelAvailable(modelAlias, signal) : true
   }
 
   private defaultTranscriptionModel() {
