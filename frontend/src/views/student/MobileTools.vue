@@ -14,6 +14,7 @@
         <button type="button" @click="router.push('/student/ai-teacher/vocabulary')"><Reading /><strong>词汇学习</strong><small>教材单词与复习</small></button>
       </div>
       <router-link class="today-link" to="/student/dashboard#today-learning">今日学习安排 →</router-link>
+      <router-link v-if="hasTrialConversation" class="today-link" to="/?tab=chat">继续体验对话 →</router-link>
     </section>
 
     <button class="camera-dock" type="button" @click="openCameraEntry">
@@ -33,11 +34,14 @@ import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vu
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 
 const router = useRouter()
+const props = defineProps<{ guest?: boolean }>()
+const hasTrialConversation = sessionStorage.getItem('home-coach-has-conversation') === '1' || !!sessionStorage.getItem('home-coach-draft')
 const cameraInput = ref<HTMLInputElement | null>(null)
 const photo = ref<File | null>(null)
 const uploadOpen = ref(false)
 
 function openCameraEntry() {
+  if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/wrong-book' } }); return }
   cameraInput.value?.click()
 }
 function selectPhoto(event: Event) {
