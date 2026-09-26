@@ -6,6 +6,8 @@ import { LearningProjectionHandler } from '../src/learning-core/projection/imple
 import { LearningCoreError } from '../src/learning-core/public/v1'
 import { PrismaLearnerPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-practice-source'
 import { PrismaLearnerSyncPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-sync-practice-source'
+import { PrismaLearnerDashboardSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-dashboard-source'
+import { LearningCalendarPolicyHandler } from '../src/learning-core/plan/implementation/learning-calendar-policy-handler'
 import { StudentController } from '../src/student/student.controller'
 
 const dashboard = {
@@ -62,6 +64,50 @@ const syncPractice = [{
     lastPractice: new Date('2026-08-25T00:00:00.000Z'),
   }],
 }]
+
+test('the dashboard source reports today study minutes from the Shanghai calendar day', async () => {
+  const aggregateQueries: any[] = []
+  const calendar = new LearningCalendarPolicyHandler({ readCalendarRevision: async () => 1 })
+  const calls: unknown[] = []
+  const source = new PrismaLearnerDashboardSource({
+    user: { findUnique: async () => ({ id: 8, name: '小满', avatar: '', studentProfile: { grade: { name: '七年级' }, learningGoal: null } }) },
+    studyRecord: {
+      aggregate: async (query: any) => {
+        aggregateQueries.push(query)
+        return { _sum: { durationMinutes: aggregateQueries.length === 1 ? 90 : 25 } }
+      },
+      findMany: async () => [],
+      count: async () => 0,
+    },
+    wrongQuestion: { groupBy: async () => [] },
+  }, {
+    localDate: async (input: any) => { calls.push(input); return calendar.localDate(input) },
+    range: async (input: any) => { calls.push(input); return calendar.range(input) },
+  })
+
+  const result = await source.read({ learnerRef: 'student:8', occurredAt: '2026-09-22T00:30:00.000Z' })
+
+  assert.equal(result.summary.weekStudyMinutes, 90)
+  assert.equal(result.today.studyMinutes, 25)
+  assert.deepEqual(calls, [
+    { learnerRef: 'student:8', occurredAt: '2026-09-22T00:30:00.000Z' },
+    { startDate: '2026-09-22', endDate: '2026-09-22' },
+  ])
+  assert.deepEqual(aggregateQueries[1].where.recordDate, {
+    gte: new Date('2026-09-21T16:00:00.000Z'),
+    lt: new Date('2026-09-22T16:00:00.000Z'),
+  })
+  aggregateQueries.length = 0
+  await source.read({ learnerRef: 'student:8', occurredAt: '2026-09-21T15:59:59.999Z' })
+  assert.deepEqual(aggregateQueries[1].where.recordDate, {
+    gte: new Date('2026-09-20T16:00:00.000Z'), lt: new Date('2026-09-21T16:00:00.000Z'),
+  })
+  aggregateQueries.length = 0
+  await source.read({ learnerRef: 'student:8', occurredAt: '2026-09-21T16:00:00.000Z' })
+  assert.deepEqual(aggregateQueries[1].where.recordDate, {
+    gte: new Date('2026-09-21T16:00:00.000Z'), lt: new Date('2026-09-22T16:00:00.000Z'),
+  })
+})
 
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
   const calls: any[] = []
