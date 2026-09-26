@@ -16,6 +16,8 @@ services:
     build:
       context: ${AI_GATEWAY_RELEASE_DIR:?AI_GATEWAY_RELEASE_DIR is required}
       dockerfile: Dockerfile
+      args:
+        NODE_BASE_IMAGE: ${AI_GATEWAY_NODE_BASE_IMAGE:-node:22-alpine}
     image: xiangyang-ai-gateway:${AI_GATEWAY_IMAGE_TAG:?AI_GATEWAY_IMAGE_TAG is required}
     container_name: xiangyang-ai-gateway
     env_file:

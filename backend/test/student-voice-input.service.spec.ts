@@ -132,6 +132,39 @@ test('an active database model remains unavailable until its gateway alias is he
   assert.equal(reserved, false)
 })
 
+test('explicit all-student rollout retains the shutdown, model, quota and ownership gates', async () => {
+  enableVoiceTest('*')
+  let modelAvailable = true
+  let remaining = true
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => null },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 5_000 }) },
+    $queryRawUnsafe: async () => [{ request_count: remaining ? 0 : 10 }],
+  }, {
+    isModelAvailable: async () => modelAvailable,
+    transcribe: async () => { throw new Error('must not call upstream') },
+  })
+  for (const userId of [7, 8, 900001]) {
+    assert.equal((await service.availability(userId)).enabled, true)
+  }
+  await assert.rejects(
+    () => service.transcribe(8, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof NotFoundException,
+  )
+  remaining = false
+  assert.equal((await service.availability(8)).enabled, false)
+  remaining = true
+  modelAvailable = false
+  assert.equal((await service.availability(8)).enabled, false)
+  modelAvailable = true
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'false'
+  assert.equal((await service.availability(8)).enabled, false)
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT = '0'
+  assert.equal((await service.availability(8)).enabled, false)
+})
+
 test('client cancellation is forwarded to the active upstream transcription request', async () => {
   enableVoiceTest()
   let resolve: ((value: { text: string }) => void) | undefined

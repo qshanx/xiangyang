@@ -25,6 +25,18 @@ test('one DashScope key provisions the domestic gateway and binds only its acces
     assert.match(configuredBackend, /^AI_GATEWAY_URL=http:\/\/127\.0\.0\.1:3107$/m)
     assert.match(configuredBackend, new RegExp(`^AI_GATEWAY_SECRET=${secret}$`, 'm'))
     assert.doesNotMatch(configuredBackend, /DASHSCOPE_API_KEY/)
+    assert.match(configuredBackend, /^STUDENT_VOICE_INPUT_TEST_ENABLED=true$/m)
+    assert.match(configuredBackend, /^STUDENT_VOICE_INPUT_TEST_USER_IDS=\*$/m)
+    assert.match(configuredBackend, /^STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT=20$/m)
+    writeFileSync(backend, configuredBackend
+      .replace('STUDENT_VOICE_INPUT_TEST_ENABLED=true', 'STUDENT_VOICE_INPUT_TEST_ENABLED=false')
+      .replace('STUDENT_VOICE_INPUT_TEST_USER_IDS=*', 'STUDENT_VOICE_INPUT_TEST_USER_IDS=7,8')
+      .replace('STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT=20', 'STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT=5'))
+    assert.equal(spawnSync(process.execPath, [sync, gateway, backend]).status, 0)
+    const redeployed = readFileSync(backend, 'utf8')
+    assert.match(redeployed, /^STUDENT_VOICE_INPUT_TEST_ENABLED=false$/m)
+    assert.match(redeployed, /^STUDENT_VOICE_INPUT_TEST_USER_IDS=7,8$/m)
+    assert.match(redeployed, /^STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT=5$/m)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
