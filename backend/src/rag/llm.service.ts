@@ -646,7 +646,7 @@ export class LlmService {
         apiKey,
         effectiveMaxTokens,
         options?.historyMessages,
-        Number(model.temperature ?? 0.3),
+        options?.responseMode === 'direct_answer' ? 0 : 0.3,
         options?.signal,
       )
       result = options?.observationOperation
@@ -716,7 +716,6 @@ export class LlmService {
     modelAlias: string,
     effectiveMaxTokens: number,
     options?: AnswerOptions,
-    generation?: { temperature?: unknown; topP?: unknown },
   ): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
@@ -730,8 +729,8 @@ export class LlmService {
           modelAlias,
           messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
           maxTokens: effectiveMaxTokens || 65536,
-          temperature: Number(generation?.temperature ?? 0.3),
-          topP: Number(generation?.topP ?? 1),
+          temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
+          topP: 1,
           ...(options?.signal ? { signal: options.signal } : {}),
         })
         if (!completion.content?.trim() || completion.content.trim() === '（模型返回为空）') {
@@ -759,7 +758,6 @@ export class LlmService {
     modelAlias: string,
     effectiveMaxTokens: number,
     options?: AnswerOptions,
-    generation?: { temperature?: unknown; topP?: unknown },
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
@@ -768,8 +766,8 @@ export class LlmService {
       modelAlias,
       messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
       maxTokens: effectiveMaxTokens || 65536,
-      temperature: Number(generation?.temperature ?? 0.3),
-      topP: Number(generation?.topP ?? 1),
+      temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
+      topP: 1,
       ...(options?.signal ? { signal: options.signal } : {}),
     })
     const stream = async function* () {
@@ -1224,7 +1222,7 @@ ${context}`)
   private async *callAdapterStream(
     question: string,
     systemPrompt: string | undefined,
-    model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null; temperature?: unknown; topP?: unknown },
+    model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
     historyMessages?: Array<{ role: string; content: string }>,
@@ -1240,8 +1238,8 @@ ${context}`)
       messages,
       ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
-      temperature: Number(model.temperature ?? 0.3),
-      topP: Number(model.topP ?? 1),
+      temperature: 0.3,
+      topP: 1,
     })
     const totalTimeoutMs = model.timeoutMs || request.timeout || 60000
     const configuredFirstTimeout = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS)
@@ -1401,7 +1399,7 @@ ${context}`)
 
     // 不支持流式的 provider：退化为非流式调用
     this.logger.log(`[answerWithModelStream] ${model.provider} 不支持流式，退化到非流式调用`)
-    const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, Number(model.temperature ?? 0.3), options?.signal)
+    const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal)
     const result = options?.observationOperation
       ? await measureAiCall(this.prisma, callIdentity(options.observationOperation, model), call, options.signal)
       : await call()
@@ -1445,7 +1443,7 @@ ${context}`)
   private async callAdapterChat(
     question: string,
     systemPrompt: string | undefined,
-    model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null; topP?: unknown },
+    model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
     historyMessages?: Array<{ role: string; content: string }>,
@@ -1462,7 +1460,7 @@ ${context}`)
       ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature,
-      topP: Number(model.topP ?? 1),
+      topP: 1,
     })
 
     // 如果模型有自定义 endpoint，覆盖 adapter 默认地址

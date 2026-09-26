@@ -1,13 +1,17 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import { VOICE_TRANSCRIPTION_PORT, VoiceTranscriptionError, type VoiceTranscriptionPort } from '../learning-core/ports/voice-transcription.port'
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024
 const SUPPORTED_AUDIO_TYPES = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'])
+const TRANSCRIPTION_TIMEOUT_MS = 5_000
+const MODEL_RECHECK_MS = 500
 
 export type VoiceInputSurface = 'ai_coach' | 'wrong_question'
 
 @Injectable()
 export class StudentVoiceInputService {
+  private readonly activeUsers = new Set<number>()
+
   constructor(
     @Inject('PRISMA') private readonly prisma: any,
     @Inject(VOICE_TRANSCRIPTION_PORT) private readonly transcription: VoiceTranscriptionPort,
@@ -20,7 +24,7 @@ export class StudentVoiceInputService {
     return { enabled, maxSeconds: 60 }
   }
 
-  async transcribe(userId: number, input: { surface?: unknown; contextId?: unknown; file?: Express.Multer.File }) {
+  async transcribe(userId: number, input: { surface?: unknown; contextId?: unknown; file?: Express.Multer.File; signal?: AbortSignal }) {
     const model = await this.defaultTranscriptionModel()
     if (process.env.STUDENT_VOICE_INPUT_TEST_ENABLED !== 'true' || !this.isAllowedTestUser(userId) || !model) {
       throw new ForbiddenException('语音输入当前未对你的测试账号开放')
@@ -34,20 +38,37 @@ export class StudentVoiceInputService {
     if (!SUPPORTED_AUDIO_TYPES.has(contentType)) throw new BadRequestException('暂只支持浏览器录制的 WebM、Ogg 或 MP4 音频')
 
     await this.assertOwnsContext(userId, surface, contextId)
+    if (this.activeUsers.has(userId)) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
+    this.activeUsers.add(userId)
+    const controller = new AbortController()
+    const abortForClient = () => controller.abort()
+    input.signal?.addEventListener('abort', abortForClient, { once: true })
+    const modelGuard = setInterval(() => {
+      void this.isStillEnabled(userId, model.modelCode).then(enabled => {
+        if (!enabled) controller.abort()
+      }).catch(() => controller.abort())
+    }, MODEL_RECHECK_MS)
     try {
-      return await this.transcription.transcribe({
+      const result = await this.transcription.transcribe({
         modelAlias: model.modelCode,
         audio: file.buffer,
         fileName: safeFileName(file.originalname),
         contentType,
         language: 'zh',
-        timeoutMs: model.timeoutMs || 45_000,
+        timeoutMs: Math.min(model.timeoutMs || TRANSCRIPTION_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS),
+        signal: controller.signal,
       })
+      if (controller.signal.aborted) throw new ServiceUnavailableException('语音测试已关闭，请稍后再试')
+      return result
     } catch (error) {
       if (error instanceof VoiceTranscriptionError) {
         throw new ServiceUnavailableException({ code: error.code, message: error.message })
       }
       throw error
+    } finally {
+      clearInterval(modelGuard)
+      input.signal?.removeEventListener('abort', abortForClient)
+      this.activeUsers.delete(userId)
     }
   }
 
@@ -60,8 +81,16 @@ export class StudentVoiceInputService {
 
   private isAllowedTestUser(userId: number) {
     const raw = String(process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS || '').trim()
-    if (!raw) return true
-    return raw.split(',').map(value => Number(value.trim())).includes(userId)
+    if (!raw) return false
+    return raw.split(',').map(value => Number(value.trim())).filter(Number.isSafeInteger).includes(userId)
+  }
+
+  private async isStillEnabled(userId: number, modelCode: string) {
+    if (process.env.STUDENT_VOICE_INPUT_TEST_ENABLED !== 'true' || !this.isAllowedTestUser(userId)) return false
+    return Boolean(await this.prisma.aiModel.findFirst({
+      where: { capability: 'transcription', isActive: 1, isDefault: 1, modelCode },
+      select: { id: true },
+    }))
   }
 
   private defaultTranscriptionModel() {

@@ -529,11 +529,11 @@
         <div class="input-row">
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :placeholder="voiceInputState === 'recording' ? '正在听，请松开结束' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，按住说话' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @pointerleave="finishVoiceInput"></textarea>
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? '正在听，请松开结束' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，按住说话' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput"></textarea>
           </div>
         </div>
         <div class="composer-toolbar">
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
           <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
@@ -558,7 +558,7 @@
             <EditPen aria-hidden="true" /><span>指令</span>
           </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
         <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
@@ -1491,6 +1491,10 @@ const chatInput = ref<HTMLTextAreaElement | null>(null)
 const voiceInput = useVoiceInput({
   surface: 'ai_coach',
   contextId: () => currentSessionId.value,
+  ensureContext: async () => {
+    if (!await createNewSession()) return null
+    return currentSessionId.value
+  },
   onTranscript: text => {
     userInput.value = text
     void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
@@ -2425,6 +2429,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(edited?: { content: string; attachments: any[] }) {
+  if (voiceInputState.value !== 'idle') return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
   if (isCreatingSession.value || coachSession.listMutationPending.value) return

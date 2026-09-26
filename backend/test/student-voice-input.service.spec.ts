@@ -1,10 +1,11 @@
 import { afterEach, test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { ForbiddenException, NotFoundException } from '@nestjs/common'
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { StudentVoiceInputService } from '../src/student/student-voice-input.service'
 
 const originalEnabled = process.env.STUDENT_VOICE_INPUT_TEST_ENABLED
 const originalUsers = process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS
+const flush = async () => { for (let index = 0; index < 6; index++) await Promise.resolve() }
 
 afterEach(restoreEnvironment)
 
@@ -48,14 +49,16 @@ test('student voice input transcribes only an owned coach session and does not p
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     select: { modelCode: true, timeoutMs: true },
   })
-  assert.deepEqual(transcriptionRequest, {
+  assert.deepEqual({ ...transcriptionRequest, signal: undefined }, {
     modelAlias: 'student-zh-asr',
     audio: Buffer.from([1, 2, 3]),
     fileName: 'voice.webm',
     contentType: 'audio/webm',
     language: 'zh',
-    timeoutMs: 33_000,
+    timeoutMs: 5_000,
+    signal: undefined,
   })
+  assert.ok(transcriptionRequest.signal instanceof AbortSignal)
 })
 
 test('student voice input blocks a user outside the temporary test list before checking any learning record', async () => {
@@ -77,7 +80,7 @@ test('student voice input blocks a user outside the temporary test list before c
 
 test('student voice input refuses an unowned wrong question', async () => {
   process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = ''
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
   const service = new StudentVoiceInputService({
     chatSession: { findFirst: async () => null },
     wrongQuestion: { findFirst: async () => null },
@@ -88,6 +91,87 @@ test('student voice input refuses an unowned wrong question', async () => {
     () => service.transcribe(7, { surface: 'wrong_question', contextId: 31, file: audioFile() }),
     error => error instanceof NotFoundException,
   )
+})
+
+test('student voice input remains closed when the temporary test list is missing or empty', async () => {
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = ''
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => ({ id: 31 }) },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+  }, { transcribe: async () => ({ text: '不应调用' }) })
+
+  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60 })
+  await assert.rejects(
+    () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof ForbiddenException,
+  )
+})
+
+test('client cancellation is forwarded to the active upstream transcription request', async () => {
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  let resolve: ((value: { text: string }) => void) | undefined
+  let signal: AbortSignal | undefined
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+  }, { transcribe: async (request: any) => {
+    signal = request.signal
+    return await new Promise(done => { resolve = done })
+  } })
+  const controller = new AbortController()
+  const pending = service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile(), signal: controller.signal })
+  await flush()
+  controller.abort()
+  assert.equal(signal?.aborted, true)
+  resolve?.({ text: '不会回填到已取消页面' })
+  await assert.rejects(pending, error => error instanceof Error)
+})
+
+test('a student cannot run two transcription requests at the same time', async () => {
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  let resolve: ((value: { text: string }) => void) | undefined
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+  }, { transcribe: async () => await new Promise(done => { resolve = done }) })
+  const first = service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() })
+  await flush()
+  await assert.rejects(
+    () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof ConflictException,
+  )
+  resolve?.({ text: '第一段完成' })
+  await first
+})
+
+test('disabling the active transcription model aborts an in-flight upstream request', async () => {
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  let modelChecks = 0
+  let resolve: ((value: { text: string }) => void) | undefined
+  let signal: AbortSignal | undefined
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => {
+      modelChecks++
+      return modelChecks === 1 ? { modelCode: 'student-zh-asr', timeoutMs: 45_000 } : null
+    } },
+  }, { transcribe: async (request: any) => {
+    signal = request.signal
+    return await new Promise(done => { resolve = done })
+  } })
+  const pending = service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() })
+  await new Promise(done => setTimeout(done, 650))
+  assert.equal(signal?.aborted, true)
+  resolve?.({ text: '不会在已禁用后交给客户端' })
+  await assert.rejects(pending, error => error instanceof Error)
 })
 
 function audioFile() {

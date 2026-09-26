@@ -1,27 +1,41 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
 
 type VoiceSurface = 'ai_coach' | 'wrong_question'
+type VoiceInputState = 'idle' | 'preparing' | 'recording' | 'transcribing'
 
 type VoiceInputOptions = {
   surface: VoiceSurface
   contextId: () => number | null
+  /** Creates the authoritative conversation only after a confirmed long press. */
+  ensureContext?: () => Promise<number | null>
+  /** Includes stage when a page has more than one draft for the same object. */
+  targetKey?: (contextId: number) => string
   onTranscript: (text: string) => void
   onError: (message: string) => void
 }
 
+type VoiceOperation = {
+  id: number
+  contextId: number | null
+  targetKey: string | null
+  controller: AbortController
+}
+
 const LONG_PRESS_MS = 350
+const TRANSCRIPTION_TIMEOUT_MS = 5_000
 
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
-  const state = ref<'idle' | 'recording' | 'transcribing'>('idle')
+  const state = ref<VoiceInputState>('idle')
   let stream: MediaStream | undefined
   let recorder: MediaRecorder | undefined
   let chunks: Blob[] = []
   let holdTimer: number | undefined
   let maxTimer: number | undefined
   let pointerId: number | undefined
-  let releasePending = false
+  let nextOperationId = 0
+  let operation: VoiceOperation | undefined
 
   async function refreshAvailability() {
     try {
@@ -34,99 +48,169 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }
 
   function begin(event: PointerEvent) {
-    if (!available.value || state.value !== 'idle' || !options.contextId()) return
+    if (!available.value || state.value !== 'idle') return
     pointerId = event.pointerId
-    releasePending = false
-    holdTimer = window.setTimeout(() => { void startRecording() }, LONG_PRESS_MS)
+    ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+    const current = startOperation()
+    holdTimer = window.setTimeout(() => { void startRecording(current) }, LONG_PRESS_MS)
   }
 
   function finish(event?: PointerEvent) {
     if (event && pointerId !== undefined && event.pointerId !== pointerId) return
-    releasePending = true
+    releasePointer(event)
     if (holdTimer !== undefined) {
       window.clearTimeout(holdTimer)
       holdTimer = undefined
-      pointerId = undefined
+      invalidate('idle')
       return
     }
-    if (state.value === 'recording') recorder?.stop()
-  }
-
-  function cancel() {
-    releasePending = true
-    if (holdTimer !== undefined) window.clearTimeout(holdTimer)
-    holdTimer = undefined
-    pointerId = undefined
-    if (recorder?.state === 'recording') {
-      recorder.ondataavailable = null
-      recorder.onstop = null
+    if (state.value === 'preparing') {
+      invalidate('idle')
+      return
     }
-    recorder?.stop()
-    cleanup()
-    state.value = 'idle'
+    if (state.value === 'recording' && operation) recorder?.stop()
   }
 
-  async function startRecording() {
+  function cancel(event?: PointerEvent) {
+    if (event && pointerId !== undefined && event.pointerId !== pointerId) return
+    releasePointer(event)
+    invalidate('idle')
+  }
+
+  function startOperation(): VoiceOperation {
+    const current = {
+      id: ++nextOperationId,
+      contextId: null,
+      targetKey: null,
+      controller: new AbortController(),
+    }
+    operation = current
+    return current
+  }
+
+  async function startRecording(current: VoiceOperation) {
     holdTimer = undefined
-    if (releasePending) return
+    if (!isCurrent(current)) return
+    state.value = 'preparing'
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      if (releasePending) { cleanup(); return }
+      const contextId = options.contextId() ?? await options.ensureContext?.()
+      if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
+        if (isCurrent(current)) {
+          invalidate('idle')
+          options.onError('当前没有可用对话，请稍后重试。')
+        }
+        return
+      }
+      current.contextId = contextId as number
+      current.targetKey = targetKeyFor(current.contextId)
+      const candidate = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!isCurrent(current)) {
+        stopTracks(candidate)
+        return
+      }
+      stream = candidate
       const mimeType = preferredMimeType()
-      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      recorder = new MediaRecorder(candidate, mimeType ? { mimeType } : undefined)
       chunks = []
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-      recorder.onstop = () => { void submitRecording(mimeType || recorder?.mimeType || 'audio/webm') }
+      recorder.onstop = () => { void submitRecording(current, mimeType || recorder?.mimeType || 'audio/webm') }
       recorder.start()
       state.value = 'recording'
       maxTimer = window.setTimeout(() => finish(), 60_000)
-    } catch {
-      cleanup()
-      state.value = 'idle'
-      options.onError('无法使用麦克风，请检查浏览器授权后重试。')
+    } catch (error: any) {
+      if (!isCurrent(current)) return
+      invalidate('idle')
+      if (error?.name !== 'AbortError') options.onError('无法使用麦克风，请检查浏览器授权后重试。')
     }
   }
 
-  async function submitRecording(mimeType: string) {
-    const contextId = options.contextId()
+  async function submitRecording(current: VoiceOperation, mimeType: string) {
+    if (!isCurrent(current)) return
     const audio = new Blob(chunks, { type: mimeType })
-    cleanup()
+    releaseMedia()
     pointerId = undefined
-    if (!contextId || audio.size === 0) {
-      state.value = 'idle'
-      if (audio.size === 0) options.onError('录音时间太短，请按住后再说。')
+    if (!current.contextId || audio.size === 0) {
+      if (isCurrent(current)) {
+        invalidate('idle')
+        if (audio.size === 0) options.onError('录音时间太短，请按住后再说。')
+      }
       return
     }
     state.value = 'transcribing'
+    const timeout = window.setTimeout(() => current.controller.abort(), TRANSCRIPTION_TIMEOUT_MS)
     try {
       const form = new FormData()
       form.set('surface', options.surface)
-      form.set('contextId', String(contextId))
+      form.set('contextId', String(current.contextId))
       form.set('audio', audio, fileNameFor(mimeType))
-      const response: any = await request.post('/student/voice-input/transcriptions', form)
+      const response: any = await request.post('/student/voice-input/transcriptions', form, {
+        signal: current.controller.signal,
+        timeout: TRANSCRIPTION_TIMEOUT_MS,
+      })
+      if (!isCurrent(current)) return
       const payload = response?.data || response
       const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
       if (!text) throw new Error('没有识别到可用文字，请重试。')
       options.onTranscript(text)
     } catch (error: any) {
+      if (!isCurrent(current) || error?.name === 'CanceledError' || error?.name === 'AbortError') return
       options.onError(error?.response?.data?.message || error?.message || '语音识别暂时不可用，请重试。')
     } finally {
-      state.value = 'idle'
+      window.clearTimeout(timeout)
+      if (isCurrent(current)) invalidate('idle')
     }
   }
 
-  function cleanup() {
+  function invalidate(nextState: VoiceInputState) {
+    const current = operation
+    operation = undefined
+    current?.controller.abort()
+    if (holdTimer !== undefined) window.clearTimeout(holdTimer)
+    holdTimer = undefined
+    releaseMedia()
+    pointerId = undefined
+    state.value = nextState
+  }
+
+  function isCurrent(current: VoiceOperation) {
+    return operation?.id === current.id
+      && !current.controller.signal.aborted
+      && (!current.targetKey || targetKeyFor(current.contextId!) === current.targetKey)
+  }
+
+  function targetKeyFor(contextId: number) {
+    return options.targetKey?.(contextId) || `${options.surface}:${contextId}`
+  }
+
+  function releasePointer(event?: PointerEvent) {
+    const target = event?.currentTarget as HTMLElement | null | undefined
+    if (event && pointerId === event.pointerId) target?.releasePointerCapture?.(event.pointerId)
+    pointerId = undefined
+  }
+
+  function releaseMedia() {
     if (maxTimer !== undefined) window.clearTimeout(maxTimer)
     maxTimer = undefined
-    stream?.getTracks().forEach(track => track.stop())
+    stopTracks(stream)
     stream = undefined
     recorder = undefined
     chunks = []
   }
 
+  watch(() => {
+    const contextId = options.contextId()
+    return contextId ? targetKeyFor(contextId) : null
+  }, key => {
+    if (operation?.targetKey && key !== operation.targetKey) cancel()
+  })
+
   onMounted(() => { void refreshAvailability() })
-  onUnmounted(cancel)
+  onUnmounted(() => cancel())
   return { available, state, begin, finish, cancel, refreshAvailability }
+}
+
+function stopTracks(candidate: MediaStream | undefined) {
+  candidate?.getTracks().forEach(track => track.stop())
 }
 
 function preferredMimeType() {

@@ -34,6 +34,7 @@ export class HttpVoiceTranscriptionAdapter implements VoiceTranscriptionPort {
           language: request.language,
         }),
         timeout: request.timeoutMs || this.config.timeoutMs || 45_000,
+        signal: request.signal,
       })
     } catch {
       throw new VoiceTranscriptionError('upstream_unavailable', '语音识别暂时不可用，请稍后重试')

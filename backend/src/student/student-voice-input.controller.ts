@@ -24,9 +24,16 @@ export class StudentVoiceInputController {
   @Post('transcriptions')
   @UseInterceptors(audioUpload)
   @Header('Cache-Control', 'private, no-store')
-  transcribe(@UploadedFile() audio: Express.Multer.File, @Body() body: { surface?: unknown; contextId?: unknown }, @Req() req: any) {
+  async transcribe(@UploadedFile() audio: Express.Multer.File, @Body() body: { surface?: unknown; contextId?: unknown }, @Req() req: any) {
     this.assertStudent(req)
-    return this.voiceInput.transcribe(req.user.id, { ...body, file: audio })
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    req.once('aborted', abort)
+    try {
+      return await this.voiceInput.transcribe(req.user.id, { ...body, file: audio, signal: controller.signal })
+    } finally {
+      req.off('aborted', abort)
+    }
   }
 
   private assertStudent(req: any) {

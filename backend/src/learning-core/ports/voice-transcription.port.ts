@@ -5,6 +5,7 @@ export type VoiceTranscriptionRequest = {
   contentType: string
   language: 'zh'
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 export type VoiceTranscriptionResult = {
