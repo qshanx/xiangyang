@@ -64,7 +64,7 @@ export class AiModelsService {
   /** 获取所有启用的模型列表（供下拉选择用） */
   async getActiveModels() {
     const list = await this.prisma.aiModel.findMany({
-      where: { isActive: 1 },
+      where: { isActive: 1, capability: 'chat' },
       orderBy: { sortOrder: 'asc' },
       select: { id: true, name: true, displayName: true, provider: true, modelCode: true },
     })
@@ -119,6 +119,7 @@ export class AiModelsService {
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
       usageTag: m.usageTag,
+      capability: m.capability || 'chat',
       temperature: m.temperature ? Number(m.temperature) : 0.3,
       topP: m.topP ? Number(m.topP) : 1.0,
       timeoutMs: m.timeoutMs ?? 15000,
@@ -131,9 +132,10 @@ export class AiModelsService {
   }
 
   async create(dto: CreateAiModelDto, operatorId: number, ip: string) {
+    const capability = dto.capability || 'chat'
     // 如果设为默认，先清除其他默认标志
     if (dto.isDefault === 1) {
-      await this.clearOtherDefaults(null)
+      await this.clearOtherDefaults(capability, null)
     }
 
     const data: any = {
@@ -150,10 +152,11 @@ export class AiModelsService {
       // 高级配置
       displayName: dto.displayName || null,
       usageTag: dto.usageTag || null,
+      capability,
       temperature: dto.temperature ?? 0.3,
       topP: dto.topP ?? 1.0,
       timeoutMs: dto.timeoutMs ?? 15000,
-      allowStudentSelect: dto.allowStudentSelect ?? 0,
+      allowStudentSelect: capability === 'transcription' ? 0 : (dto.allowStudentSelect ?? 0),
       isDefault: dto.isDefault ?? 0,
       fallbackModelId: dto.fallbackModelId ?? null,
       systemPrompt: dto.systemPrompt || null,
@@ -174,9 +177,11 @@ export class AiModelsService {
     // 验证自引用
     this.validateSelfReference(id, dto.fallbackModelId)
 
-    // 如果设为默认，先清除其他默认标志
-    if (dto.isDefault === 1) {
-      await this.clearOtherDefaults(id)
+    const capability = dto.capability || existing.capability || 'chat'
+
+    // 默认模型在各用途内唯一，语音转写默认不会覆盖文字教练默认。
+    if (dto.isDefault === 1 || (dto.capability !== undefined && existing.isDefault === 1)) {
+      await this.clearOtherDefaults(capability, id)
     }
 
     const data: any = {}
@@ -197,10 +202,12 @@ export class AiModelsService {
     // 高级配置
     if (dto.displayName !== undefined) data.displayName = dto.displayName || null
     if (dto.usageTag !== undefined) data.usageTag = dto.usageTag || null
+    if (dto.capability !== undefined) data.capability = capability
     if (dto.temperature !== undefined) data.temperature = dto.temperature
     if (dto.topP !== undefined) data.topP = dto.topP
     if (dto.timeoutMs !== undefined) data.timeoutMs = dto.timeoutMs
-    if (dto.allowStudentSelect !== undefined) data.allowStudentSelect = dto.allowStudentSelect
+    if (capability === 'transcription') data.allowStudentSelect = 0
+    else if (dto.allowStudentSelect !== undefined) data.allowStudentSelect = dto.allowStudentSelect
     if (dto.isDefault !== undefined) data.isDefault = dto.isDefault
     if (dto.fallbackModelId !== undefined) data.fallbackModelId = dto.fallbackModelId ?? null
     if (dto.systemPrompt !== undefined) data.systemPrompt = dto.systemPrompt || null
@@ -246,7 +253,7 @@ export class AiModelsService {
 
     // 如果是默认模型，先清除默认标志
     if (m.isDefault === 1) {
-      await this.clearOtherDefaults(null)
+      await this.clearOtherDefaults(m.capability || 'chat', null)
     }
 
     // 物理删除
@@ -310,8 +317,8 @@ export class AiModelsService {
   // 默认模型唯一性
   // ═════════════════════════════════════════════════════════════════
 
-  private async clearOtherDefaults(excludeId: number | null) {
-    const filter: any = { isDefault: 1 }
+  private async clearOtherDefaults(capability: string, excludeId: number | null) {
+    const filter: any = { isDefault: 1, capability }
     if (excludeId !== null) filter.id = { not: excludeId }
     await this.prisma.aiModel.updateMany({
       where: filter,
@@ -332,6 +339,9 @@ export class AiModelsService {
   async testConnection(id: number) {
     const model = await this.prisma.aiModel.findUnique({ where: { id } })
     if (!model) throw new NotFoundException('AI模型不存在')
+    if (model.capability === 'transcription') {
+      throw new BadRequestException('语音转写模型由统一网关连接，不支持在此直接测试')
+    }
 
     const apiKey = decrypt(model.encryptedApiKey)
     const isRealKey = model.provider === 'ollama' || (

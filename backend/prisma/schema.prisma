@@ -1733,6 +1733,7 @@ model AiModel {
 
   // Phase24-D.2.1: 高级配置
   usageTag           String?  @map("usage_tag") @db.VarChar(50)
+  capability         String   @default("chat") @db.VarChar(32)
   temperature        Decimal? @default(0.3) @map("temperature") @db.Decimal(3, 2)
   topP               Decimal? @default(1.0) @map("top_p") @db.Decimal(3, 2)
   timeoutMs          Int      @default(15000) @map("timeout_ms")
@@ -4960,6 +4961,28 @@ model TokenUsage {
   @@index([projectId, usageDate])
   @@index([userId, usageDate])
   @@map("token_usages")
+  @@schema("public")
+}
+
+model StudentVoiceInputDailyUsage {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  usageDate    DateTime @map("usage_date") @db.Date
+  requestCount Int      @default(0) @map("request_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, usageDate])
+  @@index([usageDate])
+  @@map("student_voice_input_daily_usages")
+  @@schema("public")
+}
+
+model StudentVoiceInputActiveTask {
+  userId    Int      @id @map("user_id")
+  startedAt DateTime @default(now()) @map("started_at")
+
+  @@map("student_voice_input_active_tasks")
   @@schema("public")
 }
 
