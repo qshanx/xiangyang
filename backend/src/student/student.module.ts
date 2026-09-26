@@ -5,6 +5,8 @@ import { Module } from '@nestjs/common'
 import { StudentLearningProjectsController } from './student-learning-projects.controller'
 import { StudentNotebooksController } from './notebooks/student-notebooks.controller'
 import { StudentNotebooksService } from './notebooks/student-notebooks.service'
+import { PhotoStudyController } from './photo-study/photo-study.controller'
+import { PhotoStudyService } from './photo-study/photo-study.service'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -56,6 +58,7 @@ import {
     StudentCourseCoachController,
     StudentLearningProjectsController,
     StudentNotebooksController,
+    PhotoStudyController,
     StudentController,
     StudentVoiceInputController,
     StudentLearningProjectionController,
@@ -84,6 +87,7 @@ import {
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
     StudentNotebooksService,
+    PhotoStudyService,
     StudentChatSessionService,
     StudentReadAloudService,
     StudentVoiceInputService,
