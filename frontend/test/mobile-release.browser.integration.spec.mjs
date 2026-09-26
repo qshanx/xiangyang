@@ -5,7 +5,48 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
-test('手机错题列表保持两状态，学科筛选按需展开，点题进入四步学习', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+test('错题本首屏加载失败可重试，窄屏和桌面各自保留入口', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width:320, height:740 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'mobile-book-fixture'))
+    let fail = true
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      if (path === '/api/student/wrong-questions' && fail) return void r.respond({ status:503, contentType:'application/json', body:JSON.stringify({message:'测试断网'}) })
+      const data = path === '/api/auth/me' ? { activeRole:'student', availableRoles:['student'] } : []
+      void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    })
+    await page.goto(`${base}/student/wrong-book`)
+    await page.waitForSelector('.page-message[role=alert]', {visible:true})
+    assert.match(await page.$eval('.mobile-book-statuses', e => e.textContent), /—/)
+    assert.equal(await page.$eval('.mobile-book-statuses button', e => e.disabled), true)
+    assert.equal(await page.$eval('.mobile-capture-button', e => e.disabled), false, '列表断网仍允许拍题')
+    fail = false
+    await page.click('.page-message button')
+    await page.waitForFunction(() => !document.querySelector('.mobile-book-statuses button').disabled)
+    assert.match(await page.$eval('.mobile-book-statuses', e => e.textContent), /0 道/)
+    for (const viewport of [{width:320,height:740},{width:390,height:844},{width:667,height:375}]) {
+      await page.setViewport(viewport)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      assert.equal(await page.$eval('.mobile-capture-button', e => getComputedStyle(e).position), 'static')
+      await page.click('.mobile-subject-book')
+      await page.waitForSelector('.list-empty', {visible:true})
+      await page.click('.mobile-list-heading button')
+      await page.waitForSelector('.mobile-book-overview', {visible:true})
+    }
+    await page.setViewport({width:1440,height:1000})
+    assert.equal(await page.$eval('.mobile-book-overview', e => getComputedStyle(e).display), 'none')
+    await page.waitForSelector('.book-toolbar .upload', {visible:true})
+    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 3)
+  } finally { await browser.close() }
+})
+test('手机错题首屏拍照、状态、学科分本，进入列表后点题学习', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
@@ -18,7 +59,7 @@ test('手机错题列表保持两状态，学科筛选按需展开，点题进�
       const path = new URL(r.url()).pathname
       if (!path.startsWith('/api/')) return void r.continue()
       const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
-        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, subject: '数学', title: '计算 2 + 3', resolved: false, wrongCount: 1, knowledgePoints: ['加法'] })) : []
+        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, subject: i === 109 ? '' : i === 108 ? '科学' : '数学', title: '计算 2 + 3', resolved: i === 107, wrongCount: 1, knowledgePoints: ['加法'] })) : []
       void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
     await page.goto(`${base}/student/wrong-book`)
@@ -30,6 +71,27 @@ test('手机错题列表保持两状态，学科筛选按需展开，点题进�
       return r.top >= 0 && r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
     })
     assert.ok(cameraVisible, '110 道错题的首屏必须可见且能点中拍错题按钮')
+    assert.equal(await page.$eval('.book-workspace', e => getComputedStyle(e).display), 'none', '首屏不展开题目列表')
+    assert.match(await page.$eval('.mobile-book-statuses', e => e.textContent), /109 道/)
+    assert.match(await page.$eval('.mobile-book-grid', e => e.textContent), /未分类/)
+    if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook-home.png') }) }
+    await page.click('.mobile-book-statuses button:nth-child(2)')
+    await page.waitForSelector('.question-row', { visible:true })
+    assert.equal(await page.$$('.question-row').then(es => es.length), 1)
+    await page.goBack()
+    await page.waitForSelector('.mobile-book-overview', { visible:true })
+    const books = await page.$$('.mobile-subject-book')
+    await books[3].click()
+    await page.waitForSelector('.question-row', { visible:true })
+    assert.equal(await page.$$('.question-row').then(es => es.length), 1)
+    await page.click('.mobile-list-heading button')
+    await page.waitForSelector('.mobile-book-overview', { visible:true })
+    await page.click('.mobile-subject-book:nth-child(2)')
+    await page.waitForSelector('.list-empty', { visible:true })
+    await page.click('.mobile-list-heading button')
+    await page.waitForSelector('.mobile-book-overview', { visible:true })
+    await page.click('.mobile-book-statuses button')
+    await page.waitForSelector('.question-row', { visible:true })
     assert.equal(await page.$eval('.question-row', e => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)', '手机题卡不继承桌面绿色选中底色')
     assert.equal(await page.$eval('.book-toolbar', e => getComputedStyle(e).borderTopWidth), '0px', '筛选区不再套桌面卡片边框')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook.png') }) }
@@ -147,8 +209,16 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
       await page.waitForSelector('.mobile-tools-page', { visible: true })
       assert.equal(await page.$('.mobile-tools-page input[type=file]'), null, '工具页不再承担拍照上传')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      assert.equal(await page.$eval('.entry-grid button:nth-child(2)', e => e.textContent.trim()), '词汇学习')
+      await page.click('.entry-grid button:nth-child(2)')
+      await page.waitForSelector('.vocabulary-coach', { visible:true })
+      assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/vocabulary', '工具页复用背单词正式路由，不另造模块')
+      await page.goBack()
+      await page.waitForSelector('.mobile-tools-page', { visible:true })
       await page.click('.mobile-bottom-navigation button:nth-child(2)')
       await page.waitForSelector('.mobile-capture-button')
+      await page.click('.mobile-book-statuses button')
+      await page.waitForSelector('.mobile-list-heading', { visible:true })
       await page.click('[aria-label="搜索错题"]')
       await page.waitForSelector('.mobile-search-row input')
       await page.type('.mobile-search-row input', '三角形')

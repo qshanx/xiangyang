@@ -1,9 +1,18 @@
 <template>
-  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
-    <Teleport to="body"><section v-if="!(mobileDetail && selected)" class="mobile-capture-entry" aria-label="拍题学习">
+  <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
+    <section class="mobile-book-overview" aria-label="错题本首页">
+    <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="takePhoto"><Camera aria-hidden="true" />拍错题</button>
       <button v-if="mobilePhoto" class="quiet" type="button" @click="openUpload">继续上次拍题</button>
-    </section></Teleport>
+    </section>
+    <div class="mobile-book-statuses" aria-label="按订正状态查看">
+      <button v-for="status in statuses.slice(0, 2)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
+    </div>
+    <section class="mobile-subject-books" aria-label="我的错题本"><h2>我的错题本</h2><div class="mobile-book-grid">
+      <button v-for="book in mobileBooks" :key="book.subject" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openMobileList('pending', book.subject)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
+    </div></section>
+    </section>
+    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet" @click="returnToMobileHome">← 错题本</button><strong>{{ filterSubject ? filterSubject + '错题本' : '我的错题' }}</strong></div>
     <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
@@ -99,7 +108,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Camera, Search } from '@element-plus/icons-vue'
+import { Camera, Reading, Search } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
@@ -122,6 +131,13 @@ const wrongList = ref<WrongQuestionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
 const filterStatus = ref<Status>('pending')
+const mobileListOpen = computed(() => route.query.book === 'list' || typeof route.query.subject === 'string')
+async function openMobileList(status: Status, subject = '') {
+  await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status } })
+}
+async function returnToMobileHome() {
+  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined } })
+}
 const search = ref('')
 const uploadOpen = ref(false)
 const mobileCameraInput = ref<HTMLInputElement | null>(null), mobilePhoto = ref<File | null>(null)
@@ -129,15 +145,16 @@ const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | 
 function takePhoto() { if (isPreview.value) emit('login-required'); else { openUpload(); mobileCameraInput.value?.click() } }
 function selectMobilePhoto(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return; mobilePhoto.value = file; openUpload(); input.value = '' }
 async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
-function closeMobileSearch() { search.value = ''; changeSubject(''); mobileSearchOpen.value = false; searchToggle.value?.focus() }
+function closeMobileSearch() { search.value = ''; mobileSearchOpen.value = false; searchToggle.value?.focus() }
 function onMobileUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) { mobilePhoto.value = null; void onUploadConfirmed(result) }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
 const showSourceImage = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
-const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
-const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || q.subject === filterSubject.value))
+const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject || '未分类'))])
+const mobileBooks = computed(() => [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({ subject, label: subject, count: wrongList.value.filter(q => (q.subject || '未分类') === subject).length })).concat({ subject: '', label: '全部', count: wrongList.value.length }))
+const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || (q.subject || '未分类') === filterSubject.value))
 const matchingQuestions = computed(() => subjectQuestions.value.filter(q => [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
@@ -244,6 +261,13 @@ function changeSubject(subject: string) { filterSubject.value = subject; syncSel
 function onSubjectChange(event: Event) { changeSubject((event.target as HTMLSelectElement).value) }
 function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
 watch(search, syncSelection, { flush: 'sync' })
+watch(() => [route.query.book, route.query.subject, route.query.status], () => {
+  filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
+  filterStatus.value = route.query.status === 'resolved' ? 'resolved' : 'pending'
+  search.value = ''
+  mobileSearchOpen.value = false
+  syncSelection()
+}, { immediate: true })
 
 async function loadWrongQuestions() {
   if (submitting.value) return
@@ -258,7 +282,7 @@ async function loadWrongQuestions() {
     const response = await request.get('/student/wrong-questions')
     if (!current(epoch) || run !== listRun) return
     wrongList.value = decodeWrongQuestionList(unwrap(response))
-    if (!subjects.value.includes(filterSubject.value)) filterSubject.value = ''
+    if (!subjects.value.includes(filterSubject.value) && !mobileBooks.value.some(book => book.subject === filterSubject.value)) filterSubject.value = ''
     loadState.value = 'ready'
     syncSelection()
   } catch {
@@ -532,12 +556,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .result-actions { gap: 6px; }
   .result-actions button { padding: 9px 10px; }
 }
-.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row,.mobile-question-meta { display:none; }
+.mobile-book-overview,.mobile-list-heading,.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row,.mobile-question-meta { display:none; }
 @media (max-width:768px) {
-  .wrongbook-page { padding-bottom:96px; }
-  .mobile-capture-entry { position:fixed; z-index:90; bottom:calc(76px + env(safe-area-inset-bottom)); left:16px; right:16px; display:grid; gap:4px; }
-  .mobile-capture-button { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:52px; border:0; border-radius:16px; background:#e1f2e9; color:#326f5c; font:inherit; font-weight:700; font-size:17px; cursor:pointer; }
-  .mobile-capture-button svg { width:26px; height:26px; }
+  .wrongbook-page { padding-bottom:24px; }
+  .mobile-book-home .mobile-book-overview { display:block; }
+  .mobile-book-home .book-toolbar,.mobile-book-home .book-workspace { display:none; }
+  .mobile-capture-entry { display:grid; gap:4px; }
+  .mobile-capture-button { display:flex; flex-direction:row-reverse; align-items:center; justify-content:space-between; gap:16px; width:100%; min-height:152px; padding:28px; border:0; border-radius:26px; background:#e1f2e9; color:#253c31; font:inherit; font-weight:700; font-size:25px; cursor:pointer; }
+  .mobile-capture-button svg { width:56px; height:56px; color:#7cad93; }
+  .mobile-book-statuses { display:flex; margin-top:16px; background:#fff; border-radius:20px; }
+  .mobile-book-statuses button { flex:1; min-width:0; padding:18px 20px; min-height:90px; border:0; background:transparent; color:#253c31; text-align:left; font:inherit; font-size:17px; cursor:pointer; }
+  .mobile-book-statuses button+button { border-left:1px solid #eff3f0; }
+  .mobile-book-statuses small { display:block; margin-top:8px; font-size:14px; color:#708378; }
+  .mobile-book-statuses small span { float:right; }
+  .mobile-subject-books { margin-top:28px; }
+  .mobile-subject-books h2 { margin:0 0 16px; font-size:20px; color:#253c31; }
+  .mobile-book-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .mobile-subject-book { display:flex; flex-direction:column; align-items:flex-start; min-width:0; min-height:132px; padding:17px 12px; border:0; border-right:4px solid #f0f6f2; border-radius:16px 24px 24px 16px; background:#e1f0e7; color:#253c31; font:inherit; text-align:left; cursor:pointer; }
+  .mobile-subject-book:nth-child(2n) { background:#edf3e6; }
+  .mobile-subject-book:nth-child(3n) { background:#e9f1ec; }
+  .mobile-subject-book strong { font-size:17px; overflow-wrap:anywhere; }
+  .mobile-subject-book small { margin-top:5px; font-size:12px; color:#637d6d; }
+  .mobile-subject-book svg { align-self:flex-end; width:32px; height:32px; margin-top:18px; color:#8bb69e; }
+  .mobile-list-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; gap:12px; color:#253c31; }
+  .mobile-list-heading button { min-height:44px; }
+  .mobile-book-overview button:focus-visible { outline:3px solid #3d806a; outline-offset:3px; }
+  .mobile-book-overview button:disabled { opacity:.55; cursor:default; }
   .mobile-capture-entry > .quiet { background:#fff; border-radius:12px; min-height:44px; }
   .book-toolbar { border:0; padding:0 0 12px; }
   .command-bar { flex-direction:row; align-items:center; gap:8px; }

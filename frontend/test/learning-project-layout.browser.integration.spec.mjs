@@ -430,7 +430,11 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       assert.match(await page.$eval('.home-wrongbook', el => el.textContent), /示例体验/)
       assert.equal(await page.$$eval('.question-row', es => es.length), 2)
       assert.ok(await page.$('.home-wrongbook .book-toolbar'))
-      if (width === 390) await page.click('[aria-label="搜索错题"]')
+      if (width === 390) {
+        await page.click('.mobile-book-statuses button')
+        await page.waitForSelector('.mobile-list-heading', { visible: true })
+        await page.click('[aria-label="搜索错题"]')
+      }
       await page.select(width === 390 ? '.mobile-search-row select' : '.home-wrongbook .subject-filter select', '科学')
       assert.equal(await page.$$eval('.question-row', es => es.length), 1)
       if (width !== 390) {
@@ -438,6 +442,10 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
         assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      if (width === 390) {
+        await page.click('.mobile-list-heading button')
+        await page.waitForSelector('.mobile-capture-button', { visible: true })
+      }
       await page.click(width === 390 ? '.mobile-capture-button' : '.home-wrongbook .upload')
       await page.waitForFunction(() => location.pathname === '/login')
       assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
@@ -445,7 +453,8 @@ test('home reuses coach workspace with simple navigation, trial continuity and n
       await page.waitForSelector('.chat-input:not([disabled])')
       await page.click(wrongTab)
       if (width === 390) {
-        await page.waitForSelector('.question-row')
+        await page.click('.mobile-book-statuses button')
+        await page.waitForSelector('.question-row', { visible: true })
         await page.click('.question-row')
       } else {
         await page.waitForSelector('.home-wrongbook .text-answer textarea')
