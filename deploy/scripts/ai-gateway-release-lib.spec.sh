@@ -39,6 +39,7 @@ docker() {
   [[ "$*" == *"--file $AI_GATEWAY_RELEASE_DIR/deploy/templates/ai-gateway-docker-compose.yml"* ]]
   printf 'docker %s|%s|runtime=%s|template=%s\n' "$resolved" "$*" \
     "$(cat "$AI_GATEWAY_RUNTIME_ENV")" "$(cksum < "$AI_GATEWAY_RELEASE_DIR/deploy/templates/ai-gateway-docker-compose.yml")" >> "$calls"
+  printf 'base-image %s|%s\n' "$resolved" "$AI_GATEWAY_NODE_BASE_IMAGE" >> "$calls"
 }
 
 mv() {
@@ -63,7 +64,10 @@ bash() {
 
 source "$PROJECT_DIR/deploy/scripts/ai-gateway-release-lib.sh"
 
+# Ambient settings must not change a legacy/German release's default.
+export AI_GATEWAY_NODE_BASE_IMAGE=unexpected-ambient-image
 start_gateway "$previous_release"
+grep -Fx "base-image $previous_release|node:22-alpine" "$calls" >/dev/null
 verify_gateway "$previous_release"
 grep -F "docker $previous_release|compose" "$calls" >/dev/null
 if grep -F -- '--profile litellm' "$calls" >/dev/null; then exit 1; fi
@@ -73,10 +77,17 @@ grep -F "model-probe $previous_release|$previous_release/deploy/scripts/verify-a
 # The actual release entry point uses start_gateway: only the versioned manifest
 # selects the profile, even when shared environment values disagree.
 : > "$calls"
+domestic_image="$(read_env_value "$PROJECT_DIR" "$PROJECT_DIR/prototypes/ai-gateway-prototype/runtime.domestic.env" AI_GATEWAY_NODE_BASE_IMAGE)"
+[[ "$domestic_image" == public.ecr.aws/docker/library/node@sha256:* ]]
+printf 'AI_GATEWAY_NODE_BASE_IMAGE=%s\n' "$domestic_image" >> "$release_dir/runtime.env"
+start_gateway "$release_dir"
+grep -Fx "base-image $release_dir|$domestic_image" "$calls" >/dev/null
 printf 'AI_GATEWAY_CHAT_BACKEND="LiteLLM"\n' > "$release_dir/runtime.env"
+printf 'AI_GATEWAY_NODE_BASE_IMAGE=%s\n' "$domestic_image" >> "$release_dir/runtime.env"
 printf '%s\n' 'AI_GATEWAY_CHAT_BACKEND=direct' 'LITELLM_SERVICE_KEY=test-service-key' > "$shared_env"
 start_gateway "$release_dir"
 grep -F -- '--profile litellm' "$calls" >/dev/null
+grep -Fx "base-image $release_dir|$domestic_image" "$calls" >/dev/null
 # Make template identity visibly different so rollback cannot reuse the new one.
 printf '\n# previous release template\n' >> "$previous_release/deploy/templates/ai-gateway-docker-compose.yml"
 : > "$calls"
@@ -93,6 +104,7 @@ set -e
 [[ "$rollback_status" -eq 1 ]] || exit 1
 [[ "$(readlink "$DEPLOY_PATH/current")" == "$previous_release" ]] || exit 1
 grep -F "docker $previous_release|compose" "$calls" >/dev/null
+grep -Fx "base-image $previous_release|node:22-alpine" "$calls" >/dev/null
 grep -F "model-probe $previous_release|" "$calls" >/dev/null
 grep -F 'runtime=AI_GATEWAY_CHAT_BACKEND=direct' "$calls" >/dev/null
 grep -F "template=$(cksum < "$previous_release/deploy/templates/ai-gateway-docker-compose.yml")" "$calls" >/dev/null
