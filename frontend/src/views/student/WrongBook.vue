@@ -1,9 +1,15 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }">
+    <section class="mobile-capture-entry" aria-label="拍题学习">
+      <button type="button" class="mobile-capture-button" :disabled="submitting" @click="takePhoto"><Camera aria-hidden="true" />拍错题</button>
+      <button v-if="mobilePhoto" class="quiet" type="button" @click="openUpload">继续上次拍题</button>
+    </section>
+    <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
         <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
+          <button ref="searchToggle" class="mobile-search-toggle quiet" type="button" aria-label="搜索错题" :aria-expanded="mobileSearchOpen" aria-controls="mobile-wrongbook-search" @click="toggleMobileSearch"><Search aria-hidden="true" /></button>
           <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
           <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
           <button type="button" class="quiet upload" :disabled="submitting" @click="openUpload">上传错题</button>
@@ -11,7 +17,7 @@
         </div>
       </div>
     </section>
-
+    <div v-if="mobileSearchOpen" id="mobile-wrongbook-search" class="mobile-search-row" role="search"><input ref="mobileSearchInput" v-model="search" type="search" aria-label="搜索题目、知识点或来源" placeholder="搜索错题" @keydown.esc="closeMobileSearch" /><button type="button" class="quiet" @click="closeMobileSearch">取消</button></div>
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected }">
@@ -86,13 +92,14 @@
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
   </div>
-  <WrongQuestionUploadDialog :open="uploadOpen" @close="uploadOpen = false" @confirmed="onUploadConfirmed" />
+  <WrongQuestionUploadDialog :open="uploadOpen" :initial-file="mobilePhoto" @close="uploadOpen = false" @confirmed="onMobileUploadConfirmed" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Camera, Search } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
@@ -117,6 +124,13 @@ const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.
 const filterStatus = ref<Status>('pending')
 const search = ref('')
 const uploadOpen = ref(false)
+const mobileCameraInput = ref<HTMLInputElement | null>(null), mobilePhoto = ref<File | null>(null)
+const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | null>(null), searchToggle = ref<HTMLButtonElement | null>(null)
+function takePhoto() { if (isPreview.value) emit('login-required'); else mobileCameraInput.value?.click() }
+function selectMobilePhoto(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return; mobilePhoto.value = file; openUpload(); input.value = '' }
+async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
+function closeMobileSearch() { search.value = ''; mobileSearchOpen.value = false; searchToggle.value?.focus() }
+function onMobileUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) { mobilePhoto.value = null; void onUploadConfirmed(result) }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
@@ -512,5 +526,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .answer-comparison > div { gap: 10px; padding: 10px 12px; }
   .result-actions { gap: 6px; }
   .result-actions button { padding: 9px 10px; }
+}
+.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row { display:none; }
+@media (max-width:768px) {
+  .mobile-capture-entry { display:grid; margin-bottom:16px; }
+  .detail-open .mobile-capture-entry { display:none; }
+  .mobile-capture-button { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:64px; border:0; border-radius:20px; background:#e0f4fd; color:#246986; font:inherit; font-weight:700; font-size:20px; cursor:pointer; }
+  .mobile-capture-button svg { width:26px; height:26px; }
+  .header-actions .search,.header-actions .upload { display:none; }
+  .mobile-search-toggle { display:grid; place-items:center; min-width:44px; min-height:44px; }
+  .mobile-search-toggle svg { width:21px; height:21px; }
+  .mobile-search-row { display:flex; gap:8px; margin:0 0 12px; }
+  .mobile-search-row input { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid #dae1e8; border-radius:12px; font:inherit; font-size:16px; }
+  .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 }
 </style>

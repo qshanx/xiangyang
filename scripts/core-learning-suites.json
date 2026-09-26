@@ -47,6 +47,7 @@
     "test/coach-session-list-mutations.spec.mjs"
   ],
   "browser": [
+    "test/mobile-release.browser.integration.spec.mjs",
     "test/ai-teacher-read-aloud.browser.integration.spec.mjs",
     "test/wrongbook-read-aloud.browser.integration.spec.mjs",
     "test/install-shortcut.browser.integration.spec.mjs",

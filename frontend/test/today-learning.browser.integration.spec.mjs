@@ -31,7 +31,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    if (path === '/api/student/family-agreements') data = {agreements:[]}
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
-  await page.goto(`${base}/student/dashboard`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
+  await page.goto(`${base}/student/dashboard#today-learning`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
   await page.waitForFunction(() => document.querySelector('[aria-label="错题学习"]')?.textContent.includes('2 道待处理'))
   assert.match(await page.$eval('[aria-label="错题学习"] a',el=>el.getAttribute('href')), /\/2.*from=today/)
   assert.equal(await page.$('[aria-label="词汇学习"] a'),null,'multiple textbooks require explicit choice')

@@ -1,16 +1,19 @@
 <template>
-  <div class="home-entry">
-    <HomeCoachLoginDialog v-model="loginOpen" :role="role" @authenticated="resumeConversation" @closed="focusInput" />
-    <div v-if="nativeReady && page === 'chat'" class="native-coach"><AiTeacher :key="nativeKey">
-      <template #navigation><HomeNavigation :logged-in="true" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="router.push('/student/ai-teacher')" @new="nativeKey++" /></template>
+  <div class="home-entry" :class="{ 'mobile-public-entry': mobile }">
+    <HomeCoachLoginDialog v-model="loginOpen" :role="role" :entry-only="mobile && page !== 'chat'" @authenticated="resumeConversation" @closed="focusInput" />
+    <header v-if="mobile && (page === 'home' || page === 'profile')" class="mobile-public-header"><h1>{{ page === 'home' ? '首页' : '我的' }}</h1><button type="button" @click="login()">登录</button></header>
+    <div v-if="mobile && page === 'home'" class="mobile-home-content"><MobileTools :guest="!auth.isLoggedIn" /></div>
+    <main v-else-if="mobile && page === 'profile'" class="mobile-guest-profile"><User aria-hidden="true" /><h2>登录，继续学习</h2><button type="button" @click="login()">登录 / 注册</button></main>
+    <div v-else-if="nativeReady && page === 'chat'" class="native-coach"><AiTeacher :key="nativeKey">
+      <template #navigation><HomeNavigation v-if="!mobile" :logged-in="true" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="router.push('/student/ai-teacher')" @new="nativeKey++" /></template>
     </AiTeacher></div>
     <div v-else class="ai-teacher-page">
       <div class="ai-teacher-layout">
-        <HomeNavigation :wrong="page === 'wrong'" :logged-in="auth.isLoggedIn" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="enterWorkspace" @new="startNew" />
+        <HomeNavigation v-if="!mobile" :wrong="page === 'wrong'" :logged-in="auth.isLoggedIn" @chat="page = 'chat'" @wrong="openWrongBook" @workspace="enterWorkspace" @history="enterWorkspace" @new="startNew" />
         <div class="chat-main" :class="{ 'wrongbook-main': page === 'wrong' }">
           <header class="chat-header">
-            <div class="chat-header-left"><span class="chat-header-icon">AI</span><strong>{{ page === 'wrong' ? '错题本' : '普通对话 · Seven老师' }}</strong></div>
-            <select v-model="role" aria-label="体验身份" :disabled="busy"><option value="student">学生体验</option><option value="teacher">教师体验</option></select>
+            <div class="chat-header-left"><span class="chat-header-icon" v-if="!mobile">AI</span><strong>{{ page === 'wrong' ? '错题本' : mobile ? 'AI 教练' : '普通对话 · Seven老师' }}</strong></div>
+            <select v-if="!mobile" v-model="role" aria-label="体验身份" :disabled="busy"><option value="student">学生体验</option><option value="teacher">教师体验</option></select>
             <button class="account-button" @click="auth.isLoggedIn ? enterWorkspace() : login()"><Sunny />{{ auth.isLoggedIn ? '个人中心' : '登录' }}</button>
           </header>
           <template v-if="page === 'chat'">
@@ -36,13 +39,14 @@
                 <div class="input-row"><div class="chat-input-field"><textarea ref="inputField" v-model="question" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" rows="2" maxlength="1200" :disabled="busy || initializing" @keydown.enter.exact="onEnter" /></div></div>
                 <div class="composer-toolbar">
                   <button type="button" class="upload-btn" @click="openAccountTool()" title="登录后上传题目"><Plus /><span>上传题目</span></button>
-                  <button type="button" class="material-tool" @click="openAccountTool()" title="登录后选择教材"><Folder />教材</button>
-                  <button type="button" class="model-selector" @click="openAccountTool()" title="登录后选择模型">AI 教练<ArrowDown /></button>
-                  <button type="button" class="instruction-settings-button" @click="openAccountTool()" title="登录后设置指令"><EditPen />指令</button>
+                  <button v-if="!mobile" type="button" class="material-tool" @click="openAccountTool()" title="登录后选择教材"><Folder />教材</button>
+                  <button v-if="!mobile" type="button" class="model-selector" @click="openAccountTool()" title="登录后选择模型">AI 教练<ArrowDown /></button>
+                  <button v-if="!mobile" type="button" class="instruction-settings-button" @click="openAccountTool()" title="登录后设置指令"><EditPen />指令</button>
+                  <details v-if="mobile" class="mobile-composer-more"><summary>更多</summary><div><button type="button" @click="openAccountTool()">教材</button><button type="button" @click="openAccountTool()">AI 教练</button><button type="button" @click="openAccountTool()">指令</button></div></details>
                   <button type="submit" class="send-btn" aria-label="发送" :disabled="busy || initializing || resumeFailed || !question.trim()"><Top />发送</button>
                 </div>
               </form>
-              <p class="trial-note">{{ auth.isLoggedIn ? 'AI 回答请结合实际教材核对' : `免费体验 · 剩余 ${remaining} 次真实 AI 回复；上传题目、教材和词汇学习需登录` }}</p>
+              <p class="trial-note">{{ auth.isLoggedIn ? 'AI 回答请结合实际教材核对' : mobile ? `免费体验 · 剩余 ${remaining} 次` : `免费体验 · 剩余 ${remaining} 次真实 AI 回复；上传题目、教材和词汇学习需登录` }}</p>
             </div>
           </template>
           <main v-else class="home-wrongbook">
@@ -52,11 +56,14 @@
         </div>
       </div>
     </div>
+    <MobileBottomNavigation v-if="mobile" :items="publicNavigation" :active-to="`/?tab=${page}`" />
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, ref, watch, nextTick, defineAsyncComponent, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, onUnmounted, ref, watch, nextTick, defineAsyncComponent, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import MobileTools from '../student/MobileTools.vue'
+import MobileBottomNavigation from '@/components/MobileBottomNavigation.vue'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api/request'
 import HomeNavigation from './HomeNavigation.vue'
@@ -65,7 +72,7 @@ import WrongBook from '../student/WrongBook.vue'
 import { homeWrongbookExamples } from './homeWrongbookExamples'
 import { welcomeTasks } from '../student/coachWelcomeTasks'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { Sunny, ArrowRight, ArrowDown, Plus, Folder, EditPen, Top } from '@element-plus/icons-vue'
+import { Sunny, ArrowRight, ArrowDown, Plus, Folder, EditPen, Top, House, ChatDotRound, Reading, User } from '@element-plus/icons-vue'
 import 'katex/dist/katex.min.css'
 const AiTeacher = defineAsyncComponent(() => import('../student/AiTeacher.vue'))
 const nativeReady = ref(false), nativeKey = ref(0)
@@ -76,17 +83,30 @@ function fillPrompt(text: string) { question.value = text; void nextTick(() => i
 function openAccountTool(path = '/student/ai-teacher') { if (busy.value || initializing.value) return; sessionStorage.setItem('home-coach-draft', question.value); if (auth.isLoggedIn && auth.activeRole === 'student') router.push({path, query:{homeEntry:'1'}}); else if (auth.isLoggedIn) enterWorkspace(); else router.push({path:"/login",query:{redirect:`${path}?homeEntry=1`,role:role.value}}) }
 function startNew() { if (busy.value || initializing.value) return; if (auth.isLoggedIn && auth.activeRole === 'student') { nativeReady.value = true; page.value = 'chat' } else if (!auth.isLoggedIn) login(); else enterWorkspace() }
 
-const router = useRouter(), auth = useAuthStore()
-const role = ref<'student' | 'teacher'>('student'), page = ref('chat')
+const router = useRouter(), route = useRoute(), auth = useAuthStore()
+const mobileQuery = window.matchMedia('(max-width: 768px)')
+const mobile = ref(mobileQuery.matches)
+function entryPage() { return mobile.value ? (['home', 'chat', 'wrong', 'profile'].includes(String(route.query.tab)) ? String(route.query.tab) : route.query.homeCoach === 'continue' ? 'chat' : 'home') : 'chat' }
+const role = ref<'student' | 'teacher'>('student'), page = ref(entryPage())
+const publicNavigation = computed(() => [
+  { to: auth.isLoggedIn ? '/student/mobile-tools' : '/?tab=home', label:'首页', icon:House },
+  { to:'/?tab=chat', label:'AI 教练', icon:ChatDotRound },
+  { to: auth.isLoggedIn ? '/student/wrong-book' : '/?tab=wrong', label:'错题本', icon:Reading },
+  { to: auth.isLoggedIn ? '/student/profile' : '/?tab=profile', label:'我的', icon:User },
+])
+watch(() => route.query.tab, () => { page.value = entryPage() })
+function resizeEntry() { mobile.value = mobileQuery.matches; if (!mobile.value && ['home', 'profile'].includes(page.value)) page.value = 'chat' }
+mobileQuery.addEventListener('change', resizeEntry)
+onUnmounted(() => mobileQuery.removeEventListener('change', resizeEntry))
 const question = ref(sessionStorage.getItem('home-coach-draft') || ''), grade = ref('小学四年级'), subject = ref('不限学科')
 type Message = { role: 'user' | 'assistant'; content: string }
 const messages = ref<Message[]>([]), remaining = ref(3), busy = ref(false), initializing = ref(true), error = ref('')
 const displayedMessages = computed<Message[]>(() => pendingQuestion.value ? [...messages.value, {role:'user',content:pendingQuestion.value}] : messages.value)
 let requestId = '', requestQuestion = ''
-watch(displayedMessages, () => nextTick(() => { if(messageArea.value) messageArea.value.scrollTop = messageArea.value.scrollHeight }))
+watch(displayedMessages, () => { if (messages.value.length) sessionStorage.setItem('home-coach-has-conversation', '1'); void nextTick(() => { if(messageArea.value) messageArea.value.scrollTop = messageArea.value.scrollHeight }) })
 watch(question, value => sessionStorage.setItem('home-coach-draft', value))
 function login(wrong = false) {
-  if (busy.value || initializing.value) return
+  if (busy.value || (initializing.value && page.value === 'chat')) return
   sessionStorage.setItem('home-coach-draft', question.value)
   if (wrong) { router.push({ path:'/login', query:{ homeCoach:'wrong', role:role.value } }); return }
   loginOpen.value = true
@@ -118,6 +138,8 @@ async function submit() {
 }
 async function resumeConversation() {
   if (auth.activeRole === 'parent') { await router.push('/parent/dashboard'); return }
+  if (mobile.value && auth.activeRole === 'teacher') { await router.push('/teacher/dashboard'); return }
+  if (mobile.value && auth.activeRole === 'student' && page.value !== 'chat') { await router.push('/student/mobile-tools'); return }
   initializing.value = true; resumeFailed.value = false; error.value = ''
   nativeReady.value = false
   role.value = auth.activeRole === 'teacher' ? 'teacher' : 'student'
@@ -132,6 +154,8 @@ async function resumeConversation() {
 onMounted(async () => {
   try {
     if (auth.isLoggedIn) await auth.restoreSession()
+    if (mobile.value && auth.activeRole && auth.activeRole !== 'student') { enterWorkspace(); return }
+    if (mobile.value && auth.activeRole === 'student' && page.value !== 'chat') { await router.replace('/student/mobile-tools'); return }
     if (auth.activeRole === 'teacher') role.value = 'teacher'
     const result = await request.get(`/home-coach/${auth.isLoggedIn ? 'continue' : 'trial'}`) as any
     messages.value = result.data.messages; remaining.value = result.data.remaining
