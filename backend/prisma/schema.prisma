@@ -2003,9 +2003,13 @@ model ChatMessage {
   sequence     Int
   createdAt    DateTime @default(now()) @map("created_at")
 
+  requestKey   String?  @map("request_key") @db.VarChar(200)
+  requestHash  String?  @map("request_hash") @db.VarChar(64)
+
   session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   tutorAnswerIdentity TutorAnswerIdentity? @relation("TutorAnswerIdentityV1Message")
 
+  @@unique([sessionId, requestKey])
   @@unique([sessionId, sequence])
   @@unique([id, sessionId])
   @@index([sessionId])

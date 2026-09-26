@@ -365,7 +365,7 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
-                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming }"
+                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -432,7 +432,8 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
+            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ !msg.id ? '回答未完成，请刷新查看保存结果；可重新提问重试。' : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }}</p>
+            <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
@@ -693,7 +694,7 @@ import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
-import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
+import { sendChatTurn } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -1005,8 +1006,13 @@ function stopReply() {
   const last = messages.value[messages.value.length - 1]
   if (last?.role === 'assistant' && last.streaming) {
     delete last.streaming
-    last.content = last.content && !String(last.content).startsWith('正在')
-      ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+    if (hasLearningRoundContext.value) {
+      last.content = last.content && !String(last.content).startsWith('正在')
+        ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+    } else {
+      last.content = last.content && !String(last.content).startsWith('正在') ? last.content : ''
+      last.contentType = 'process_stopped'
+    }
   }
   isLoading.value = false
 }
@@ -2230,7 +2236,7 @@ async function allowConversationNavigation(): Promise<boolean> {
   if (navigationConfirmationPending) return false
   navigationConfirmationPending = true
   try {
-    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，未完成的回答不会保存；之前已完成的对话不受影响。', '停止回复并切换？', {
+    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，已保存的内容会保留并标记为未完成。', '停止回复并切换？', {
       confirmButtonText: '停止并切换', cancelButtonText: '继续等待', type: 'warning', showClose: false,
     })
     stopReply()
@@ -2502,17 +2508,13 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     scrollToBottom(false)
   } catch (error) {
     if (!isActiveOperation()) return
-    if (operation.signal.aborted) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
-    } else if (error instanceof ChatTurnTimeoutError) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成：请求超时，请重试。）` : '回答请求已超时，请重新提问。'
-    } else if (!learningMode) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成，请重试。）` : '当前老师暂时无法回答，请重试。'
-    } else {
+    if (learningMode) {
       const errorData = (error as any)?.response?.data
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
-        ? errorData.message
-        : '抱歉，暂时无法回复，请稍后再试。'
+        ? errorData.message : '抱歉，暂时无法回复，请稍后再试。'
+    } else {
+      assistantMessage.content = fullContent
+      assistantMessage.contentType = operation.signal.aborted ? 'process_stopped' : 'process_failed'
     }
     scrollToBottom(false)
   } finally {

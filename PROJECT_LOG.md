@@ -370,6 +370,12 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ### 2026-09-13｜#597 错题本四步自然对话（本地实施）
 
 按阿磊后续确认的新方案，保留原版界面和顶部四步目录，接入连续自然流式对话；上传先存原图，进入自动生成学习地图。后台整理与聊天分离，保留消息身份、失败片段、草稿和来源覆盖。工作区 `/private/tmp/xiangyang-wrongbook-natural-conversation`，分支 `codex/wrongbook-natural-conversation`，基线 `01ca575c`。规范与实际验收见 `docs/wrongbook-conversation/`。关联 GitHub #597；新建方案票据被自动审批拒绝，当前仅完成本地关联，未更新 GitHub。未提交、推送或发布。
+
+
+## 2026-09-21 · #474 普通对话过程持久化
+
+修订失败/取消不保存半段的旧边界：复用 ChatMessage 增量保存，过程状态与成功身份/事实分离，刷新恢复及历史上下文过滤。真实隔离 PostgreSQL + 本地可控模型 HTTP + Chrome 验收通过；迁移/回滚与限制见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。未部署或关闭 Issue。
+
 ## 2026-09-22
 
 - 新增客户使用分析：采集 AI 教练和错题本的访问、操作与前台活跃时长；管理员可按任意最近 90 天区间查看总览、趋势和单个学生的匿名化使用记录。
