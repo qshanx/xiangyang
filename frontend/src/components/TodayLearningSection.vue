@@ -7,18 +7,19 @@
           <h2 id="today-learning-title">看清进度，再开始学习</h2>
         </div>
         <p class="today-time"><span>今天已学习</span><strong>{{ todayStudyHours }}<small>小时</small></strong></p>
+        <button type="button" class="text-button refresh-arrangements" :disabled="refreshing" @click="refresh">刷新安排</button>
       </header>
 
-      <div v-if="planStatus === 'loading'" class="state" role="status">正在读取课程安排…</div>
-      <div v-else-if="planStatus === 'failed'" class="state" role="alert">
-        课程安排暂时未加载。<button type="button" class="text-button" @click="refresh">重新加载</button>
-      </div>
-      <div v-else class="overview-layout">
-        <article class="course-panel" aria-labelledby="course-title">
-          <div v-if="courseItem">
-            <p class="course-kicker">课程学习 · 当前课程的下一课</p>
-            <h3 id="course-title">{{ courseItem.title }}</h3>
-            <p class="course-description">{{ courseItem.description || courseItem.priorityReason }}</p>
+      <div class="overview-layout">
+        <article class="course-panel current-item" aria-labelledby="course-title">
+          <div v-if="planStatus === 'loading'" class="state" role="status">正在读取学习安排…</div>
+          <div v-else-if="planStatus === 'failed'" class="state" role="alert">课程与练习安排暂时未加载。<button type="button" class="text-button" @click="$emit('refresh')">重试</button></div>
+          <div v-else-if="plan?.mainItem">
+            <p class="course-kicker">建议先做 · {{ kindLabel(plan.mainItem) }}</p>
+            <h3 id="course-title">{{ plan.mainItem.title }}</h3>
+            <p class="course-description">{{ plan.mainItem.priorityReason }}</p>
+            <p v-if="plan.mainItem.sourceType === 'teacher_assignment'" class="course-description">复习方法 → 完成题卡 → 说明思路</p>
+            <p v-if="plan.mainItem.description" class="course-description">{{ plan.mainItem.description }}</p>
           </div>
           <div v-else>
             <p class="course-kicker">课程学习</p>
@@ -26,10 +27,10 @@
             <p class="course-description">当前没有待接续的课时，可以先选择一门课程。</p>
           </div>
           <div class="course-actions">
-            <button v-if="courseItem" type="button" class="button-primary" :disabled="!!startingItemRef" @click="$emit('start', courseItem)">
-              {{ startingItemRef === courseItem.itemRef ? '正在进入…' : '继续课程' }}
+            <button v-if="planStatus === 'loaded' && plan?.mainItem" type="button" class="button-primary" :disabled="!!startingItemRef" @click="$emit('start', plan.mainItem)">
+              {{ startingItemRef === plan.mainItem.itemRef ? '正在进入…' : (plan.mainItem.sourceType === 'teacher_assignment' ? '进入任务' : '开始建议') }}
             </button>
-            <router-link v-else class="button-primary" to="/student/courses">查看课程</router-link>
+            <router-link v-else-if="planStatus === 'loaded'" class="button-primary" to="/student/courses">查看课程</router-link>
             <button type="button" class="button-secondary" @click="openLearningHub">进入学习</button>
           </div>
         </article>
@@ -40,16 +41,20 @@
             <span>错题本</span>
             <strong v-if="wrongStatus === 'loaded'">{{ pendingWrong.length }}<small>题</small></strong>
             <strong v-else><small>{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
-            <p>{{ pendingWrong.length ? '待处理错题' : '暂无待处理错题' }}</p>
+            <p v-if="wrongStatus === 'loaded'">{{ pendingWrong.length ? '待处理错题' : '暂无待处理错题' }}</p>
           </div>
           <div class="summary-row">
             <span>单词复习</span>
             <strong v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount }}<small>个</small></strong>
             <strong v-else><small>{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
-            <p>{{ vocabularyDueCount ? '今天待复习单词' : '当前没有到期单词' }}</p>
+            <p v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount ? '今天待复习单词' : '当前没有到期单词' }}</p>
           </div>
           <p class="summary-note">进入学习后可查看并开始处理。</p>
         </aside>
+      </div>
+      <div v-if="planStatus === 'loaded' && plan?.optionalItems.length" class="more-arrangements">
+        <button type="button" class="text-button more-toggle" :aria-expanded="showMore" @click="showMore = !showMore">其他课程与练习 · {{ plan.optionalItems.length }} 项 {{ showMore ? '−' : '+' }}</button>
+        <ul v-if="showMore"><li v-for="item in plan.optionalItems" :key="item.itemRef"><div><h3>{{ item.title }}</h3><p>{{ item.priorityReason }}</p></div><button type="button" class="button-secondary" :disabled="!!startingItemRef" @click="$emit('start', item)">{{ startingItemRef === item.itemRef ? '正在进入…' : '进入学习' }}</button></li></ul>
       </div>
     </template>
 
@@ -69,6 +74,9 @@
 
       <article v-if="activeTab === 'course'" class="hub-panel">
         <p class="eyebrow">课程学习</p>
+        <p v-if="planStatus === 'loading'" role="status">正在读取课程安排…</p>
+        <p v-else-if="planStatus === 'failed'" role="alert">课程安排暂时未加载。<button type="button" class="text-button" @click="$emit('refresh')">重试</button></p>
+        <template v-else>
         <h3 v-if="courseItem">{{ courseItem.title }}</h3>
         <h3 v-else>从我的课程开始</h3>
         <p>{{ courseItem?.description || courseItem?.priorityReason || '选择一门课程后，可以从最近的学习位置继续。' }}</p>
@@ -76,6 +84,7 @@
           {{ startingItemRef === courseItem.itemRef ? '正在进入…' : '继续课程' }}
         </button>
         <router-link v-else class="button-primary" to="/student/courses">查看课程</router-link>
+        </template>
       </article>
 
       <article v-else-if="activeTab === 'wrong'" class="hub-panel">
@@ -96,10 +105,11 @@
         <p v-if="vocabularyStatus === 'loading'" role="status">正在读取单词进度…</p>
         <template v-else-if="vocabularyStatus === 'failed'"><h3>单词进度暂时未加载</h3><button type="button" class="button-secondary" @click="loadVocabulary">重新读取</button></template>
         <template v-else-if="scopes.length">
+          <p v-if="vocabularyTiming?.isRecommendedNow && vocabularyTiming.timing?.status === 'ready'">{{ vocabularyTiming.timing.recommendedWindow }} 是你通常更容易完成背词的时段。</p>
           <label v-if="scopes.length > 1" class="scope-picker"><span>选择教材</span><select v-model="selectedScopeKey"><option value="" disabled>选择你的教材</option><option v-for="scope in scopes" :key="vocabularyScopeKey(scope)" :value="vocabularyScopeKey(scope)">{{ scope.grade }} · {{ scope.edition }} · {{ scope.volume }}</option></select></label>
           <span v-if="selectedScope?.dueCount" class="status-line">{{ selectedScope.dueCount }} 个待复习</span>
           <h3>{{ selectedScope ? '选择教材后开始复习' : '先选择要复习的教材' }}</h3>
-          <p>{{ selectedScope?.pausedCount ? '上次已暂停，可以回到词汇学习继续。' : selectedScope?.dueCount ? '先复习到期的单词，再接着学新词。' : selectedScope ? '当前教材没有到期单词，可以继续学习新词。' : '各教材的学习进度分别保存。' }}</p>
+          <p>{{ selectedScope?.pausedCount ? '上次已暂停，可以回到词汇学习继续。' : selectedScope?.dueCount ? '先复习到期的单词，再接着学新词。' : selectedScope?.unfinishedCount ? '接着当前课时学新词，随时可以暂停。' : selectedScope ? '当前教材首学已完成，等待下次复习。' : '各教材的学习进度分别保存。' }}</p>
           <router-link v-if="selectedScope" class="button-primary" :to="{ path: '/student/ai-teacher/vocabulary', query: { ...scopeQuery, from: 'today' } }">{{ selectedScope.dueCount ? '开始复习' : '进入背词' }}</router-link>
         </template>
         <template v-else><h3>还没有可复习的单词</h3><p>教材词库准备好后，就可以从这里开始。</p></template>
@@ -116,7 +126,7 @@ import type { LearnerTodayPlan, TodayPlanItem } from '@/modules/learning-plan'
 import { decodeWrongQuestionList, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { decodeVocabularyOverview, vocabularyScopeKey, type VocabularyOverviewScope } from '@/modules/today-learning-overview'
 
-const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number }>()
+const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number; vocabularyTiming?: { isRecommendedNow?: boolean; timing?: { status?: string; recommendedWindow?: string } } | null }>()
 const emit = defineEmits<{ start: [item: TodayPlanItem]; refresh: [] }>()
 type Status = 'loading' | 'loaded' | 'failed'
 type LearningTab = 'course' | 'wrong' | 'words'
@@ -127,6 +137,9 @@ const wrong = ref<WrongQuestionItem[]>([])
 const scopes = ref<VocabularyOverviewScope[]>([])
 const selectedScopeKey = ref('')
 const learningHubOpen = ref(false)
+const showMore = ref(false)
+const refreshing = computed(() => wrongStatus.value === 'loading' || vocabularyStatus.value === 'loading')
+function kindLabel(item: TodayPlanItem) { return ({ teacher_assignment: '老师任务', spaced_retest: '到期复测', unmastered_reinforcement: '巩固练习', course_next_lesson: '课程学习', family_agreement: '家庭约定', student_choice: '自主选择' })[item.sourceType] }
 const activeTab = ref<LearningTab>('course')
 const pendingWrong = computed(() => wrong.value.filter(item => !item.isResolved))
 const nextWrong = computed(() => pendingWrong.value.find(item => item.coachingStarted) ?? pendingWrong.value[0])
@@ -212,6 +225,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.more-arrangements { margin-top:18px; }.more-arrangements ul { padding:0; list-style:none; }.more-arrangements li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-top:1px solid var(--color-border,#dce7dc); }.more-arrangements h3 { margin:0; font-size:16px; }.more-arrangements p { margin:4px 0; font-size:13px; color:var(--color-text-secondary,#68796e); }
 .today-learning { color:var(--color-text-primary,#294334); margin:0 0 34px; }
 button,select { font:inherit; } button { cursor:pointer; } button:disabled { cursor:wait; opacity:.58; }
 button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid #80a77c; outline-offset:3px; }

@@ -1,16 +1,17 @@
 import { LearningCoreError } from '../../../public/v1/errors'
+import type { LearningCalendarPolicy } from '../../../public/v1'
 import type { LearnerDashboardData, LearnerDashboardSource } from '../../implementation/learner-dashboard-source'
 
 export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
-  constructor(private readonly prisma: any) {}
+  constructor(private readonly prisma: any, private readonly calendar: Pick<LearningCalendarPolicy, 'localDate' | 'range'>) {}
 
   async read(query: { learnerRef: string; occurredAt: string }): Promise<LearnerDashboardData> {
     const learnerId = this.toId(query.learnerRef)
     const occurredAt = new Date(query.occurredAt)
     const weekAgo = new Date(occurredAt.getTime() - 7 * 86400000)
-    const todayStart = startOfShanghaiDay(occurredAt)
-    const tomorrowStart = new Date(todayStart.getTime() + 86400000)
     try {
+      const { localDate } = await this.calendar.localDate({ learnerRef: `student:${learnerId}`, occurredAt: query.occurredAt })
+      const { periodStart, periodEnd } = await this.calendar.range({ startDate: localDate, endDate: localDate })
       const [user, weeklyAggregate, todayAggregate, practiceRecords, lessonRecords, unresolvedRows] = await Promise.all([
         this.prisma.user.findUnique({
           where: { id: learnerId },
@@ -21,7 +22,7 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
           _sum: { durationMinutes: true },
         }),
         this.prisma.studyRecord.aggregate({
-          where: { userId: learnerId, recordDate: { gte: todayStart, lt: tomorrowStart } },
+          where: { userId: learnerId, recordDate: { gte: new Date(periodStart), lt: new Date(periodEnd) } },
           _sum: { durationMinutes: true },
         }),
         this.prisma.studyRecord.findMany({
@@ -205,12 +206,4 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
     }
     return id
   }
-}
-
-function startOfShanghaiDay(value: Date) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(value)
-  const date = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]))
-  return new Date(Date.UTC(Number(date.year), Number(date.month) - 1, Number(date.day)) - 8 * 60 * 60 * 1000)
 }
