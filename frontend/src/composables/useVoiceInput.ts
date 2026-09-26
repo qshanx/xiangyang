@@ -11,6 +11,7 @@ type VoiceInputOptions = {
   ensureContext?: () => Promise<number | null>
   /** Includes stage when a page has more than one draft for the same object. */
   targetKey?: (contextId: number) => string
+  draftRevision?: () => number
   onTranscript: (text: string) => void
   onError: (message: string) => void
 }
@@ -19,6 +20,7 @@ type VoiceOperation = {
   id: number
   contextId: number | null
   targetKey: string | null
+  draftRevision: number | undefined
   controller: AbortController
 }
 
@@ -82,6 +84,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
       id: ++nextOperationId,
       contextId: null,
       targetKey: null,
+      draftRevision: options.draftRevision?.(),
       controller: new AbortController(),
     }
     operation = current
@@ -151,6 +154,10 @@ export function useVoiceInput(options: VoiceInputOptions) {
       const payload = response?.data || response
       const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
       if (!text) throw new Error('没有识别到可用文字，请重试。')
+      if (current.draftRevision !== undefined && options.draftRevision?.() !== current.draftRevision) {
+        options.onError('草稿已更新，未用语音结果覆盖当前内容。')
+        return
+      }
       options.onTranscript(text)
     } catch (error: any) {
       if (!isCurrent(current) || error?.name === 'CanceledError' || error?.name === 'AbortError') return
@@ -204,8 +211,18 @@ export function useVoiceInput(options: VoiceInputOptions) {
     if (operation?.targetKey && key !== operation.targetKey) cancel()
   })
 
-  onMounted(() => { void refreshAvailability() })
-  onUnmounted(() => cancel())
+  const cancelWhenHidden = () => { if (document.visibilityState === 'hidden') cancel() }
+  const cancelOnPageHide = () => cancel()
+  onMounted(() => {
+    void refreshAvailability()
+    document.addEventListener('visibilitychange', cancelWhenHidden)
+    window.addEventListener('pagehide', cancelOnPageHide)
+  })
+  onUnmounted(() => {
+    document.removeEventListener('visibilitychange', cancelWhenHidden)
+    window.removeEventListener('pagehide', cancelOnPageHide)
+    cancel()
+  })
   return { available, state, begin, finish, cancel, refreshAvailability }
 }
 

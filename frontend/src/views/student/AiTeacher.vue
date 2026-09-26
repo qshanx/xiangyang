@@ -1488,6 +1488,8 @@ function handleHistoryKeydown(event: KeyboardEvent) {
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+const voiceDraftRevision = ref(0)
+watch(userInput, () => { voiceDraftRevision.value++ }, { flush: 'sync' })
 const voiceInput = useVoiceInput({
   surface: 'ai_coach',
   contextId: () => currentSessionId.value,
@@ -1495,6 +1497,7 @@ const voiceInput = useVoiceInput({
     if (!await createNewSession()) return null
     return currentSessionId.value
   },
+  draftRevision: () => voiceDraftRevision.value,
   onTranscript: text => {
     userInput.value = text
     void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
@@ -1528,6 +1531,7 @@ function captureReplySelection(event: Event, index: number) {
     ? { index, text: text.slice(0, 600) } : null
 }
 function quoteReply(index: number) {
+  if (voiceInputState.value !== 'idle') return
   if (isLoading.value) return
   if (replySelection.value?.index !== index) {
     ElMessage.info('先选中回答里没看懂的文字，再点“解释选中内容”。')
@@ -1541,6 +1545,7 @@ function quoteReply(index: number) {
 }
 
 function fillConversationPrompt(text: string) {
+  if (voiceInputState.value !== 'idle') return
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
   void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })

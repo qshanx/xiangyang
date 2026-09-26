@@ -119,11 +119,12 @@ function resizeViewport(){viewportHeight.value=window.visualViewport?.height||wi
 const route=useRoute(),router=useRouter(),id=Number(route.params.id),base=`/student/wrong-questions/${id}/coaching`
 const controlling=ref(false)
 const draftViewer=ref<HTMLDialogElement|null>(null)
-const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=ref(''),input=ref(''),hasReply=ref(false)
+const snapshot=ref<Snapshot|null>(null),loading=ref(true),busy=ref(false),error=ref(''),input=ref(''),hasReply=ref(false),voiceDraftRevision=ref(0)
 const voiceInput = useVoiceInput({
   surface: 'wrong_question',
   contextId: () => id,
   targetKey: contextId => `${contextId}:${snapshot.value?.conversation.stage || ''}`,
+  draftRevision: () => voiceDraftRevision.value,
   onTranscript: text => {
     input.value = text
     void nextTick(() => composerInput.value?.focus())
@@ -191,7 +192,7 @@ async function prepareMapDiagram(){
 function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.scrollHeight-el.scrollTop-el.clientHeight<100}
 async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=conversationElement.value.scrollHeight}
 function remember(){if(!snapshot.value)return;localDrafts[chat.value.stage]=input.value;try{sessionStorage.setItem(draftKey,JSON.stringify(localDrafts))}catch{}}
-watch(input,()=>{remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
+watch(input,()=>{voiceDraftRevision.value++;remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
 async function load(silent=false,allowBusy=false){const epoch=captureSessionEpoch(),sequence=generation;if(!silent)loading.value=!snapshot.value;try{const value=await request.get(base);if(disposed||sequence!==generation||!isSessionEpochCurrent(epoch)||silent&&!allowBusy&&(busy.value||controlling.value))return;const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}if(!silent||previousStage!==chat.value.stage){input.value=localDrafts[chat.value.stage]??chat.value.drafts[chat.value.stage]??'';if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=pendingSend.message;error.value='';followBottom=true}await scroll(!silent)}catch(e:any){if(!silent&&!disposed&&sequence===generation&&isSessionEpochCurrent(epoch))error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'}finally{if(!disposed)loading.value=false}}
 async function control(action:string,targetStage?:Phase){if(!snapshot.value||controlling.value)return false;controlling.value=true;const epoch=captureSessionEpoch();try{const response=await request.post(base+'/action',{action,stage:chat.value.stage,targetStage,message:input.value,requestId:crypto.randomUUID()});if(disposed||!isSessionEpochCurrent(epoch))return false;apply(response);return true}catch(e:any){if(!disposed)error.value=e?.response?.data?.message||'操作未保存，请重试。';return false}finally{controlling.value=false}}
 function abort(){generation++;replyStream.cancel();busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}

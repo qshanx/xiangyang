@@ -50,4 +50,22 @@ export class HttpVoiceTranscriptionAdapter implements VoiceTranscriptionPort {
     if (!text) throw new VoiceTranscriptionError('invalid_gateway_response', '没有识别到可用文字，请重试')
     return { text }
   }
+
+  async isModelAvailable(modelAlias: string, signal?: AbortSignal) {
+    const baseUrl = String(this.config.baseUrl || '').trim().replace(/\/+$/, '')
+    const accessSecret = String(this.config.accessSecret || '').trim()
+    if (!baseUrl || !accessSecret || !modelAlias) return false
+    try {
+      const response = await this.fetcher(baseUrl + '/health', {
+        headers: { Authorization: 'Bearer ' + accessSecret },
+        timeout: 5_000,
+        signal,
+      })
+      if (!response.ok) return false
+      const body: any = await response.json()
+      return Array.isArray(body?.transcriptionModels) && body.transcriptionModels.includes(modelAlias)
+    } catch {
+      return false
+    }
+  }
 }

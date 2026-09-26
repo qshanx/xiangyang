@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Post, Req, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Header, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { memoryStorage } from 'multer'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
@@ -24,15 +24,18 @@ export class StudentVoiceInputController {
   @Post('transcriptions')
   @UseInterceptors(audioUpload)
   @Header('Cache-Control', 'private, no-store')
-  async transcribe(@UploadedFile() audio: Express.Multer.File, @Body() body: { surface?: unknown; contextId?: unknown }, @Req() req: any) {
+  async transcribe(@UploadedFile() audio: Express.Multer.File, @Body() body: { surface?: unknown; contextId?: unknown }, @Req() req: any, @Res({ passthrough: true }) res: any) {
     this.assertStudent(req)
     const controller = new AbortController()
     const abort = () => controller.abort()
+    const abortOnResponseClose = () => { if (!res.writableEnded) controller.abort() }
     req.once('aborted', abort)
+    res.once('close', abortOnResponseClose)
     try {
       return await this.voiceInput.transcribe(req.user.id, { ...body, file: audio, signal: controller.signal })
     } finally {
       req.off('aborted', abort)
+      res.off('close', abortOnResponseClose)
     }
   }
 

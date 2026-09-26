@@ -19,15 +19,17 @@ export class StudentVoiceInputService {
   ) {}
 
   async availability(userId: number) {
+    const model = await this.defaultTranscriptionModel()
     const enabled = this.isTestEnabled(userId)
-      && Boolean(await this.defaultTranscriptionModel())
+      && Boolean(model)
+      && await this.isModelAvailable(model.modelCode)
       && await this.hasDailyCapacity(userId)
     return { enabled, maxSeconds: 60 }
   }
 
   async transcribe(userId: number, input: { surface?: unknown; contextId?: unknown; file?: Express.Multer.File; signal?: AbortSignal }) {
     const model = await this.defaultTranscriptionModel()
-    if (!this.isTestEnabled(userId) || !model) {
+    if (!this.isTestEnabled(userId) || !model || !await this.isModelAvailable(model.modelCode)) {
       throw new ForbiddenException('语音输入当前未对你的测试账号开放')
     }
     const surface = this.surface(input.surface)
@@ -160,6 +162,10 @@ export class StudentVoiceInputService {
       where: { capability: 'transcription', isActive: 1, isDefault: 1, modelCode },
       select: { id: true },
     }))
+  }
+
+  private async isModelAvailable(modelAlias: string) {
+    return this.transcription.isModelAvailable ? await this.transcription.isModelAvailable(modelAlias) : true
   }
 
   private defaultTranscriptionModel() {

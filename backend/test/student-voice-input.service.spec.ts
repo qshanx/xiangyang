@@ -112,6 +112,26 @@ test('student voice input remains closed when the temporary test list is missing
   )
 })
 
+test('an active database model remains unavailable until its gateway alias is healthy', async () => {
+  enableVoiceTest()
+  let reserved = false
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+    $queryRawUnsafe: async () => { reserved = true; return [{ user_id: 7 }] },
+  }, {
+    isModelAvailable: async () => false,
+    transcribe: async () => ({ text: '不应调用' }),
+  })
+  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60 })
+  await assert.rejects(
+    () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof ForbiddenException,
+  )
+  assert.equal(reserved, false)
+})
+
 test('client cancellation is forwarded to the active upstream transcription request', async () => {
   enableVoiceTest()
   let resolve: ((value: { text: string }) => void) | undefined

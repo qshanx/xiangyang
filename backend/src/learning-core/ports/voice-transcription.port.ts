@@ -24,6 +24,7 @@ export class VoiceTranscriptionError extends Error {
 
 export interface VoiceTranscriptionPort {
   transcribe(request: VoiceTranscriptionRequest): Promise<VoiceTranscriptionResult>
+  isModelAvailable?(modelAlias: string, signal?: AbortSignal): Promise<boolean>
 }
 
 export const VOICE_TRANSCRIPTION_PORT = Symbol('VOICE_TRANSCRIPTION_PORT')

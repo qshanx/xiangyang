@@ -6,13 +6,20 @@ import ts from 'typescript'
 const flush = async () => { for (let index = 0; index < 8; index++) await Promise.resolve() }
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 
-function createVoiceInput({ contextId = () => 31, ensureContext } = {}) {
+function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision = () => 0 } = {}) {
   let nextTimer = 0
   const timers = new Map()
   const tracks = []
   const recorders = []
   const requests = []
   const callbacks = []
+  const watches = []
+  const documentListeners = new Map()
+  const document = {
+    visibilityState: 'visible',
+    addEventListener: (name, callback) => documentListeners.set(name, callback),
+    removeEventListener: name => documentListeners.delete(name),
+  }
   const source = readFileSync(new URL('../src/composables/useVoiceInput.ts', import.meta.url), 'utf8')
     .replace(/import[^\n]+\n/g, '')
     .replace('export function useVoiceInput', 'function useVoiceInput')
@@ -49,13 +56,15 @@ function createVoiceInput({ contextId = () => 31, ensureContext } = {}) {
       return pending.promise
     },
   }
-  const factory = new Function('onMounted', 'onUnmounted', 'ref', 'watch', 'request', 'window', 'navigator', 'MediaRecorder', 'FormData', 'Blob', `${js}; return useVoiceInput`)
-  const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, () => {}, request, window, navigator, MediaRecorder, FormData, Blob)
+  window.addEventListener = () => {}
+  window.removeEventListener = () => {}
+  const factory = new Function('onMounted', 'onUnmounted', 'ref', 'watch', 'request', 'window', 'navigator', 'MediaRecorder', 'FormData', 'Blob', 'document', `${js}; return useVoiceInput`)
+  const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, (source, callback) => watches.push({ source, callback }), request, window, navigator, MediaRecorder, FormData, Blob, document)
   const transcripts = [], errors = []
-  const voice = useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
+  const voice = useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
   const event = pointerId => ({ pointerId, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} } })
   const runNextTimer = () => { const [id, callback] = timers.entries().next().value; timers.delete(id); callback() }
-  return { voice, event, runNextTimer, tracks, recorders, requests, transcripts, errors }
+  return { voice, event, runNextTimer, tracks, recorders, requests, transcripts, errors, callbacks, watches, document, documentListeners }
 }
 
 test('cancelled or switched voice input ignores late transcription results', async () => {
@@ -96,4 +105,41 @@ test('a new coach conversation is created only after the long press threshold', 
   fixture.runNextTimer(); await flush()
   assert.equal(creates, 1)
   fixture.voice.cancel()
+})
+
+test('a late transcript cannot overwrite a programmatically updated draft', async () => {
+  let revision = 0
+  const fixture = createVoiceInput({ draftRevision: () => revision })
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  fixture.voice.finish(fixture.event(1)); await flush()
+  revision++
+  fixture.requests[0].resolve({ text: '过期结果' }); await flush()
+  assert.deepEqual(fixture.transcripts, [])
+  assert.match(fixture.errors[0], /草稿已更新/)
+})
+
+test('hiding the page cancels an active microphone operation', async () => {
+  const fixture = createVoiceInput()
+  fixture.callbacks[0]()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  fixture.document.visibilityState = 'hidden'
+  fixture.documentListeners.get('visibilitychange')()
+  assert.equal(fixture.tracks[0].track.stopped, true)
+  assert.equal(fixture.voice.state.value, 'idle')
+})
+
+test('switching the conversation target cancels the active microphone operation', async () => {
+  let contextId = 31
+  const fixture = createVoiceInput({ contextId: () => contextId })
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  contextId = 99
+  fixture.watches[0].callback(fixture.watches[0].source())
+  assert.equal(fixture.tracks[0].track.stopped, true)
+  assert.equal(fixture.voice.state.value, 'idle')
 })
