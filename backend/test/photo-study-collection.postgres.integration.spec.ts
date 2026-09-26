@@ -31,11 +31,17 @@ test('explicit collection preserves one teaching session, assigns notebook atomi
     const batch = await photos.createBatch(user.id, 'collect', 'collection-batch', book.id)
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, 'collection-page')
-    const card = { title: '2 + 3 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '5', analysis: '原题私有解析', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
+    const card = { title: '2 + 3 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '识别答案A', analysis: '识别解析A', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
     const candidate = await prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })
     const { sessionId } = await photos.startTeaching(user.id, candidate.id, 'collection-teach')
-    const common = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), { discussLearning: async () => ({ reply: '请说明你的解题步骤。' }) } as any)
+    const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
+    const prompts: any[] = []
+    const common = new QuestionCoachingService(store, { discussLearning: async (input: any) => { prompts.push(input); return { reply: '请说明你的解题步骤。' } },
+      learningMap: async (input: any) => { assert.equal(input.correctAnswer, '识别答案A'); return '识别讲解A' },
+      learningMapStream: async function* (input: any) { assert.equal(input.correctAnswer, '5'); yield { type: 'completed', content: '复核解答B' } },
+    } as any)
     await common.learningAction(user.id, { kind: 'photo-session', id: sessionId }, { action: 'navigate', viewPhase: 'explain', message: '', version: 0, requestId: 'collection-navigate' })
+    await common.prepareLearningMap(user.id, { kind: 'photo-session', id: sessionId })
     const before = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })
     const ai: any = { reviewUploadedQuestion: async (_card: any, official: boolean) => { assert.equal(official, true); return { correctAnswer: '5', analysis: '完整私有解答' } } }
     const service = new PhotoCollectionService(prisma, ai, createPrismaPhotoCollectionOwner(prisma))
@@ -44,13 +50,32 @@ test('explicit collection preserves one teaching session, assigns notebook atomi
     assert.deepEqual(results[0], results[1])
     assert.deepEqual(await service.collect(user.id, batch.id, [candidate.id], 'collect-2'), results[0])
     assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 1)
-    assert.deepEqual(await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } }), before)
+    assert.equal((await store.load(user.id, { kind: 'photo-session', id: sessionId })).correctAnswer, '5')
+    const after = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })
+    assert.deepEqual(after.coachingState, before.coachingState)
+    assert.equal(after.revision, before.revision + 1)
     const wrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: results[0][0].wrongQuestionId! }, include: { question: true } })
     assert.equal(wrong.notebookId, book.id); assert.equal(wrong.coachingState, null)
     assert.equal(wrong.question.reviewStatus, 'pending_review'); assert.equal(wrong.question.status, 0)
     assert.equal(wrong.question.correctAnswer, ''); assert.equal(wrong.question.analysis, null)
     assert.doesNotMatch(JSON.stringify(wrong.question.content), /完整私有解答|原题私有解析|userAnswer|correctAnswer/)
     assert.deepEqual(await common.coaching(user.id, { kind: 'wrong-question', id: wrong.id }), await common.coaching(user.id, { kind: 'photo-session', id: sessionId }))
+    assert.equal((await store.load(user.id, { kind: 'wrong-question', id: wrong.id })).correctAnswer, '5')
+    const invalidated = await common.coaching(user.id, { kind: 'photo-session', id: sessionId })
+    assert.equal(invalidated.learningMap, undefined)
+    assert.equal((invalidated as any).learningMapNeedsRefresh, true)
+    assert.equal((await common.learningHistory(user.id, { kind: 'photo-session', id: sessionId }) as any).previousLearningMaps[0].content, '识别讲解A')
+    await common.learningAction(user.id, { kind: 'wrong-question', id: wrong.id }, { action: 'chat', message: '继续解释', version: 2, requestId: 'reviewed-context-chat' })
+    assert.equal(JSON.parse(prompts[0].messages[0].content).correctAnswer, '识别答案A')
+    assert.equal(JSON.parse(prompts[1].messages[1].content).correctAnswer, '5')
+    assert.equal(JSON.parse(prompts[1].messages[1].content).analysis, '完整私有解答')
+    assert.doesNotMatch(JSON.stringify(prompts[1]), /识别讲解A/)
+    const events: any[] = []
+    for await (const event of common.prepareLearningMapStream(user.id, { kind: 'photo-session', id: sessionId })) events.push(event)
+    assert.equal(events.find(event => event.type === 'answer_preview').content, '5')
+    assert.equal((await common.learningHistory(user.id, { kind: 'photo-session', id: sessionId }) as any).previousLearningMaps[0].content, '识别讲解A')
+    assert.deepEqual(await common.learningHistory(user.id, { kind: 'wrong-question', id: wrong.id }), await common.learningHistory(user.id, { kind: 'photo-session', id: sessionId }))
+    assert.doesNotMatch(JSON.stringify(await common.coaching(user.id, { kind: 'wrong-question', id: wrong.id })), /learningMapContext|learningMapHistory|previousLearningMaps|识别讲解A/)
     const items = await new PrismaWrongQuestionBookReader(createPrismaWrongQuestionBookStore(prisma)).list(`student:${user.id}`)
     assert.equal(items[0].notebookId, book.id); assert.equal(items[0].hasSourceImage, true); assert.equal(items[0].coachingStarted, true)
     assert.equal((await photos.readBatch(user.id, batch.id)).status, 'completed')
@@ -115,6 +140,83 @@ test('partial failure, edited titles, target races, authorization and collection
       assert.equal(result[0].wrongQuestionId, null); assert.equal(calls, beforeCalls)
       const stored = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
       assert.equal(stored.solution, null); assert.equal(stored.wrongQuestionId, null)
+    })
+    await t.test('solve then teacher seeds and reads the same reviewed private answer', async () => {
+      const { candidates: [candidate] } = await fixture()
+      await service.solve(user.id, candidate.id, candidate.revision, 'solve-before-teacher')
+      const { sessionId } = await photos.startTeaching(user.id, candidate.id, 'teacher-after-solve')
+      const context = await store.load(user.id, { kind: 'photo-session', id: sessionId })
+      assert.equal(context.correctAnswer, '5'); assert.equal(context.question.analysis, '完整解析')
+      assert.equal(JSON.parse(context.coachingState!.modelMessages![0].content).correctAnswer, '5')
+      const practiceCoach = new QuestionCoachingService(store, { dialoguePracticeTurn: async (input: any) => {
+        assert.equal(input.question.correctAnswer, '5')
+        return { target: '加法', hintProvided: false, reply: '请说明计算过程。', decision: 'ask', reason: '', assessment: null,
+          question: { responseMode: 'open', prompt: '解释另一道加法题', answer: '内部答案', rubric: '内部评分规则' } }
+      } } as any)
+      const practice = await practiceCoach.learningAction(user.id, { kind: 'photo-session', id: sessionId }, { action: 'dialogue_start', message: '', version: 0, requestId: 'context-practice' })
+      assert.equal(practice.dialoguePractice!.rounds.length, 1)
+      assert.equal((await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })).revision, context.coachingRevision! + 2)
+    })
+    await t.test('concurrent solves at one revision share the first persisted review and fence teaching once', async () => {
+      const { batch, candidates: [candidate] } = await fixture()
+      const { sessionId } = await photos.startTeaching(user.id, candidate.id, 'concurrent-solve-teacher')
+      const original = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })
+      let signalStarted!: () => void, release!: () => void, reviews = 0
+      const started = new Promise<void>(resolve => { signalStarted = resolve })
+      const delayed = new Promise<void>(resolve => { release = resolve })
+      review = async () => {
+        if (++reviews === 1) { signalStarted(); await delayed; return { correctAnswer: '迟到答案', analysis: '迟到解析' } }
+        return { correctAnswer: '先保存答案', analysis: '先保存解析' }
+      }
+      const revision = (await photos.readBatch(user.id, batch.id)).candidates[0].revision
+      const late = service.solve(user.id, candidate.id, revision, 'late-solve')
+      await started
+      const first = await service.solve(user.id, candidate.id, revision, 'first-solve')
+      release()
+      assert.deepEqual(await late, first)
+      assert.equal(first.answer, '先保存答案')
+      const fresh = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })
+      assert.deepEqual(fresh.coachingState, original.coachingState); assert.equal(fresh.revision, original.revision + 1)
+      const collected = await service.collect(user.id, batch.id, [candidate.id], 'concurrent-solve-collect')
+      assert.equal((await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: collected[0].wrongQuestionId! } })).correctAnswer, first.answer)
+      assert.equal(reviews, 2)
+      review = async () => ({ correctAnswer: '5', analysis: '完整解析' })
+    })
+    for (const operation of ['solve', 'collect']) await t.test(`${operation} changes private context without resetting history and fences an in-flight coaching reply`, async () => {
+      const { batch, candidates: [candidate] } = await fixture()
+      const { sessionId } = await photos.startTeaching(user.id, candidate.id, `context-teacher-${operation}`)
+      const target = { kind: 'photo-session' as const, id: sessionId }
+      const before = await store.load(user.id, target)
+      const racingCoach = new QuestionCoachingService(store, { discussLearning: async (input: any) => {
+        assert.equal(JSON.parse(input.messages[1].content).correctAnswer, '旧识别答案')
+        if (operation === 'solve') await service.solve(user.id, candidate.id, (await photos.readBatch(user.id, batch.id)).candidates[0].revision, 'racing-solve')
+        else assert.ok((await service.collect(user.id, batch.id, [candidate.id], 'racing-collect'))[0].wrongQuestionId)
+        return { reply: '基于旧识别答案的过期回复' }
+      } } as any)
+      const command = { action: 'chat', message: '解释一下', version: 0, requestId: `context-race-${operation}` }
+      await assert.rejects(racingCoach.learningAction(user.id, target, command), /更新/)
+      const after = await store.load(user.id, target)
+      assert.deepEqual(after.coachingState, before.coachingState)
+      assert.equal(after.correctAnswer, '5')
+      const current = new QuestionCoachingService(store, { discussLearning: async (input: any) => {
+        assert.equal(JSON.parse(input.messages[1].content).correctAnswer, '5')
+        return { reply: '基于复核答案的新回复' }
+      } } as any)
+      await current.learningAction(user.id, target, command)
+      assert.equal((await current.coaching(user.id, target)).messages.at(-1)!.content, '基于复核答案的新回复')
+    })
+    await t.test('private answer changes roll back an in-flight coaching image together with its reply', async () => {
+      const { batch, candidates: [candidate] } = await fixture()
+      const { sessionId } = await photos.startTeaching(user.id, candidate.id, 'image-context-teacher')
+      const target = { kind: 'photo-session' as const, id: sessionId }
+      const original = await store.load(user.id, target)
+      const imageCoach = new QuestionCoachingService(store, { readCoachingImage: async () => {
+        await service.solve(user.id, candidate.id, (await photos.readBatch(user.id, batch.id)).candidates[0].revision, 'image-context-solve')
+        return { transcription: '旧题卡下识别的过程', reply: '过期图片回复' }
+      } } as any)
+      await assert.rejects(imageCoach.coachingImage(user.id, target, { path: '', mimetype: 'image/png', buffer: png }, { version: '0', requestId: 'image-context-race' }), /更新/)
+      assert.equal(await prisma.photoStudyCoachingImage.count({ where: { sessionId } }), 0)
+      assert.deepEqual((await store.load(user.id, target)).coachingState, original.coachingState)
     })
     await t.test('target changes during model review roll back content and placement, then retry uses new target', async () => {
       const { batch, candidates } = await fixture(['目标切换题', '下一题'])

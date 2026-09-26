@@ -9,14 +9,15 @@ export type CoachingContext = {
   userAnswer: string; correctAnswer: string; difficulty: number | null; errorReason?: string | null
   hasSourceImage: boolean
   photoStudyOrigin?: boolean
+  coachingRevision?: number
   readConversation(): Promise<any>
   readTraining(): Promise<any>
   readHistory(): Promise<any[]>
 }
 export interface QuestionCoachingStore {
   load(userId: number, target: CoachTarget): Promise<CoachingContext>
-  compareAndSwap(userId: number, target: CoachTarget, expected: CoachingState | null, next: CoachingState): Promise<CoachingState>
-  saveImageAndState(userId: number, target: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState): Promise<CoachingState>
+  compareAndSwap(userId: number, target: CoachTarget, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState>
+  saveImageAndState(userId: number, target: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState>
   readImage(userId: number, target: CoachTarget, imageId: number): Promise<CoachingImage>
   readSourceImage(userId: number, target: CoachTarget): Promise<CoachingImage>
 }

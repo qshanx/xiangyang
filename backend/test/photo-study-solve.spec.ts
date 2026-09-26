@@ -15,6 +15,7 @@ test('explicit solve returns a complete private solution without enrolling and r
     photoStudyCandidate: { findFirst: async ({ where }: any) => where.batch.userId === 7 ? candidate : null,
       updateMany: async ({ where, data }: any) => { if (where.revision !== candidate.revision) return { count: 0 }; Object.assign(candidate, data, { revision: candidate.revision + (data.revision?.increment || 0) }); return { count: 1 } } },
     photoStudyBatch: { findFirst: async () => ({ ...candidate.batch, pages: [], candidates: [candidate] }), updateMany: async () => ({ count: 1 }) },
+    photoStudySession: { updateMany: async () => ({ count: 0 }) },
     photoStudyReceipt: { findUnique: async ({ where }: any) => receipts.get(JSON.stringify(where.userId_operation_requestId)) || null,
       create: async ({ data }: any) => receipts.set(JSON.stringify({ userId: data.userId, operation: data.operation, requestId: data.requestId }), data) },
   }

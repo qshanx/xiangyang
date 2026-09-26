@@ -105,6 +105,21 @@ test('独立会话保留原校验、请求重放和取消重试规则', async ()
   assert.equal((await f.common.coaching(8, target)).dialoguePractice?.rounds.length, 1)
 })
 
+test('复核后旧版讲解的转义换行也不能残留为当前模型上下文，历史只在本人history中可见', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
+  const before = await f.store.load(8, target)
+  await f.store.compareAndSwap(8, target, before.coachingState, { ...before.coachingState!,
+    modelMessages: [{ role: 'user', content: JSON.stringify({ correctAnswer: '旧答案', analysis: '旧解析' }) }, { role: 'assistant', content: '旧讲解\\n旧答案' }],
+    learningMap: { content: '旧讲解\\n旧答案', recordedAt: '2026-09-26T00:00:00Z' },
+  })
+  f.ai.discussLearning = async (input: any) => { assert.doesNotMatch(JSON.stringify(input.messages), /旧讲解|旧答案/); return { reply: '使用当前题卡继续。' } }
+  const result = await f.common.learningAction(8, target, { action: 'chat', message: '继续解释', version: 0, requestId: 'stale-map-context' })
+  assert.equal(result.learningMap, undefined)
+  assert.equal(result.learningMapNeedsRefresh, true)
+  assert.doesNotMatch(JSON.stringify(result), /learningMapContext|learningMapHistory|previousLearningMaps|旧讲解|旧答案/)
+  assert.equal((await f.common.learningHistory(8, target)).previousLearningMaps?.[0].content, '旧讲解\n旧答案')
+})
+
 test('地图流取消不落库，同请求上下文可重新生成', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
   const cancellation = new AbortController()

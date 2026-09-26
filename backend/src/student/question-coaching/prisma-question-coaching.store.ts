@@ -26,7 +26,7 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
       if (!row) throw new NotFoundException('学习会话不存在')
       const card = row.candidate.card as any
       if (!card?.title || typeof card.correctAnswer !== 'string') throw new BadRequestException('题卡不完整，请重新识别')
-      return { id: row.id, userId, target, photoStudyOrigin: true, wrongQuestionId: row.candidate.wrongQuestionId, coachingState: row.coachingState as any, user: row.user,
+      return { id: row.id, userId, target, photoStudyOrigin: true, coachingRevision: row.revision, wrongQuestionId: row.candidate.wrongQuestionId, coachingState: row.coachingState as any, user: row.user,
         uploadCoachCard: card, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer, difficulty: card.difficulty || 2, errorReason: card.errorReason,
         question: { title: card.title, type: card.type, options: card.options || [], analysis: card.analysis, subject: card.subject ? { name: card.subject } : null, knowledgePoints: (card.knowledgePoints || []).map((name: string) => ({ knowledgePoint: { name } })) },
         hasSourceImage: Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,
@@ -57,11 +57,11 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     }
   }
 
-  async compareAndSwap(userId: number, target: CoachTarget, expected: CoachingState | null, next: CoachingState): Promise<CoachingState> {
-    return this.save(this.prisma, userId, target, expected, next)
+  async compareAndSwap(userId: number, target: CoachTarget, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState> {
+    return this.save(this.prisma, userId, target, expected, next, expectedRevision)
   }
 
-  private async save(tx: Prisma.TransactionClient | PrismaClient, userId: number, requested: CoachTarget, expected: CoachingState | null, next: CoachingState): Promise<CoachingState> {
+  private async save(tx: Prisma.TransactionClient | PrismaClient, userId: number, requested: CoachTarget, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState> {
     const target = await this.resolve(userId, requested, tx)
     const clean = JSON.parse(JSON.stringify(next))
     if (target.kind === 'wrong-question') {
@@ -71,12 +71,12 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
         throw error
       }
     }
-    const saved = await tx.photoStudySession.updateMany({ where: { id: target.id, userId, candidate: { batch: { userId } }, coachingState: { equals: expected as any ?? Prisma.DbNull } }, data: { coachingState: clean, revision: { increment: 1 } } })
+    const saved = await tx.photoStudySession.updateMany({ where: { id: target.id, userId, ...(expectedRevision !== undefined ? { revision: expectedRevision } : {}), candidate: { batch: { userId } }, coachingState: { equals: expected as any ?? Prisma.DbNull } }, data: { coachingState: clean, revision: { increment: 1 } } })
     if (saved.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
     return clean
   }
 
-  async saveImageAndState(userId: number, requested: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState): Promise<CoachingState> {
+  async saveImageAndState(userId: number, requested: CoachTarget, image: CoachingImage, expected: CoachingState | null, next: CoachingState, expectedRevision?: number): Promise<CoachingState> {
     return this.prisma.$transaction(async tx => {
       const target = await this.resolve(userId, requested, tx)
       const saved = target.kind === 'photo-session'
@@ -84,7 +84,7 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
         : await tx.wrongQuestionCoachingImage.create({ data: { wrongQuestionId: target.id, mimeType: image.mimeType, data: image.data } })
       const state = structuredClone(next)
       state.messages[state.messages.length - 2].imageId = saved.id
-      return this.save(tx, userId, target, expected, state)
+      return this.save(tx, userId, target, expected, state, expectedRevision)
     })
   }
 

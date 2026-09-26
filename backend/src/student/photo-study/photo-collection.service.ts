@@ -69,6 +69,9 @@ export class PhotoCollectionService {
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.wrongQuestionId) return { candidateId, wrongQuestionId: candidate.wrongQuestionId, error: null }
       if (candidate.revision !== initial.revision || !candidate.selected) throw new ConflictException('内容已更新，请重新加载')
+      // A concurrently completed explicit solve is the canonical review of this unchanged card.
+      const completed = candidate.solution as SolveView | null
+      if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
       // Candidate before batch, matching teaching/edit lock order. Target changes fence the AI result.
       const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId: book.id, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (claimed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
@@ -76,7 +79,9 @@ export class PhotoCollectionService {
       const wrong = await this.owner.create({ userId, notebookId: book.id, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,
         sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card }, tx)
-      await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', revision: { increment: 1 } } })
+      await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
+        solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
+      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)
       const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId }, select: { selected: true, status: true, regions: true } })
       const pages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true } })
       const processedPages = new Set(remaining.flatMap(item => (item.regions as Region[]).map(region => region.pageId)))
@@ -108,12 +113,23 @@ export class PhotoCollectionService {
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.revision !== expectedRevision || candidate.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
-      const result = { candidateId, revision: expectedRevision, answer: reviewed.correctAnswer, explanation: reviewed.analysis }
-      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result } })
+      const completed = candidate.solution as SolveView | null
+      const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? reviewed.correctAnswer, explanation: completed?.explanation ?? reviewed.analysis }
+      const card = { ...(candidate.card as any), correctAnswer: result.answer, analysis: result.explanation }
+      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card } })
       if (saved.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result } })
       return result
     })
+  }
+
+  private async fenceChangedContext(tx: Prisma.TransactionClient, userId: number, candidateId: string, previous: unknown, current: UploadedWrongQuestionCard) {
+    const old = previous as UploadedWrongQuestionCard
+    if (old.correctAnswer !== current.correctAnswer || old.analysis !== current.analysis) {
+      // Invalidate only in-flight model writes; preserve teaching version, requests and all history.
+      await tx.photoStudySession.updateMany({ where: { userId, candidateId }, data: { revision: { increment: 1 } } })
+    }
   }
 
   private async ownedCandidate(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {
