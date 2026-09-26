@@ -189,10 +189,10 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
     "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
-  node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   npx prisma migrate deploy
   cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
   if [[ ! -f "$cleanup_marker" ]]; then
