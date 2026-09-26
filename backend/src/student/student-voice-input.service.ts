@@ -103,6 +103,7 @@ export class StudentVoiceInputService {
   private isAllowedTestUser(userId: number) {
     const raw = String(process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS || '').trim()
     if (!raw) return false
+    if (raw === '*') return true
     return raw.split(',').map(value => Number(value.trim())).filter(Number.isSafeInteger).includes(userId)
   }
 
