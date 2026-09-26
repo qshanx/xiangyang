@@ -529,7 +529,17 @@ function validateConfirmedQuestion(card: UploadedWrongQuestionCard) {
 
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || ![1, 5].includes(value.length) || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
-function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }
+// 展示层答案归一（#538）：去 LaTeX 定界符/空白/中文句点，全角 ASCII 转半角，忽略大小写。
+// 保留小数点、不做 NFKC（避免上标 ² ³ 被压成普通数字）。与 learning-core 的
+// answer-normalization.normalizeAnswer 等价；此处原地实现以保持本模块不新增深路径依赖。
+function normalized(value: string) {
+  return value
+    .replace(/\\(?:\(|\)|\[|\])|\$/g, '')
+    .replace(/\s+/g, '')
+    .replace(/[。．]/g, '')
+    .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .toUpperCase()
+}
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }
 function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
