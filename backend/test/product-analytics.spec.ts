@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { summarizeUsage, summarizeTiming, analyticsWindow, type ActivityDay } from '../src/product-analytics/product-analytics.metrics'
+import { summarizeTestCenterFunnel, summarizeUsage, summarizeTiming, analyticsWindow, type ActivityDay } from '../src/product-analytics/product-analytics.metrics'
 import { canViewAnalytics, ProductAnalyticsService } from '../src/product-analytics/product-analytics.service'
 
 const collected = new Date('2026-09-01T00:00:00+08:00')
@@ -95,4 +95,18 @@ test('timed visits deduplicate across dates while durations add and empty averag
  assert.equal(result[0].visits, 2); assert.equal(result[0].users, 2)
  assert.equal(result[0].seconds, 30); assert.equal(result[0].averageSeconds, 15)
  assert.equal(result[1].averageSeconds, null); assert.equal(result[1].visitsPerUser, null)
+})
+
+test('test-center funnel deduplicates attempts, uses starts as the sample, and keeps blocks outside success stages', () => {
+  const funnel = summarizeTestCenterFunnel([
+    { attemptId: 'a', userId: 1, action: 'started' }, { attemptId: 'a', userId: 1, action: 'started' },
+    { attemptId: 'b', userId: 1, action: 'started' },
+    { attemptId: 'a', userId: 1, action: 'submitted' }, { attemptId: 'a', userId: 1, action: 'published' },
+    { attemptId: 'b', userId: 1, action: 'deadline_blocked' }, { attemptId: 'b', userId: 1, action: 'deadline_blocked' },
+    { attemptId: 'c', userId: 2, action: 'save_conflict' },
+  ])
+  assert.deepEqual(funnel.sample, { attempts: 2, students: 1 })
+  assert.deepEqual(funnel.stages.map(stage => [stage.action, stage.attempts, stage.rate]), [['started', 2, 1], ['submitted', 1, .5], ['published', 1, .5]])
+  assert.equal(funnel.inProgress, 1)
+  assert.deepEqual(funnel.blocked.map(block => [block.action, block.attempts, block.students]), [['deadline_blocked', 1, 1], ['save_conflict', 1, 1]])
 })

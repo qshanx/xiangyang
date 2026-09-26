@@ -61,6 +61,8 @@ test('real student telemetry → database → admin dashboard, role isolation an
   await view.waitForSelector('.actions a[href="/teacher/product-analytics"]')
   await view.click('.actions a[href="/teacher/product-analytics"]')
   await view.waitForSelector('.module-card')
+  await view.waitForSelector('.test-flow-card')
+  assert.match(await view.$eval('.test-flow-card', el => el.textContent), /测试中心路径/)
   await view.click('.filters button:nth-child(2)')
   await view.waitForFunction(()=>document.querySelector('.filters button:nth-child(2)')?.getAttribute('aria-pressed')==='true'&&document.querySelectorAll('.module-card').length===2)
   assert.match(await view.$eval('.overview',el=>el.textContent),/新增学生账号/)

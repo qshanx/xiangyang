@@ -102,3 +102,37 @@ export function summarizeTiming(rows: TimingDay[]) {
       secondsPerUser: users ? seconds / users : null, visitsPerUser: users ? visits / users : null }
   })
 }
+
+export type TestCenterFunnelAction = 'started' | 'submitted' | 'published' | 'deadline_blocked' | 'save_conflict'
+export type TestCenterBlockAction = Extract<TestCenterFunnelAction, 'deadline_blocked' | 'save_conflict'>
+export type TestCenterFunnelRow = { attemptId: string; userId: number; action: TestCenterFunnelAction }
+
+const testCenterStages = [
+  { action: 'started', label: '开始作答（首次保存）' },
+  { action: 'submitted', label: '提交试卷' },
+  { action: 'published', label: '教师公布结果' },
+] as const
+const testCenterBlocks = [
+  { action: 'deadline_blocked', label: '截止后保存被拒' },
+  { action: 'save_conflict', label: '并发保存冲突' },
+] as const
+
+/** One test attempt is the cohort unit; all rows are deduplicated before aggregation. */
+export function summarizeTestCenterFunnel(rows: TestCenterFunnelRow[]) {
+  const attemptIds = (action: TestCenterFunnelAction) => new Set(rows.filter(row => row.action === action).map(row => row.attemptId))
+  const started = attemptIds('started')
+  const submitted = attemptIds('submitted')
+  const studentsFor = (action: TestCenterFunnelAction) => new Set(rows.filter(row => row.action === action).map(row => row.userId))
+  return {
+    sample: { attempts: started.size, students: studentsFor('started').size },
+    inProgress: [...started].filter(id => !submitted.has(id)).length,
+    stages: testCenterStages.map(stage => {
+      const attempts = attemptIds(stage.action)
+      return { ...stage, attempts: attempts.size, rate: started.size ? attempts.size / started.size : null }
+    }),
+    blocked: testCenterBlocks.map(block => {
+      const attempts = attemptIds(block.action)
+      return { ...block, attempts: attempts.size, students: studentsFor(block.action).size }
+    }),
+  }
+}
