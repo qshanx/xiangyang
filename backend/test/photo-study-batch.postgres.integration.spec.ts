@@ -26,12 +26,13 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
   process.env.JWT_SECRET = secret
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let locateCalls = 0, recognizeCalls = 0, reviewCalls = 0
+  let locatedQuestions = [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }]
   let recognizeImage: () => Promise<any> = async () => ({ title: '题一', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController], providers: [
     JwtStrategy, PhotoStudyService, PhotoRecognitionService,
     { provide: PhotoCollectionService, useValue: {} },
     { provide: StudentWrongQuestionAiAnalysisService, useValue: {
-      locateUploadedQuestionImage: async () => { locateCalls++; return [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }] },
+      locateUploadedQuestionImage: async () => { locateCalls++; return locatedQuestions },
       recognizePhotoStudyQuestionImage: async () => { recognizeCalls++; return recognizeImage() },
       reviewUploadedQuestion: async (card: any, officialOnly: boolean) => { reviewCalls++; assert.equal(officialOnly, true); assert.equal(card.title, '修改后的题'); return { correctAnswer: 'B', analysis: '重新核对' } },
     } },
@@ -163,7 +164,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(locatedResponse.status, 200, await locatedResponse.clone().text())
     const located = await locatedResponse.json() as any
     assert.equal(located.candidates.length, 1)
-    assert.equal(located.candidates[0].regions.length, 2)
+    assert.deepEqual(located.candidates[0].regions, [{ pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 3, height: 2 } }], 'one detected question keeps the complete uploaded page for recognition')
     assert.equal((await locate(studentToken, located.revision)).status, 409)
     assert.equal(locateCalls, 1)
     const wrongBefore = await prisma.wrongQuestion.count({ where: { userId: student.id } })
@@ -240,9 +241,37 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(fullFrameEdit.status, 200, await fullFrameEdit.clone().text())
     const recovered = await fullFrameEdit.json() as any
     const recoverable = recovered.candidates.find((candidate: any) => candidate.id === manualCandidate.id)
-    recognizeImage = async () => ({ title: '可识别的题目', type: 'short_answer', subject: '数学', options: [], userAnswer: 'x=7', correctAnswer: 'x=4', analysis: '逐步求解', variants: [] })
-    const recoveryResponse = await recognize(manualCandidate.id, recoverable.revision)
+    let recoveryRevision = recoverable.revision
+    for (const [answer, analysis] of [['未填写', ''], ['无法判断，因为题目不完整', ''], ['x=4', '无法判断，因为题目不完整']]) {
+      recognizeImage = async () => ({ title: '可识别的题目', type: 'short_answer', subject: '数学', options: [], userAnswer: '未填写', correctAnswer: answer, analysis, variants: [] })
+      const incompleteResponse = await recognize(manualCandidate.id, recoveryRevision)
+      assert.equal(incompleteResponse.status, 200, await incompleteResponse.clone().text())
+      const incomplete = await incompleteResponse.json() as any
+      assert.equal(incomplete.status, 'failed')
+      recoveryRevision = incomplete.revision
+      assert.equal(await prisma.photoStudySession.count({ where: { candidateId: manualCandidate.id } }), sessionsBefore)
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: student.id } }), wrongBefore)
+    }
+    recognizeImage = async () => ({ title: '可识别的题目', type: 'short_answer', subject: '数学', options: [], userAnswer: '未填写', correctAnswer: 'x=4', analysis: '', variants: [] })
+    const recoveryResponse = await recognize(manualCandidate.id, recoveryRevision)
     assert.equal(recoveryResponse.status, 200, await recoveryResponse.clone().text())
     assert.equal((await recoveryResponse.json() as any).status, 'ready')
+    locatedQuestions = [
+      { rect: { x: 0, y: 0, width: 1, height: 1 }, materialRects: [] },
+      { rect: { x: 2, y: 1, width: 1, height: 1 }, materialRects: [] },
+    ]
+    const multiBatchResponse = await send(studentToken, '/batches', json({ mode: 'solve', requestId: 'multi-question-batch' }))
+    const multiBatch = await multiBatchResponse.json() as any
+    const multiForm = new FormData()
+    multiForm.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'questions.png')
+    multiForm.append('requestId', 'multi-question-page')
+    const multiPageResponse = await send(studentToken, `/batches/${multiBatch.id}/pages`, { method: 'POST', body: multiForm })
+    assert.equal(multiPageResponse.status, 201, await multiPageResponse.clone().text())
+    const multiPageBatch = await multiPageResponse.json() as any
+    const multiPage = multiPageBatch.pages[0]
+    const multiLocatedResponse = await send(studentToken, `/pages/${multiPage.id}/locate`, json({ expectedBatchRevision: multiPageBatch.revision }))
+    assert.equal(multiLocatedResponse.status, 200, await multiLocatedResponse.clone().text())
+    const multiLocated = await multiLocatedResponse.json() as any
+    assert.deepEqual(multiLocated.candidates.map((item: any) => item.regions).sort((a: any, b: any) => a[0].rect.x - b[0].rect.x), locatedQuestions.map(question => [{ pageId: multiPage.id, rect: question.rect }]), 'multiple detected questions retain distinct editable boxes')
   } finally { await app.close(); await prisma.$disconnect(); if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before }
 })

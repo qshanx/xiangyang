@@ -10,10 +10,10 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const validId = (value: string) => { if (!idPattern.test(value)) throw new BadRequestException('编号无效'); return value }
 const validRevision = (value: number) => { if (!Number.isSafeInteger(value) || value < 1) throw new BadRequestException('版本号无效'); return value }
 const usesPage = (candidate: { regions: unknown }, pageId: string) => Array.isArray(candidate.regions) && candidate.regions.some((region: any) => region?.pageId === pageId)
-const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认|无法确定|未知|暂无解析|unknown|unreadable|n\/a)[\s。.!！?？]*$/i
+const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认|无法确定|未知|未填写|暂无解析|unknown|unreadable|n\/a)[\s。.!！?？]*$|^无法判断(?:[，,：:\s].*)?$/i
 const readable = (value: unknown) => typeof value === 'string' && !!value.trim() && !placeholder.test(value.trim())
 const completeCard = (card: UploadedWrongQuestionCard): boolean => {
-  if (!readable(card.title) || !readable(card.correctAnswer) || !readable(card.analysis) || !Array.isArray(card.options)) return false
+  if (!readable(card.title) || !readable(card.correctAnswer) || (card.analysis && !readable(card.analysis)) || !Array.isArray(card.options)) return false
   if (['choice', 'single_choice', 'multiple_choice'].includes(card.type)) {
     if (card.options.length < 2 || card.options.some(option => !readable(option.label) || !readable(option.content))) return false
     const labels = card.correctAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean)
@@ -38,11 +38,13 @@ export class PhotoRecognitionService {
     const detected = await this.ai.locateUploadedQuestionImage({ mimeType: page.mimeType, data: Buffer.from(page.data) })
     const questions = validateLocatedQuestions(detected, page)
     if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
+    // A sole question can use its entire uploaded page, preserving conditions and handwriting outside an imprecise model box.
+    const locatedRegions = questions.length === 1 ? [[{ pageId, rect: { x: 0, y: 0, width: page.width, height: page.height } }]] : questions
     await this.prisma.$transaction(async tx => {
       const current = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: true } } } })
       if (!current) throw new NotFoundException('图片不存在')
       this.assertLocatable(current.batch, pageId, expectedBatchRevision)
-      const checked = questions.map(regions => validateRegions(regions, [current]))
+      const checked = locatedRegions.map(regions => validateRegions(regions, [current]))
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: current.batchId, userId, revision: expectedBatchRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await tx.photoStudyCandidate.createMany({ data: checked.map(regions => ({ batchId: current.batchId, regions: regions as unknown as Prisma.InputJsonValue })) })

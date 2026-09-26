@@ -31,8 +31,8 @@ test('location validates the entire result before yielding ordered material', ()
   assert.throws(() => validateLocatedQuestions([{ rect: question, materialRects: [] }, { rect: { ...question, x: 1199 }, materialRects: [] }], page))
   assert.throws(() => validateLocatedQuestions([{ rect: question }], page))
   assert.deepEqual(validateLocatedQuestions([{ rect: question, materialRects: [question, material, material] }], page), [[
-    { pageId: 'page', rect: question }, { pageId: 'page', rect: material },
-  ]], 'identical source rectangles appear once per candidate, in first-seen order')
+    { pageId: 'page', rect: material }, { pageId: 'page', rect: question },
+  ]], 'duplicate materials are removed while the main question remains last')
 })
 
 test('explicit thousandth coordinates map deterministically into natural pixels', () => {

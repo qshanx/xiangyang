@@ -37,13 +37,16 @@ export function validateLocatedQuestions(value: unknown, page: { id: string; wid
     if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.materialRects) || item.materialRects.length > 20) {
       throw new BadRequestException('AI 返回的题目区域无效，请手动框选')
     }
+    const question = validateRect(item.rect, page.width, page.height)
+    const questionKey = JSON.stringify(question)
     const seen = new Set<string>()
-    return [...item.materialRects, item.rect].map(rect => ({ pageId: page.id, rect: validateRect(rect, page.width, page.height) })).filter(region => {
+    const materials = item.materialRects.map(rect => ({ pageId: page.id, rect: validateRect(rect, page.width, page.height) })).filter(region => {
       const key = JSON.stringify(region.rect)
-      if (seen.has(key)) return false
+      if (key === questionKey || seen.has(key)) return false
       seen.add(key)
       return true
     })
+    return [...materials, { pageId: page.id, rect: question }]
   })
 }
 
