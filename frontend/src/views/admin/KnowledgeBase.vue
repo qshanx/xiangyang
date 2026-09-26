@@ -72,7 +72,7 @@
 
     <!-- Detail view -->
     <template v-if="view === 'detail' && detail">
-      <button class="back-btn" @click="view = 'list'; detail = null">← 返回列表</button>
+      <button class="back-btn" @click="closeDetail">← 返回列表</button>
       <el-tabs v-model="activeTab">
         <el-tab-pane label="基础信息" name="info">
           <el-card>
@@ -530,7 +530,13 @@ const previewBlocks = ref<any[]>([])
 const reparsingDocId = ref<number | null>(null)
 const processingByDocument = ref<Record<number, any>>({})
 let processingPollTimer: ReturnType<typeof setTimeout> | undefined
+let processingRun = 0
+let processingController: AbortController | undefined
+let processingDisposed = false
 const detail = ref<any>(null)
+let detailRun = 0
+let detailController: AbortController | undefined
+let detailDisposed = false
 const list = ref<any[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -724,10 +730,26 @@ function resetFilters() { filterKeyword.value = ''; filterIsActive.value = ''; f
 function onFilterChange() { p.page = 1; doFetch() }
 function onIsActiveClick(val: string) { filterIsActive.value = val; p.page = 1; doFetch() }
 
+function closeDetail() {
+  ++detailRun
+  detailController?.abort()
+  loading.value = false
+  detail.value = null
+  sourceBundles.value = []
+  view.value = 'list'
+}
+
 async function openDetail(id: number) {
+  if (detailDisposed) return
+  const current = ++detailRun
+  detailController?.abort()
+  const controller = new AbortController()
+  detailController = controller
+  sourceBundles.value = []
   loading.value = true
   try {
-    const res = await request.get('/knowledge-admin/' + id)
+    const res = await request.get('/knowledge-admin/' + id, { signal: controller.signal })
+    if (current !== detailRun) return
     const data = (res as any)?.data || res
     if (!data || !data.id) throw new Error('数据异常')
     detail.value = data
@@ -737,18 +759,22 @@ async function openDetail(id: number) {
     selectedPromptId.value = defaultInst?.id || null
     await Promise.all([refreshProcessing(data.documents || []), refreshSourceBundles(id)])
   } catch (e: any) {
+    if (current !== detailRun) return
     detail.value = null; view.value = 'list'
     ElMessage.error(e?.response?.data?.message || '加载失败')
   }
-  loading.value = false
+  if (current === detailRun) loading.value = false
 }
 
 async function refreshSourceBundles(knowledgeBaseId = detail.value?.id) {
-  if (!knowledgeBaseId) return
+  if (!knowledgeBaseId || detailDisposed) return
+  const current = detailRun
   try {
-    const response: any = await request.get(`/knowledge-admin/${knowledgeBaseId}/source-bundles`)
+    const response: any = await request.get(`/knowledge-admin/${knowledgeBaseId}/source-bundles`, { signal: detailController?.signal })
+    if (current !== detailRun || detail.value?.id !== knowledgeBaseId) return
     sourceBundles.value = response?.data || response || []
   } catch {
+    if (current !== detailRun || detail.value?.id !== knowledgeBaseId) return
     sourceBundles.value = []
   }
 }
@@ -823,13 +849,26 @@ function processingTagType(job: any) {
   return 'warning'
 }
 
+function stopProcessingPoll() {
+  ++processingRun
+  processingController?.abort()
+  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingPollTimer = undefined
+}
+
 async function refreshProcessing(documents = detail.value?.documents || []) {
+  stopProcessingPoll()
+  if (processingDisposed || view.value !== 'detail' || !detail.value) return
+  const current = processingRun
+  const controller = new AbortController()
+  processingController = controller
   const entries = await Promise.all(documents.map(async (document: any) => {
     try {
-      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`)
+      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`, { signal: controller.signal })
       return [document.id, response?.data || response] as const
     } catch { return [document.id, null] as const }
   }))
+  if (current !== processingRun) return
   processingByDocument.value = Object.fromEntries(entries.filter(([, job]) => job !== null))
   if (entries.some(([, job]) => job?.status === 'pending' || job?.status === 'processing')) {
     if (processingPollTimer) clearTimeout(processingPollTimer)
@@ -888,9 +927,17 @@ watch([view, activeTab, selectedOutlineDocument], ([currentView, tab, document])
   void openOutlinePage(document, firstPage)
 }, { flush: 'sync' })
 
+watch([view, () => detail.value?.id], () => {
+  stopProcessingPoll()
+  processingByDocument.value = {}
+}, { flush: 'sync' })
+
 onBeforeUnmount(() => {
+  detailDisposed = true
+  closeDetail()
   closeOutlinePreview()
-  if (processingPollTimer) clearTimeout(processingPollTimer)
+  processingDisposed = true
+  stopProcessingPoll()
 })
 
 function openCreate() { loadOptions(); isEdit.value = false; editingId.value = 0; form.name = ''; form.description = ''; form.subjectId = null; form.gradeId = null; form.textbookId = null; form.isActive = 1; dialogVisible.value = true }
