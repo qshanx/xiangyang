@@ -1,19 +1,21 @@
 <template>
-  <main class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }">
-    <div class="coach-topbar">
+  <main class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
+    <div class="coach-topbar" :inert="mobileSourceOpen">
       <header class="coach-header"><button class="quiet" @click="back">← 错题本</button></header>
-      <nav v-if="snapshot" class="phase-steps" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:chat.stage===step.phase}" :aria-current="chat.stage===step.phase?'step':undefined" :disabled="controlling" @click="navigateStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
+      <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/4⌄</button>
+      <button v-if="snapshot" ref="mobileSourceButton" class="mobile-source-button quiet" type="button" @click="openMobileSource">原题</button>
+      <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:chat.stage===step.phase}" :aria-current="chat.stage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
     </div>
     <p v-if="loading" class="page-status" role="status">正在恢复学习记录…</p>
     <div v-else-if="!snapshot" class="page-status" role="alert">{{ error }} <button class="primary" @click="load()">重新加载</button></div>
     <div v-else class="coach-workspace">
-      <aside ref="sourceElement" class="source-panel"><details :open="wideScreen"><summary>查看原题</summary><div class="source-content">
+      <aside ref="sourceElement" class="source-panel" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
         <small>{{ snapshot.question.subject }}</small><div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title)" />
         <div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
         <WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" :diagram="snapshot.question.diagram" />
         <div class="old-answer">我当时的答案<div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.userAnswer)" /></div>
       </div></details></aside>
-      <section class="learning-panel" aria-label="同一教练对话">
+      <section class="learning-panel" aria-label="同一教练对话" :inert="mobileSourceOpen">
         <div ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="mapContent&&!snapshot.learningMap?.diagram&&mapReply?.status!=='streaming'" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
           <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
@@ -27,11 +29,13 @@
 <WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
+          <div class="mobile-stage-continue"><button v-if="chat.stage!=='review'" type="button" class="secondary" :disabled="controlling" @click="navigateStage(steps[stepIndex+1]!.phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
         <form class="composer" :class="{practice:chat.stage==='practice'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
           <div class="stage-continue"><span>{{ currentStep.label }}</span><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
-          <div v-if="chat.stage==='practice'||hasReadAloudContent" class="quick-actions">
+          <button v-if="chat.stage==='practice'" class="mobile-more quiet" type="button" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">更多</button>
+          <div v-if="chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'}">
             <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
@@ -103,7 +107,13 @@ function cardDisabled(message:Message){return busy.value||waitingForSavedReply.v
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswers.value[message.id]?.trim();if(!q||!answer||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,'card-'+message.id)}
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
-function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight}
+const mobileStepsOpen=ref(false),mobileSourceOpen=ref(false),mobileMoreOpen=ref(false)
+const mobileStepButton=ref<HTMLButtonElement|null>(null),mobileSourceButton=ref<HTMLButtonElement|null>(null)
+async function openMobileSource(){mobileStepsOpen.value=false;mobileSourceOpen.value=true;await nextTick();sourceElement.value?.focus()}
+function closeMobilePanels(){const source=mobileSourceOpen.value,steps=mobileStepsOpen.value;mobileStepsOpen.value=false;mobileSourceOpen.value=false;mobileMoreOpen.value=false;if(source)mobileSourceButton.value?.focus();else if(steps)mobileStepButton.value?.focus()}
+function chooseMobileStage(stage:Phase){mobileStepsOpen.value=false;void navigateStage(stage)}
+function sourceKeydown(event:KeyboardEvent){if(!mobileSourceOpen.value||event.key!=='Tab')return;const items=Array.from(sourceElement.value?.querySelectorAll<HTMLElement>('button:not(:disabled),summary,[tabindex="0"]')||[]).filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===sourceElement.value)){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}}
+function resizeViewport(){viewportHeight.value=window.visualViewport?.height||window.innerHeight;if(window.innerWidth>768)closeMobilePanels()}
 const route=useRoute(),router=useRouter(),id=Number(route.params.id),base=`/student/wrong-questions/${id}/coaching`
 const controlling=ref(false)
 const draftViewer=ref<HTMLDialogElement|null>(null)
@@ -360,4 +370,42 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 
 <style scoped>
 .card-fill { display:block; box-sizing:border-box; width:100%; margin:12px 0; padding:12px; border:1px solid #cbd7bf; border-radius:8px; font:inherit; }
+.mobile-step-button,.mobile-source-button,.mobile-source-close,.mobile-stage-continue,.mobile-more { display:none; }
+@media (max-width:768px) {
+  .coach-page { position:fixed; inset:0; z-index:100; width:100%; max-width:none; padding:0; box-sizing:border-box; display:flex; flex-direction:column; background:#f7f7f8; }
+  .coach-topbar { position:relative; display:flex; align-items:center; flex:none; gap:4px; min-height:56px; padding:max(4px,env(safe-area-inset-top)) 8px 4px; margin:0; border-bottom:1px solid #e8edef; }
+  .coach-header { margin:0; min-height:44px; }
+  .coach-header>.quiet { min-height:44px; padding:8px; font-size:14px; white-space:nowrap; }
+  .mobile-step-button,.mobile-source-button { display:block; min-height:44px; padding:8px; font-size:14px; white-space:nowrap; }
+  .mobile-step-button { margin-left:auto; }
+  .phase-steps { display:none; }
+  .phase-steps.mobile-open { position:absolute; z-index:4; top:100%; right:8px; display:grid; width:210px; margin:0; padding:8px; background:#fff; border:1px solid #dde5eb; border-radius:14px; box-shadow:0 12px 32px #193d5426; }
+  .phase-steps>button { justify-content:flex-start; min-height:48px; font-size:16px; padding:10px 12px; }
+  .phase-steps b { display:inline-grid; }
+  .coach-workspace { flex:1; min-height:0; display:flex; gap:0; overflow:hidden; }
+  .source-panel { display:none; }
+  .source-panel.mobile-open { position:fixed; z-index:10; inset:0; display:block; max-height:none; padding:16px; margin:0; background:#fff; border:0; border-radius:0; overflow:auto; }
+  .mobile-source-close { display:block; margin-left:auto; min-height:44px; }
+  .learning-panel { flex:1; width:100%; min-height:0; border:0; border-radius:0; background:#f7f7f8; }
+  .conversation { padding:16px; scrollbar-gutter:auto; }
+  .message.assistant { padding:0; }
+  .message.assistant .coach-avatar,.message.assistant .speaker { display:none; }
+  .message .rich-copy,.learning-map .rich-copy { font-size:16px; line-height:1.8; }
+  .message.user { max-width:90%; }
+  .conversation>.thinking { padding-left:0; }
+  .mobile-stage-continue { display:flex; justify-content:flex-end; flex-shrink:0; padding-top:12px; }
+  .mobile-stage-continue button { min-height:44px; }
+  .composer { position:relative; flex:none; padding:8px 12px max(8px,env(safe-area-inset-bottom)); background:#f7f7f8; }
+  .composer>.stage-continue,.composer>.composer-preferences { display:none; }
+  .composer>.quick-actions { display:none; }
+  .composer>.quick-actions.mobile-read-aloud { display:flex; }
+  .composer>.quick-actions.mobile-open { display:flex; position:absolute; bottom:100%; left:12px; right:12px; width:auto; flex-wrap:wrap; padding:10px; border:1px solid #dde5eb; border-radius:14px; background:#fff; box-shadow:0 -8px 24px #193d541a; }
+  .quick-actions .quiet { min-height:44px; padding:8px 12px; font-size:14px; }
+  .mobile-more { display:block; min-height:44px; margin-left:auto; padding:8px 12px; }
+  .composer>.input-row { padding:4px 8px; border-radius:20px; }
+  .input-row>.quiet { min-height:44px; font-size:12px; padding:6px; }
+  .input-row>.primary { min-height:44px; padding:8px 12px; background:#2387b5; }
+  .input-row textarea { font-size:16px; min-height:44px; max-height:100px; }
+  .error-bar { padding:8px 12px; margin:0; }
+}
 </style>

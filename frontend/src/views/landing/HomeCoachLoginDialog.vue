@@ -1,10 +1,10 @@
 <template>
-  <ElDialog :model-value="modelValue" title="登录，继续这段对话" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" destroy-on-close @closed="$emit('closed')" @update:model-value="$emit('update:modelValue', $event)">
-    <p class="hint">对话和还没发送的问题会保留，登录后继续。</p>
+  <ElDialog :model-value="modelValue" :title="entryOnly ? '登录' : '登录，继续这段对话'" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" destroy-on-close @closed="$emit('closed')" @update:model-value="$emit('update:modelValue', $event)">
+    <p v-if="!entryOnly" class="hint">对话和还没发送的问题会保留，登录后继续。</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
     <p v-if="selectedRole === 'parent'" class="parent-hint" aria-live="polite">家长请使用学生账号，以家长身份登录后查看学习报告。</p>
     <PasswordLoginForm ref="form" :role="selectedRole" @login="signIn" />
-    <router-link class="register-link" to="/register?homeCoach=continue">还没有账号？注册账号</router-link>
+    <router-link class="register-link" :to="entryOnly ? '/register' : '/register?homeCoach=continue'">还没有账号？注册账号</router-link>
   </ElDialog>
 </template>
 <script setup lang="ts">
@@ -14,7 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { UserRole } from '@/types'
 import RoleSelector from '../auth/components/RoleSelector.vue'
 import PasswordLoginForm from '../auth/components/PasswordLoginForm.vue'
-const props = defineProps<{ modelValue: boolean; role: 'student' | 'teacher' }>()
+const props = defineProps<{ modelValue: boolean; role: 'student' | 'teacher'; entryOnly?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; authenticated: []; closed: [] }>()
 const auth = useAuthStore(), selectedRole = ref<UserRole>(props.role), submitting = ref(false)
 const form = ref<InstanceType<typeof PasswordLoginForm>>()
