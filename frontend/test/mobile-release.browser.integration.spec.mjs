@@ -5,6 +5,64 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
+test('手机从官网进入独立四栏首页，游客登录后不返回旧体验布局', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    let signedIn = false
+    await page.setViewport({ width: 390, height: 844 })
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      assert.ok(signedIn || !path.startsWith('/api/student/'), '游客不能请求学生私有数据')
+      let data = path.startsWith('/api/home-coach/') ? { messages: [], remaining: 3 } : []
+      if (path === '/api/auth/login') { signedIn = true; data = { accessToken: 'mobile-login-fixture', activeRole: 'student', availableRoles: ['student'] } }
+      if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+      void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    for (const width of [320, 390, 667]) {
+      await page.setViewport({ width, height: width === 667 ? 375 : 844 })
+      await page.goto(base)
+      await page.waitForSelector('.mobile-tools-page', { visible: true })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      assert.ok(await page.$eval('.mobile-bottom-navigation', e => e.getBoundingClientRect().bottom <= innerHeight + 1))
+      await page.click('.mobile-bottom-navigation button:nth-child(2)')
+      await page.waitForSelector('.chat-input', { visible: true })
+      assert.ok(await page.$eval('.composer-shell', e => e.getBoundingClientRect().bottom <= document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top + 1))
+      await page.goBack()
+      await page.waitForSelector('.mobile-tools-page', { visible: true })
+    }
+    await page.setViewport({ width: 390, height: 844 })
+    const shots = process.env.MOBILE_RELEASE_ARTIFACTS
+    if (shots) {
+      await mkdir(shots, { recursive: true })
+      await page.screenshot({ path: join(shots, 'public-mobile-home.png') })
+      await page.click('.mobile-bottom-navigation button:nth-child(2)')
+      await page.waitForSelector('.chat-input', { visible: true })
+      await page.screenshot({ path: join(shots, 'public-mobile-chat.png') })
+      await page.goBack()
+    }
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['首页', 'AI 教练', '错题本', '我的'])
+    assert.equal(await page.$('.home-navigation'), null, '不再套用桌面三栏体验导航')
+    await page.click('.mobile-bottom-navigation button:nth-child(4)')
+    await page.waitForSelector('.mobile-guest-profile', { visible: true })
+    await page.click('.mobile-guest-profile button')
+    await page.waitForSelector('#login-account', { visible: true })
+    assert.equal(await page.$eval('.register-link', e => e.getAttribute('href')), '/register', '首页注册返回学习首页，不误入体验对话')
+    await page.type('#login-account', 'synthetic-student')
+    await page.type('#login-password', 'synthetic-password')
+    await page.click('.el-dialog button[type=submit]')
+    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['首页', 'AI 教练', '错题本', '我的'])
+    await page.goto(base)
+    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
+    assert.equal(await page.$('.home-navigation'), null)
+  } finally { await browser.close() }
+})
+
 test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })

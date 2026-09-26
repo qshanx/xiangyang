@@ -8,3 +8,41 @@
 @media (max-width: 768px) { .home-wrongbook { padding: 16px 12px 80px; } .wrongbook-preview-note { align-items: flex-start; flex-direction: column; margin-bottom: 16px; } }
 
 .wrongbook-main::before, .wrongbook-main::after { display: none; }
+
+/* The phone entry uses the same four-tab shell before and after signing in. */
+@media (max-width:768px) {
+  .home-entry.mobile-public-entry { height:100dvh; display:flex; flex-direction:column; background:#f7f7f8; color:#20292e; --workspace-canvas:#f7f7f8; --workspace-panel:#fff; --workspace-sidebar:#fff; --workspace-ink:#20292e; --workspace-muted:#536571; --workspace-tint:#eaf5fb; --workspace-green:#2387b5; --workspace-line:#dfe5e9; }
+  .mobile-public-entry>.ai-teacher-page,.mobile-public-entry>.native-coach { flex:1; min-height:0; height:auto; }
+  .mobile-public-entry>.mobile-bottom-navigation { flex-shrink:0; }
+  .mobile-public-header { display:flex; align-items:center; justify-content:space-between; flex:none; min-height:60px; padding:8px 16px; background:#fff; border-bottom:1px solid #edf0f2; }
+  .mobile-public-header h1 { font-size:20px; margin:0; color:#20292e; }
+  .home-entry.mobile-public-entry { --color-text-placeholder:#87939b; --color-border-light:#edf0f2; --color-focus-ring:#2387b5; }
+  .mobile-public-header button,.mobile-guest-profile button { min-height:44px; padding:10px 16px; border:0; border-radius:14px; background:#eaf5fb; color:#236584; font:inherit; cursor:pointer; }
+  .mobile-home-content { flex:1; min-height:0; overflow:auto; padding:18px 16px; }
+  .mobile-guest-profile { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px; }
+  .mobile-guest-profile>svg { width:48px; height:48px; color:#61727d; }
+  .mobile-guest-profile h2 { font-size:22px; margin:0; }
+  .mobile-public-entry .chat-main,.mobile-public-entry .home-wrongbook { background:#f7f7f8; }
+  .mobile-public-entry .chat-main::before,.mobile-public-entry .chat-main::after { display:none; }
+  .mobile-public-entry .chat-header { display:flex; justify-content:space-between; align-items:center; min-height:60px; padding:8px 16px; background:#fff; }
+  .mobile-public-entry .chat-header-left { font-size:18px; }
+  .mobile-public-entry .account-button { min-height:44px; padding:8px; font-size:14px; }
+  .mobile-public-entry .account-button svg { display:none; }
+  .mobile-public-entry .welcome-message { padding:20px 0; text-align:left; }
+  .mobile-public-entry .welcome-message h3 { font-size:25px; line-height:1.4; margin:0 0 24px; }
+  .mobile-public-entry .welcome-message p,.mobile-public-entry .welcome-actions small { display:none; }
+  .mobile-public-entry .welcome-actions { gap:12px; }
+  .mobile-public-entry .welcome-actions button { min-height:84px; padding:14px; border-radius:18px; background:#fff; }
+  .mobile-public-entry .welcome-actions strong { font-size:16px; }
+  .mobile-public-entry .input-area { padding:10px 12px; background:#f7f7f8; flex:none; }
+  .mobile-public-entry .composer-shell { width:100%; padding:12px; border:1px solid #dfe5e9; border-radius:22px; background:#fff; box-shadow:none; }
+  .mobile-public-entry .chat-input { min-height:48px; font-size:16px; resize:none; }
+  .mobile-public-entry .composer-toolbar { flex-wrap:nowrap; padding-top:8px; }
+  .mobile-public-entry .composer-toolbar button { min-height:44px; border-radius:12px; font-size:14px; }
+  .mobile-public-entry .composer-toolbar .send-btn { background:#2387b5; color:#fff; }
+  .mobile-public-entry .trial-note { font-size:12px; margin:6px 0 0; }
+  .mobile-composer-more { position:relative; }
+  .mobile-composer-more summary { display:flex; align-items:center; min-height:44px; padding:0 12px; cursor:pointer; list-style:none; }
+  .mobile-composer-more>div { position:absolute; bottom:100%; left:0; display:grid; min-width:112px; padding:8px; border:1px solid #dfe5e9; border-radius:14px; background:#fff; box-shadow:0 -6px 24px #193d541a; }
+  .mobile-public-header button:focus-visible,.mobile-guest-profile button:focus-visible,.mobile-composer-more summary:focus-visible { outline:3px solid #2387b5; outline-offset:2px; }
+}
