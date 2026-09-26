@@ -47,6 +47,11 @@ test('test-center analytics: real migrations, Nest injection, start cohort and p
       assert.deepEqual(result.testCenter.stages.map(s => [s.action, s.attempts, s.rate]), [['started', 2, 1], ['submitted', 1, .5], ['published', 1, .5]])
       assert.equal(result.testCenter.inProgress, 1)
     })
+    await t.test('clients cannot occupy the server-only blocker idempotency namespace', async () => {
+      await assert.rejects(analytics.captureEvent({ id: student.id, activeRole: 'student' }, {
+        eventId: `test-center:${inside.id}:save_conflict`, module: 'wrong_book', action: 'module_viewed',
+      }), /无效事件/)
+    })
     await t.test('migrated CHECK constraints accept real test blockers once and still reject unknown modules', async () => {
       await analytics.recordTestCenterBlocked(student.id, inside.id, 'save_conflict')
       await analytics.recordTestCenterBlocked(student.id, inside.id, 'save_conflict')

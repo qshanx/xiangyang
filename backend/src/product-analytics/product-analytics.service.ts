@@ -31,7 +31,7 @@ export class ProductAnalyticsService {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('无效事件')
     const input = body as Record<string, unknown>
     if (Object.keys(input).some(k => !['eventId', 'module', 'action', 'questionId', 'usageId', 'activeSeconds'].includes(k)) ||
-      typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.eventId) ||
+      typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{16,100}$/.test(input.eventId) || input.eventId.startsWith('test-center:') ||
       typeof input.module !== 'string' || typeof input.action !== 'string' ||
       !['ai_coach', 'wrong_book'].includes(input.module) ||
       !['module_viewed', 'question_viewed', 'coaching_opened', 'active_time'].includes(String(input.action))) throw new BadRequestException('无效事件')
