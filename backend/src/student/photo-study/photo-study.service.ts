@@ -5,6 +5,7 @@ import sharp = require('sharp')
 import { sourceImageData } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
 import type { BatchView, CandidatePatch, EditableCard, PhotoMode, Region } from './photo-study.types'
+import { validateRegions } from './photo-regions'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true }, orderBy: { order: 'asc' as const } }, candidates: { select: { id: true, revision: true, regions: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -126,12 +127,25 @@ export class PhotoStudyService {
     return { mimeType: page.mimeType, data: Buffer.from(page.data) }
   }
 
+  async createCandidate(userId: number, batchId: string, regions: Region[], expectedRevision: number, requestId: string): Promise<BatchView> {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
+    return this.receipt(userId, `candidate:create:${validId(batchId)}`, requestId, digest({ regions, expectedRevision }), async tx => {
+      const batch = await this.owned(userId, batchId, tx)
+      if (batch.status !== 'draft') throw new ConflictException('批次已结束')
+      const checked = validateRegions(regions, batch.pages)
+      const changed = await tx.photoStudyBatch.updateMany({ where: { id: batchId, userId, revision: expectedRevision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      await tx.photoStudyCandidate.create({ data: { batchId, regions: checked as unknown as Prisma.InputJsonValue } })
+      return this.view(await this.owned(userId, batchId, tx))
+    })
+  }
+
   async saveCandidate(userId: number, batchId: string, candidateId: string, expectedRevision: number, patch: CandidatePatch, requestId: string): Promise<BatchView> {
     validId(candidateId)
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !['regions', 'selected', 'card'].includes(key)) || !Object.keys(patch).length) throw new BadRequestException('修改内容无效')
     if (patch.selected !== undefined && typeof patch.selected !== 'boolean') throw new BadRequestException('选择状态无效')
-    if (patch.regions !== undefined && (!Array.isArray(patch.regions) || patch.regions.some(region => !idPattern.test(region?.pageId) || !region.rect || ['x', 'y', 'width', 'height'].some(key => !Number.isFinite((region.rect as any)[key])) || region.rect.x < 0 || region.rect.y < 0 || region.rect.width <= 0 || region.rect.height <= 0))) throw new BadRequestException('题目区域无效')
+    if (patch.regions !== undefined && !Array.isArray(patch.regions)) throw new BadRequestException('题目区域无效')
     if (patch.card !== undefined && patch.card !== null && (typeof patch.card !== 'object' || Array.isArray(patch.card) || typeof patch.card.title !== 'string' || typeof patch.card.type !== 'string' || (patch.card.subject !== null && typeof patch.card.subject !== 'string') || !Array.isArray(patch.card.options) || patch.card.options.some(option => !option || typeof option !== 'object' || Array.isArray(option) || typeof option.label !== 'string' || typeof option.content !== 'string') || typeof patch.card.userAnswer !== 'string' || Object.keys(patch.card).some(key => !['title', 'type', 'subject', 'options', 'userAnswer'].includes(key)))) throw new BadRequestException('题卡无效')
     return this.receipt(userId, `candidate:save:${candidateId}`, requestId, digest({ batchId, expectedRevision, patch }), async tx => {
       const batch = await this.owned(userId, batchId, tx)
@@ -139,11 +153,11 @@ export class PhotoStudyService {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batchId }, include: { session: { select: { id: true } } } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.status === 'collected' || candidate.wrongQuestionId !== null || candidate.session) throw new ConflictException('题目已有学习记录，请新建题目')
-      if (patch.regions?.some(region => !batch.pages.some(page => page.id === region.pageId && region.rect.x + region.rect.width <= page.width && region.rect.y + region.rect.height <= page.height))) throw new BadRequestException('题目区域不在本批次题图内')
+      const checkedRegions = patch.regions === undefined ? undefined : validateRegions(patch.regions, batch.pages)
       const contentChanged = patch.regions !== undefined || patch.card !== undefined
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, batchId, revision: expectedRevision, status: { not: 'collected' }, wrongQuestionId: null, session: { is: null } }, data: {
         ...(patch.selected !== undefined ? { selected: patch.selected } : {}),
-        ...(patch.regions !== undefined ? { regions: patch.regions as unknown as Prisma.InputJsonValue } : {}),
+        ...(checkedRegions !== undefined ? { regions: checkedRegions as unknown as Prisma.InputJsonValue } : {}),
         ...(patch.card !== undefined ? { card: patch.card === null ? Prisma.DbNull : patch.card as Prisma.InputJsonValue } : patch.regions !== undefined ? { card: Prisma.DbNull } : {}),
         ...(contentChanged ? { solution: Prisma.DbNull, status: 'located', error: null } : {}),
         revision: { increment: 1 },

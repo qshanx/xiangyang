@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
-import type { CandidatePatch, PhotoMode } from './photo-study.types'
+import type { CandidatePatch, PhotoMode, Region } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
@@ -61,6 +61,13 @@ export class PhotoStudyController {
   saveCandidate(@Req() req: any, @Param('batchId') batchId: string, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string; patch: CandidatePatch }) {
     if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId', 'patch'].includes(key))) throw new BadRequestException('修改内容无效')
     return this.photos.saveCandidate(this.studentId(req), batchId, id, body.expectedRevision, body.patch, body.requestId)
+  }
+
+  @Post('batches/:id/candidates')
+  @Header('Cache-Control', 'private, no-store')
+  createCandidate(@Req() req: any, @Param('id') id: string, @Body() body: { regions: Region[]; expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['regions', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('题目区域无效')
+    return this.photos.createCandidate(this.studentId(req), id, body.regions, body.expectedRevision, body.requestId)
   }
 
   @Post('batches/:id/abandon')
