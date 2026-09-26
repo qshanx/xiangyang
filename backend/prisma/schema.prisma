@@ -34,6 +34,7 @@ model VocabularyEntry {
   example             String @db.Text
   exampleTranslation  String? @map("example_translation") @db.Text
   contextHintZh       String? @map("context_hint_zh") @db.Text
+  contexts            Json?
   acceptedEnglish     String[] @default([]) @map("accepted_english")
   acceptedChinese     String[] @default([]) @map("accepted_chinese")
   wordAudioRef        String? @map("word_audio_ref") @db.VarChar(500)
@@ -234,6 +235,8 @@ model VocabularyDirectionState {
   learnerId       Int      @map("learner_id")
   entryId         String   @map("entry_id") @db.Uuid
   direction       String   @db.VarChar(32)
+  lastOutcome     String?  @map("last_outcome") @db.VarChar(30)
+  lastContextId   String?  @map("last_context_id") @db.VarChar(80)
   state           String   @default("new") @db.VarChar(20)
   correctStreak   Int      @default(0) @map("correct_streak")
   intervalDays    Int      @default(0) @map("interval_days")
@@ -281,6 +284,7 @@ model VocabularyLearningRoundTask {
   position    Int
   status      String   @default("pending") @db.VarChar(20)
   verdict     String?  @db.VarChar(20)
+  reviewData  Json?    @map("review_data")
   createdAt   DateTime @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
   round       VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
