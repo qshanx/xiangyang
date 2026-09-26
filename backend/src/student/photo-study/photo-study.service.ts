@@ -42,13 +42,14 @@ export class PhotoStudyService {
 
   private async receipt<T>(userId: number, operation: string, requestId: string, fingerprint: string, action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     validRequestId(requestId)
-    const existing = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId } } })
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容')
-      return existing.result as T
-    }
     try {
       return await this.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${userId}:${operation}:${requestId}`}, 0))`
+        const existing = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId } } })
+        if (existing) {
+          if (existing.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容')
+          return existing.result as T
+        }
         const result = await action(tx)
         await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result: result as Prisma.InputJsonValue } })
         return result
@@ -131,7 +132,7 @@ export class PhotoStudyService {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !['regions', 'selected', 'card'].includes(key)) || !Object.keys(patch).length) throw new BadRequestException('修改内容无效')
     if (patch.selected !== undefined && typeof patch.selected !== 'boolean') throw new BadRequestException('选择状态无效')
     if (patch.regions !== undefined && (!Array.isArray(patch.regions) || patch.regions.some(region => !idPattern.test(region?.pageId) || !region.rect || ['x', 'y', 'width', 'height'].some(key => !Number.isFinite((region.rect as any)[key])) || region.rect.x < 0 || region.rect.y < 0 || region.rect.width <= 0 || region.rect.height <= 0))) throw new BadRequestException('题目区域无效')
-    if (patch.card !== undefined && patch.card !== null && (typeof patch.card.title !== 'string' || typeof patch.card.type !== 'string' || (patch.card.subject !== null && typeof patch.card.subject !== 'string') || !Array.isArray(patch.card.options) || patch.card.options.some(option => typeof option.label !== 'string' || typeof option.content !== 'string') || typeof patch.card.userAnswer !== 'string' || Object.keys(patch.card).some(key => !['title', 'type', 'subject', 'options', 'userAnswer'].includes(key)))) throw new BadRequestException('题卡无效')
+    if (patch.card !== undefined && patch.card !== null && (typeof patch.card !== 'object' || Array.isArray(patch.card) || typeof patch.card.title !== 'string' || typeof patch.card.type !== 'string' || (patch.card.subject !== null && typeof patch.card.subject !== 'string') || !Array.isArray(patch.card.options) || patch.card.options.some(option => !option || typeof option !== 'object' || Array.isArray(option) || typeof option.label !== 'string' || typeof option.content !== 'string') || typeof patch.card.userAnswer !== 'string' || Object.keys(patch.card).some(key => !['title', 'type', 'subject', 'options', 'userAnswer'].includes(key)))) throw new BadRequestException('题卡无效')
     return this.receipt(userId, `candidate:save:${candidateId}`, requestId, digest({ batchId, expectedRevision, patch }), async tx => {
       const batch = await this.owned(userId, batchId, tx)
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')

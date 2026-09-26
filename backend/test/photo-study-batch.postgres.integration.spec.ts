@@ -103,6 +103,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })).card as any).correctAnswer, undefined)
     assert.equal((await edit(1, { selected: false }, 'edit-stale')).status, 409)
     assert.equal((await edit(2, { regions: [{ pageId: saved.pages[0].id, rect: { x: 2, y: 0, width: 2, height: 2 } }] }, 'edit-outside')).status, 400)
+    assert.equal((await edit(2, { card: { title: '坏选项', type: 'single', subject: null, options: [null], userAnswer: 'B' } }, 'edit-null-option')).status, 400)
     assert.equal((await edit(2, { selected: false }, 'edit-2')).status, 200)
     await prisma.photoStudySession.create({ data: { userId: student.id, candidateId: candidate.id, coachingState: {} } })
     assert.equal((await edit(3, { selected: true }, 'edit-used')).status, 409)
@@ -113,7 +114,28 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(await fresh.latestDraft(student.id), null)
     const solve = await send(studentToken, '/batches', json({ mode: 'solve', requestId: 'solve-1', targetNotebookId: notebook.id }))
     assert.equal(solve.status, 201)
-    assert.equal((await solve.json() as any).targetNotebookId, notebook.id)
+    const solveBatch = await solve.json() as any
+    assert.equal(solveBatch.targetNotebookId, notebook.id)
     assert.equal(await fresh.latestDraft(student.id), null)
+    await prisma.$executeRawUnsafe('CREATE FUNCTION photo_study_test_delay() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END; $$ LANGUAGE plpgsql')
+    await prisma.$executeRawUnsafe('CREATE TRIGGER photo_study_test_delay BEFORE UPDATE ON photo_study_batches FOR EACH ROW EXECUTE FUNCTION photo_study_test_delay()')
+    try {
+      const targetPatch = (targetNotebookId: number | null) => send(studentToken, `/batches/${solveBatch.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetNotebookId, expectedRevision: 1, requestId: 'concurrent-target' }),
+      })
+      const firstPatch = targetPatch(null)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const secondPatch = targetPatch(null)
+      const [one, two] = await Promise.all([firstPatch, secondPatch])
+      assert.deepEqual([one.status, two.status], [200, 200], `first=${await one.clone().text()} second=${await two.clone().text()}`)
+      assert.deepEqual(await one.json(), await two.json())
+      assert.equal((await fresh.readBatch(student.id, solveBatch.id)).revision, 2)
+      assert.equal(await prisma.photoStudyReceipt.count({ where: { userId: student.id, operation: `batch:target:${solveBatch.id}`, requestId: 'concurrent-target' } }), 1)
+      assert.equal((await targetPatch(notebook.id)).status, 409)
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER photo_study_test_delay ON photo_study_batches')
+      await prisma.$executeRawUnsafe('DROP FUNCTION photo_study_test_delay()')
+    }
   } finally { await app.close(); await prisma.$disconnect(); if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before }
 })
