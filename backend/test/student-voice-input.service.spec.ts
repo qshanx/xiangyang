@@ -5,13 +5,19 @@ import { StudentVoiceInputService } from '../src/student/student-voice-input.ser
 
 const originalEnabled = process.env.STUDENT_VOICE_INPUT_TEST_ENABLED
 const originalUsers = process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS
+const originalDailyLimit = process.env.STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT
 const flush = async () => { for (let index = 0; index < 6; index++) await Promise.resolve() }
+
+function enableVoiceTest(users = '7') {
+  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
+  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = users
+  process.env.STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT = '10'
+}
 
 afterEach(restoreEnvironment)
 
 test('student voice input transcribes only an owned coach session and does not persist the audio', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   let sessionQuery: any
   let modelQuery: any
   let transcriptionRequest: any
@@ -62,8 +68,7 @@ test('student voice input transcribes only an owned coach session and does not p
 })
 
 test('student voice input blocks a user outside the temporary test list before checking any learning record', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   let queried = false
   const service = new StudentVoiceInputService({
     chatSession: { findFirst: async () => { queried = true; return { id: 31 } } },
@@ -79,8 +84,7 @@ test('student voice input blocks a user outside the temporary test list before c
 })
 
 test('student voice input refuses an unowned wrong question', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   const service = new StudentVoiceInputService({
     chatSession: { findFirst: async () => null },
     wrongQuestion: { findFirst: async () => null },
@@ -94,8 +98,7 @@ test('student voice input refuses an unowned wrong question', async () => {
 })
 
 test('student voice input remains closed when the temporary test list is missing or empty', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = ''
+  enableVoiceTest('')
   const service = new StudentVoiceInputService({
     chatSession: { findFirst: async () => ({ id: 31 }) },
     wrongQuestion: { findFirst: async () => ({ id: 31 }) },
@@ -110,8 +113,7 @@ test('student voice input remains closed when the temporary test list is missing
 })
 
 test('client cancellation is forwarded to the active upstream transcription request', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   let resolve: ((value: { text: string }) => void) | undefined
   let signal: AbortSignal | undefined
   const service = new StudentVoiceInputService({
@@ -132,8 +134,7 @@ test('client cancellation is forwarded to the active upstream transcription requ
 })
 
 test('a student cannot run two transcription requests at the same time', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   let resolve: ((value: { text: string }) => void) | undefined
   const service = new StudentVoiceInputService({
     chatSession: { findFirst: async () => ({ id: 31 }) },
@@ -150,9 +151,61 @@ test('a student cannot run two transcription requests at the same time', async (
   await first
 })
 
+test('daily limit is reserved atomically before sending audio upstream', async () => {
+  enableVoiceTest()
+  process.env.STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT = '1'
+  let statement = ''
+  const service = new StudentVoiceInputService({
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+    $queryRawUnsafe: async (sql: string) => {
+      if (sql.includes('student_voice_input_active_tasks')) return [{ user_id: 7 }]
+      statement = sql
+      return []
+    },
+  }, { transcribe: async () => ({ text: '不应调用' }) })
+  await assert.rejects(
+    () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof ForbiddenException,
+  )
+  assert.match(statement, /ON CONFLICT \(user_id, usage_date\)/)
+  assert.match(statement, /request_count < \$2/)
+})
+
+test('shared active-task storage blocks a second server instance for the same student', async () => {
+  enableVoiceTest()
+  const activeUsers = new Set<number>()
+  let resolve: ((value: { text: string }) => void) | undefined
+  const prisma = {
+    chatSession: { findFirst: async () => ({ id: 31 }) },
+    wrongQuestion: { findFirst: async () => null },
+    aiModel: { findFirst: async () => ({ modelCode: 'student-zh-asr', timeoutMs: 45_000 }) },
+    $queryRawUnsafe: async (sql: string, userId: number) => {
+      if (sql.includes('student_voice_input_active_tasks')) {
+        if (activeUsers.has(userId)) return []
+        activeUsers.add(userId)
+        return [{ user_id: userId }]
+      }
+      return [{ request_count: 1 }]
+    },
+    $executeRawUnsafe: async (_sql: string, userId: number) => { activeUsers.delete(userId) },
+  }
+  const firstService = new StudentVoiceInputService(prisma, { transcribe: async () => await new Promise(done => { resolve = done }) })
+  const secondService = new StudentVoiceInputService(prisma, { transcribe: async () => ({ text: '不应调用' }) })
+  const first = firstService.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() })
+  await flush()
+  await assert.rejects(
+    () => secondService.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
+    error => error instanceof ConflictException,
+  )
+  assert.equal(activeUsers.has(7), true)
+  resolve?.({ text: '完成' })
+  await first
+})
+
 test('disabling the active transcription model aborts an in-flight upstream request', async () => {
-  process.env.STUDENT_VOICE_INPUT_TEST_ENABLED = 'true'
-  process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS = '7'
+  enableVoiceTest()
   let modelChecks = 0
   let resolve: ((value: { text: string }) => void) | undefined
   let signal: AbortSignal | undefined
@@ -186,6 +239,7 @@ function audioFile() {
 function restoreEnvironment() {
   setEnvironment('STUDENT_VOICE_INPUT_TEST_ENABLED', originalEnabled)
   setEnvironment('STUDENT_VOICE_INPUT_TEST_USER_IDS', originalUsers)
+  setEnvironment('STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT', originalDailyLimit)
 }
 
 function setEnvironment(name: string, value: string | undefined) {

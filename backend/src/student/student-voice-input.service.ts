@@ -5,6 +5,7 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024
 const SUPPORTED_AUDIO_TYPES = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'])
 const TRANSCRIPTION_TIMEOUT_MS = 5_000
 const MODEL_RECHECK_MS = 500
+const DAILY_LIMIT_ENV = 'STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT'
 
 export type VoiceInputSurface = 'ai_coach' | 'wrong_question'
 
@@ -18,15 +19,15 @@ export class StudentVoiceInputService {
   ) {}
 
   async availability(userId: number) {
-    const enabled = process.env.STUDENT_VOICE_INPUT_TEST_ENABLED === 'true'
-      && this.isAllowedTestUser(userId)
+    const enabled = this.isTestEnabled(userId)
       && Boolean(await this.defaultTranscriptionModel())
+      && await this.hasDailyCapacity(userId)
     return { enabled, maxSeconds: 60 }
   }
 
   async transcribe(userId: number, input: { surface?: unknown; contextId?: unknown; file?: Express.Multer.File; signal?: AbortSignal }) {
     const model = await this.defaultTranscriptionModel()
-    if (process.env.STUDENT_VOICE_INPUT_TEST_ENABLED !== 'true' || !this.isAllowedTestUser(userId) || !model) {
+    if (!this.isTestEnabled(userId) || !model) {
       throw new ForbiddenException('语音输入当前未对你的测试账号开放')
     }
     const surface = this.surface(input.surface)
@@ -40,6 +41,16 @@ export class StudentVoiceInputService {
     await this.assertOwnsContext(userId, surface, contextId)
     if (this.activeUsers.has(userId)) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
     this.activeUsers.add(userId)
+    let activeTaskAcquired = false
+    try {
+      activeTaskAcquired = await this.acquireActiveTask(userId)
+      if (!activeTaskAcquired) throw new ConflictException('已有一段语音正在识别，请等待完成或取消后再试')
+      await this.reserveDailyCapacity(userId)
+    } catch (error) {
+      this.activeUsers.delete(userId)
+      if (activeTaskAcquired) await this.releaseActiveTask(userId)
+      throw error
+    }
     const controller = new AbortController()
     const abortForClient = () => controller.abort()
     input.signal?.addEventListener('abort', abortForClient, { once: true })
@@ -69,6 +80,7 @@ export class StudentVoiceInputService {
       clearInterval(modelGuard)
       input.signal?.removeEventListener('abort', abortForClient)
       this.activeUsers.delete(userId)
+      if (activeTaskAcquired) await this.releaseActiveTask(userId)
     }
   }
 
@@ -85,8 +97,65 @@ export class StudentVoiceInputService {
     return raw.split(',').map(value => Number(value.trim())).filter(Number.isSafeInteger).includes(userId)
   }
 
+  private isTestEnabled(userId: number) {
+    return process.env.STUDENT_VOICE_INPUT_TEST_ENABLED === 'true'
+      && this.isAllowedTestUser(userId)
+      && this.dailyLimit() !== null
+  }
+
+  private dailyLimit() {
+    const value = Number(process.env[DAILY_LIMIT_ENV])
+    return Number.isSafeInteger(value) && value > 0 && value <= 1000 ? value : null
+  }
+
+  private async hasDailyCapacity(userId: number) {
+    const limit = this.dailyLimit()
+    if (limit === null) return false
+    if (typeof this.prisma.$queryRawUnsafe !== 'function') return true
+    const rows = await this.prisma.$queryRawUnsafe(
+      'SELECT request_count FROM student_voice_input_daily_usages WHERE user_id = $1 AND usage_date = CURRENT_DATE',
+      userId,
+    )
+    return !Array.isArray(rows) || rows.length === 0 || Number(rows[0].request_count) < limit
+  }
+
+  private async reserveDailyCapacity(userId: number) {
+    const limit = this.dailyLimit()
+    if (limit === null) throw new ForbiddenException('请先配置语音测试每日用量上限')
+    if (typeof this.prisma.$queryRawUnsafe !== 'function') return
+    const rows = await this.prisma.$queryRawUnsafe(
+      `INSERT INTO student_voice_input_daily_usages (user_id, usage_date, request_count, created_at, updated_at)
+       VALUES ($1, CURRENT_DATE, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+       ON CONFLICT (user_id, usage_date) DO UPDATE
+         SET request_count = student_voice_input_daily_usages.request_count + 1, updated_at = CURRENT_TIMESTAMP
+         WHERE student_voice_input_daily_usages.request_count < $2
+       RETURNING request_count`,
+      userId,
+      limit,
+    )
+    if (!Array.isArray(rows) || rows.length === 0) throw new ForbiddenException('今日语音测试次数已用完')
+  }
+
+  private async acquireActiveTask(userId: number) {
+    if (typeof this.prisma.$queryRawUnsafe !== 'function') return true
+    const rows = await this.prisma.$queryRawUnsafe(
+      `INSERT INTO student_voice_input_active_tasks (user_id, started_at)
+       VALUES ($1, CURRENT_TIMESTAMP)
+       ON CONFLICT (user_id) DO UPDATE SET started_at = CURRENT_TIMESTAMP
+         WHERE student_voice_input_active_tasks.started_at < CURRENT_TIMESTAMP - INTERVAL '10 seconds'
+       RETURNING user_id`,
+      userId,
+    )
+    return Array.isArray(rows) && rows.length > 0
+  }
+
+  private async releaseActiveTask(userId: number) {
+    if (typeof this.prisma.$executeRawUnsafe !== 'function') return
+    await this.prisma.$executeRawUnsafe('DELETE FROM student_voice_input_active_tasks WHERE user_id = $1', userId).catch(() => {})
+  }
+
   private async isStillEnabled(userId: number, modelCode: string) {
-    if (process.env.STUDENT_VOICE_INPUT_TEST_ENABLED !== 'true' || !this.isAllowedTestUser(userId)) return false
+    if (!this.isTestEnabled(userId)) return false
     return Boolean(await this.prisma.aiModel.findFirst({
       where: { capability: 'transcription', isActive: 1, isDefault: 1, modelCode },
       select: { id: true },

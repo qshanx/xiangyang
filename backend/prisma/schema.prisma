@@ -4964,6 +4964,28 @@ model TokenUsage {
   @@schema("public")
 }
 
+model StudentVoiceInputDailyUsage {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  usageDate    DateTime @map("usage_date") @db.Date
+  requestCount Int      @default(0) @map("request_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, usageDate])
+  @@index([usageDate])
+  @@map("student_voice_input_daily_usages")
+  @@schema("public")
+}
+
+model StudentVoiceInputActiveTask {
+  userId    Int      @id @map("user_id")
+  startedAt DateTime @default(now()) @map("started_at")
+
+  @@map("student_voice_input_active_tasks")
+  @@schema("public")
+}
+
 // ═════════════════════════════════════════════════════════════════════
 // 第十六部分：日志审计体系（2 模型）
 // ═════════════════════════════════════════════════════════════════════
