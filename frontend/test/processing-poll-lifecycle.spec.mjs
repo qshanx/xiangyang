@@ -14,7 +14,7 @@ function page() {
   const view = ref('detail'), detail = ref({ id: 1, documents: [{ id: 10 }] }), processingByDocument = ref({})
   const requests = [], timers = new Map(), hooks = [], stops = []
   let id = 0
-  const bindings = { view, detail, processingByDocument, AbortController, closeOutlinePreview() {},
+  const bindings = { view, detail, processingByDocument, AbortController, closeOutlinePreview() {}, detailDisposed: false, closeDetail() {},
     request: { get: (url, options) => new Promise(resolve => requests.push({ resolve, options })) },
     setTimeout: fn => { timers.set(++id, fn); return id }, clearTimeout: id => timers.delete(id),
     watch: (...args) => stops.push(watch(...args)), onBeforeUnmount: fn => hooks.push(fn) }
