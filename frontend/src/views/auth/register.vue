@@ -48,7 +48,7 @@ async function handleSubmit(data: any) {
   try {
     const result = await authStore.register(data)
     if (result?.activeRole === 'student') {
-      router.push(route.query.homeCoach === 'continue' ? '/' : '/student/dashboard')
+      router.push(route.query.homeCoach === 'continue' ? (window.matchMedia('(max-width: 768px)').matches ? '/?tab=chat' : '/') : '/student/dashboard')
       return
     }
     router.push(loginTarget)
