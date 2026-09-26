@@ -81,6 +81,45 @@ test('failed patch retains local edit and retry drains it before leaving', async
   assert.equal(shown.candidates[0].selected, false)
 })
 
+test('a committed patch retry reuses the original request identity and expected revision', async () => {
+  const attempts = []
+  let calls = 0
+  const queue = createPhotoSaveQueue(async (_batchId, candidate, intent) => {
+    attempts.push({ requestId: intent.requestId, revision: candidate.revision })
+    if (++calls === 1) throw new Error('response lost after commit')
+    return { ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] }
+  }, () => {}, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  await new Promise(resolve => setImmediate(resolve))
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].requestId, attempts[1].requestId)
+  assert.deepEqual(attempts.map(item => item.revision), [1, 1])
+})
+
+test('same-batch server refresh keeps queued edits and their retry state', async () => {
+  let resolveSave
+  let shown = null
+  const saves = []
+  const queue = createPhotoSaveQueue((_batchId, candidate, intent) => {
+    saves.push({ candidate, intent })
+    return new Promise(resolve => { resolveSave = resolve })
+  }, view => { shown = view }, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  queue.enqueue('candidate-1', { card: { title: '保留的第二次修改', type: 'short_answer', subject: null, options: [], userAnswer: '' } })
+  queue.reconcile(batchView(1))
+  assert.equal(queue.pending.length, 2)
+  assert.equal(shown.candidates[0].selected, false)
+  assert.equal(shown.candidates[0].card.title, '保留的第二次修改')
+  resolveSave({ ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(saves.length, 2)
+  assert.equal(queue.pending.length, 1)
+})
+
 test('private original remains non-editable until image decode; failed decode revokes URL and retry succeeds', async () => {
   const blob = new Blob(['synthetic image'])
   const revoked = []

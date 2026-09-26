@@ -218,7 +218,7 @@ test('partial failure, edited titles, target races, authorization and collection
       assert.equal(await prisma.photoStudyCoachingImage.count({ where: { sessionId } }), 0)
       assert.deepEqual((await store.load(user.id, target)).coachingState, original.coachingState)
     })
-    await t.test('target changes during model review roll back content and placement, then retry uses new target', async () => {
+    await t.test('target changes during model review roll back content and placement, then requires a fresh confirmation', async () => {
       const { batch, candidates } = await fixture(['目标切换题', '下一题'])
       const ids = candidates.map(item => item.id)
       const beforeQuestions = await prisma.question.count()
@@ -236,9 +236,26 @@ test('partial failure, edited titles, target races, authorization and collection
       assert.equal(result[1].wrongQuestionId, null)
       assert.equal(await prisma.question.count(), beforeQuestions)
       review = async () => ({ correctAnswer: '5', analysis: '完整解析' })
-      const retried = await service.collect(user.id, batch.id, ids, 'race-target')
-      const stored = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: retried[0].wrongQuestionId! } })
+      const staleRetry = await service.collect(user.id, batch.id, ids, 'race-target')
+      assert.equal(staleRetry[0].wrongQuestionId, null); assert.match(staleRetry[0].error!, /更新/)
+      const reconfirmed = await service.collect(user.id, batch.id, ids, 'race-target-reconfirm')
+      const stored = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: reconfirmed[0].wrongQuestionId! } })
       assert.equal(stored.notebookId, another.id)
+    })
+    await t.test('collection rejects the reviewed target and candidate versions after another device changes them', async () => {
+      const { batch, candidates: [candidate] } = await fixture()
+      const reviewed = await photos.readBatch(user.id, batch.id)
+      const item = reviewed.candidates.find(value => value.id === candidate.id)!
+      const command = { expectedBatchRevision: reviewed.revision, targetNotebookId: reviewed.targetNotebookId!, candidates: [{ id: item.id, expectedRevision: item.revision }] }
+      await photos.updateTarget(user.id, batch.id, another.id, reviewed.revision, 'other-device-target')
+      await assert.rejects(service.collect(user.id, batch.id, command, 'stale-target-confirm'), /更新/)
+
+      const second = await fixture()
+      const current = await photos.readBatch(user.id, second.batch.id)
+      const secondItem = current.candidates.find(value => value.id === second.candidates[0].id)!
+      const staleCard = { expectedBatchRevision: current.revision, targetNotebookId: current.targetNotebookId!, candidates: [{ id: secondItem.id, expectedRevision: secondItem.revision }] }
+      await photos.saveCandidate(user.id, second.batch.id, secondItem.id, secondItem.revision, { card: { title: '设备 B 已修改', type: card.type, subject: card.subject, options: [], userAnswer: '' } }, 'other-device-card')
+      await assert.rejects(service.collect(user.id, second.batch.id, staleCard, 'stale-card-confirm'), /更新/)
     })
     await t.test('collection without teaching retains the image and cannot create a competing photo session later', async () => {
       const { batch, candidates: [candidate] } = await fixture()
@@ -304,8 +321,11 @@ test('partial failure, edited titles, target races, authorization and collection
         const solved = await post(`/candidates/${candidate.id}/solve`, command)
         assert.equal(solved.status, 200); assert.equal(solved.headers.get('cache-control'), 'private, no-store'); assert.equal((await solved.json() as any).answer, '5')
         assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })).wrongQuestionId, null)
-        assert.equal((await post(`/batches/${batch.id}/collect`, { candidateIds: [candidate.id], requestId: 'http-collect' }, other.id)).status, 404)
-        const collected = await post(`/batches/${batch.id}/collect`, { candidateIds: [candidate.id], requestId: 'http-collect' })
+        const current = await photos.readBatch(user.id, batch.id)
+        const reviewed = current.candidates.find(item => item.id === candidate.id)!
+        const collection = { expectedBatchRevision: current.revision, targetNotebookId: current.targetNotebookId!, candidates: [{ id: reviewed.id, expectedRevision: reviewed.revision }], requestId: 'http-collect' }
+        assert.equal((await post(`/batches/${batch.id}/collect`, collection, other.id)).status, 404)
+        const collected = await post(`/batches/${batch.id}/collect`, collection)
         assert.equal(collected.status, 200); assert.equal(collected.headers.get('cache-control'), 'private, no-store'); assert.ok((await collected.json() as any)[0].wrongQuestionId)
         assert.equal((await post(`/candidates/${candidate.id}/teacher`, { requestId: 'http-new-teacher' })).status, 409)
         const taught = await fixture()

@@ -7,3 +7,8 @@ export type BatchView = { id: string; revision: number; mode: PhotoMode; targetN
 export type CandidatePatch = { regions?: Region[]; selected?: boolean; card?: EditableCard | null }
 export type SolveView = { candidateId: string; revision: number; answer: string; explanation: string }
 export type CollectionResult = { candidateId: string; wrongQuestionId: number | null; error: string | null }
+export type CollectionCommand = {
+  expectedBatchRevision: number
+  targetNotebookId: number
+  candidates: Array<{ id: string; expectedRevision: number }>
+}

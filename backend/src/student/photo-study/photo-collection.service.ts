@@ -4,9 +4,11 @@ import { createHash } from 'node:crypto'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { createPhotoUploadedContent } from '../student-uploaded-wrong-question.service'
-import type { CollectionResult, Region, SolveView } from './photo-study.types'
+import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
 
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson(value[key])])) : value
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonicalJson(value))).digest('hex')
 const validId = (id: string) => { if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('编号无效') }
 const validRequest = (id: string) => { if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) throw new BadRequestException('requestId 无效') }
 
@@ -15,42 +17,50 @@ export class PhotoCollectionService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly ai: StudentWrongQuestionAiAnalysisService,
     @Inject(PHOTO_COLLECTION_OWNER) private readonly owner: PhotoCollectionOwner) {}
 
-  async collect(userId: number, batchId: string, candidateIds: string[], requestId: string): Promise<CollectionResult[]> {
+  async collect(userId: number, batchId: string, input: CollectionCommand | string[], requestId: string): Promise<CollectionResult[]> {
     validId(batchId); validRequest(requestId)
-    if (!Array.isArray(candidateIds) || !candidateIds.length || candidateIds.length > 100 || new Set(candidateIds).size !== candidateIds.length) throw new BadRequestException('请选择题目')
-    candidateIds.forEach(validId)
+    const legacy = Array.isArray(input)
+    const command = legacy ? await this.legacyCommand(userId, batchId, input, requestId) : input
+    if (!legacy) this.validCommand(command)
+    const candidateIds = command.candidates.map(candidate => candidate.id)
     // Authorize the entire selection before any content/model work.
     const batch = await this.prisma.photoStudyBatch.findFirst({ where: { id: batchId, userId } })
     if (!batch) throw new NotFoundException('拍题批次不存在')
     const count = await this.prisma.photoStudyCandidate.count({ where: { id: { in: candidateIds }, batchId, batch: { userId } } })
     if (count !== candidateIds.length) throw new NotFoundException('题目不存在')
-    const fingerprint = digest({ candidateIds })
+    if (legacy && !batch.targetNotebookId) return candidateIds.map(candidateId => ({ candidateId, wrongQuestionId: null, error: '请选择目标错题本' }))
+    this.validCommand(command)
+    const fingerprint = digest(command)
     const operation = `batch:collect:${batchId}`
-    // The manifest binds a request to its selection; only successful item receipts are final.
+    // The manifest freezes the exact content and destination the student reviewed. Only successful item receipts are final.
     await this.prisma.$transaction(async tx => {
       await this.lockReceipt(tx, userId, operation, requestId)
       if (!await this.replay(tx, userId, operation, requestId, fingerprint)) {
-        await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result: { candidateIds } } })
+        const current = await tx.photoStudyBatch.findFirst({ where: { id: batchId, userId }, select: { revision: true, targetNotebookId: true } })
+        if (!current) throw new NotFoundException('拍题批次不存在')
+        if (current.revision !== command.expectedBatchRevision || current.targetNotebookId !== command.targetNotebookId) throw new ConflictException('内容已更新，请重新加载')
+        await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result: command } })
       }
     })
     const results: CollectionResult[] = []
-    for (const candidateId of candidateIds) {
-      try { results.push(await this.collectItem(userId, candidateId, requestId, fingerprint, batch.targetNotebookId)) }
+    for (const candidate of command.candidates) {
+      try { results.push(await this.collectItem(userId, candidate.id, candidate.expectedRevision, requestId, fingerprint, command.targetNotebookId)) }
       catch (error) {
         const message = error instanceof BadRequestException || error instanceof ConflictException || error instanceof NotFoundException
           ? error.message : '收录未完成，请重试'
-        results.push({ candidateId, wrongQuestionId: null, error: message })
+        results.push({ candidateId: candidate.id, wrongQuestionId: null, error: message })
       }
     }
     return results
   }
 
-  private async collectItem(userId: number, candidateId: string, requestId: string, fingerprint: string, targetNotebookId: number | null): Promise<CollectionResult> {
+  private async collectItem(userId: number, candidateId: string, expectedRevision: number, requestId: string, fingerprint: string, targetNotebookId: number): Promise<CollectionResult> {
     const operation = `candidate:collect:${candidateId}`
     const initial = await this.ownedCandidate(userId, candidateId)
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
     if (replay) return replay as CollectionResult
     if (initial.wrongQuestionId) return { candidateId, wrongQuestionId: initial.wrongQuestionId, error: null }
+    if (initial.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
     if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException('目标错题本已更新，请重新加载')
     if (initial.batch.status !== 'draft' || !initial.selected) throw new ConflictException('请先选择待收录题目')
     if (!initial.batch.targetNotebookId) throw new BadRequestException('请选择目标错题本')
@@ -68,7 +78,7 @@ export class PhotoCollectionService {
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.wrongQuestionId) return { candidateId, wrongQuestionId: candidate.wrongQuestionId, error: null }
-      if (candidate.revision !== initial.revision || !candidate.selected) throw new ConflictException('内容已更新，请重新加载')
+      if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException('内容已更新，请重新加载')
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null
       if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
@@ -130,6 +140,40 @@ export class PhotoCollectionService {
       // Invalidate only in-flight model writes; preserve teaching version, requests and all history.
       await tx.photoStudySession.updateMany({ where: { userId, candidateId }, data: { revision: { increment: 1 } } })
     }
+  }
+
+  private validCommand(command: CollectionCommand): asserts command is CollectionCommand {
+    if (!command || typeof command !== 'object' || !Number.isSafeInteger(command.expectedBatchRevision) || command.expectedBatchRevision < 1
+      || !Number.isSafeInteger(command.targetNotebookId) || command.targetNotebookId < 1
+      || !Array.isArray(command.candidates) || !command.candidates.length || command.candidates.length > 100
+      || new Set(command.candidates.map(candidate => candidate?.id)).size !== command.candidates.length) throw new BadRequestException('收录请求无效')
+    for (const candidate of command.candidates) {
+      validId(candidate?.id)
+      if (!Number.isSafeInteger(candidate?.expectedRevision) || candidate.expectedRevision < 1) throw new BadRequestException('版本号无效')
+    }
+  }
+
+  /** Existing in-process callers retain their old signature; the HTTP contract always supplies the reviewed manifest. */
+  private async legacyCommand(userId: number, batchId: string, candidateIds: string[], requestId: string): Promise<CollectionCommand> {
+    if (!Array.isArray(candidateIds) || !candidateIds.length || candidateIds.length > 100 || new Set(candidateIds).size !== candidateIds.length) throw new BadRequestException('请选择题目')
+    candidateIds.forEach(validId)
+    const operation = `batch:collect:${batchId}`
+    const receipt = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId } } })
+    if (this.isCommand(receipt?.result)) {
+      const command = receipt!.result as unknown as CollectionCommand
+      if (command.candidates.length !== candidateIds.length || command.candidates.some((candidate, index) => candidate.id !== candidateIds[index])) throw new ConflictException('请求编号已用于其他内容')
+      return command
+    }
+    const batch = await this.prisma.photoStudyBatch.findFirst({ where: { id: batchId, userId }, include: { candidates: { select: { id: true, revision: true } } } })
+    if (!batch) throw new NotFoundException('拍题批次不存在')
+    const revisions = new Map(batch.candidates.map(candidate => [candidate.id, candidate.revision]))
+    return { expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId || 0, candidates: candidateIds.map(id => ({ id, expectedRevision: revisions.get(id) || 0 })) }
+  }
+
+  private isCommand(value: unknown): value is CollectionCommand {
+    const command = value as CollectionCommand
+    return !!command && typeof command === 'object' && Number.isSafeInteger(command.expectedBatchRevision)
+      && Number.isSafeInteger(command.targetNotebookId) && Array.isArray(command.candidates)
   }
 
   private async ownedCandidate(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {

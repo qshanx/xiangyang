@@ -1,9 +1,14 @@
 import type { BatchView, CandidateView, EditableCard, Region } from './photo-study'
 
-export type CandidateIntent = { id: string; patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null } }
+export type CandidateIntent = {
+  id: string
+  patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }
+  requestId?: string
+  expectedRevision?: number
+}
 
 export function createPhotoSaveQueue(
-  save: (batchId: string, candidate: CandidateView, patch: CandidateIntent['patch']) => Promise<BatchView>,
+  save: (batchId: string, candidate: CandidateView, intent: CandidateIntent) => Promise<BatchView>,
   onView: (view: BatchView | null) => void,
   onError: (message: string) => void,
   onState: () => void = () => {},
@@ -22,6 +27,7 @@ export function createPhotoSaveQueue(
       return next
     }, acknowledged))
   }
+  const load = (view: BatchView) => { generation++; acknowledged = view; pending.splice(0); saving = false; error = ''; onError(''); publish(); onState() }
   async function drain() {
     if (saving || !acknowledged || error) return
     saving = true
@@ -32,7 +38,9 @@ export function createPhotoSaveQueue(
       const candidate = acknowledged.candidates.find(item => item.id === intent.id)
       if (!candidate) { error = '题目已经变化，请查看服务端最新版本。'; onError(error); break }
       try {
-        const next = await save(acknowledged.id, candidate, intent.patch)
+        intent.requestId ||= crypto.randomUUID()
+        intent.expectedRevision ??= candidate.revision
+        const next = await save(acknowledged.id, { ...candidate, revision: intent.expectedRevision }, intent)
         if (run !== generation) return
         acknowledged = next
         pending.shift()
@@ -50,7 +58,15 @@ export function createPhotoSaveQueue(
     get saving() { return saving },
     get error() { return error },
     get hasUnsaved() { return saving || !!pending.length || !!error },
-    load(view: BatchView) { generation++; acknowledged = view; pending.splice(0); saving = false; error = ''; onError(''); publish(); onState() },
+    /** Replaces local work only after an explicit discard, batch change, or first load. */
+    load,
+    /** A same-batch server response must not erase queued edits or invalidate its retry identity. */
+    reconcile(view: BatchView) {
+      if (!acknowledged || acknowledged.id !== view.id) { load(view); return }
+      acknowledged = view
+      publish()
+      onState()
+    },
     enqueue(id: string, patch: CandidateIntent['patch']) { if (!acknowledged) return; pending.push({ id, patch }); publish(); void drain() },
     retry() { error = ''; onError(''); void drain() },
     discard() { generation++; acknowledged = null; pending.splice(0); saving = false; error = ''; onError(''); onView(null); onState() },

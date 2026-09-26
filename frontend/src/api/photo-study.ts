@@ -1,5 +1,5 @@
 import request from './request'
-import { unwrapPhotoResponse, type BatchView, type CandidateView, type CollectionResult, type EditableCard, type PhotoMode, type Region } from '@/modules/photo-study'
+import { unwrapPhotoResponse, type BatchView, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type Region } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 
 const key = () => crypto.randomUUID()
@@ -15,10 +15,15 @@ export const photoStudyApi = {
   image: (pageId: string) => request.get<never, Blob>(`${base}/pages/${pageId}/image`, { responseType: 'blob' }),
   locate: (pageId: string, revision: number) => data<BatchView>(request.post(`${base}/pages/${pageId}/locate`, { expectedBatchRevision: revision })),
   addCandidate: (batch: BatchView, regions: Region[]) => data<BatchView>(request.post(`${base}/batches/${batch.id}/candidates`, { regions, expectedRevision: batch.revision, requestId: key() })),
-  patchCandidate: (batchId: string, candidate: CandidateView, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }) => data<BatchView>(request.patch(`${base}/batches/${batchId}/candidates/${candidate.id}`, { expectedRevision: candidate.revision, requestId: key(), patch })),
+  patchCandidate: (batchId: string, candidate: CandidateView, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }, requestId: string) => data<BatchView>(request.patch(`${base}/batches/${batchId}/candidates/${candidate.id}`, { expectedRevision: candidate.revision, requestId, patch })),
   recognize: (candidate: CandidateView) => data<CandidateView>(request.post(`${base}/candidates/${candidate.id}/recognize`, { expectedRevision: candidate.revision })),
   solve: (candidate: CandidateView) => data<{ candidateId: string; revision: number; answer: string; explanation: string }>(request.post(`${base}/candidates/${candidate.id}/solve`, { expectedRevision: candidate.revision, requestId: key() })),
-  collect: (batchId: string, candidateIds: string[]) => data<CollectionResult[]>(request.post(`${base}/batches/${batchId}/collect`, { candidateIds, requestId: key() })),
+  collect: (intent: CollectionIntent) => data<CollectionResult[]>(request.post(`${base}/batches/${intent.batchId}/collect`, {
+    expectedBatchRevision: intent.expectedBatchRevision,
+    targetNotebookId: intent.targetNotebookId,
+    candidates: intent.candidates,
+    requestId: intent.requestId,
+  })),
   notebooks: () => data<WrongQuestionNotebook[]>(request.get('/student/wrong-question-notebooks')),
   createNotebook: (name: string) => data<WrongQuestionNotebook>(request.post('/student/wrong-question-notebooks', { name })),
 }

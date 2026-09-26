@@ -5,6 +5,13 @@ export type EditableCard = { title: string; type: string; subject: string | null
 export type CandidateView = { id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'ready' | 'failed' | 'collected'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
 export type BatchView = { id: string; revision: number; mode: PhotoMode; targetNotebookId: number | null; status: 'draft' | 'completed' | 'abandoned'; pages: Array<{ id: string; order: number; width: number; height: number }>; candidates: CandidateView[] }
 export type CollectionResult = { candidateId: string; wrongQuestionId: number | null; error: string | null }
+export type CollectionIntent = {
+  batchId: string
+  expectedBatchRevision: number
+  targetNotebookId: number
+  candidates: Array<{ id: string; expectedRevision: number }>
+  requestId: string
+}
 export type DisplayBounds = { left: number; top: number; width: number; height: number }
 
 export function nextPhotoStep(mode: PhotoMode, count: number): 'manual-region' | 'select-one' | 'review-many' | 'solve' | 'teacher' {

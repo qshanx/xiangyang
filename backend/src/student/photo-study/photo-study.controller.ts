@@ -5,7 +5,7 @@ import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
-import type { CandidatePatch, PhotoMode, Region } from './photo-study.types'
+import type { CandidatePatch, CollectionCommand, PhotoMode, Region } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
@@ -114,8 +114,8 @@ export class PhotoStudyController {
   @Post('batches/:id/collect')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
-  collect(@Req() req: any, @Param('id') id: string, @Body() body: { candidateIds: string[]; requestId: string }) {
-    if (!body || Object.keys(body).some(key => !['candidateIds', 'requestId'].includes(key))) throw new BadRequestException('收录请求无效')
-    return this.collection.collect(this.studentId(req), id, body.candidateIds, body.requestId)
+  collect(@Req() req: any, @Param('id') id: string, @Body() body: CollectionCommand & { requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedBatchRevision', 'targetNotebookId', 'candidates', 'requestId'].includes(key))) throw new BadRequestException('收录请求无效')
+    return this.collection.collect(this.studentId(req), id, body, body.requestId)
   }
 }
