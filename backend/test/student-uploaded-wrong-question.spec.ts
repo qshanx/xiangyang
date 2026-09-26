@@ -120,7 +120,7 @@ test('an interrupted preview never creates a draft or source image', async () =>
 
 test('学习地图流在展示片段后才发送已保存的最终快照', async () => {
   const writes: string[] = []; const headers = new Map<string, string>()
-  const response: any = { status: () => response, setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: () => {}, write: (value: string) => writes.push(value), end: () => {} }
+  const response: any = { on: () => response, off: () => response, status: () => response, setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: () => {}, write: (value: string) => writes.push(value), end: () => {} }
   const completed = { wrongQuestionId: 7, learningMap: { content: '## 关键知识', recordedAt: '2026-09-08T00:00:00.000Z' }, messages: [], phase: 'guide', version: 1, question: {} }
   const controller = new StudentUploadedWrongQuestionController({
     prepareLearningMapStream: async function* () { yield { type: 'answer_preview', content: 'A' }; yield { type: 'first_content' }; yield { type: 'delta', content: '## 关键知识' }; yield { type: 'completed', result: completed } },

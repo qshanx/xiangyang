@@ -6,6 +6,7 @@ import { sourceImageData } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
 import type { BatchView, CandidatePatch, EditableCard, PhotoMode, Region } from './photo-study.types'
 import { validateRegions } from './photo-regions'
+import { newCoaching, uploadedQuestionContext } from '../question-coaching/question-coaching.service'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true }, orderBy: { order: 'asc' as const } }, candidates: { select: { id: true, revision: true, regions: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -17,6 +18,26 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 @Injectable()
 export class PhotoStudyService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService) {}
+
+  async startTeaching(userId: number, candidateId: string, requestId: string): Promise<{ sessionId: string }> {
+    validId(candidateId)
+    return this.receipt(userId, 'teacher:start', requestId, digest({ candidateId }), async tx => {
+      // Lock the same row saveCandidate updates, then read its latest committed revision.
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
+      const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true } })
+      if (!candidate) throw new NotFoundException('题目不存在')
+      if (candidate.session) return { sessionId: candidate.session.id }
+      if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
+      const card = candidate.card as any
+      if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
+      const claim = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: candidate.revision, status: 'ready', session: { is: null } }, data: { revision: { increment: 1 } } })
+      if (claim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      const batchClaim = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: candidate.batch.revision, status: 'draft' }, data: { revision: { increment: 1 } } })
+      if (batchClaim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
+      return { sessionId: session.id }
+    })
+  }
 
   private view(row: any): BatchView {
     return {

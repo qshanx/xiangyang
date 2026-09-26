@@ -1,11 +1,19 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { withProgressHistory } from '../../implementation/wrong-question-progress-history'
 import { LearningCoreError } from '../../../public/v1/errors'
-import type { WrongQuestionNotebookOwner } from '../../public/v1'
+import type { WrongQuestionNotebookOwner, WrongQuestionCoachingOwner } from '../../public/v1'
 
 type Store = Pick<Prisma.TransactionClient, 'wrongQuestion'>
 type OwnedQuestion = { id: number; userId: number }
 type CoachingChange = { expected: Prisma.JsonValue | null; next: Prisma.InputJsonValue }
+
+export function createPrismaWrongQuestionCoachingOwner(prisma: PrismaClient): WrongQuestionCoachingOwner {
+  return { async save(userId, id, expected, next, transaction) {
+    const saved = await saveUploadedCoaching((transaction || prisma) as Store, { userId, id }, { expected: expected as Prisma.JsonValue | null, next: next as Prisma.InputJsonValue })
+    if (saved.count !== 1) throw new LearningCoreError('idempotency_conflict', '学习进度已更新，请同步后继续')
+    return saved.coachingState
+  } }
+}
 
 export function createUploadedWrongQuestion(store: Store, input: {
   userId: number; questionId: number; userAnswer: string; correctAnswer: string

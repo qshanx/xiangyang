@@ -8,6 +8,11 @@ import { StudentNotebooksService } from './notebooks/student-notebooks.service'
 import { PhotoStudyController } from './photo-study/photo-study.controller'
 import { PhotoStudyService } from './photo-study/photo-study.service'
 import { PhotoRecognitionService } from './photo-study/photo-recognition.service'
+import { PhotoCoachingController } from './photo-study/photo-coaching.controller'
+import { QuestionCoachingService } from './question-coaching/question-coaching.service'
+import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question-coaching.store'
+import { WrongQuestionConversationSession } from './wrong-question-conversation'
+import { WRONG_QUESTION_COACHING_OWNER, type WrongQuestionCoachingOwner } from '../learning-core/correction/public/v1'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -60,6 +65,7 @@ import {
     StudentLearningProjectsController,
     StudentNotebooksController,
     PhotoStudyController,
+    PhotoCoachingController,
     StudentController,
     StudentVoiceInputController,
     StudentLearningProjectionController,
@@ -90,6 +96,7 @@ import {
     StudentNotebooksService,
     PhotoStudyService,
     PhotoRecognitionService,
+    { provide: QuestionCoachingService, useFactory: (prisma: PrismaClient, owner: WrongQuestionCoachingOwner, coach: StudentWrongQuestionAiAnalysisService) => new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, owner, new WrongQuestionConversationSession(prisma, coach)), coach), inject: ['PRISMA', WRONG_QUESTION_COACHING_OWNER, StudentWrongQuestionAiAnalysisService] },
     StudentChatSessionService,
     StudentReadAloudService,
     StudentVoiceInputService,

@@ -65,6 +65,12 @@
     "providerEndpointLiteral": 0,
     "dynamicProviderFetch": 0
   },
+  "backend/src/student/student-wrong-question-ai-analysis.service.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 2,
+    "dynamicProviderFetch": 0
+  },
   "backend/src/student/wrong-question-ai-request.ts": {
     "providerCredentialEnv": 0,
     "encryptedCredentialDecrypt": 2,
