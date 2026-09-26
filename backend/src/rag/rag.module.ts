@@ -9,8 +9,7 @@ import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/
 import { HttpEmbeddingAdapter } from '../learning-core/adapters/ai-gateway/http-embedding.adapter'
 import { HttpSpeechSynthesisAdapter } from '../learning-core/adapters/ai-gateway/http-speech-synthesis.adapter'
 import { SPEECH_SYNTHESIS_PORT } from '../learning-core/ports/speech-synthesis.port'
-import { HttpVoiceTranscriptionAdapter } from '../learning-core/adapters/ai-gateway/http-voice-transcription.adapter'
-import { VOICE_TRANSCRIPTION_PORT } from '../learning-core/ports/voice-transcription.port'
+import { VoiceTranscriptionGatewayNestModule } from './voice-transcription.nest-module'
 import { AdapterRegistryModule } from '../ai-models/adapters/adapter-registry.module'
 import { OutlineModule } from '../outline/outline.module'
 import {
@@ -26,7 +25,7 @@ import { gatewayRuntimeConfig } from '../learning-core/adapters/ai-gateway/gatew
 const gatewayConfig = () => gatewayRuntimeConfig(process.env)
 
 @Module({
-  imports: [AdapterRegistryModule, OutlineModule],
+  imports: [AdapterRegistryModule, OutlineModule, VoiceTranscriptionGatewayNestModule],
   providers: [
     EmbeddingService,
     RetrievalService,
@@ -49,17 +48,6 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
           accessSecret: config.accessSecret,
           timeoutMs: config.ttsTimeoutMs,
           modelAlias: process.env.AI_GATEWAY_TTS_MODEL_ALIAS || 'student-en-gb',
-        })
-      },
-    },
-    {
-      provide: VOICE_TRANSCRIPTION_PORT,
-      useFactory: () => {
-        const config = gatewayConfig()
-        return new HttpVoiceTranscriptionAdapter({
-          baseUrl: config.baseUrl,
-          accessSecret: config.accessSecret,
-          timeoutMs: config.timeoutMs,
         })
       },
     },
@@ -91,7 +79,7 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
     SourceCitationService,
     CHAT_COMPLETION_PORT,
     SPEECH_SYNTHESIS_PORT,
-    VOICE_TRANSCRIPTION_PORT,
+    VoiceTranscriptionGatewayNestModule,
     ChatGatewayRouting,
     COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
     STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,

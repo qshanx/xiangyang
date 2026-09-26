@@ -125,8 +125,6 @@ export class StudentV2Service {
       isDefault: true,
       fallbackModelId: true,
       provider: true,
-      temperature: true,
-      topP: true,
       allowStudentSelect: true,
       connectionStatus: true,
     }
