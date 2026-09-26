@@ -100,7 +100,7 @@ test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入
    if (path === '/api/student/family-agreements') data = { agreements:[] }
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
-  await page.goto(`${base}/student/dashboard`)
+  await page.goto(`${base}/student/dashboard#today-learning`)
   await page.waitForFunction(() => document.querySelector('.current-item')?.textContent.includes('老师布置：分数练习'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
   assert.ok(await page.$('.garden-dashboard-summary'),'original dashboard statistics retained')
@@ -113,7 +113,8 @@ test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入
   assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),2)
   await page.locator('.more-arrangements li:first-child button').click()
   await page.waitForFunction(() => location.pathname === '/student/ai-teacher' && new URLSearchParams(location.search).get('taskRef') === 'daily-task:9')
-  assert.deepEqual(writes,[],'entering existing tasks does not complete or recommit them')
+  // Opening AI coach legitimately records usage; it must not commit or complete a learning task.
+  assert.deepEqual(writes.filter(path => path !== '/api/product-analytics/events'),[],'entering existing tasks does not complete or recommit them')
   await page.close()
  }} finally { await browser.close() }
 })
