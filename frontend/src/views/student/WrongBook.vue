@@ -17,7 +17,7 @@
         </div>
       </div>
     </section>
-    <div v-if="mobileSearchOpen" id="mobile-wrongbook-search" class="mobile-search-row" role="search"><input ref="mobileSearchInput" v-model="search" type="search" aria-label="搜索题目、知识点或来源" placeholder="搜索错题" @keydown.esc="closeMobileSearch" /><button type="button" class="quiet" @click="closeMobileSearch">取消</button></div>
+    <div v-if="mobileSearchOpen" id="mobile-wrongbook-search" class="mobile-search-row" role="search" @keydown.esc="closeMobileSearch"><input ref="mobileSearchInput" v-model="search" type="search" aria-label="搜索题目、知识点或来源" placeholder="搜索错题" /><button type="button" class="quiet" @click="closeMobileSearch">取消</button><select :value="filterSubject" aria-label="选择学科" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select></div>
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected }">
@@ -25,7 +25,7 @@
         <div class="list-heading"><strong>{{ filteredList.length }} 道错题</strong><span>最近收录在前</span></div>
         <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他学科、状态或关键词。' : '完成练习后，判错的题目会显示在这里。' }}</p></div>
         <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
-          <div class="row-meta"><span>{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
+          <div class="row-meta"><span class="desktop-question-meta">{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="mobile-question-meta">{{ question.subject || '未分类' }} · {{ knowledgePointLabel(question) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span><span class="mobile-question-meta" aria-hidden="true">›</span></div>
           <div class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
           <div class="row-foot"><span>{{ knowledgePointLabel(question) }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
         </button>
@@ -129,7 +129,7 @@ const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | 
 function takePhoto() { if (isPreview.value) emit('login-required'); else mobileCameraInput.value?.click() }
 function selectMobilePhoto(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (!file) return; mobilePhoto.value = file; openUpload(); input.value = '' }
 async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
-function closeMobileSearch() { search.value = ''; mobileSearchOpen.value = false; searchToggle.value?.focus() }
+function closeMobileSearch() { search.value = ''; changeSubject(''); mobileSearchOpen.value = false; searchToggle.value?.focus() }
 function onMobileUploadConfirmed(result?: { wrongQuestionId?: number | string; startCoaching?: boolean }) { mobilePhoto.value = null; void onUploadConfirmed(result) }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
@@ -217,6 +217,11 @@ function resetReview() {
 }
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
+  if (openMobile && id !== null && window.matchMedia('(max-width: 768px)').matches) {
+    if (isPreview.value) { emit('login-required'); return }
+    const target = wrongQuestionCoachRoute(id)
+    if (target) { void router.push(target); return }
+  }
   resetReview()
   selectedId.value = id
   if (id !== null && !viewedQuestions.has(id)) {
@@ -527,17 +532,43 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .result-actions { gap: 6px; }
   .result-actions button { padding: 9px 10px; }
 }
-.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row { display:none; }
+.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row,.mobile-question-meta { display:none; }
 @media (max-width:768px) {
-  .mobile-capture-entry { display:grid; margin-bottom:16px; }
+  .wrongbook-page { padding-bottom:96px; }
+  .mobile-capture-entry { position:fixed; z-index:3; bottom:calc(76px + env(safe-area-inset-bottom)); left:16px; right:16px; display:grid; gap:4px; }
   .detail-open .mobile-capture-entry { display:none; }
-  .mobile-capture-button { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:64px; border:0; border-radius:20px; background:#e0f4fd; color:#246986; font:inherit; font-weight:700; font-size:20px; cursor:pointer; }
+  .mobile-capture-button { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:52px; border:0; border-radius:16px; background:#e1f2e9; color:#326f5c; font:inherit; font-weight:700; font-size:17px; cursor:pointer; }
   .mobile-capture-button svg { width:26px; height:26px; }
-  .header-actions .search,.header-actions .upload { display:none; }
+  .mobile-capture-entry > .quiet { background:#fff; border-radius:12px; min-height:44px; }
+  .book-toolbar { border:0; padding:0 0 12px; }
+  .command-bar { flex-direction:row; align-items:center; gap:8px; }
+  .statuses { width:auto; flex:1; gap:20px; background:transparent; border:0; }
+  .statuses button { flex:none; position:relative; min-height:48px; padding:8px 0; background:transparent; border:0; border-radius:0; color:#77828a; }
+  .statuses button.active { background:transparent; box-shadow:none; color:#253630; }
+  .statuses button.active::after { content:''; position:absolute; height:3px; width:24px; bottom:0; left:50%; transform:translateX(-50%); background:#3d806a; border-radius:3px; }
+  .statuses button:last-child { display:none; }
+  .statuses button span { background:transparent; font-size:12px; color:#77828a; }
+  .header-actions { display:block; }
+  .header-actions .search,.header-actions .upload,.header-actions .subject-filter,.header-actions .start-correction { display:none; }
   .mobile-search-toggle { display:grid; place-items:center; min-width:44px; min-height:44px; }
   .mobile-search-toggle svg { width:21px; height:21px; }
-  .mobile-search-row { display:flex; gap:8px; margin:0 0 12px; }
-  .mobile-search-row input { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid #dae1e8; border-radius:12px; font:inherit; font-size:16px; }
+  .mobile-search-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:0 0 16px; }
+  .mobile-search-row input,.mobile-search-row select { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid #dce6e0; border-radius:12px; background:#fff; color:#253630; font:inherit; font-size:16px; }
+  .mobile-search-row select { grid-column:1 / -1; }
+  .question-list { display:grid; gap:12px; border:0; background:transparent; border-radius:0; overflow:visible; }
+  .list-heading,.row-meta .desktop-question-meta,.row-meta .state-dot,.row-number,.row-foot { display:none; }
+  .row-meta .mobile-question-meta { display:inline; }
+  .question-row,.question-row.selected { padding:22px 18px; border:0; border-radius:22px; background:#fff; box-shadow:none; color:#253630; }
+  .question-row::before { display:none; }
+  .question-row:active { background:#eaf5ef; }
+  .row-meta { margin-bottom:14px; color:#74827a; font-size:12px; }
+  .row-title { font-size:16px; line-height:1.8; }
+  .question-row:focus-visible { outline:3px solid #3d806a; outline-offset:3px; }
+  :global([data-student-garden][data-student-style] .wrongbook-page .book-toolbar),
+  :global([data-student-garden][data-student-style] .wrongbook-page .question-list) { background:transparent; border:0; box-shadow:none; padding:0; }
+  :global([data-student-garden][data-student-style] .wrongbook-page .question-row.selected) { background:#fff; box-shadow:none; border:0; }
+  :global([data-student-garden][data-student-style] .wrongbook-page .statuses button.active) { background:transparent; border:0; color:#253630; }
+  :global([data-student-garden][data-student-style] .wrongbook-page .page-message .primary) { background:#326f5c; color:#fff; border-color:#326f5c; }
   .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 }
 </style>
