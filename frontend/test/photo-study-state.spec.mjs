@@ -4,6 +4,8 @@ import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectT
 import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
 import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
+import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
+import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 
 test('three photo modes choose the next real step', () => {
   assert.equal(nextPhotoStep('teacher', 2), 'select-one')
@@ -38,4 +40,60 @@ test('camera shutdown stops every acquired track', () => {
   stopStream({ getTracks: () => [{ stop: () => stopped++ }, { stop: () => stopped++ }] })
   assert.equal(stopped, 2)
   stopStream(null)
+})
+
+const batchView = revision => ({ id: 'batch-1', revision, mode: 'collect', status: 'draft', targetNotebookId: null, pages: [], candidates: [{ id: 'candidate-1', revision, selected: true, regions: [], status: 'located', card: null, wrongQuestionId: null, error: null }] })
+
+test('pending patch blocks leaving; a late save cannot restore a discarded batch', async () => {
+  let resolveSave
+  let shown = null
+  const queue = createPhotoSaveQueue(() => new Promise(resolve => { resolveSave = resolve }), view => { shown = view }, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  assert.equal(queue.saving, true)
+  assert.equal(queue.hasUnsaved, true)
+  assert.equal(shown.candidates[0].selected, false)
+  queue.discard()
+  resolveSave(batchView(2))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(shown, null)
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+})
+
+test('failed patch retains local edit and retry drains it before leaving', async () => {
+  let calls = 0
+  let shown = null
+  let message = ''
+  const queue = createPhotoSaveQueue(async () => { if (++calls === 1) throw new Error('network down'); return { ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] } }, view => { shown = view }, value => { message = value })
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.pending.length, 1)
+  assert.equal(queue.hasUnsaved, true)
+  assert.equal(message, 'network down')
+  assert.equal(shown.candidates[0].selected, false)
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+  assert.equal(shown.candidates[0].selected, false)
+})
+
+test('private original remains non-editable until image decode; failed decode revokes URL and retry succeeds', async () => {
+  const blob = new Blob(['synthetic image'])
+  const revoked = []
+  let fail = true
+  let state = 'loading'
+  assert.equal(canEditPhotoRegion(state), false)
+  await assert.rejects(loadDecodedPhotoImage(async () => blob, async () => { if (fail) throw Error('decode failed') }, () => 'blob:one', url => revoked.push(url)), /decode failed/)
+  state = 'failed'
+  assert.equal(canEditPhotoRegion(state), false)
+  assert.deepEqual(revoked, ['blob:one'])
+  fail = false
+  const url = await loadDecodedPhotoImage(async () => blob, async () => { if (fail) throw Error('decode failed') }, () => 'blob:two', value => revoked.push(value))
+  state = 'ready'
+  assert.equal(url, 'blob:two')
+  assert.equal(canEditPhotoRegion(state), true)
+  assert.deepEqual(revoked, ['blob:one'])
 })

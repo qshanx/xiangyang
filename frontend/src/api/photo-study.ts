@@ -8,6 +8,7 @@ const data = async <T>(promise: Promise<unknown>): Promise<T> => unwrapPhotoResp
 export const photoStudyApi = {
   create: (mode: PhotoMode, targetNotebookId: number | null) => data<BatchView>(request.post(`${base}/batches`, { mode, targetNotebookId, requestId: key() })),
   draft: () => data<BatchView | null>(request.get(`${base}/draft`)),
+  drafts: (offset: number) => data<{ items: BatchView[]; nextOffset: number | null }>(request.get(`${base}/drafts`, { params: { offset } })),
   batch: (id: string) => data<BatchView>(request.get(`${base}/batches/${id}`)),
   target: (batch: BatchView, targetNotebookId: number | null) => data<BatchView>(request.patch(`${base}/batches/${batch.id}`, { targetNotebookId, expectedRevision: batch.revision, requestId: key() })),
   page: (batchId: string, file: File) => { const form = new FormData(); form.append('file', file); form.append('requestId', key()); return data<BatchView>(request.post(`${base}/batches/${batchId}/pages`, form, { headers: { 'Content-Type': undefined } })) },

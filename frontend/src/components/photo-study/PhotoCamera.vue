@@ -25,8 +25,8 @@ const emit = defineEmits<{ 'update:mode': [PhotoMode]; capture: [File]; select: 
 const modes: Array<{ value: PhotoMode; label: string }> = [{ value: 'solve', label: '解题' }, { value: 'teacher', label: 'AI 教练' }, { value: 'collect', label: '录错题' }]
 const modeLabel = computed(() => modes.find(item => item.value === props.mode)?.label)
 const fileInput = ref<HTMLInputElement | null>(null)
-const { video, state, torchAvailable, torchOn, open, close: stop, capture, toggleTorch } = usePhotoCamera()
-function close() { stop(); emit('close') }
+const { video, state, torchAvailable, torchOn, open, capture, toggleTorch } = usePhotoCamera()
+function close() { emit('close') }
 async function takePhoto() { const file = await capture(); if (file) emit('capture', file) }
 function selectFiles(event: Event) { const input = event.target as HTMLInputElement; const files = [...(input.files || [])]; if (files.length) emit('select', files); input.value = '' }
 </script>

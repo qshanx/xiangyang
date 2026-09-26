@@ -104,6 +104,15 @@ export class PhotoStudyService {
     return row ? this.view(row) : null
   }
 
+  async listDrafts(userId: number, offset: number): Promise<{ items: BatchView[]; nextOffset: number | null }> {
+    const rows = await this.prisma.photoStudyBatch.findMany({
+      where: { userId, mode: 'collect', status: 'draft' },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      skip: offset, take: 21, include: batchInclude,
+    })
+    return { items: rows.slice(0, 20).map(row => this.view(row)), nextOffset: rows.length > 20 ? offset + 20 : null }
+  }
+
   async updateTarget(userId: number, id: string, targetNotebookId: number | null, expectedRevision: number, requestId: string): Promise<BatchView> {
     if (targetNotebookId !== null) {
       if (!Number.isSafeInteger(targetNotebookId) || targetNotebookId < 1) throw new BadRequestException('错题本编号无效')

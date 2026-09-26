@@ -64,6 +64,30 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     const batch = await first.json() as any
     assert.equal((await send(otherStudentToken, `/batches/${batch.id}`)).status, 404)
     assert.equal((await (await send(studentToken, '/draft')).json() as any).id, batch.id)
+    const foreignDraft = await send(otherStudentToken, '/batches', json({ mode: 'collect', requestId: 'foreign-draft' }))
+    assert.equal(foreignDraft.status, 201)
+    const foreignDraftId = (await foreignDraft.json() as any).id
+    const secondDraft = await send(studentToken, '/batches', json({ mode: 'collect', requestId: 'second-draft' }))
+    assert.equal(secondDraft.status, 201)
+    const secondDraftId = (await secondDraft.json() as any).id
+    const ownerDraftsResponse = await send(studentToken, '/drafts?offset=0')
+    assert.equal(ownerDraftsResponse.status, 200)
+    const ownerDrafts = await ownerDraftsResponse.json() as any
+    assert.deepEqual(new Set(ownerDrafts.items.map((item: any) => item.id)), new Set([batch.id, secondDraftId]))
+    assert.equal(ownerDrafts.nextOffset, null)
+    assert.equal(JSON.stringify(ownerDrafts).includes(foreignDraftId), false)
+    assert.equal(JSON.stringify(ownerDrafts).includes('correctAnswer'), false)
+    const otherDrafts = await (await send(otherStudentToken, '/drafts?offset=0')).json() as any
+    assert.deepEqual(otherDrafts.items.map((item: any) => item.id), [foreignDraftId])
+    assert.equal((await send(studentToken, '/drafts?offset=-1')).status, 400)
+    await prisma.photoStudyBatch.createMany({ data: Array.from({ length: 20 }, () => ({ userId: student.id, mode: 'collect' })) })
+    const firstDraftPage = await (await send(studentToken, '/drafts?offset=0')).json() as any
+    assert.equal(firstDraftPage.items.length, 20)
+    assert.equal(firstDraftPage.nextOffset, 20)
+    const olderDraftPage = await (await send(studentToken, '/drafts?offset=20')).json() as any
+    assert.ok(olderDraftPage.items.some((item: any) => item.id === batch.id), 'older draft remains reachable')
+    assert.equal(olderDraftPage.nextOffset, null)
+    await prisma.photoStudyBatch.updateMany({ where: { userId: student.id, mode: 'collect', id: { not: batch.id } }, data: { status: 'abandoned' } })
     assert.equal((await (await send(studentToken, '/batches', json({ mode: 'collect', requestId: 'batch-1' }))).json() as any).id, batch.id)
     assert.equal((await send(studentToken, '/batches', json({ mode: 'solve', requestId: 'batch-1' }))).status, 409)
     assert.equal((await send(studentToken, '/batches', json({ mode: 'collect', requestId: 'foreign-target', targetNotebookId: foreign.id }))).status, 404)
@@ -102,6 +126,10 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
       card: { title: '题一', type: 'single', subject: '数学', options: [], userAnswer: 'B', correctAnswer: 'A' },
       solution: { answer: 'A' }, status: 'ready',
     } })
+    const projectedDraft = (await (await send(studentToken, '/drafts?offset=0')).json() as any).items.find((item: any) => item.id === batch.id)
+    assert.equal(projectedDraft.pages[0].data, undefined)
+    assert.equal(projectedDraft.candidates[0].card.correctAnswer, undefined)
+    assert.equal(projectedDraft.candidates[0].solution, undefined)
     const edit = (revision: number, patch: unknown, requestId: string, bearer = studentToken) => send(bearer, `/batches/${batch.id}/candidates/${candidate.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: revision, patch, requestId }),
     })

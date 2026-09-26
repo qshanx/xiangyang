@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, Patch, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
@@ -28,6 +28,14 @@ export class PhotoStudyController {
   @Get('draft')
   @Header('Cache-Control', 'private, no-store')
   latest(@Req() req: any) { return this.photos.latestDraft(this.studentId(req)) }
+
+  @Get('drafts')
+  @Header('Cache-Control', 'private, no-store')
+  drafts(@Req() req: any, @Query('offset') rawOffset?: string) {
+    const offset = rawOffset === undefined ? 0 : Number(rawOffset)
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('草稿页码无效')
+    return this.photos.listDrafts(this.studentId(req), offset)
+  }
 
   @Get('batches/:id')
   @Header('Cache-Control', 'private, no-store')
