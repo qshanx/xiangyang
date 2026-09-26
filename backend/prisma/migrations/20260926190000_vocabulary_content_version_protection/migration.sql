@@ -22,6 +22,17 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'vocabulary version migration blocked: one learner has multiple legacy progress rows for a version family';
   END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "vocabulary_learning_round_tasks" AS task
+    JOIN "vocabulary_learning_rounds" AS round ON round."id" = task."round_id"
+    JOIN "vocabulary_entries" AS entry ON entry."id" = task."entry_id"
+    WHERE round."status" = 'active'
+    GROUP BY task."round_id", entry."grade", entry."edition", entry."volume", entry."unit_code", entry."word"
+    HAVING COUNT(DISTINCT task."entry_id") > 1
+  ) THEN
+    RAISE EXCEPTION 'vocabulary version migration blocked: one active round uses multiple versions of a word; manual mapping required';
+  END IF;
 END $$;
 
 CREATE TABLE "vocabulary_words" (
@@ -117,7 +128,8 @@ WHERE round."status" = 'active'
 ON CONFLICT ("round_id", "word_id") DO NOTHING;
 
 INSERT INTO "vocabulary_learning_round_contents" ("round_id", "word_id", "entry_id")
-SELECT task."round_id", entry."word_id", task."entry_id"
+-- Multiple directions can reference the same immutable entry. Upsert it once.
+SELECT DISTINCT task."round_id", entry."word_id", task."entry_id"
 FROM "vocabulary_learning_round_tasks" AS task
 JOIN "vocabulary_learning_rounds" AS round ON round."id" = task."round_id"
 JOIN "vocabulary_entries" AS entry ON entry."id" = task."entry_id"
