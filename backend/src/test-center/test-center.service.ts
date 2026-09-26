@@ -18,7 +18,7 @@ const revisionSchema = z.number().int().positive()
 const assetMeta = { id: true, name: true, kind: true, mime: true, createdAt: true } as const
 @Injectable()
 export class TestCenterService {
-  constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly ai: TestCenterAi, @Optional() private readonly analytics?: Pick<ProductAnalyticsService, 'recordTestCenterBlocked'>) {}
+  constructor(@Inject('PRISMA') private readonly db: PrismaClient, private readonly ai: TestCenterAi, @Optional() @Inject(ProductAnalyticsService) private readonly analytics?: Pick<ProductAnalyticsService, 'recordTestCenterBlocked'>) {}
   private async transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try { return await this.db.$transaction(fn, { isolationLevel: 'Serializable', timeout: 20000 }) }
     catch (e: any) { if (['P2034', 'P2002'].includes(e.code)) throw new ConflictException('数据已变化，请刷新后重试'); throw e }

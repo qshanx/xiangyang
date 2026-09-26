@@ -144,27 +144,28 @@ export class ProductAnalyticsService {
         wrong_book: reliability(operation => operation !== 'coach_chat'),
       }
       const testCenterRows = await tx.$queryRaw<TestCenterFunnelRow[]>(Prisma.sql`
-        SELECT a.id::text AS "attemptId", a.student_id AS "userId", 'started' AS action
+        WITH cohort AS (
+          SELECT a.*
           FROM test_center_attempts a JOIN users u ON u.id=a.student_id
           WHERE ${students} AND a.started_at IS NOT NULL AND a.started_at >= ${coveredStartAt}::timestamp AND a.started_at < ${cutoffAt}::timestamp
-        UNION ALL
-        SELECT a.id::text, a.student_id, 'saved'
-          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
-          WHERE ${students} AND a.started_at IS NOT NULL AND a.started_at >= ${coveredStartAt}::timestamp AND a.started_at < ${cutoffAt}::timestamp
+        )
+        SELECT a.id::text AS "attemptId", a.student_id AS "userId", 'started' AS action FROM cohort a
         UNION ALL
         SELECT a.id::text, a.student_id, 'submitted'
-          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
-          WHERE ${students} AND a.submitted_at IS NOT NULL AND a.submitted_at >= ${coveredStartAt}::timestamp AND a.submitted_at < ${cutoffAt}::timestamp
+          FROM cohort a
+          WHERE a.submitted_at >= a.started_at AND a.submitted_at <= ${timestamp(now)}::timestamp
         UNION ALL
         SELECT a.id::text, a.student_id, 'published'
-          FROM test_center_attempts a JOIN users u ON u.id=a.student_id
-          WHERE ${students} AND a.reviewed_at IS NOT NULL AND a.reviewed_at >= ${coveredStartAt}::timestamp AND a.reviewed_at < ${cutoffAt}::timestamp
+          FROM cohort a
+          WHERE a.submitted_at >= a.started_at AND a.reviewed_at >= a.submitted_at AND a.reviewed_at <= ${timestamp(now)}::timestamp
         UNION ALL
-        SELECT e.event_id, e.user_id,
+        SELECT a.id::text, a.student_id,
           CASE e.action WHEN 'test_deadline_blocked' THEN 'deadline_blocked' ELSE 'save_conflict' END
-          FROM product_analytics_events e JOIN users u ON u.id=e.user_id
-          WHERE ${students} AND e.module='test_center' AND e.action IN ('test_deadline_blocked', 'test_save_conflict')
-            AND e.received_at >= ${coveredStartAt}::timestamp AND e.received_at < ${cutoffAt}::timestamp
+          FROM cohort a JOIN product_analytics_events e ON e.user_id=a.student_id
+            AND e.event_id='test-center:' || a.id::text || ':' ||
+              CASE e.action WHEN 'test_deadline_blocked' THEN 'deadline_blocked' ELSE 'save_conflict' END
+          WHERE e.module='test_center' AND e.action IN ('test_deadline_blocked', 'test_save_conflict')
+            AND e.received_at >= a.started_at AND e.received_at <= ${timestamp(now)}::timestamp
         LIMIT 200001`)
       if (testCenterRows.length > 200000) throw new ServiceUnavailableException('测试中心统计样本过多，请缩短日期区间')
       const summary = summarizeUsage(users, rows, days, cutoff, collectedAt, start)
@@ -200,7 +201,7 @@ export class ProductAnalyticsService {
         WHERE source_type='student_upload' AND created_at >= ${start}::timestamp AND created_at < ${cutoff}::timestamp
       UNION ALL
       SELECT user_id, received_at, module, action, event_id FROM product_analytics_events
-        WHERE action <> 'active_time' AND received_at >= ${start}::timestamp AND received_at < ${cutoff}::timestamp`
+        WHERE module IN ('ai_coach', 'wrong_book') AND action <> 'active_time' AND received_at >= ${start}::timestamp AND received_at < ${cutoff}::timestamp`
   }
 
   private requireAdministrator(user: AnalyticsActor) {

@@ -100,12 +100,13 @@ test('timed visits deduplicate across dates while durations add and empty averag
 test('test-center funnel deduplicates attempts, uses starts as the sample, and keeps blocks outside success stages', () => {
   const funnel = summarizeTestCenterFunnel([
     { attemptId: 'a', userId: 1, action: 'started' }, { attemptId: 'a', userId: 1, action: 'started' },
-    { attemptId: 'b', userId: 1, action: 'started' }, { attemptId: 'a', userId: 1, action: 'saved' },
+    { attemptId: 'b', userId: 1, action: 'started' },
     { attemptId: 'a', userId: 1, action: 'submitted' }, { attemptId: 'a', userId: 1, action: 'published' },
     { attemptId: 'b', userId: 1, action: 'deadline_blocked' }, { attemptId: 'b', userId: 1, action: 'deadline_blocked' },
     { attemptId: 'c', userId: 2, action: 'save_conflict' },
   ])
   assert.deepEqual(funnel.sample, { attempts: 2, students: 1 })
-  assert.deepEqual(funnel.stages.map(stage => [stage.action, stage.attempts, stage.rate]), [['started', 2, 1], ['saved', 1, .5], ['submitted', 1, .5], ['published', 1, .5]])
+  assert.deepEqual(funnel.stages.map(stage => [stage.action, stage.attempts, stage.rate]), [['started', 2, 1], ['submitted', 1, .5], ['published', 1, .5]])
+  assert.equal(funnel.inProgress, 1)
   assert.deepEqual(funnel.blocked.map(block => [block.action, block.attempts, block.students]), [['deadline_blocked', 1, 1], ['save_conflict', 1, 1]])
 })

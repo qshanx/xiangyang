@@ -103,13 +103,12 @@ export function summarizeTiming(rows: TimingDay[]) {
   })
 }
 
-export type TestCenterFunnelAction = 'started' | 'saved' | 'submitted' | 'published' | 'deadline_blocked' | 'save_conflict'
+export type TestCenterFunnelAction = 'started' | 'submitted' | 'published' | 'deadline_blocked' | 'save_conflict'
 export type TestCenterBlockAction = Extract<TestCenterFunnelAction, 'deadline_blocked' | 'save_conflict'>
 export type TestCenterFunnelRow = { attemptId: string; userId: number; action: TestCenterFunnelAction }
 
 const testCenterStages = [
-  { action: 'started', label: '开始作答' },
-  { action: 'saved', label: '首次保存' },
+  { action: 'started', label: '开始作答（首次保存）' },
   { action: 'submitted', label: '提交试卷' },
   { action: 'published', label: '教师公布结果' },
 ] as const
@@ -122,9 +121,11 @@ const testCenterBlocks = [
 export function summarizeTestCenterFunnel(rows: TestCenterFunnelRow[]) {
   const attemptIds = (action: TestCenterFunnelAction) => new Set(rows.filter(row => row.action === action).map(row => row.attemptId))
   const started = attemptIds('started')
+  const submitted = attemptIds('submitted')
   const studentsFor = (action: TestCenterFunnelAction) => new Set(rows.filter(row => row.action === action).map(row => row.userId))
   return {
     sample: { attempts: started.size, students: studentsFor('started').size },
+    inProgress: [...started].filter(id => !submitted.has(id)).length,
     stages: testCenterStages.map(stage => {
       const attempts = attemptIds(stage.action)
       return { ...stage, attempts: attempts.size, rate: started.size ? attempts.size / started.size : null }
