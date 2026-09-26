@@ -5,6 +5,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 
 const wrongQuestionSelect = {
   id: true,
+  notebookId: true,
   questionId: true,
   notebookId: true,
   userAnswer: true,
@@ -14,6 +15,7 @@ const wrongQuestionSelect = {
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
+  photoStudyCandidate: { select: { regions: true, session: { select: { coachingState: true } } } },
   createdAt: true,
 } satisfies Prisma.WrongQuestionSelect
 
@@ -135,12 +137,12 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
           : {}),
         knowledgePoints,
         knowledgePointStatus: matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
-        coachingStarted: !!item.coachingState && Number((item.coachingState as any).version) > 0,
-        hasSourceImage: !!item.sourceImage,
+        coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
+        hasSourceImage: !!item.sourceImage || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
         options: uploaded.options.length ? uploaded.options : question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,
-        ...(question?.analysis ? { analysis: question.analysis } : {}),
+        ...(item.photoStudyCandidate && typeof (item.uploadCoachCard as any)?.analysis === 'string' && (item.uploadCoachCard as any).analysis ? { analysis: (item.uploadCoachCard as any).analysis } : question?.analysis ? { analysis: question.analysis } : {}),
         errorReason: item.errorReason || '练习错误',
         wrongCount: item.wrongCount,
         resolved: item.wrongCount === 0,

@@ -8,6 +8,7 @@ export type CoachingContext = {
   coachingState: CoachingState | null; question: any; user?: any; uploadCoachCard?: any
   userAnswer: string; correctAnswer: string; difficulty: number | null; errorReason?: string | null
   hasSourceImage: boolean
+  photoStudyOrigin?: boolean
   readConversation(): Promise<any>
   readTraining(): Promise<any>
   readHistory(): Promise<any[]>

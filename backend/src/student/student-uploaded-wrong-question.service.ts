@@ -44,7 +44,7 @@ export class StudentUploadedWrongQuestionService {
   }
   private readonly common: QuestionCoachingService
   private async requireLegacyTarget(userId: number, id: number) {
-    if (await this.prisma.photoStudySession?.findFirst({ where: { userId, candidate: { wrongQuestionId: id } }, select: { id: true } })) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
+    if (await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId } }, select: { id: true } })) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
   }
   private readonly conversations: WrongQuestionConversationSession
 
@@ -279,7 +279,7 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async sourceImage(userId: number, id: number) {
-    if (await this.prisma.photoStudySession?.findFirst({ where: { userId, candidate: { wrongQuestionId: id } }, select: { id: true } })) return this.common.sourceImage(userId, { kind: 'wrong-question', id })
+    if (await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId } }, select: { id: true } })) return this.common.sourceImage(userId, { kind: 'wrong-question', id })
     await this.ownedQuestion(userId, id)
     const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { mimeType: true, data: true, sha256: true } })
     if (!source) throw new NotFoundException('这道题尚未保留原图，请补传原图')
@@ -477,11 +477,18 @@ async function publicBank(tx: any, userId: number, subjectId?: number) {
   const existing = await tx.questionBank.findFirst({ where: { name: '学生上传公共题库', subjectId: subjectId || null }, select: { id: true } })
   return existing || tx.questionBank.create({ data: { name: '学生上传公共题库', description: '仅展示“学生上传”的已确认题目；上传者身份和作答记录不公开。', subjectId: subjectId || null, status: 1, createdById: userId }, select: { id: true } })
 }
-async function createQuestion(tx: any, bankId: number, userId: number, item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'analysis' | 'options'> | UploadedWrongQuestionVariant, meta: { sourceLabel: string; sourceRef: string; subjectId?: number | null; knowledgePointId?: number | null; chapterId?: number | null; knowledgePointLabels?: string[] }) {
+/** Photo confirmation authorizes only a private mistake; shared content still requires review. */
+export async function createPhotoUploadedContent(tx: any, userId: number, card: UploadedWrongQuestionCard, sourceRef: string) {
+  const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
+  const bank = await publicBank(tx, userId, subject?.id)
+  const question = await createQuestion(tx, bank.id, userId, { title: card.title, type: card.type, difficulty: card.difficulty || 2, options: card.options, correctAnswer: '', analysis: '' }, { sourceLabel: '学生上传', sourceRef, subjectId: subject?.id, pendingReview: true })
+  return question
+}
+async function createQuestion(tx: any, bankId: number, userId: number, item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'analysis' | 'options'> | UploadedWrongQuestionVariant, meta: { sourceLabel: string; sourceRef: string; subjectId?: number | null; knowledgePointId?: number | null; chapterId?: number | null; knowledgePointLabels?: string[]; pendingReview?: boolean }) {
   const optionRows = item.options.map((option, sortOrder) => ({ label: option.label, content: option.content, isCorrect: item.correctAnswer.split(/[,，、\s]+/).includes(option.label) || option.content === item.correctAnswer ? 1 : 0, sortOrder }))
   return tx.question.create({ data: {
-    questionBankId: bankId, type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis || null, difficulty: item.difficulty, status: 1,
-    origin: 'student_uploaded', sourceRef: meta.sourceRef, sourceLabel: meta.sourceLabel, reviewStatus: 'approved', reviewVersion: 1, authoringState: 'published_ready', createdById: userId,
+    questionBankId: bankId, type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis || null, difficulty: item.difficulty, status: meta.pendingReview ? 0 : 1,
+    origin: 'student_uploaded', sourceRef: meta.sourceRef, sourceLabel: meta.sourceLabel, reviewStatus: meta.pendingReview ? 'pending_review' : 'approved', reviewVersion: 1, authoringState: meta.pendingReview ? 'draft' : 'published_ready', createdById: userId,
     subjectId: meta.subjectId || null, knowledgePointId: meta.knowledgePointId || null, chapterId: meta.chapterId || null,
     content: { schemaVersion: 'student-uploaded-question.v1', publicAttribution: '学生上传', knowledgePoints: meta.knowledgePointLabels || [], ...(('diagram' in item && item.diagram) ? { diagram: item.diagram } : {}) }, contentHash: questionHash(item),
     ...(meta.knowledgePointId ? { knowledgePoints: { create: [{ knowledgePointId: meta.knowledgePointId }] } } : {}), options: { create: optionRows },

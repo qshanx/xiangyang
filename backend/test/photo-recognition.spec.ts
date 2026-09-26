@@ -32,7 +32,7 @@ test('manual candidate preserves ordered material from owned pages', () => {
 
 test('manual candidate endpoint forwards caller identity and revision', () => {
   let received: unknown[] = []
-  const controller = new PhotoStudyController({ createCandidate: (...args: unknown[]) => { received = args; return 'created' } } as any, {} as any)
+  const controller = new PhotoStudyController({ createCandidate: (...args: unknown[]) => { received = args; return 'created' } } as any, {} as any, {} as any)
   const body = { regions: [{ pageId: 'page', rect: { x: 0, y: 0, width: 1, height: 1 } }], expectedRevision: 3, requestId: 'manual-1' }
   assert.equal(controller.createCandidate({ user: { id: 7, roles: ['student'] } }, 'batch', body), 'created')
   assert.deepEqual(received, [7, 'batch', body.regions, 3, 'manual-1'])

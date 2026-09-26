@@ -9,13 +9,13 @@ import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/provid
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
 
-function fixture(target: CoachTarget) {
+function fixture(target: CoachTarget, photoStudyOrigin = false) {
   let state: any = newCoaching()
   const calls: any[] = []
   const store: QuestionCoachingStore = {
     async load(userId, requested) {
       assert.equal(userId, 8); assert.deepEqual(requested, target)
-      return { id: target.id, userId, target, coachingState: structuredClone(state), userAnswer: 'B', correctAnswer: 'A', difficulty: 2,
+      return { id: target.id, userId, target, photoStudyOrigin, coachingState: structuredClone(state), userAnswer: 'B', correctAnswer: 'A', difficulty: 2,
         question: { title: '展开平方', type: 'short_answer', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '展开验证' },
         user: { studentProfile: { grade: { name: '七年级' } } }, hasSourceImage: true,
         readConversation: async () => null, readTraining: async () => null, readHistory: async () => [],
@@ -58,6 +58,28 @@ test('同一四步规则适用于错题及独立拍题：阶段提示、消息�
     results.push({ messages: snapshot.messages, phase: snapshot.phase, viewPhase: snapshot.viewPhase, reflection: snapshot.reflection, practice: snapshot.dialoguePractice, calls: f.calls })
   }
   assert.deepEqual(results[0], results[1])
+})
+
+test('先收录的拍题从旧错题入口继续时图文、地图、练习、流均拒绝非官方模型', async () => {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const target: CoachTarget = { kind: 'wrong-question', id: 7 }, f = fixture(target, true)
+  let transports = 0
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://unapproved.example/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic') }] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async () => { transports++; throw Error('transport forbidden') },
+    { completeWithModelMessages: async () => { transports++; throw Error('legacy transport forbidden') } } as any)
+  const common = new QuestionCoachingService(f.store, ai)
+  const body = { action: 'chat', message: '解释一下', version: 0, requestId: 'legacy-photo-guard' }
+  const stream = { signal: new AbortController().signal, onDelta() {} }
+  const methods = [
+    () => common.learningAction(8, target, body),
+    () => common.learningAction(8, target, body, stream),
+    () => common.prepareLearningMap(8, target),
+    async () => { for await (const event of common.prepareLearningMapStream(8, target)) void event },
+    () => common.coachingImage(8, target, { path: '', mimetype: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64') }, { version: '0', requestId: 'legacy-photo-image' }),
+    () => common.learningAction(8, target, { ...body, action: 'dialogue_start' }),
+  ]
+  for (const method of methods) await assert.rejects(method(), /官方接口/)
+  assert.equal(transports, 0)
 })
 
 test('独立会话保留原校验、请求重放和取消重试规则', async () => {
@@ -134,7 +156,7 @@ test('每条拍题教学模型入口拒绝非官方地址和网关；修复也�
 for (const [provider, modelCode, destination] of [
   ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/v1/chat/completions'],
   ['zhipu', 'glm-5.3-flash', 'https://open.bigmodel.cn/api/paas/v4/chat/completions'],
-]) for (const operation of ['chat', 'map']) test(`${provider} 拍题${operation}流缺结束标记不保存，原请求可重试完整回复`, async () => {
+]) for (const operation of ['chat', 'map']) for (const collected of [false, true]) test(`${provider} ${collected ? '先收录拍题' : '拍题'}${operation}流缺结束标记不保存，原请求可重试完整回复`, async () => {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const model = { id: 9, provider, modelCode, apiEndpoint: destination, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-stream-test-key') }
   const urls: string[] = []
@@ -147,7 +169,7 @@ for (const [provider, modelCode, destination] of [
       urls.push(url)
       return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n' + (complete ? 'data: [DONE]\n\n' : ''))
     }, { completeWithModelMessages: async () => { llmCalls++; throw Error('must use checked snapshot') } } as any)
-  const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
+  const target: CoachTarget = collected ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'session-1' }, f = fixture(target, collected)
   const common = new QuestionCoachingService(f.store, service), previews: string[] = []
   const command = { action: 'chat', message: '请解释关键关系', version: 0, requestId: 'retry-eof-0001' }
   const run = async () => {

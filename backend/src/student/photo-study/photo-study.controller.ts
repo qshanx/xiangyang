@@ -4,12 +4,13 @@ import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
+import { PhotoCollectionService } from './photo-collection.service'
 import type { CandidatePatch, PhotoMode, Region } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
 export class PhotoStudyController {
-  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService) {}
+  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService, private readonly collection: PhotoCollectionService) {}
 
   private studentId(req: any): number {
     const id = Number(req.user?.id)
@@ -92,5 +93,21 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
     return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('candidates/:id/solve')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  solve(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('解题请求无效')
+    return this.collection.solve(this.studentId(req), id, body.expectedRevision, body.requestId)
+  }
+
+  @Post('batches/:id/collect')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  collect(@Req() req: any, @Param('id') id: string, @Body() body: { candidateIds: string[]; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['candidateIds', 'requestId'].includes(key))) throw new BadRequestException('收录请求无效')
+    return this.collection.collect(this.studentId(req), id, body.candidateIds, body.requestId)
   }
 }

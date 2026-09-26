@@ -51,7 +51,7 @@ export class QuestionCoachingService {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     if (state.learningMap && !isLegacyHintMap(row, state)) return this.coaching(userId, id)
     const reference = this.learningReference(row)
-    const content = await this.coach.learningMap(reference, row.target.kind === 'photo-session')
+    const content = await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session')
     await this.saveCoaching(row, { ...state, version: state.version + 1, modelMessages: appendModelMessages(state, row, content), learningMap: { content, recordedAt: new Date().toISOString() } })
     return this.coaching(userId, id)
   }
@@ -66,7 +66,7 @@ export class QuestionCoachingService {
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningReference(row)
-    for await (const event of this.coach.learningMapStream(reference, row.target.kind === 'photo-session', signal)) {
+    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
         yield event
@@ -85,7 +85,7 @@ export class QuestionCoachingService {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     if (!state.learningMap || isLegacyHintMap(row, state)) throw new BadRequestException('请先查看完整解题，再绘制讲解图')
     if (state.learningMap.diagram) return this.coaching(userId, id)
-    const diagram = await this.coach.learningMapDiagram(this.learningReference(row), row.target.kind === 'photo-session')
+    const diagram = await this.coach.learningMapDiagram(this.learningReference(row), row.photoStudyOrigin || row.target.kind === 'photo-session')
     if (!diagram) throw new BadRequestException('这道题没有需要绘制的几何示意图')
     await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { ...state.learningMap, diagram } })
     return this.coaching(userId, id)
@@ -119,7 +119,7 @@ export class QuestionCoachingService {
       return this.coaching(userId, id)
     }
     if (version !== state.version || state.dialoguePending) throw new ConflictException('请先同步学习进度或完成上一条请求')
-    const result = await this.coach.readCoachingImage(image, { question: this.learningReference(row), messages: state.messages.slice(-20).map(({ role, content }) => ({ role, content })), current: state.dialoguePractice?.rounds.at(-1)?.question, message: caption }, row.target.kind === 'photo-session')
+    const result = await this.coach.readCoachingImage(image, { question: this.learningReference(row), messages: state.messages.slice(-20).map(({ role, content }) => ({ role, content })), current: state.dialoguePractice?.rounds.at(-1)?.question, message: caption }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     const content = (caption ? caption + '\n\n' : '') + '我的解题图片（识别待核对）：\n' + result.transcription
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content, requestId: body.requestId }, { role: 'assistant', content: result.reply }]
     const practice = state.dialoguePractice ? structuredClone(state.dialoguePractice) : undefined
@@ -161,7 +161,7 @@ export class QuestionCoachingService {
         const reply = (await this.coach.discussLearning({ mode: body.viewPhase, messages: [
           ...modelMessages,
           { role: 'user', content: JSON.stringify({ event: 'stage_entered', stage: body.viewPhase, practice: state.dialoguePractice, reflection: state.reflection, instruction: '学生点击进入本阶段，请结合已有学习记录主动发起一个具体问题。' }) },
-        ] }, row.target.kind === 'photo-session')).reply
+        ] }, row.photoStudyOrigin || row.target.kind === 'photo-session')).reply
         messages = [...messages, { role: 'assistant', content: reply }]
         modelMessages = compactModelMessages([...modelMessages, { role: 'assistant', content: reply }])
       }
@@ -185,14 +185,14 @@ export class QuestionCoachingService {
       // Re-read only the grade for every turn; never forward the student's profile object.
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
-        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages }, stream.signal, row.target.kind === 'photo-session')) {
+        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
           stream.signal.throwIfAborted()
           reply += chunk
           stream.onDelta(chunk)
         }
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
-      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages }, row.target.kind === 'photo-session')).reply
+      } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session')).reply
       modelMessages.push({ role: 'assistant', content: reply })
     } else reply = body.action === 'explain' ? '试着用自己的话解释这道题的关键理由。前面已经讲清的不用重说；也可以直接进入变式练习。'
       : body.action === 'practice' ? '你选择进入变式练习。先独立做一道，答对就结束本轮；这次切换不代表复述通过或长期掌握。' : '可以对照学习地图，告诉我还有哪里不清楚。'
@@ -252,7 +252,7 @@ export class QuestionCoachingService {
     }
     stream?.signal.throwIfAborted()
     const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: state.learningMap?.content,
-      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : !activeQuestion || activeQuestion.closed ? 'start_practice' : 'conversation' }, row.target.kind === 'photo-session')
+      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : !activeQuestion || activeQuestion.closed ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     stream?.signal.throwIfAborted()
     if (body.action === 'dialogue_chat' && !adjusting && result.assessment) {
       result.assessment = null

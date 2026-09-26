@@ -25,3 +25,4 @@ git show 2952ea029743a9f5b11892fee168f50abb89fb8b:backend/prisma/schema.prisma >
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-coaching.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-study-collection.postgres.integration.spec.ts

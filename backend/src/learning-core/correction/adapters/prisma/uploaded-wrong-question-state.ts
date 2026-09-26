@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { withProgressHistory } from '../../implementation/wrong-question-progress-history'
 import { LearningCoreError } from '../../../public/v1/errors'
-import type { WrongQuestionNotebookOwner, WrongQuestionCoachingOwner } from '../../public/v1'
+import type { WrongQuestionNotebookOwner, WrongQuestionCoachingOwner, PhotoCollectionOwner } from '../../public/v1'
 
 type Store = Pick<Prisma.TransactionClient, 'wrongQuestion'>
 type OwnedQuestion = { id: number; userId: number }
@@ -18,7 +18,7 @@ export function createPrismaWrongQuestionCoachingOwner(prisma: PrismaClient): Wr
 export function createUploadedWrongQuestion(store: Store, input: {
   userId: number; questionId: number; userAnswer: string; correctAnswer: string
   errorReason: string; remediation: string; analysis: string; difficulty: number
-  sourceVersion: string; sourceContextRef?: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue
+  sourceVersion: string; sourceContextRef?: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue | null; notebookId?: number
 }) {
   const now = new Date()
   return store.wrongQuestion.create({ data: {
@@ -30,8 +30,18 @@ export function createUploadedWrongQuestion(store: Store, input: {
     correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
     ...(input.sourceContextRef ? { sourceContextRef: input.sourceContextRef } : {}),
     sourceVersion: input.sourceVersion, sourceContentVersion: input.sourceVersion,
-    uploadCoachCard: input.card, coachingState: withProgressHistory(null, input.coaching, { created: true, now }),
+    ...(input.notebookId !== undefined ? { notebookId: input.notebookId } : {}),
+    uploadCoachCard: input.card, coachingState: input.coaching === null ? Prisma.DbNull : withProgressHistory(null, input.coaching, { created: true, now }),
   } })
+}
+
+export function createPrismaPhotoCollectionOwner(_prisma: PrismaClient): PhotoCollectionOwner {
+  return { async create(input, transaction) {
+    const tx = transaction as Prisma.TransactionClient
+    const notebook = await tx.studentWrongQuestionNotebook.findFirst({ where: { id: input.notebookId, userId: input.userId }, select: { id: true } })
+    if (!notebook) throw new LearningCoreError('not_found', '错题本不存在')
+    return createUploadedWrongQuestion(tx, { ...input, card: input.card as Prisma.InputJsonValue, coaching: null })
+  } }
 }
 
 /** Private persistence boundary for the already-authorized upload coach.

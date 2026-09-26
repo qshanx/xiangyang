@@ -27,6 +27,7 @@ export class PhotoStudyService {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.session) return { sessionId: candidate.session.id }
+      if (candidate.wrongQuestionId) throw new ConflictException('题目已收录，请从错题本继续学习')
       if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
       const card = candidate.card as any
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')

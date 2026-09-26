@@ -11,6 +11,7 @@ import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { PhotoRecognitionService } from '../src/student/photo-study/photo-recognition.service'
+import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import sharp = require('sharp')
@@ -28,6 +29,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
   let recognizeImage: () => Promise<any> = async () => ({ title: '题一', type: 'single_choice', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController], providers: [
     JwtStrategy, PhotoStudyService, PhotoRecognitionService,
+    { provide: PhotoCollectionService, useValue: {} },
     { provide: StudentWrongQuestionAiAnalysisService, useValue: {
       locateUploadedQuestionImage: async () => { locateCalls++; return [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }] },
       recognizePhotoStudyQuestionImage: async () => { recognizeCalls++; return recognizeImage() },
