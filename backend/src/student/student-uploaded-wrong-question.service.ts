@@ -12,6 +12,7 @@ import { sourceImageData } from './wrong-question-source-image'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
+import { normalizeAnswer } from '../common/answer-normalization'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -238,7 +239,7 @@ export class StudentUploadedWrongQuestionService {
     const history = await this.learningHistory(userId, id)
     const variant = await this.coach.generateSingleVariant({ question: this.learningReference(row), messages: state.messages.slice(-30), previousPractice: history.practices })
     const priorTitles = history.practices.flatMap(set => set.results.map(item => item.title))
-    if ([row.question.title, ...priorTitles].some(title => title && normalized(title) === normalized(variant.title))) throw new ServiceUnavailableException('新题与已做题重复，请重新生成')
+    if ([row.question.title, ...priorTitles].some(title => title && normalizeAnswer(title) === normalizeAnswer(variant.title))) throw new ServiceUnavailableException('新题与已做题重复，请重新生成')
     await this.prisma.$transaction(async tx => {
       const claimed = await saveUploadedCoaching(tx, { id, userId }, { expected: row.coachingState, next: { ...state, version: state.version + 1 } as any })
       if (claimed.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
@@ -311,8 +312,8 @@ export class StudentUploadedWrongQuestionService {
     if (state.version !== body.version) throw new ConflictException('学习进度已更新，请刷新后继续')
     if (state.phase === 'review') throw new BadRequestException('本轮练习已完成，请填写学习反思')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim(), requestId: body.requestId }]
-    const compactAnswer = normalized(body.message.replace(/^(我的答案是|答案是|答案选|我选|选|结果是)\s*/, '').replace(/[，。！？、,!！?]/g, ''))
-    const answerOnly = [row.correctAnswer, ...row.question.options.flatMap(option => [option.label, option.content])].some(answer => answer && normalized(answer) === compactAnswer)
+    const compactAnswer = normalizeAnswer(body.message.replace(/^(我的答案是|答案是|答案选|我选|选|结果是)\s*/, '').replace(/[，。！？、,!！?]/g, ''))
+    const answerOnly = [row.correctAnswer, ...row.question.options.flatMap(option => [option.label, option.content])].some(answer => answer && normalizeAnswer(answer) === compactAnswer)
     const acknowledgementOnly = /^(嗯|哦|好|好的|懂了|我懂了|明白了|我明白了|会了|我会了|知道了|我知道了|继续|开始|跳过|ok|yes)+$/i.test(body.message.replace(/[\s，。！？、,.!?！～~]/g, ''))
     if (state.phase === 'explain' && (acknowledgementOnly || answerOnly)) {
       const last = state.evaluations?.at(-1)
@@ -447,7 +448,7 @@ export class StudentUploadedWrongQuestionService {
       const results = ids.map(id => {
         const question = questions.find((item: any) => item.id === id)!
         const answer = answers.find(item => item.questionId === id)!.answer
-        return { questionId: id, title: question.title || '', options: question.options || [], answer, correct: normalized(answer) === normalized(question.correctAnswer), correctAnswer: question.correctAnswer, analysis: question.analysis || '' }
+        return { questionId: id, title: question.title || '', options: question.options || [], answer, correct: normalizeAnswer(answer) === normalizeAnswer(question.correctAnswer), correctAnswer: question.correctAnswer, analysis: question.analysis || '' }
       })
       const mastered = results.every(item => item.correct)
       await tx.studentUploadedWrongQuestionTrainingSet.update({ where: { id: set.id }, data: { status: mastered ? 'mastered' : 'retry_required', submittedAnswers: results } })
@@ -529,7 +530,6 @@ function validateConfirmedQuestion(card: UploadedWrongQuestionCard) {
 
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || ![1, 5].includes(value.length) || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
-function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }
 function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
