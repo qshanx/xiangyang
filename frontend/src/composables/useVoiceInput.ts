@@ -136,6 +136,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
         return
       }
       const contextId = options.contextId() ?? await options.ensureContext?.()
+      if (!isCurrent(current)) return
       if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
         if (isCurrent(current)) {
           invalidate('idle')

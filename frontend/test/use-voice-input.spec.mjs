@@ -306,3 +306,13 @@ test('Space keyup and keyboard blur do not stop mouse-held recording', async () 
   f.voice.finish(f.event(1)); await flush()
   assert.equal(f.requests.length, 1)
 })
+
+test('releasing Space while a new conversation is being created must not ask for the microphone later', async () => {
+  const created = deferred()
+  const f = createVoiceInput({ contextId: () => null, ensureContext: () => created.promise })
+  f.voice.available.value = true
+  f.voice.keydown(spaceEvent()); f.voice.keyup(spaceEvent())
+  created.resolve(44); await flush()
+  assert.equal(f.tracks.length, 0)
+  assert.equal(f.voice.state.value, 'idle')
+})
