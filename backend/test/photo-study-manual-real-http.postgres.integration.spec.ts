@@ -195,6 +195,23 @@ test('manual crop: actual HTTP, image cropping and isolated PostgreSQL with dete
           await setField(3, 300)
           await page.click('.manual-crop .manual-primary')
           await page.waitForSelector('.review-footer .primary:not(:disabled)', { timeout: 20_000 })
+          if (i === 1) {
+            for (const [selector, value] of [['.card-fields textarea', '学生校正后的题干：2 + 3 = ?'], ['.card-fields > label input', '我原先写了 4']]) {
+              await page.$eval(selector, (input: HTMLInputElement, text: string) => {
+                input.value = text
+                input.dispatchEvent(new Event('input', { bubbles: true }))
+                input.dispatchEvent(new Event('change', { bubbles: true }))
+              }, value)
+              await page.waitForFunction(() => !document.querySelector('.review-heading [role=status]') && document.querySelector('.candidate-title')?.textContent?.includes('待识别'), { timeout: 20_000 })
+            }
+            assert.equal(await page.$eval('.review-footer .primary', (button: HTMLButtonElement) => button.disabled), true)
+            await page.waitForSelector('.card-actions button:not(:disabled)', { visible: true, timeout: 5_000 })
+            assert.equal(await page.$eval('.card-actions button', (button: HTMLButtonElement) => button.textContent), '重新核验题目')
+            await page.click('.card-actions button')
+            await page.waitForSelector('.review-footer .primary:not(:disabled)', { timeout: 20_000 })
+            assert.equal(await page.$eval('.card-fields textarea', (input: HTMLTextAreaElement) => input.value), '学生校正后的题干：2 + 3 = ?')
+            assert.equal(await page.$eval('.card-fields > label input', (input: HTMLInputElement) => input.value), '我原先写了 4')
+          }
           await page.click('.review-footer .primary')
           await page.waitForFunction((count: number) => document.querySelector('.manual-result [role=status]')?.textContent?.includes(`已收录 ${count} 道`), { timeout: 20_000 }, i)
           if (i < 3) await page.click('.manual-actions button:first-child')
@@ -214,6 +231,10 @@ test('manual crop: actual HTTP, image cropping and isolated PostgreSQL with dete
         assert.equal(browserBatches[0].candidates.filter(candidate => candidate.wrongQuestionId).length, 3)
         assert.equal(browserBatches[0].status, 'completed')
         const ordered = browserBatches[0].candidates.sort((a, b) => (a.regions as any)[0].rect.y - (b.regions as any)[0].rect.y)
+        const edited = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: ordered[0].wrongQuestionId! }, include: { question: true } })
+        assert.equal(edited.question.title, '学生校正后的题干：2 + 3 = ?')
+        assert.equal(edited.userAnswer, '我原先写了 4')
+        assert.equal(ordered[0].status, 'collected')
         assert.deepEqual(ordered.map(candidate => (candidate.regions as any)[0].rect), [0, 300, 600].map(y => ({ x: 0, y, width: 600, height: 300 })))
         assert.equal(new Set(cropped.slice(-3).map(item => item.digest)).size, 3)
         const secondId = ordered[1].wrongQuestionId!
