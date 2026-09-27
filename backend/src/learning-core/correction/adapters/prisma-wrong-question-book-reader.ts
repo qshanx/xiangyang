@@ -49,6 +49,14 @@ type WrongQuestionRow = Prisma.WrongQuestionGetPayload<{ select: typeof wrongQue
 type QuestionRow = Prisma.QuestionGetPayload<{ select: typeof questionSelect }>
 type SubjectRow = Prisma.SubjectGetPayload<{ select: typeof subjectSelect }>
 
+type WrongQuestionSummaryWhere = {
+  userId: number
+  wrongCount?: { gt: number } | { equals: 0 }
+  OR?: Array<Record<string, unknown>>
+  photoStudyCandidate?: { session: null } | { session: { coachingState: { path: string[]; not: number } } }
+  coachingState?: { path: string[]; not: number }
+}
+
 type WrongQuestionBookStore = {
   wrongQuestion: {
     findMany(args: {
@@ -56,11 +64,12 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: typeof wrongQuestionSelect
     }): Promise<WrongQuestionRow[]>
-    findManySummary(args: {
-      where: { userId: number }
+    countSummary(args: { where: WrongQuestionSummaryWhere }): Promise<number>
+    findNextSummary(args: {
+      where: WrongQuestionSummaryWhere
       orderBy: { createdAt: 'desc' }
-      select: { id: true; wrongCount: true; coachingState: true }
-    }): Promise<Array<{ id: number; wrongCount: number; coachingState: unknown }>>
+      select: { id: true }
+    }): Promise<{ id: number } | null>
   }
   question: {
     findMany(args: {
@@ -80,7 +89,8 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
   return {
     wrongQuestion: {
       findMany: args => prisma.wrongQuestion.findMany(args),
-      findManySummary: args => prisma.wrongQuestion.findMany(args),
+      countSummary: args => prisma.wrongQuestion.count(args),
+      findNextSummary: args => prisma.wrongQuestion.findFirst(args),
     },
     question: {
       findMany: args => prisma.question.findMany(args),
@@ -156,21 +166,44 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
     })
   }
 
-  /** Count-only read: never loads question stems, answers or analysis. */
+  /**
+   * Count-only aggregation: every query projects ids (or counts) only and never
+   * loads question content, answers, or the heavyweight coachingState JSON.
+   * "Started" follows the legacy list semantics with the photo-study session
+   * taking precedence: (session.coachingState ?? coachingState).version > 0.
+   */
   async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
-    const rows = await this.store.wrongQuestion.findManySummary({
-      where: { userId },
+    const pendingFilter = { userId, wrongCount: { gt: 0 } }
+    const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
+    const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, wrongCount: { equals: 0 } } })
+    const sessionStarted = await this.store.wrongQuestion.findNextSummary({
+      where: { ...pendingFilter, photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, wrongCount: true, coachingState: true },
+      select: { id: true },
     })
-    const pending = rows.filter(row => row.wrongCount > 0)
-    const next = pending.find(row => !!row.coachingState && Number((row.coachingState as any).version) > 0) ?? pending[0]
+    const selfStarted = sessionStarted
+      ? null
+      : await this.store.wrongQuestion.findNextSummary({
+          where: {
+            ...pendingFilter,
+            photoStudyCandidate: { session: null },
+            coachingState: { path: ['version'], not: 0 },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        })
+    const started = sessionStarted ?? selfStarted
+    const next = started ?? await this.store.wrongQuestion.findNextSummary({
+      where: pendingFilter,
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    })
     return {
-      pendingCount: pending.length,
-      resolvedCount: rows.length - pending.length,
+      pendingCount,
+      resolvedCount,
       nextWrongRef: next ? `wrong-question:${next.id}` : null,
-      nextWrongCoachingStarted: !!next && !!next.coachingState && Number((next.coachingState as any).version) > 0,
+      nextWrongCoachingStarted: started !== null,
     }
   }
 }
