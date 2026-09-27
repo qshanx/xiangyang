@@ -54,13 +54,20 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     page.setDefaultTimeout(5000)
     await page.setViewport({ width: 390, height: 844 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'mobile-mint-fixture'))
+    const sourceImage = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement('canvas'); canvas.width = 500; canvas.height = 700
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 500, 700)
+      ctx.fillStyle = '#243b30'; ctx.font = '28px sans-serif'; ctx.fillText('计算 2 + 3 = ?', 40, 80)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }), 'base64')
     await page.setRequestInterception(true)
     page.on('request', r => {
       const path = new URL(r.url()).pathname
       if (!path.startsWith('/api/')) return void r.continue()
+      if (path.endsWith('/source-image')) return void r.respond({ status:200, contentType:'image/png', body:sourceImage })
       const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
         : path === '/api/student/wrong-question-notebooks' ? [{id:1,name:'数学',count:108},{id:2,name:'语文',count:0},{id:3,name:'英语',count:0},{id:4,name:'科学',count:1}]
-        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, notebookId:i === 109 ? null : i === 108 ? 4 : 1, subject: i === 109 ? '' : i === 108 ? '科学' : '数学', title: '计算 2 + 3', resolved: i === 107, wrongCount: 1, knowledgePoints: ['加法'] })) : []
+        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, notebookId:i === 109 ? null : i === 108 ? 4 : 1, subject: i === 109 ? '' : i === 108 ? '科学' : '数学', title: '计算 2 + 3', hasSourceImage:true, correctAnswer:'5', analysis:'从 2 开始，再向后数 3 个数，得到 5。\n\n'.repeat(16) + '解析结束。', resolved: i === 107, wrongCount: 1, knowledgePoints: ['加法'] })) : []
       void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
     await page.goto(`${base}/student/wrong-book`)
@@ -118,6 +125,22 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.click('.mobile-search-row button')
     await page.click('.question-row')
     await page.waitForSelector('[data-testid="learn-question"]', {visible:true})
+    assert.ok(await page.$eval('[aria-label="答案解析"]', e => e.getBoundingClientRect().height > 0), '解析直接显示，不需要展开')
+    assert.equal(await page.$$eval('.notebook-question-detail details', es => es.some(e => e.textContent.includes('原作答') && e.getBoundingClientRect().height > 0)), false)
+    for (const width of [320, 390]) {
+      await page.setViewport({ width, height: 640 })
+      assert.ok(await page.$eval('[data-testid="learn-question"]', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '学习入口固定在可见区域')
+      assert.equal(await page.$eval('[data-testid="learn-question"]', e => getComputedStyle(e).backgroundColor), 'rgb(225, 242, 233)', '手机主按钮使用浅绿色')
+      await page.$eval('.notebook-detail-drawer .el-drawer__body', e => { e.scrollTop = e.scrollHeight })
+      assert.ok(await page.$eval('.notebook-analysis', e => e.getBoundingClientRect().bottom <= document.querySelector('[data-testid="learn-question"]').getBoundingClientRect().top), '解析末尾不被学习按钮遮挡')
+      await page.$eval('.notebook-detail-drawer .el-drawer__body', e => { e.scrollTop = 0 })
+    }
+    await page.waitForSelector('[aria-label="放大查看原图"]')
+    await page.click('[aria-label="放大查看原图"]')
+    await page.waitForSelector('[aria-label="查看错题原图"][open]')
+    await page.click('[aria-label="查看错题原图"] button')
+    await page.waitForSelector('[aria-label="查看错题原图"][open]', { hidden:true })
+    if (process.env.MOBILE_RELEASE_ARTIFACTS) await page.screenshot({ path:join(process.env.MOBILE_RELEASE_ARTIFACTS, 'wrongbook-detail-compact.png') })
     await page.click('[data-testid="learn-question"]')
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/12')
   } finally { await browser.close() }
@@ -231,22 +254,15 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
       await page.waitForSelector('.mobile-tools-page', { visible: true })
       assert.equal(await page.$('.mobile-tools-page input[type=file]'), null, '工具页不再承担拍照上传')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      assert.equal(await page.$eval('.entry-grid button:nth-child(2)', e => e.textContent.trim()), '词汇学习')
-      await page.click('.entry-grid button:nth-child(2)')
+      assert.deepEqual(await page.$$eval('.primary-tools button', els => els.map(e => e.textContent.trim())), ['词汇学习', '今日安排'])
+      assert.deepEqual(await page.$$eval('.entry-grid button', els => els.map(e => e.textContent.trim())), ['我的课程', '测试中心'])
+      await page.click('.primary-tools button')
       await page.waitForSelector('.vocabulary-coach', { visible:true })
       assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/vocabulary', '工具页复用背单词正式路由，不另造模块')
       await page.goBack()
       await page.waitForSelector('.mobile-tools-page', { visible:true })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      await page.click('.camera-dock')
-      await page.waitForSelector('.photo-camera', { visible: true })
-      assert.equal(new URL(page.url()).pathname, '/student/photo-study')
-      assert.equal(new URL(page.url()).searchParams.get('mode'), 'solve')
-      assert.equal(await page.$eval('.photo-camera input[type=file]', e => e.hasAttribute('capture')), false)
-      assert.equal(await page.$('.mobile-bottom-navigation'), null)
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      await page.click('[aria-label="关闭拍题"]')
-      await page.waitForSelector('.mobile-tools-page', { visible: true })
+      assert.equal(await page.$('.camera-dock'), null, '拍题入口只保留在错题本')
       await page.click('.mobile-bottom-navigation button:nth-child(2)')
       await page.waitForSelector('.mobile-capture-button')
       await page.click('.mobile-book-statuses button')
@@ -302,7 +318,9 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
       const photoPath = path.replace('/api/student/photo-study', '')
       if(path.startsWith('/api/student/photo-study/')){
         if(r.method() === 'POST') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
-        if(photoPath==='/drafts' && r.method()==='GET'){
+        if(photoPath==='/draft' && r.method()==='GET'){
+          data=null
+        }else if(photoPath==='/drafts' && r.method()==='GET'){
           data={items:[],nextOffset:null}
         }else if(photoPath==='/batches' && r.method()==='POST'){
           batch={id:batchId,revision:1,mode:'solve',targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
@@ -326,14 +344,14 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.setViewport({width:390,height:844})
-    await page.goto(`${base}/student/mobile-tools`)
-    await page.waitForSelector('.camera-dock')
-    await page.click('.camera-dock')
+    await page.goto(`${base}/student/wrong-book`)
+    await page.waitForSelector('.mobile-capture-button')
+    await page.click('.mobile-capture-button')
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
-    assert.equal(new URL(page.url()).searchParams.get('mode'), 'solve')
+    assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
     assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
-    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '解题')
+    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '录错题')
     for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:3,label:'录错题',mode:'collect'},{index:1,label:'解题',mode:'solve'}]){
       await page.click(`.photo-camera .mode-switch button:nth-child(${index})`)
       await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode

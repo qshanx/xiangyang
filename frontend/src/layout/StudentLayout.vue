@@ -130,6 +130,8 @@ function isActive(basePath: string): boolean {
   [data-student-garden] :deep(.content-body) { background:#f7faf8; }
   [data-student-garden].focus-mode :deep(.content-body) { display:flex; flex-direction:column; min-height:0; }
   [data-student-garden].focus-mode :deep(.content-body:has(.vocabulary-coach)) { display:block; overflow-y:auto; }
+  [data-student-garden].focus-mode :deep(.content-body:has(.vocabulary-coach.is-studying)) { padding:0; }
+  [data-student-garden] :deep(.main-area:has(.vocabulary-coach.is-studying) .mobile-navigation-slot) { display:none; }
   [data-student-garden] :deep(.vocabulary-coach .vocabulary-header) { padding:0 0 12px; border:0; background:none; }
   [data-student-garden] :deep(.wrong-coach), [data-student-garden] :deep(.vocabulary-coach) { --color-primary:var(--color-mobile-notebook-action); --color-primary-dark:var(--color-mobile-notebook-action); }
   [data-student-garden].focus-mode :deep(.ai-teacher-page) { height:100%; min-height:0; flex:1; --workspace-canvas:#f7faf8; --workspace-sidebar:#fff; --workspace-ink:#253630; --workspace-tint:#e1f2e9; --workspace-green:#326f5c; }
