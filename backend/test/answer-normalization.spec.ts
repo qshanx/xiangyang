@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { normalizeAnswer } from '../src/learning-core/implementation/answer-normalization'
+import { normalizeAnswer } from '../src/common/answer-normalization'
 
 test('normalizeAnswer 等价：LaTeX 包裹、空白、大小写、全角', () => {
   // #538 原始样例：LaTeX 定界符包裹

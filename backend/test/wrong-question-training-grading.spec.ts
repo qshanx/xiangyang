@@ -49,3 +49,24 @@ test('#538: 上传错题五题训练的判分忽略 LaTeX 包裹与大小写，�
   assert.equal(byId[4], true, '大小写差异应判对')
   assert.equal(byId[5], false, '全角小数点被删会误判，应判错')
 })
+
+test('#538: 上传错题五题训练将全角小数和半角小数判为同一答案', async () => {
+  const questionIds = [1, 2, 3, 4, 5]
+  let savedResults: any = null
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    wrongQuestion: {
+      findFirst: async () => ({ id: 9, userId: 8, coachingState: { version: 3, phase: 'practice', messages: [] } }),
+      updateMany: async () => ({ count: 1 }),
+    },
+    studentUploadedWrongQuestionTrainingSet: {
+      findFirst: async () => ({ id: 100, userId: 8, wrongQuestionId: 9, status: 'active', attempt: 1, questionIds }),
+      updateMany: async () => ({ count: 1 }),
+      update: async ({ data }: any) => { savedResults = data.submittedAnswers },
+    },
+    question: { findMany: async () => questionIds.map(id => ({ id, title: 'x', options: [], correctAnswer: id === 1 ? '２．５' : 'A', analysis: '' })) },
+  }
+  const service = new StudentUploadedWrongQuestionService(prisma, new StudentWrongQuestionAiAnalysisService(prisma, {} as any, {} as any, {} as any))
+  await service.submitTraining(8, 9, { answers: questionIds.map(questionId => ({ questionId, answer: questionId === 1 ? '2.5' : 'A' })) })
+  assert.equal(savedResults.find((result: any) => result.questionId === 1).correct, true)
+})

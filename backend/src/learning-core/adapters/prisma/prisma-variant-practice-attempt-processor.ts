@@ -7,7 +7,7 @@ import type {
   VariantPracticeAttemptResult,
 } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
-import { normalizeAnswer } from '../../implementation/answer-normalization'
+import { normalizeAnswer } from '../../../common/answer-normalization'
 
 type OriginalWrongQuestion = {
   id: number

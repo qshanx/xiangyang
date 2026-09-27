@@ -6,7 +6,7 @@ import type {
   VariantPracticeAttemptRequest,
   VariantPracticeAttemptResult,
 } from '../../implementation/ports'
-import { normalizeAnswer } from '../../implementation/answer-normalization'
+import { normalizeAnswer } from '../../../common/answer-normalization'
 
 type InMemoryVariantPracticeTarget = {
   wrongQuestionRef: string

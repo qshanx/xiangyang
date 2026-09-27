@@ -17,11 +17,4 @@
  * `1+x` 仍视为不同）。这两类如需支持，属于后续接入结构化判分或 AI 判分的
  * 范围，不在本函数内。
  */
-export function normalizeAnswer(value: string): string {
-  return value
-    .replace(/[！-～]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
-    .replace(/\\(?:\(|\)|\[|\])|\$/g, '')
-    .replace(/\s+/g, '')
-    .replace(/。/g, '')
-    .toLocaleLowerCase('zh-CN')
-}
+export { normalizeAnswer } from '../../common/answer-normalization'
