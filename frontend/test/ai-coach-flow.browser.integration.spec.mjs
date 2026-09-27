@@ -662,3 +662,39 @@ test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿
     })
   })
 })
+
+for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手转写与减少动态效果`, { skip: skipReason, timeout: 25_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    const requests = []
+    await withMockedCoach({ setupVoice, requests, messages: [{ id: 1, role: 'assistant', content: '把你卡住的这一步说出来，我们一起看看。' }] }, async page => {
+      await page.setViewport({ width, height: 844, isMobile: width < 768, hasTouch: width < 768 })
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+      await page.waitForFunction(() => document.querySelector('.chat-input')?.placeholder.includes('按住'))
+      assert.equal(await page.$('.voice-recording-feedback'), null)
+      const box = await (await page.$('.chat-input')).boundingBox()
+      await page.mouse.move(box.x + 30, box.y + 20)
+      await page.mouse.down()
+      await page.waitForSelector('.voice-recording-feedback')
+      const view = await page.$eval('.voice-recording-feedback', el => {
+        const rect = el.getBoundingClientRect()
+        return { text: el.textContent, left: rect.left, right: rect.right, bottom: rect.bottom,
+          viewport: window.innerWidth, viewportHeight: window.innerHeight,
+          animation: getComputedStyle(el, '::before').animationName,
+          dots: [...el.querySelectorAll('i')].map(dot => getComputedStyle(dot).animationName),
+          pointer: getComputedStyle(el).pointerEvents }
+      })
+      assert.match(view.text, /正在听，松开结束/)
+      assert.ok(view.left >= 0 && view.right <= view.viewport + 1)
+      assert.ok(view.bottom <= view.viewportHeight + 1)
+      assert.equal(view.pointer, 'none')
+      assert.equal(view.animation, 'none')
+      assert.deepEqual(view.dots, ['none', 'none', 'none'])
+      if (process.env.VOICE_GLOW_SCREENSHOTS) await page.screenshot({ path: `${process.env.VOICE_GLOW_SCREENSHOTS}/recording-${width}.png` })
+      await page.mouse.up()
+      await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '音频已接收')
+      assert.equal(await page.$('.voice-recording-feedback'), null)
+      assert.equal(received.length, 1)
+      assert.equal(requests.some(r => r.path.endsWith('/messages/stream')), false)
+    })
+  })
+})
