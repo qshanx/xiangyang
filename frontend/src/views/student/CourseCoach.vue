@@ -1,6 +1,6 @@
 <template>
   <section class="course-coach">
-    <header class="coach-header"><button @click="back">‹ 返回课程</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
+    <header class="coach-header"><button class="mobile-back-icon" aria-label="返回课程" @click="back">‹ 返回课程</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
     <nav v-if="session" class="coach-modes" aria-label="教学模式">
       <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy || openingFailed" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
     </nav>
@@ -104,7 +104,14 @@ async function send() {
   finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
 }
 function onKeydown(e: KeyboardEvent) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send() } }
-function back() { void router.push(lesson.value ? `/student/courses/${lesson.value.courseRef.split(':')[1]}` : '/student/courses') }
+function back() {
+  const source = route.query.returnTo
+  if (typeof source === 'string' && /^\/student\/learning-courses\/[^/?#]+(?:[?#].*)?$/.test(source)) {
+    void router.push(source)
+    return
+  }
+  void router.push(lesson.value ? `/student/courses/${lesson.value.courseRef.split(':')[1]}` : '/student/courses')
+}
 watch(() => route.params.id, load, {immediate: true})
 onBeforeUnmount(() => { generation++ })
 </script>

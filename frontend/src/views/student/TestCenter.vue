@@ -3,6 +3,7 @@
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="status && !attempt" role="status">{{ status }}</p>
     <section v-if="servicePending" class="empty-state"><h2>测试中心正在接入</h2><p>老师派发测试后，会在这里显示。</p></section>
+    <section v-else-if="error && !attempt" class="empty-state"><button :disabled="busy" @click="run(load)">重新加载测试</button></section>
     <template v-else-if="!attempt">
       <div class="list-toolbar"><nav class="tabs" aria-label="测试状态"><button v-for="f in filters" :key="f.id" :class="{active:filter===f.id}" :aria-pressed="filter===f.id" @click="filter=f.id">{{ f.label }} <span class="tab-count">{{ tasks.filter(t=>f.id==='open'?['assigned','answering'].includes(t.state):t.state===f.id).length }}</span></button></nav></div>
       <p v-if="busy" class="loading-state" role="status">正在加载测试…</p>
@@ -12,7 +13,7 @@
       </section>
     </template>
     <template v-else>
-      <section class="toolbar answer-toolbar"><button :disabled="busy || saving" @click="back">返回测试列表</button><div class="attempt-heading"><h2>{{ attempt.snapshot.title }}</h2><span>{{ attempt.deadline?'截止 '+date(attempt.deadline):'不限截止时间' }}</span></div><span class="badge">{{ label(attempt) }}</span><strong v-if="attempt.state==='published'">总分 {{ attempt.totalCenti/100 }}</strong><div v-if="editable" class="answer-actions"><button :disabled="busy || saving || !dirty" @click="save">保存答案</button><button class="primary" :disabled="busy || saving" @click="submit">{{ busy ? '正在交卷…' : '交卷' }}</button></div></section>
+      <section class="toolbar answer-toolbar"><button class="mobile-back-icon" aria-label="返回测试列表" :disabled="busy || saving" @click="back">返回测试列表</button><div class="attempt-heading"><h2>{{ attempt.snapshot.title }}</h2><span>{{ attempt.deadline?'截止 '+date(attempt.deadline):'不限截止时间' }}</span></div><span class="badge">{{ label(attempt) }}</span><strong v-if="attempt.state==='published'">总分 {{ attempt.totalCenti/100 }}</strong><div v-if="editable" class="answer-actions"><button :disabled="busy || saving || !dirty" @click="save">保存答案</button><button class="primary" :disabled="busy || saving" @click="submit">{{ busy ? '正在交卷…' : '交卷' }}</button></div></section>
       <div class="answer-progress"><span>{{ attempt.state==='published'?'共 '+attempt.snapshot.questions.length+' 题':'已答 '+answeredCount+' / '+attempt.snapshot.questions.length+' 题' }}</span><span class="save-state" role="status">{{ saving ? '正在保存…' : status || (editable ? '答案自动保存' : '') }}</span><nav aria-label="定位题目"><button v-for="(q,i) in attempt.snapshot.questions" :key="q.id" :class="{answered:hasAnswer(q.id)}" :aria-label="'第 '+(i+1)+' 题，'+(hasAnswer(q.id)?'已作答':'未作答')" @click="locateQuestion(i)">{{ i+1 }}</button></nav></div>
       <p v-if="expired(attempt) && !['submitted','published'].includes(attempt.state)" class="warning">测试已截止，已填写的答案保留。老师延期后可以继续作答。</p>
       <p v-if="attempt.state==='submitted'" class="hint submitted-message">已提交，待老师复核。复核完成后才能查看成绩和解析。</p>

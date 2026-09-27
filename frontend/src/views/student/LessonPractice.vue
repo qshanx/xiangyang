@@ -1,6 +1,6 @@
 <template>
   <div class="practice-page">
-    <button class="back-btn" @click="goBack">← {{ returnToAiCoach ? '返回 AI 教练' : '返回自主学习' }}</button>
+    <button class="back-btn mobile-back-icon" :aria-label="returnToAiCoach ? '返回 AI 教练' : '返回自主学习'" @click="goBack">← {{ returnToAiCoach ? '返回 AI 教练' : '返回自主学习' }}</button>
 
     <div v-if="loading" class="loading">加载题目中...</div>
 

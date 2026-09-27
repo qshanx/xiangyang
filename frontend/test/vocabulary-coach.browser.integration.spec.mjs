@@ -14,10 +14,12 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
   let planQuota = ''
   const roundQuotas = []
   const answerBodies = []
+  let failDraft = false
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
     if (!path.startsWith('/api/')) return void request.continue()
+    if (failDraft && path.endsWith('/input')) return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '测试草稿保存失败' }) })
     const firstCard = {
       status: 'ready', roundId: 'round:one', taskId: 'task:one', mode: 'review', entryId: 'word:right-now',
       lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: 'right now', direction: 'english_to_chinese',
@@ -62,6 +64,26 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await selects[1].select('8')
     await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '8')
     assert.equal(planQuota, '8')
+    for (const [width, height] of [[320, 640], [390, 844], [667, 375]]) {
+      await page.setViewport({ width, height })
+      await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
+      assert.ok(await page.$eval('.preparation .primary', e => {
+        const rect = e.getBoundingClientRect(), bottom = document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top
+        return rect.top >= 0 && rect.bottom <= bottom + 1
+      }), '滚动后开始学习不被底部导航遮挡')
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    }
+    await page.setViewport({ width: 390, height: 844 })
+    await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/mobile-tools')
+    assert.equal(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
+    assert.ok(await page.$eval('.vocabulary-header .back', e => e.getBoundingClientRect().height >= 44))
+    assert.equal(await page.$eval('.preparation .plan-counts', e => getComputedStyle(e).display), 'none')
+    await page.setViewport({ width: 1440, height: 900 })
+    await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/ai-teacher')
+    assert.notEqual(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
+    await page.setViewport({ width: 390, height: 844 })
+    await page.$eval('.content-body', e => { e.scrollTop = 0 })
+    if (process.env.VOCABULARY_MOBILE_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_MOBILE_SCREENSHOT })
     await page.click('.preparation .primary')
     assert.deepEqual(roundQuotas, ['8'])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
@@ -73,7 +95,19 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
     assert.ok(await page.$('.speaker'))
     assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
+    failDraft = true
+    const failedDraft = page.waitForResponse(r => r.url().endsWith('/input') && r.status() === 500)
     await page.type('.answer-form input', '马上')
+    await failedDraft
+    let leavePrompt = ''
+    page.once('dialog', async dialog => { leavePrompt = dialog.message(); await dialog.dismiss() })
+    await page.click('.vocabulary-header .back')
+    await page.waitForFunction(() => document.querySelector('.answer-form input')?.value === '马上')
+    assert.match(leavePrompt, /尚未保存/)
+    assert.match(page.url(), /vocabulary/)
+    failDraft = false
+    await page.type('.answer-form input', ' ')
+    await page.keyboard.press('Backspace')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
     await page.click('.result .primary')
@@ -87,6 +121,8 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await page.click('.answer-form .primary')
     await page.waitForFunction(() => document.querySelectorAll('.result').length > 0)
     assert.equal(answerBodies.at(-1).hintUsed, true)
+    await page.click('.vocabulary-header .back')
+    await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
   } finally {
     await browser.close()
   }

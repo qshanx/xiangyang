@@ -3,7 +3,7 @@
   <header v-if="progress.currentStep !== 2" class="fs-hero">
     <div class="fs-hero-sun" aria-hidden="true"></div><div class="fs-hero-field" aria-hidden="true"></div>
     <div class="fs-hero-copy">
-      <button class="fs-back" @click="goBack">← 返回课程目录</button>
+      <button class="fs-back mobile-back-icon" aria-label="返回课程目录" @click="goBack">← 返回课程目录</button>
       <div class="fs-title"><h2>{{ progress.lessonTitle }}</h2><span class="fs-attempt">第 {{ progress.attempt }} 轮学习</span></div>
     </div>
     <div class="fs-lesson-meta"><span>本课 5 步</span><span>进行到 {{ progress.currentStep }} / 5</span></div>
@@ -32,7 +32,7 @@
   </section>
 
   <section class="fs-panel fs-guided-panel" v-else-if="progress.currentStep === 2">
-    <header class="fs-guided-head"><button class="fs-thread-back" type="button" @click="goBack">← 返回课程</button><span>{{ progress.lessonTitle }}<template v-if="currentGuidedRelation"> · {{ currentGuidedRelation.name }}</template></span><small v-if="guidedProgress.length">{{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></header>
+    <header class="fs-guided-head"><button class="fs-thread-back mobile-back-icon" aria-label="返回课程" type="button" @click="goBack">← 返回课程</button><span>{{ progress.lessonTitle }}<template v-if="currentGuidedRelation"> · {{ currentGuidedRelation.name }}</template></span><small v-if="guidedProgress.length">{{ guidedProgress.filter(item => item.passed).length }} / {{ guidedProgress.length }}</small></header>
     <section v-if="!guidedRelations.length" class="fs-coach-thread fs-coach-pending" aria-label="与 AI 学习教练的对话">
       <div class="fs-messages fs-conversation" role="log" aria-label="学习对话">
         <article class="fs-message fs-message-coach" role="status"><div class="fs-coach-avatar" aria-hidden="true">AI</div><div class="fs-bubble"><p class="fs-message-name">AI 学习教练</p><p>{{ busy ? '正在准备第一个问题……' : '这节课的引导问题还没有准备好。' }}</p></div></article>

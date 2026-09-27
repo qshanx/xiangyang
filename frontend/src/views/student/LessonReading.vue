@@ -1,6 +1,6 @@
 <template>
   <div class="lesson-page">
-    <button class="back-btn" @click="goBack">← 返回课程</button>
+    <button class="back-btn mobile-back-icon" aria-label="返回课程" @click="goBack">← 返回课程</button>
 
     <div class="lesson-header">
       <h2>{{ lesson.title }}</h2>
@@ -317,13 +317,18 @@ async function markComplete() {
 
 function goBack() {
   stopTimer()
-  router.push('/student/courses/' + lesson.courseId)
+  const source = route.query.returnTo
+  if (typeof source === 'string' && /^\/student\/learning-courses\/[^/?#]+(?:[?#].*)?$/.test(source)) {
+    router.push(source)
+    return
+  }
+  router.push(lesson.courseId ? '/student/courses/' + lesson.courseId : '/student/courses')
 }
 
 function goToLesson(id: number) {
   stopTimer()
   justCompleted.value = false
-  router.push('/student/lesson/' + id)
+  router.push({ path: '/student/lesson/' + id, query: route.query })
 }
 
 function goToPractice() {

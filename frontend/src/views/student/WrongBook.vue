@@ -14,7 +14,7 @@
       <button v-for="book in mobileBooks" :key="book.key" :data-notebook-id="book.id" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openBook(book)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
     </div></section>
     </section>
-    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
+    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
     <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
@@ -44,7 +44,7 @@
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
-        <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
+        <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" aria-label="返回列表" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
           <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><div v-if="selected.createdAt || selected.hasSourceImage" class="question-heading-actions"><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span><button v-if="selected.hasSourceImage" type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原图' : '查看原题' }}</button></div></div>
           <section class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
@@ -107,7 +107,7 @@
   <WrongQuestionUploadDialog :open="uploadOpen" :initial-file="mobilePhoto" @close="uploadOpen = false" @confirmed="onMobileUploadConfirmed" />
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
   <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
-    <template #header><button type="button" class="quiet notebook-detail-back" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button></template>
+    <template #header><button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button></template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
       <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
@@ -698,6 +698,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   :global([data-student-garden][data-student-style] .wrongbook-page .book-toolbar),
   :global([data-student-garden][data-student-style] .wrongbook-page .question-list) { background:transparent; border:0; box-shadow:none; padding:0; }
   :global([data-student-garden][data-student-style] .wrongbook-page .question-row.selected) { background:#fff; box-shadow:none; border:0; }
+  :global([data-student-garden][data-student-style] .wrongbook-page .question-list .question-row:hover:not(:disabled)) { background:#fff; }
   :global([data-student-garden][data-student-style] .wrongbook-page .statuses button.active) { background:transparent; border:0; color:#253630; }
   :global([data-student-garden][data-student-style] .wrongbook-page .page-message .primary) { background:#326f5c; color:#fff; border-color:#326f5c; }
   .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
