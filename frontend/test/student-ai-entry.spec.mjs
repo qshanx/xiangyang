@@ -15,7 +15,8 @@ test('student AI entry mode has one safe build-time parser', () => {
   const layout = source('../src/layout/StudentLayout.vue')
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI 学习教练/)
-  assert.equal(layout.includes(':hide-navigation="isAiTeacherRoute"'), true)
+  assert.match(layout, /:hide-navigation="isAiTeacherRoute \|\| isPhotoCaptureRoute"/)
+  assert.match(layout, /const isPhotoCaptureRoute = computed\(\(\) => route\.path === '\/student\/photo-study'\)/)
   assert.match(layout, /!isStudentAiV1EntryMode \? \[\{ path: '\/student\/ai-teacher-v2'/)
 
   const mainLayout = source('../src/layout/AppMainLayout.vue')

@@ -32,7 +32,7 @@ test('错题本合并状态统计，使用学科下拉和单行操作，移除�
   assert.match(toolbar.loc.source, /class="command-bar"/)
   assert.match(toolbar.loc.source, /搜索题目、知识点或来源/)
   assert.doesNotMatch(toolbar.loc.source, /刷新/)
-  assert.match(toolbar.loc.source, /上传错题/)
+  assert.match(toolbar.loc.source, /@click="openCapture">录入错题<\/button>/)
   assert.match(toolbar.loc.source, /开始订正/)
 
   const render = compile(toolbar.loc.source)
@@ -52,6 +52,6 @@ test('错题本合并状态统计，使用学科下拉和单行操作，移除�
   assert.match(output, /<option value="数学">数学<\/option>/)
   assert.match(output, /placeholder="搜索错题…"/)
   assert.doesNotMatch(output, /刷新|收录总数/)
-  assert.match(output, />上传错题</)
+  assert.match(output, />录入错题</)
   assert.match(output, />开始订正/)
 })

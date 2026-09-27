@@ -1,0 +1,121 @@
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
+import { Response } from 'express'
+import { ActiveRole } from '../../auth/decorators/active-role.decorator'
+import { PhotoStudyService } from './photo-study.service'
+import { PhotoRecognitionService } from './photo-recognition.service'
+import { PhotoCollectionService } from './photo-collection.service'
+import type { CandidatePatch, CollectionCommand, PhotoMode, Region } from './photo-study.types'
+
+@Controller('student/photo-study')
+@ActiveRole('student')
+export class PhotoStudyController {
+  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService, private readonly collection: PhotoCollectionService) {}
+
+  private studentId(req: any): number {
+    const id = Number(req.user?.id)
+    if (!req.user?.roles?.includes('student') || !Number.isSafeInteger(id) || id < 1) throw new ForbiddenException('仅学生可操作本人拍题')
+    return id
+  }
+
+  @Post('batches')
+  @Header('Cache-Control', 'private, no-store')
+  create(@Req() req: any, @Body() body: { mode: PhotoMode; requestId: string; targetNotebookId?: number | null }) {
+    if (body?.targetNotebookId !== undefined && body.targetNotebookId !== null && (!Number.isSafeInteger(body.targetNotebookId) || body.targetNotebookId < 1)) throw new BadRequestException('错题本编号无效')
+    return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null)
+  }
+
+  @Get('draft')
+  @Header('Cache-Control', 'private, no-store')
+  latest(@Req() req: any) { return this.photos.latestDraft(this.studentId(req)) }
+
+  @Get('drafts')
+  @Header('Cache-Control', 'private, no-store')
+  drafts(@Req() req: any, @Query('offset') rawOffset?: string) {
+    const offset = rawOffset === undefined ? 0 : Number(rawOffset)
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('草稿页码无效')
+    return this.photos.listDrafts(this.studentId(req), offset)
+  }
+
+  @Get('batches/:id')
+  @Header('Cache-Control', 'private, no-store')
+  read(@Req() req: any, @Param('id') id: string) { return this.photos.readBatch(this.studentId(req), id) }
+
+  @Patch('batches/:id')
+  @Header('Cache-Control', 'private, no-store')
+  updateTarget(@Req() req: any, @Param('id') id: string, @Body() body: { targetNotebookId: number | null; expectedRevision: number; requestId: string }) {
+    if (!body || !Object.prototype.hasOwnProperty.call(body, 'targetNotebookId') || Object.keys(body).some(key => !['targetNotebookId', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('仅可修改目标错题本')
+    return this.photos.updateTarget(this.studentId(req), id, body.targetNotebookId, body.expectedRevision, body.requestId)
+  }
+
+  @Post('batches/:id/pages')
+  @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fileSize: 10 * 1024 * 1024 } }))
+  @Header('Cache-Control', 'private, no-store')
+  savePage(@Req() req: any, @Param('id') id: string, @UploadedFile() file: Express.Multer.File, @Body() body: { requestId: string }) {
+    return this.photos.savePage(this.studentId(req), id, file, body?.requestId)
+  }
+
+  @Get('pages/:id/image')
+  async pageImage(@Req() req: any, @Param('id') id: string, @Res() res: Response) {
+    const image = await this.photos.readPageImage(this.studentId(req), id)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', image.mimeType)
+    res.setHeader('Content-Length', image.data.length)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.end(image.data)
+  }
+
+  @Patch('batches/:batchId/candidates/:id')
+  @Header('Cache-Control', 'private, no-store')
+  saveCandidate(@Req() req: any, @Param('batchId') batchId: string, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string; patch: CandidatePatch }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId', 'patch'].includes(key))) throw new BadRequestException('修改内容无效')
+    return this.photos.saveCandidate(this.studentId(req), batchId, id, body.expectedRevision, body.patch, body.requestId)
+  }
+
+  @Post('batches/:id/candidates')
+  @Header('Cache-Control', 'private, no-store')
+  createCandidate(@Req() req: any, @Param('id') id: string, @Body() body: { regions: Region[]; expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['regions', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('题目区域无效')
+    return this.photos.createCandidate(this.studentId(req), id, body.regions, body.expectedRevision, body.requestId)
+  }
+
+  @Post('pages/:id/locate')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedBatchRevision')) throw new BadRequestException('版本号无效')
+    return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision)
+  }
+
+  @Post('candidates/:id/recognize')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  recognize(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedRevision')) throw new BadRequestException('版本号无效')
+    return this.recognition.recognize(this.studentId(req), id, body.expectedRevision)
+  }
+
+  @Post('batches/:id/abandon')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
+    return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('candidates/:id/solve')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  solve(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('解题请求无效')
+    return this.collection.solve(this.studentId(req), id, body.expectedRevision, body.requestId)
+  }
+
+  @Post('batches/:id/collect')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  collect(@Req() req: any, @Param('id') id: string, @Body() body: CollectionCommand & { requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedBatchRevision', 'targetNotebookId', 'candidates', 'requestId'].includes(key))) throw new BadRequestException('收录请求无效')
+    return this.collection.collect(this.studentId(req), id, body, body.requestId)
+  }
+}

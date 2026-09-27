@@ -75,6 +75,18 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$eval('.book-workspace', e => getComputedStyle(e).display), 'none', '首屏不展开题目列表')
     assert.match(await page.$eval('.mobile-book-statuses', e => e.textContent), /109 道/)
     assert.match(await page.$eval('.mobile-book-grid', e => e.textContent), /未分类/)
+    await page.click('.mobile-capture-button')
+    await page.waitForFunction(() => location.pathname === '/student/photo-study')
+    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从全部错题录入时不静默归入第一本')
+    await page.goBack()
+    await page.waitForSelector('.mobile-capture-button')
+    await page.goto(`${base}/student/wrong-book?notebook=unfiled`)
+    await page.waitForSelector('.mobile-capture-button')
+    await page.click('.mobile-capture-button')
+    await page.waitForFunction(() => location.pathname === '/student/photo-study')
+    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从未分类录入时要求学生明确选择错题本')
+    await page.goBack()
+    await page.waitForSelector('.mobile-capture-button')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook-home.png') }) }
     await page.click('.mobile-book-statuses button:nth-child(2)')
     await page.waitForSelector('.question-row', { visible:true })
@@ -196,7 +208,12 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   try {
     const page = await browser.newPage()
     page.setDefaultTimeout(8000)
-    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'mobile-release-fixture'))
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'mobile-release-fixture')
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+        getUserMedia: () => Promise.reject(new DOMException('Synthetic fixture has no camera', 'NotAllowedError')),
+      } })
+    })
     await page.setRequestInterception(true)
     page.on('request', r => {
       const path = new URL(r.url()).pathname
@@ -220,6 +237,16 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
       assert.equal(new URL(page.url()).pathname, '/student/ai-teacher/vocabulary', '工具页复用背单词正式路由，不另造模块')
       await page.goBack()
       await page.waitForSelector('.mobile-tools-page', { visible:true })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      await page.click('.camera-dock')
+      await page.waitForSelector('.photo-camera', { visible: true })
+      assert.equal(new URL(page.url()).pathname, '/student/photo-study')
+      assert.equal(new URL(page.url()).searchParams.get('mode'), 'solve')
+      assert.equal(await page.$eval('.photo-camera input[type=file]', e => e.hasAttribute('capture')), false)
+      assert.equal(await page.$('.mobile-bottom-navigation'), null)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      await page.click('[aria-label="关闭拍题"]')
+      await page.waitForSelector('.mobile-tools-page', { visible: true })
       await page.click('.mobile-bottom-navigation button:nth-child(2)')
       await page.waitForSelector('.mobile-capture-button')
       await page.click('.mobile-book-statuses button')
@@ -239,83 +266,122 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机拍题保存接入最新接口，四步全屏菜单、原题和草稿保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机拍题接入批次上传识别，三模式、原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
   const source = join(temp,'question.png')
-  await writeFile(source,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=','base64'))
-  const state = { wrongQuestionId:12, question:{title:'计算 2 + 3',subject:'数学',options:[],userAnswer:'4'}, messages:[], learningMap:{content:'先核对题目条件，再逐步检查。'}, conversation:{sessionId:'mobile-test',revision:1,stage:'guide',drafts:{},collection:{status:'idle',through:0},messages:['guide','explain','practice','review'].map(stage=>({id:stage,role:'assistant',content:'说说你的想法，再动手练习。',stage,status:'complete'}))} }
-  let uploads=0
+  const batchId = 'mobile-batch-fixture', pageId = 'mobile-page-fixture', candidateId = 'mobile-candidate-fixture'
+  const card = { title: '计算 2 + 3', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }
+  let batch = null, image
+  const writes = [], unexpected = []
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
-    await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','mobile-release-fixture'))
+    await page.evaluateOnNewDocument(()=>{
+      localStorage.setItem('xy-token','mobile-release-fixture')
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+        getUserMedia: () => Promise.reject(new DOMException('Synthetic fixture has no camera', 'NotAllowedError')),
+      } })
+    })
+    image = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 240; canvas.height = 160
+      const context = canvas.getContext('2d')
+      context.fillStyle = '#fff'; context.fillRect(0, 0, 240, 160)
+      context.fillStyle = '#000'; context.font = '24px sans-serif'; context.fillText('2 + 3 = ?', 20, 80)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }), 'base64')
+    await writeFile(source, image)
     await page.setRequestInterception(true)
     page.on('request',r=>{
       const path=new URL(r.url()).pathname
       if(!path.startsWith('/api/'))return void r.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      if(path==='/api/student/wrong-question-uploads'){
-        uploads++
-        assert.equal(r.method(),'POST')
-        assert.match(r.headers()['content-type'],/multipart\/form-data/)
-        if(uploads===1){void r.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'测试网络中断，请重试'})});return}
-        data={wrongQuestionId:12}
+      if(path==='/api/student/wrong-question-notebooks')data=[]
+      const photoPath = path.replace('/api/student/photo-study', '')
+      if(path.startsWith('/api/student/photo-study/')){
+        if(r.method() === 'POST') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
+        if(photoPath==='/drafts' && r.method()==='GET'){
+          data={items:[],nextOffset:null}
+        }else if(photoPath==='/batches' && r.method()==='POST'){
+          batch={id:batchId,revision:1,mode:'solve',targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
+        }else if(photoPath===`/batches/${batchId}/pages` && r.method()==='POST'){
+          batch={...batch,revision:2,pages:[{id:pageId,order:1,width:240,height:160}]};data=batch
+        }else if(photoPath===`/pages/${pageId}/image` && r.method()==='GET'){
+          return void r.respond({status:200,contentType:'image/png',body:image})
+        }else if(photoPath===`/pages/${pageId}/locate` && r.method()==='POST'){
+          batch={...batch,revision:3,candidates:[{id:candidateId,revision:1,regions:[{pageId,rect:{x:10,y:30,width:220,height:80}}],selected:true,status:'located',card:null,wrongQuestionId:null,error:null}]};data=batch
+        }else if(photoPath===`/candidates/${candidateId}/recognize` && r.method()==='POST'){
+          const candidate={...batch.candidates[0],revision:2,status:'ready',card}
+          batch={...batch,revision:4,candidates:[candidate]};data=candidate
+        }else if(photoPath===`/batches/${batchId}` && r.method()==='GET'){
+          data=batch
+        }else{
+          unexpected.push(`${r.method()} ${path}`)
+          return void r.respond({status:404,contentType:'application/json',body:JSON.stringify({message:'Unexpected photo fixture request'})})
+        }
       }
-      if(path.endsWith('/coaching'))data=state
-      if(path.endsWith('/coaching/action')){const body=JSON.parse(r.postData());if(body.targetStage){state.conversation.stage=body.targetStage;state.conversation.revision++}data=state}
+      if(path==='/api/student/wrong-question-uploads' || path.includes('/coaching'))unexpected.push(`${r.method()} ${path}`)
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.setViewport({width:390,height:844})
     await page.goto(`${base}/student/mobile-tools`)
-    await page.waitForSelector('.primary-tools button')
-    await page.click('.primary-tools button')
-    await page.waitForSelector('.mobile-capture-button')
-    assert.equal(new URL(page.url()).pathname,'/student/wrong-book')
-    assert.equal(await page.$eval('input[aria-label="拍照或选择错题图片"]',e=>e.getAttribute('capture')),'environment')
-    const [cameraPicker]=await Promise.all([page.waitForFileChooser(),page.click('.mobile-capture-button')])
-    await cameraPicker.accept([source])
-    await page.waitForSelector('.image-picker.has-file')
-    await page.click('.picker-action.remove')
-    await page.click('[aria-label="关闭上传错题"]')
-    const [cancelPicker]=await Promise.all([page.waitForFileChooser(),page.click('.mobile-capture-button')])
-    await cancelPicker.cancel()
-    await page.waitForSelector('.picker-action', {visible:true})
-    const [picker]=await Promise.all([page.waitForFileChooser(),page.click('.picker-action')])
-    await picker.accept([source])
-    await page.waitForSelector('.image-picker.has-file')
-    await page.click('.footer-actions .primary')
-    await page.waitForSelector('.dialog .error')
-    assert.ok(await page.$('.image-picker.has-file'),'上传失败后保留原图且允许重试')
-    await page.click('.footer-actions .primary')
-    await page.waitForSelector('.wrong-coach .conversation')
-    assert.equal(uploads,2)
-    assert.equal(await page.$('.mobile-capture-button'),null,'离开错题本后移除悬浮拍照入口')
-    assert.equal(await page.$('.mobile-bottom-navigation'),null)
+    await page.waitForSelector('.camera-dock')
+    await page.click('.camera-dock')
+    await page.waitForSelector('.photo-camera', { visible: true })
+    assert.equal(new URL(page.url()).pathname, '/student/photo-study')
+    assert.equal(new URL(page.url()).searchParams.get('mode'), 'solve')
+    assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
+    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '解题')
+    for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:3,label:'录错题',mode:'collect'},{index:1,label:'解题',mode:'solve'}]){
+      await page.click(`.photo-camera .mode-switch button:nth-child(${index})`)
+      await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode
+        && document.querySelector('.photo-camera .mode-switch button[aria-pressed=true]')?.textContent.trim()===label, {}, {label,mode})
+      assert.deepEqual(await page.$$eval('.photo-camera .mode-switch button[aria-pressed=true]',els=>els.map(e=>e.textContent.trim())),[label])
+      assert.equal(await page.$eval('.camera-top > span',e=>e.textContent.trim()),label,'相机标题跟随当前模式')
+      assert.equal(new URL(page.url()).searchParams.get('mode'),mode)
+    }
+    assert.equal(writes.length,0,'仅切换模式不创建拍题批次')
     for(const size of [{width:320,height:700},{width:390,height:844},{width:667,height:375}]){
       await page.setViewport(size)
-      for(let step=0;step<4;step++){
-        await page.click('.mobile-step-button')
-        await page.click(`.phase-steps button:nth-child(${step+1})`)
-        await page.waitForFunction(n=>document.querySelector('.mobile-step-button')?.textContent.includes(`${n}/4`),{},step+1)
-        assert.equal(await page.$eval('.phase-steps',e=>getComputedStyle(e).display),'none')
-        assert.ok(await page.$eval('.conversation',e=>e.clientHeight>120),'对话保留实际可用空间')
-        assert.ok(await page.$eval('.input-row',e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}),'输入框始终可见')
-        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
-      }
-      await page.type('textarea[aria-label="给教练的消息"]','保留草稿')
-      await page.click('.mobile-source-button')
-      await page.waitForSelector('.source-panel.mobile-open')
-      await page.keyboard.press('Escape')
-      assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'保留草稿')
-      await page.$eval('textarea[aria-label="给教练的消息"]',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+      assert.ok(await page.$eval('.camera-actions',e=>{const rect=e.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight+1}),'相册和拍照控件在视口内')
     }
+    await page.setViewport({width:390,height:844})
+    const [picker]=await Promise.all([page.waitForFileChooser(),page.click('[aria-label="从相册选图"]')])
+    await picker.accept([source])
+    await page.waitForSelector('.card-fields textarea')
+    await page.waitForSelector('.region-stage img')
+    await page.waitForFunction(()=>document.querySelector('.card-actions button:not(:disabled)'))
+    assert.deepEqual(writes.map(item=>item.path), ['/batches',`/batches/${batchId}/pages`,`/pages/${pageId}/locate`,`/candidates/${candidateId}/recognize`])
+    assert.equal(writes[0].body.mode,'solve')
+    assert.equal(writes[0].body.targetNotebookId,null)
+    assert.ok(writes[0].body.requestId)
+    assert.equal(writes[2].body.expectedBatchRevision,2)
+    assert.equal(writes[3].body.expectedRevision,1)
+    assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title)
+    assert.equal(await page.$('.mobile-bottom-navigation'),null)
+    assert.equal(await page.$('.photo-camera'),null)
+    assert.equal(new URL(page.url()).searchParams.get('batch'),batchId)
+    for(const size of [{width:320,height:700},{width:390,height:844},{width:667,height:375}]){
+      await page.setViewport(size)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+      assert.ok(await page.$eval('.region-stage img',e=>e.complete&&e.naturalWidth===240),'原图已解码可核对')
+      assert.equal(await page.$$eval('.region-box',els=>els.length),1)
+      assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().width>200),'核对区域保留可用宽度')
+    }
+    await page.reload()
+    await page.waitForSelector('.card-fields textarea')
+    await page.waitForSelector('.region-stage img')
+    assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title,'刷新按批次恢复已识别题目')
+    assert.equal(writes.length,4,'恢复批次不重复上传或识别')
     const shots=process.env.MOBILE_RELEASE_ARTIFACTS
-    if(shots){await mkdir(shots,{recursive:true});await page.setViewport({width:390,height:844});await page.screenshot({path:join(shots,'four-step-mobile.png')})}
+    if(shots){await mkdir(shots,{recursive:true});await page.setViewport({width:390,height:844});await page.screenshot({path:join(shots,'photo-review-mobile.png')})}
     await page.setViewport({width:1440,height:1000})
-    assert.equal(await page.$eval('.mobile-step-button',e=>getComputedStyle(e).display),'none')
-    assert.ok(await page.$eval('.source-panel',e=>e.getBoundingClientRect().width>100))
-    assert.notEqual(await page.$eval('.phase-steps',e=>getComputedStyle(e).display),'none')
+    await page.waitForSelector('.desktop-upload', { visible: true })
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().left>=document.querySelector('.original-panel').getBoundingClientRect().right),'桌面保留原图与核对内容并排布局')
+    assert.deepEqual(unexpected,[])
   }finally{await browser.close();await rm(temp,{recursive:true,force:true})}
 })

@@ -90,6 +90,9 @@ model VocabularyWord {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  photoStudyBatches PhotoStudyBatch[]
+  photoStudySessions PhotoStudySession[]
+  photoStudyReceipts PhotoStudyReceipt[]
   productAnalyticsEvents ProductAnalyticsEvent[]
   readAloudAudio ReadAloudAudio[]
   testCenterPapers TestCenterPaper[] @relation("TestCenterPaperTeacher")
@@ -4694,6 +4697,7 @@ model LearnerInsightProcessedEvent {
 
 /// 错题本（四级权限隔离）
 model StudentWrongQuestionNotebook {
+  photoStudyBatches PhotoStudyBatch[]
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
   name      String   @db.VarChar(24)
@@ -4720,6 +4724,7 @@ model StudentWrongQuestionNotebookBootstrap {
 }
 
 model WrongQuestion {
+  photoStudyCandidate PhotoStudyCandidate?
   coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
@@ -5264,6 +5269,100 @@ model WrongQuestionCoachingImage {
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   @@index([wrongQuestionId])
   @@map("wrong_question_coaching_images")
+  @@schema("public")
+}
+
+model PhotoStudyBatch {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  mode String @db.VarChar(20)
+  status String @default("draft") @db.VarChar(20)
+  revision Int @default(1)
+  targetNotebookId Int? @map("target_notebook_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id])
+  targetNotebook StudentWrongQuestionNotebook? @relation(fields: [userId, targetNotebookId], references: [userId, id], onDelete: Restrict)
+  pages PhotoStudyPage[]
+  candidates PhotoStudyCandidate[]
+  @@index([userId, status, updatedAt])
+  @@map("photo_study_batches")
+  @@schema("public")
+}
+
+model PhotoStudyPage {
+  id String @id @default(uuid()) @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  uploadKey String @map("upload_key") @db.VarChar(80)
+  sha256 String @db.Char(64)
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  width Int
+  height Int
+  order Int
+  batch PhotoStudyBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@unique([batchId, uploadKey])
+  @@map("photo_study_pages")
+  @@schema("public")
+}
+
+model PhotoStudyCandidate {
+  id String @id @default(uuid()) @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  revision Int @default(1)
+  regions Json
+  selected Boolean @default(true)
+  status String @default("located") @db.VarChar(20)
+  card Json?
+  solution Json?
+  wrongQuestionId Int? @unique @map("wrong_question_id")
+  error String? @db.Text
+  batch PhotoStudyBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id], onDelete: Restrict)
+  session PhotoStudySession?
+  @@index([batchId])
+  @@map("photo_study_candidates")
+  @@schema("public")
+}
+
+model PhotoStudySession {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  candidateId String @unique @map("candidate_id") @db.Uuid
+  coachingState Json @map("coaching_state")
+  revision Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id])
+  candidate PhotoStudyCandidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  images PhotoStudyCoachingImage[]
+  @@index([userId])
+  @@map("photo_study_sessions")
+  @@schema("public")
+}
+
+model PhotoStudyReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  operation String @db.VarChar(100)
+  requestId String @map("request_id") @db.VarChar(80)
+  fingerprint String @db.Char(64)
+  result Json
+  user User @relation(fields: [userId], references: [id])
+  @@unique([userId, operation, requestId])
+  @@map("photo_study_receipts")
+  @@schema("public")
+}
+
+model PhotoStudyCoachingImage {
+  id Int @id @default(autoincrement())
+  sessionId String @map("session_id") @db.Uuid
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  session PhotoStudySession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  @@index([sessionId])
+  @@map("photo_study_coaching_images")
   @@schema("public")
 }
 
