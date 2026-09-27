@@ -1,17 +1,15 @@
 <template>
   <main class="mobile-tools-page">
     <section class="primary-tools" aria-label="常用工具">
-      <button type="button" @click="openWrongBook"><strong>错题本</strong><Notebook aria-hidden="true" /></button>
-      <button class="camera-dock" type="button" @click="openCameraEntry"><strong>拍题</strong><Camera aria-hidden="true" /></button>
-      <button type="button" @click="router.push('/student/test-center')"><strong>测试中心</strong><Reading aria-hidden="true" /></button>
+      <button type="button" @click="router.push('/student/ai-teacher/vocabulary')"><strong>词汇学习</strong><Reading aria-hidden="true" /></button>
+      <button type="button" @click="router.push('/student/dashboard#today-learning')"><strong>今日安排</strong><Calendar aria-hidden="true" /></button>
     </section>
 
     <section aria-labelledby="learning-entry-title">
       <h2 id="learning-entry-title" class="sr-only">学习工具</h2>
       <div class="entry-grid">
         <button type="button" @click="router.push('/student/learn')"><Collection aria-hidden="true" /><strong>我的课程</strong></button>
-        <button type="button" @click="router.push('/student/ai-teacher/vocabulary')"><Reading aria-hidden="true" /><strong>词汇学习</strong></button>
-        <button type="button" @click="router.push('/student/dashboard#today-learning')"><Calendar aria-hidden="true" /><strong>今日安排</strong></button>
+        <button type="button" @click="router.push('/student/test-center')"><Reading aria-hidden="true" /><strong>测试中心</strong></button>
       </div>
       <router-link v-if="hasTrialConversation" class="today-link" to="/?tab=chat">继续体验对话 →</router-link>
     </section>
@@ -20,20 +18,12 @@
 </template>
 
 <script setup lang="ts">
-import { Notebook, Camera, Collection, Reading, Calendar } from '@element-plus/icons-vue'
+import { Collection, Reading, Calendar } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
-const props = defineProps<{ guest?: boolean }>()
+defineProps<{ guest?: boolean }>()
 const hasTrialConversation = sessionStorage.getItem('home-coach-has-conversation') === '1' || !!sessionStorage.getItem('home-coach-draft')
-function openWrongBook() {
-  if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/wrong-book' } }); return }
-  void router.push('/student/wrong-book')
-}
-function openCameraEntry() {
-  if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/photo-study?mode=solve' } }); return }
-  void router.push({ path: '/student/photo-study', query: { mode: 'solve', returnTo: '/student/mobile-tools' } })
-}
 </script>
 
 <style scoped>
@@ -47,7 +37,7 @@ function openCameraEntry() {
 .primary-tools button:nth-child(2) { background:#edf3e5; }
 .primary-tools strong { font-size:21px; }
 .primary-tools svg { align-self:flex-end; width:52px; height:52px; color:#72a88e; }
-.entry-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.entry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .entry-grid button { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:14px; min-height:100px; padding:12px 0; border:0; border-radius:16px; background:transparent; color:#253630; font:inherit; text-align:center; cursor:pointer; }
 .entry-grid svg { width:27px; height:27px; color:#568d75; }
 .entry-grid strong { font-size:14px; font-weight:500; }

@@ -42,7 +42,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
         : path === '/api/student/vocabulary/rounds'
           ? (roundQuotas.push(JSON.parse(request.postData() || '{}').newWordQuota?.toString() || ''), firstCard)
           : path === '/api/student/vocabulary/answers'
-            ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
+            ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', word: 'right now', meaning: '现在；立刻', nextDueAt: '2026-09-28T00:00:00Z', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
               ? secondCard
               : path === '/api/auth/me'
@@ -87,7 +87,9 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await page.click('.preparation .primary')
     assert.deepEqual(roundQuotas, ['8'])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
+    await page.click('.study-settings summary')
     await page.select('.study-quota select', '10')
+    await page.click('.study-settings summary')
     await page.waitForFunction(() => document.querySelector('.study-quota select')?.value === '10')
     assert.deepEqual(roundQuotas, ['8', '10'])
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
@@ -95,6 +97,11 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
     assert.ok(await page.$('.speaker'))
     assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
+    await page.click('.pause')
+    await page.waitForSelector('.paused-state')
+    await page.click('.paused-state .primary')
+    await page.waitForSelector('.answer-form')
+    assert.ok(await page.$eval('.answer-form .primary', e => e.getBoundingClientRect().bottom <= innerHeight), '提交答案首屏可见')
     failDraft = true
     const failedDraft = page.waitForResponse(r => r.url().endsWith('/input') && r.status() === 500)
     await page.type('.answer-form input', '马上')
@@ -110,6 +117,18 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await page.keyboard.press('Backspace')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
+    for (const [width, height] of [[390, 700], [320, 640]]) {
+      await page.setViewport({ width, height })
+      await page.$eval('.content-body', e => { e.scrollTop = 0 })
+      assert.ok(await page.$eval('.result .primary', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '下一词无需滚动即可操作')
+      assert.ok(await page.$eval('.word-area', e => e.getBoundingClientRect().top >= 0), '单词与反馈同屏')
+      assert.equal(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none')
+    }
+    if (process.env.VOCABULARY_RESULT_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_RESULT_SCREENSHOT })
+    await page.click('.word-card summary')
+    await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
+    assert.ok(await page.$eval('.result .primary', e => e.getBoundingClientRect().bottom <= innerHeight), '展开词卡后仍能滚动到操作按钮')
+    await page.click('.word-card summary')
     await page.click('.result .primary')
     await page.waitForSelector('.context-prompt')
     assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
@@ -123,6 +142,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.equal(answerBodies.at(-1).hintUsed, true)
     await page.click('.vocabulary-header .back')
     await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
+    assert.notEqual(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none', '离开学习后恢复导航')
   } finally {
     await browser.close()
   }
