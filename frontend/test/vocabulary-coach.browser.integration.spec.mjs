@@ -5,7 +5,7 @@ const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 
-test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, timeout: 60_000 }, async () => {
+test('学生从单元地图进入学习，英译中四选一按点击逐层显示提示', { skip, timeout: 60_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
@@ -14,16 +14,16 @@ test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, 
   const planRequests = []
   const roundBodies = []
   const answerBodies = []
-  let failDraft = false
+  let hintCalls = 0
   page.on('request', request => {
     const url = new URL(request.url())
     const path = url.pathname
     if (!path.startsWith('/api/')) return void request.continue()
-    if (failDraft && path.endsWith('/input')) return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '测试草稿保存失败' }) })
     const firstCard = {
       status: 'ready', roundId: 'round:one', taskId: 'task:one', mode: 'review', entryId: 'word:right-now',
       lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: 'right now', direction: 'english_to_chinese',
       word: 'right now', meaning: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3',
+      options: ['旅程', '现在；立刻', '羽毛', '市场'], hints: [], hintLevel: 0, maxHintLevel: 3,
       progress: { completedTaskCount: 0, currentTaskNumber: 1, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
     const secondCard = {
@@ -33,12 +33,19 @@ test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, 
       contextPrompt: 'She practises ____ after school.', hasContextHint: true,
       progress: { completedTaskCount: 1, currentTaskNumber: 2, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
+    const input = path.endsWith('/input') ? JSON.parse(request.postData() || '{}') : {}
     const data = path.endsWith('/input')
-      ? { saved: true, hint: '她放学后练习书法。' }
+      ? input.hint && path.includes('task:one')
+        ? { saved: true, hints: ['读音线索：/raɪt naʊ/', 'I need to leave right now.', '现在；立刻'].slice(0, ++hintCalls), hintLevel: hintCalls }
+        : { saved: true, hint: '她放学后练习书法。' }
       : path === '/api/student/vocabulary/scopes'
       ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
         ? (planRequests.push(Object.fromEntries(url.searchParams)), { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, activeRound: null })
+        : path === '/api/student/vocabulary/progress'
+          ? { units: [{ unitCode: 'Unit 1', unitTitle: '第一课时', score: null, practicedWords: 0, wordCount: 1 }, { unitCode: 'Unit 2', unitTitle: '第二课时', score: null, practicedWords: 0, wordCount: 1 }], practicedWords: 0, wordCount: 2 }
+          : path === '/api/student/vocabulary/progress/units/Unit%201' || path === '/api/student/vocabulary/progress/units/Unit 1'
+            ? { unit: { unitCode: 'Unit 1', unitTitle: '第一课时', score: null, practicedWords: 0, wordCount: 1, directions: [] }, total: 1, items: [{ wordId: 'word:right-now', word: 'right now', score: null, errors: 0, directions: {} }] }
         : path === '/api/student/vocabulary/rounds'
           ? (roundBodies.push(JSON.parse(request.postData() || '{}')), firstCard)
           : path === '/api/student/vocabulary/answers'
@@ -53,39 +60,38 @@ test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, 
 
   try {
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.preparation', { timeout: 5_000 })
-    assert.match(await page.$eval('.preparation', element => element.textContent), /待复习题/)
+    await page.waitForSelector('.unit-action .practice', { timeout: 5_000 })
+    assert.match(await page.$eval('.word-map', element => element.textContent), /单元学习地图/)
+    assert.equal(await page.$('.preparation'), null)
     assert.equal(await page.$('.word-area'), null)
-    assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
-    assert.equal(await page.$$eval('.lesson-label select', selects => selects.length), 1, '只需选课时，无新词数量设置')
+    assert.equal(await page.$$eval('.mobile-unit-action .practice', buttons => buttons.length), 1)
     assert.deepEqual(planRequests.at(-1), { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: 'true' })
     for (const [width, height] of [[320, 640], [390, 844], [667, 375]]) {
       await page.setViewport({ width, height })
       await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
-      assert.ok(await page.$eval('.preparation .primary', e => {
-        const rect = e.getBoundingClientRect(), bottom = document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top
-        return rect.top >= 0 && rect.bottom <= bottom + 1
-      }), '滚动后开始学习不被底部导航遮挡')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     }
     await page.setViewport({ width: 390, height: 844 })
     await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/mobile-tools')
     assert.equal(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
     assert.ok(await page.$eval('.vocabulary-header .back', e => e.getBoundingClientRect().height >= 44))
-    assert.equal(await page.$eval('.preparation .plan-counts', e => getComputedStyle(e).display), 'none')
     await page.setViewport({ width: 1440, height: 900 })
     await page.waitForFunction(() => document.querySelector('.vocabulary-header .back')?.getAttribute('href') === '/student/ai-teacher')
     assert.notEqual(await page.$eval('.vocabulary-header .back', e => getComputedStyle(e).fontSize), '0px')
+    if (process.env.VOCABULARY_DESKTOP_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_DESKTOP_SCREENSHOT })
     await page.setViewport({ width: 390, height: 844 })
     await page.$eval('.content-body', e => { e.scrollTop = 0 })
+    assert.ok(await page.$eval('.mobile-unit-action .practice', e => e.getBoundingClientRect().bottom < document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top), '手机首屏可直接开始学习')
     if (process.env.VOCABULARY_MOBILE_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_MOBILE_SCREENSHOT })
-    await page.click('.preparation .primary')
+    await page.click('.mobile-unit-action .practice')
+    await page.waitForFunction(() => document.querySelector('.study-card'))
     assert.deepEqual(roundBodies, [{ grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: true }])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
     assert.equal(await page.$('.study-settings'), null, '学习中不要求设置新词数量')
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
-    assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)
-    assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)
+    assert.equal(await page.$$eval('.context-options button', buttons => buttons.length), 4)
+    assert.equal(await page.$('.answer-form input'), null)
+    assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), false)
     assert.ok(await page.$('.speaker'))
     assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
     await page.click('.pause')
@@ -93,19 +99,12 @@ test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, 
     await page.click('.paused-state .primary')
     await page.waitForSelector('.answer-form')
     assert.ok(await page.$eval('.answer-form .primary', e => e.getBoundingClientRect().bottom <= innerHeight), '提交答案首屏可见')
-    failDraft = true
-    const failedDraft = page.waitForResponse(r => r.url().endsWith('/input') && r.status() === 500)
-    await page.type('.answer-form input', '马上')
-    await failedDraft
-    let leavePrompt = ''
-    page.once('dialog', async dialog => { leavePrompt = dialog.message(); await dialog.dismiss() })
-    await page.click('.vocabulary-header .back')
-    await page.waitForFunction(() => document.querySelector('.answer-form input')?.value === '马上')
-    assert.match(leavePrompt, /尚未保存/)
-    assert.match(page.url(), /vocabulary/)
-    failDraft = false
-    await page.type('.answer-form input', ' ')
-    await page.keyboard.press('Backspace')
+    for (const level of [1, 2, 3]) {
+      await page.click('.study-hints button')
+      await page.waitForFunction(expected => document.querySelectorAll('.study-hints p').length === expected, {}, level)
+      assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), level === 3)
+    }
+    await page.click('.context-options button:nth-child(1)')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
     for (const [width, height] of [[390, 700], [320, 640]]) {
