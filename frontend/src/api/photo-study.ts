@@ -14,7 +14,7 @@ export const photoStudyApi = {
   page: (batchId: string, file: File) => { const form = new FormData(); form.append('file', file); form.append('requestId', key()); return data<BatchView>(request.post(`${base}/batches/${batchId}/pages`, form, { headers: { 'Content-Type': undefined } })) },
   image: (pageId: string) => request.get<never, Blob>(`${base}/pages/${pageId}/image`, { responseType: 'blob' }),
   locate: (pageId: string, revision: number) => data<BatchView>(request.post(`${base}/pages/${pageId}/locate`, { expectedBatchRevision: revision })),
-  addCandidate: (batch: BatchView, regions: Region[]) => data<BatchView>(request.post(`${base}/batches/${batch.id}/candidates`, { regions, expectedRevision: batch.revision, requestId: key() })),
+  addCandidate: (batch: BatchView, regions: Region[], requestId: string = key()) => data<BatchView>(request.post(`${base}/batches/${batch.id}/candidates`, { regions, expectedRevision: batch.revision, requestId })),
   patchCandidate: (batchId: string, candidate: CandidateView, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }, requestId: string) => data<BatchView>(request.patch(`${base}/batches/${batchId}/candidates/${candidate.id}`, { expectedRevision: candidate.revision, requestId, patch })),
   recognize: (candidate: CandidateView) => data<CandidateView>(request.post(`${base}/candidates/${candidate.id}/recognize`, { expectedRevision: candidate.revision })),
   solve: (candidate: CandidateView) => data<{ candidateId: string; revision: number; answer: string; explanation: string }>(request.post(`${base}/candidates/${candidate.id}/solve`, { expectedRevision: candidate.revision, requestId: key() })),

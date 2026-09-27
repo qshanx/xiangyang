@@ -10,8 +10,9 @@
     <div v-if="error" class="notice error" role="alert">{{ error }} <button type="button" :disabled="busy" @click="retryPending">{{ saveError ? '重试保存' : '关闭提示' }}</button></div>
     <div v-if="(saveError || latest) && batch" class="notice" role="status"><span v-if="saveError">本地修改尚未保存。</span><button type="button" :disabled="busy || saving" @click="checkLatest">查看服务端最新版本</button><button v-if="latest" type="button" :disabled="busy || saving" @click="replaceWithLatest">{{ unsaved ? '放弃本地未保存修改并载入最新版本' : '载入最新版本并重新核对' }}</button></div>
     <section v-if="stage === 'crop' && manualSingle && batch && currentPage" class="manual-crop">
-      <PhotoRegionPicker v-if="imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pending.length > 0 || !!saveError" manual-single @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @add-material="addMaterial" />
-      <div v-else class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能裁剪。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div>
+      <div v-if="!currentCandidate" class="notice" role="status">图片已保存，题框尚未建立。<button type="button" :disabled="busy" @click="retryManualCandidate">重试创建题框</button></div>
+      <PhotoRegionPicker v-if="currentCandidate && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pending.length > 0 || !!saveError" manual-single @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @add-material="addMaterial" />
+      <div v-else-if="currentCandidate" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能裁剪。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div>
       <div v-if="currentRect && imageStates[currentPage.id] === 'ready'" class="crop-preview"><strong>当前裁剪预览</strong><div class="crop-preview-frame" :style="cropFrameStyle"><img :src="imageUrls[currentPage.id]" alt="当前题目裁剪预览" :style="cropPreviewStyle" /></div></div>
       <button class="manual-primary" type="button" :disabled="busy || !!pending.length || !!saveError || imageStates[currentPage.id] !== 'ready' || !currentCandidate || currentCandidate.status === 'collected'" @click="confirmCrop">{{ currentCandidate?.status === 'failed' ? '重试识别当前裁剪' : '确认裁剪并识别' }}</button>
       <p v-if="pending.length || saveError" class="notice" role="status">{{ saveError ? '题框保存失败，请重试保存后再识别。' : '正在保存题框，完成后可识别。' }}</p>
@@ -62,6 +63,7 @@ let returnFocus: HTMLElement | null = null
 let disposed = false
 let internalRoutePath: string | null = null
 let collectionIntent: CollectionIntent | null = null
+let manualCandidateIntent: { pageId: string; revision: number; requestId: string } | null = null
 const imageAttempts: Record<string,number> = {}
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
 const manualSingle = computed(() => batch.value ? batch.value.collectionStyle === 'manual_single' : mode.value === 'collect' && route.query.collectionStyle === 'manual_single')
@@ -69,6 +71,21 @@ const currentCandidate = computed(() => batch.value?.candidates.find(item => ite
 const currentRect = computed(() => currentCandidate.value?.regions.find(region => region.pageId === currentPage.value?.id)?.rect)
 const cropFrameStyle = computed(() => { const rect = currentRect.value; if (!rect) return {}; return { aspectRatio: `${rect.width} / ${rect.height}`, width: `min(100%, ${Math.round(rect.width / rect.height * 45)}vh)` } })
 const cropPreviewStyle = computed(() => { const page = currentPage.value, rect = currentRect.value; if (!page || !rect) return {}; return { width: `${page.width / rect.width * 100}%`, height: `${page.height / rect.height * 100}%`, left: `${-rect.x / rect.width * 100}%`, top: `${-rect.y / rect.height * 100}%` } })
+async function createManualCandidate(pageId: string) {
+  if (!batch.value) return
+  const latestView = await photoStudyApi.batch(batch.value.id)
+  setBatch(latestView)
+  const existing = latestView.candidates.find(item => item.regions.some(region => region.pageId === pageId))
+  if (existing) { candidateId.value = existing.id; manualCandidateIntent = null; return }
+  const page = latestView.pages.find(item => item.id === pageId)
+  if (!page) throw new Error('已保存图片暂时不可用，请重新读取批次。')
+  if (manualCandidateIntent?.pageId !== pageId || manualCandidateIntent.revision !== latestView.revision) manualCandidateIntent = { pageId, revision: latestView.revision, requestId: crypto.randomUUID() }
+  const view = await photoStudyApi.addCandidate(latestView, [{ pageId, rect: { x: 0, y: 0, width: page.width, height: page.height } }], manualCandidateIntent.requestId)
+  setBatch(view)
+  candidateId.value = view.candidates.find(item => item.regions.some(region => region.pageId === pageId))?.id || null
+  manualCandidateIntent = null
+}
+async function retryManualCandidate() { if (!batch.value || !currentPage.value || busy.value) return; busy.value = true; activity.value = '正在建立题框…'; error.value = ''; try { await createManualCandidate(currentPage.value.id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } }
 function selectCandidate(id: string) { candidateId.value = id; const item = batch.value?.candidates.find(candidate => candidate.id === id); if (item && !item.regions.some(region => region.pageId === pageId.value)) pageId.value = item.regions[0]?.pageId || pageId.value }
 function queue(id: string, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }) { if (busy.value || pending.length || saveError.value) return; patchQueue.enqueue(id, patch) }
 function saveRegion(id: string, index: number, rect: Rect) { const item = batch.value?.candidates.find(candidate => candidate.id === id); const region = item?.regions[index]; if (!item || !region || !canEditPhotoRegion(imageStates[region.pageId])) return; queue(id, { regions: item.regions.map((current, i) => i === index ? { pageId: current.pageId, rect } : current) }) }
@@ -81,7 +98,8 @@ function setBatch(view: BatchView) {
   if (batch.value?.id === view.id) patchQueue.reconcile(view)
   else patchQueue.load(view)
   pageId.value = view.pages.find(page => page.id === pageId.value)?.id || view.pages[0]?.id || null
-  candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value)?.id || (view.collectionStyle === 'manual_single' ? view.candidates.at(-1)?.id : view.candidates[0]?.id) || null
+  if (view.collectionStyle === 'manual_single') candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value && candidate.regions.some(region => region.pageId === pageId.value))?.id || [...view.candidates].reverse().find(candidate => candidate.regions.some(region => region.pageId === pageId.value))?.id || null
+  else candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value)?.id || view.candidates[0]?.id || null
   if (view.collectionStyle === 'manual_single') { const current = view.candidates.find(item => item.id === candidateId.value); stage.value = current?.status === 'collected' ? 'collected' : current?.status === 'ready' && current.card ? 'review' : view.pages.length ? 'crop' : 'capture' }
   else stage.value = view.pages.length ? 'review' : 'capture'
   view.pages.forEach(page => { void loadImage(page.id) })
@@ -105,7 +123,40 @@ async function replaceInternalRoute(target: Parameters<typeof router.replace>[0]
 async function updateRoute(view: BatchView) { await replaceInternalRoute({ path: '/student/photo-study', query: { ...route.query, mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } }) }
 async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, mode.value === 'collect' ? requestedNotebook.value : null, manualSingle.value ? 'manual_single' : undefined); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { error.value = '请选择 10 MB 以内的 JPEG、PNG 或 WebP 图片。'; return false }; return true }
-async function uploadFiles(files: File[]) { if (initializing.value || busy.value || pending.length || saveError.value || !files.length || (manualSingle.value && stage.value !== 'capture')) return; const uploads = manualSingle.value ? files.slice(0, 1) : files; if (!uploads.every(validFile)) return; busy.value = true; error.value = ''; try { let view = await ensureBatch(); for (const file of uploads) { activity.value = `正在保存 ${file.name}…`; view = await photoStudyApi.page(view.id, file); setBatch(view); const page = view.pages.at(-1)!; pageId.value = page.id; if (view.collectionStyle === 'manual_single') { activity.value = '正在建立题框…'; view = await photoStudyApi.addCandidate(view, [{ pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }]); setBatch(view); candidateId.value = view.candidates.at(-1)?.id || null; stage.value = 'crop'; break } activity.value = '正在定位题目…'; try { view = await photoStudyApi.locate(page.id, view.revision); setBatch(view) } catch (cause) { error.value = photoError(cause); continue } if (view.candidates.length === 1 && view.pages.length === 1) { activity.value = '正在识别题目…'; const result = await recognizeCandidate(view.candidates[0]); if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。'; view = await photoStudyApi.batch(view.id); setBatch(view) } } if (view.collectionStyle !== 'manual_single') stage.value = 'review' } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } }
+async function uploadFiles(files: File[]) {
+  if (initializing.value || busy.value || pending.length || saveError.value || !files.length || (manualSingle.value && stage.value !== 'capture')) return
+  const uploads = manualSingle.value ? files.slice(0, 1) : files
+  if (!uploads.every(validFile)) return
+  busy.value = true; error.value = ''
+  try {
+    let view = await ensureBatch()
+    for (const file of uploads) {
+      activity.value = `正在保存 ${file.name}…`
+      view = await photoStudyApi.page(view.id, file)
+      setBatch(view)
+      const page = view.pages.at(-1)!
+      pageId.value = page.id
+      if (view.collectionStyle === 'manual_single') {
+        activity.value = '正在建立题框…'
+        await createManualCandidate(page.id)
+        stage.value = 'crop'
+        break
+      }
+      activity.value = '正在定位题目…'
+      try { view = await photoStudyApi.locate(page.id, view.revision); setBatch(view) }
+      catch (cause) { error.value = photoError(cause); continue }
+      if (view.candidates.length === 1 && view.pages.length === 1) {
+        activity.value = '正在识别题目…'
+        const result = await recognizeCandidate(view.candidates[0])
+        if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。'
+        view = await photoStudyApi.batch(view.id)
+        setBatch(view)
+      }
+    }
+    if (view.collectionStyle !== 'manual_single') stage.value = 'review'
+  } catch (cause) { error.value = photoError(cause) }
+  finally { busy.value = false; activity.value = '' }
+}
 async function confirmCrop() { if (!currentCandidate.value || !currentPage.value || imageStates[currentPage.value.id] !== 'ready' || busy.value || pending.length || saveError.value) return; await recognize(currentCandidate.value.id) }
 async function retryLocate() { if (!batch.value || !currentPage.value || busy.value || pending.length || saveError.value) return; busy.value = true; activity.value = '正在重新定位题目…'; error.value = ''; try { setBatch(await photoStudyApi.locate(currentPage.value.id, batch.value.revision)) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } }
 function chooseFiles(event: Event) { const input = event.target as HTMLInputElement; const files = [...(input.files || [])]; input.value = ''; void uploadFiles(files) }

@@ -17,6 +17,8 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
   let batch = null
   let forbiddenCalls = []
   let patchAttempts = 0
+  let candidateCreateAttempts = 0
+  let failNextCandidateCreate = true
   let failNextPatch = true
   let failNextRecognize = true
   await page.evaluateOnNewDocument(token => { localStorage.setItem('xy-token', token); localStorage.setItem('xy-role', 'student') }, process.env.PHOTO_STUDY_BROWSER_TOKEN)
@@ -37,7 +39,9 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     }
     if (endpoint === '/batches/manual-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: 2, pages: [{ id: 'page-manual', order: 1, width: 100, height: 100 }] }; return void reply(request, batch, 201) }
     if (endpoint === '/batches/manual-fixture/candidates' && request.method() === 'POST') {
+      candidateCreateAttempts++
       assert.deepEqual(JSON.parse(request.postData()).regions[0].rect, { x: 0, y: 0, width: 100, height: 100 })
+      if (failNextCandidateCreate) { failNextCandidateCreate = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'fixture create failed' }) }) }
       batch = { ...batch, revision: batch.revision + 1, candidates: [{ id: 'current', revision: 1, regions: [{ pageId: 'page-manual', rect: { x: 0, y: 0, width: 100, height: 100 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }] }
       return void reply(request, batch, 201)
     }
@@ -67,7 +71,14 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     const chooser = page.waitForFileChooser()
     await page.click('.desktop-upload .upload-target button')
     await (await chooser).accept([process.env.PHOTO_STUDY_BROWSER_IMAGE])
+    await page.waitForSelector('.manual-crop .notice button')
+    assert.equal(candidateCreateAttempts, 1)
+    assert.equal(batch.pages.length, 1, 'uploaded page is retained after candidate create failure')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.manual-crop .notice button')
+    await page.click('.manual-crop .notice button')
     await page.waitForSelector('.region-stage img')
+    assert.equal(candidateCreateAttempts, 2)
     assert.equal(batch.candidates.length, 1)
     assert.deepEqual(forbiddenCalls, [])
     assert.equal((await page.$$('.desktop-modes button')).length, 0)
@@ -115,5 +126,43 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.deepEqual(forbiddenCalls, [])
     for (const width of [390, 1440]) { await page.setViewport({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`) }
+  } finally { await browser.close() }
+})
+
+test('lost create response reconciles the committed candidate without a second create', { skip: !enabled, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const image = await readFile(process.env.PHOTO_STUDY_BROWSER_IMAGE)
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage()
+  const origin = process.env.PHOTO_STUDY_BROWSER_BASE.replace(/\/$/, '')
+  const reply = (request, data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+  let creates = 0
+  let batch = { id: 'lost-response', revision: 2, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: 1, status: 'draft', pages: [{ id: 'lost-page', order: 1, width: 100, height: 100 }], candidates: [] }
+  await page.evaluateOnNewDocument(token => { localStorage.setItem('xy-token', token); localStorage.setItem('xy-role', 'student') }, process.env.PHOTO_STUDY_BROWSER_TOKEN)
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/auth/me') return void reply(request, { accessToken: 'fixture', activeRole: 'student', availableRoles: ['student'], permissions: [] })
+    if (path === '/api/student/wrong-question-notebooks') return void reply(request, [{ id: 1, name: '数学', count: 0 }])
+    if (path === '/api/student/photo-study/batches/lost-response') return void reply(request, batch)
+    if (path === '/api/student/photo-study/pages/lost-page/image') return void request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path === '/api/student/photo-study/batches/lost-response/candidates') {
+      creates++
+      batch = { ...batch, revision: 3, candidates: [{ id: 'created-on-server', revision: 1, regions: [{ pageId: 'lost-page', rect: { x: 0, y: 0, width: 100, height: 100 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }] }
+      return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'response lost' }) })
+    }
+    return void request.continue()
+  })
+  try {
+    await page.setViewport({ width: 1440, height: 900 })
+    await page.goto(`${origin}/student/photo-study?mode=collect&batch=lost-response`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.manual-crop .notice button')
+    await page.click('.manual-crop .notice button')
+    await page.waitForSelector('.notice.error')
+    assert.equal(creates, 1)
+    await page.click('.manual-crop .notice button')
+    await page.waitForSelector('.region-stage img')
+    assert.equal(creates, 1, 'retry reads the committed candidate instead of duplicating it')
+    assert.equal((await page.$$('.region-box')).length, 1)
   } finally { await browser.close() }
 })
