@@ -1544,14 +1544,14 @@ function quoteReply(index: number) {
   userInput.value = userInput.value.trim() ? `${userInput.value}\n\n${quote}` : quote
   replySelection.value = null
   window.getSelection()?.removeAllRanges()
-  void nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
 }
 
 function fillConversationPrompt(text: string) {
   if (voiceInputState.value !== 'idle') return
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
-  void nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
 }
 
 type CoachTopicOption = {
@@ -2612,7 +2612,7 @@ onMounted(async () => {
     if (draft && !userInput.value.trim()) {
       userInput.value = draft
       sessionStorage.removeItem('home-coach-draft')
-      await nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
+      await nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
     }
   }
   // Phase26-B: 启动健康检查，后端断连时用户可见
