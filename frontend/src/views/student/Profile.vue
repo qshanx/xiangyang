@@ -92,19 +92,11 @@
           </button>
         </div>
       </component>
-      <section v-if="installShortcut?.canOfferManualEntry.value" class="profile-card install-entry" aria-labelledby="install-entry-title">
-        <header class="card-heading"><div><h2 id="install-entry-title">桌面快捷入口</h2><p>{{ installShortcut?.installMethod.value === 'native' ? '点击后由浏览器确认添加，之后可从桌面直接打开。' : '按浏览器步骤添加到桌面或主屏幕，之后可直接打开。' }}</p></div></header>
-        <button class="install-entry-action" type="button" @click="handleInstallShortcut">{{ installShortcut?.installMethod.value === 'native' ? '添加向阳到桌面' : '查看添加步骤' }}</button>
-      </section>
+      <InstallShortcutEntry />
     </template>
     <button v-if="accountActions" class="mobile-profile-logout" type="button" @click="confirmLogout">退出登录</button>
   </main>
   <StudentProfileDrawer v-model="profileDrawerOpen" :show-account-facts="mobileViewport" @update:model-value="onProfileDrawerChange" />
-  <InstallShortcutPrompt
-    v-if="showInstallShortcut && installGuideMethod"
-    :method="installGuideMethod"
-    @dismiss="showInstallShortcut = false"
-  />
 </template>
 
 <script setup lang="ts">
@@ -118,8 +110,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import { changeStudentAccountPassword, getStudentAccount, updateStudentDisplayName } from '@/api/student'
 import { createStudentAccountResource } from '@/modules/student-account'
 import { useAuthStore } from '@/stores/auth'
-import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
-import { installShortcut } from '@/modules/install-shortcut'
+import InstallShortcutEntry from '@/components/InstallShortcutEntry.vue'
 import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
 const router = useRouter()
@@ -143,7 +134,6 @@ const oldPassword = ref('')
 const newPassword = ref('')
 const confirmedPassword = ref('')
 const passwordError = ref('')
-const showInstallShortcut = ref(false)
 const { studentStyleTheme, studentStyleThemes, setStudentStyleTheme } = useStudentStyleTheme()
 const selectedThemeName = computed(() => studentStyleThemes.find(theme => theme.id === studentStyleTheme.value)?.name)
 const enrollmentSummary = computed(() => {
@@ -165,10 +155,6 @@ async function confirmLogout() {
   try { await ElMessageBox.confirm('确定退出当前账号？', '退出登录', { confirmButtonText: '退出登录', cancelButtonText: '取消' }) } catch { return }
   accountActions?.logout()
 }
-const installGuideMethod = computed<'ios-guide' | 'mac-safari-guide' | null>(() => {
-  const method = installShortcut?.installMethod.value
-  return method === 'ios-guide' || method === 'mac-safari-guide' ? method : null
-})
 
 const profileDrawerOpen = ref(false)
 function onProfileDrawerChange(open: boolean) { if (!open) void accountResource.refresh() }
@@ -188,16 +174,6 @@ async function savePassword() {
   await router.replace('/login')
 }
 
-async function handleInstallShortcut() {
-  const controller = installShortcut
-  const method = controller?.installMethod.value
-  if (method === 'native' && controller) {
-    await controller.requestNativeInstall()
-    return
-  }
-  showInstallShortcut.value = method === 'ios-guide' || method === 'mac-safari-guide'
-}
-
 function formatDate(value: string | null): string {
   return value ? new Date(value).toLocaleDateString('zh-CN') : '暂未登记'
 }
@@ -207,7 +183,7 @@ onUnmounted(() => { mobileQuery.removeEventListener('change', updateViewport); a
 </script>
 
 <style scoped>
-.profile-page { display: grid; max-width: 820px; gap: 18px; }.profile-card, .state-panel { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-panel p { margin-top: 0; color: var(--color-text-secondary); }.account-card { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }.avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary-bg); font-size: 30px; }.account-heading h2, .card-heading h2 { margin: 0; color: var(--color-text-primary); }.account-heading p, .card-heading p, .form-hint, .enrollment-grid span { color: var(--color-text-secondary); }.account-heading p, .card-heading p { margin: 6px 0 0; font-size: 14px; }.account-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 0; padding-top: 18px; border-top: 1px solid var(--color-border-light); }.account-facts div, .enrollment-grid div { min-width: 0; }.account-facts dt, .enrollment-grid strong { display: block; margin: 6px 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: 14px; }.account-facts dt, .enrollment-grid span { display: block; font-size: 12px; }.card-heading { margin-bottom: 18px; }.single-field-form, .password-form { display: grid; gap: 8px; max-width: 520px; }.single-field-form label, .password-form label { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }.field-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.field-action input, .password-form input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; }.form-hint, .form-error, .form-success { margin: 0; font-size: 13px; }.form-error { color: var(--color-danger); }.form-success { color: var(--color-success); }.enrollment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }.enrollment-state { color: var(--color-text-secondary); }.enrollment-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.enrollment-unavailable p { margin: 0; }.learning-entry nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.learning-entry a { padding: 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-primary); text-align: center; text-decoration: none; }.learning-entry a:hover, .learning-entry a:focus-visible { background: var(--color-primary-bg); }.install-entry { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.install-entry .card-heading { margin: 0; }.install-entry-action { flex: 0 0 auto; padding: 8px 0; border: 0; background: transparent; color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer; }.install-entry-action:hover, .install-entry-action:focus-visible { text-decoration: underline; }@media (max-width: 640px) { .profile-card, .state-panel { padding: 20px; }.account-facts, .enrollment-grid, .learning-entry nav { grid-template-columns: minmax(0, 1fr); }.field-action { grid-template-columns: minmax(0, 1fr); }.field-action :deep(.el-button) { width: 100%; }.enrollment-unavailable, .install-entry { align-items: flex-start; flex-direction: column; } }
+.profile-page { display: grid; max-width: 820px; gap: 18px; }.profile-card, .state-panel { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-panel p { margin-top: 0; color: var(--color-text-secondary); }.account-card { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }.avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--color-primary-bg); font-size: 30px; }.account-heading h2, .card-heading h2 { margin: 0; color: var(--color-text-primary); }.account-heading p, .card-heading p, .form-hint, .enrollment-grid span { color: var(--color-text-secondary); }.account-heading p, .card-heading p { margin: 6px 0 0; font-size: 14px; }.account-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 0; padding-top: 18px; border-top: 1px solid var(--color-border-light); }.account-facts div, .enrollment-grid div { min-width: 0; }.account-facts dt, .enrollment-grid strong { display: block; margin: 6px 0 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: 14px; }.account-facts dt, .enrollment-grid span { display: block; font-size: 12px; }.card-heading { margin-bottom: 18px; }.single-field-form, .password-form { display: grid; gap: 8px; max-width: 520px; }.single-field-form label, .password-form label { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }.field-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.field-action input, .password-form input { width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; }.form-hint, .form-error, .form-success { margin: 0; font-size: 13px; }.form-error { color: var(--color-danger); }.form-success { color: var(--color-success); }.enrollment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }.enrollment-state { color: var(--color-text-secondary); }.enrollment-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.enrollment-unavailable p { margin: 0; }.learning-entry nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.learning-entry a { padding: 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-primary); text-align: center; text-decoration: none; }.learning-entry a:hover, .learning-entry a:focus-visible { background: var(--color-primary-bg); }@media (max-width: 640px) { .profile-card, .state-panel { padding: 20px; }.account-facts, .enrollment-grid, .learning-entry nav { grid-template-columns: minmax(0, 1fr); }.field-action { grid-template-columns: minmax(0, 1fr); }.field-action :deep(.el-button) { width: 100%; }.enrollment-unavailable { align-items: flex-start; flex-direction: column; } }
 
 .style-theme-options { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
 .style-theme-option { display:grid; grid-template-columns:46px minmax(0, 1fr) auto; gap:12px; align-items:center; min-height:82px; padding:12px; border:1px solid var(--color-border-light); border-radius:var(--radius-md); background:var(--color-bg-card); color:var(--color-text-primary); font:inherit; text-align:left; cursor:pointer; }
@@ -258,10 +234,6 @@ onUnmounted(() => { mobileQuery.removeEventListener('change', updateViewport); a
   .compact-settings button { padding:8px 0; border:0; background:transparent; }
   .compact-settings button + button { border-top:1px solid var(--color-border-light); }
   .mobile-profile-logout { display:block; min-height:44px; width:100%; padding:8px; border:0; background:transparent; color:var(--color-danger); font:inherit; cursor:pointer; }
-  .compact-profile .install-entry { padding:8px 16px; gap:0; flex-direction:row; align-items:center; }
-  .compact-profile .install-entry .card-heading { margin:0; }
-  .compact-profile .install-entry .card-heading p { display:none; }
-  .compact-profile .install-entry-action { min-height:44px; font-size:13px; }
   .compact-profile :is(button, a, select):focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
   .mobile-profile-sheet { max-height:85dvh; border-radius:18px 18px 0 0; }
   .mobile-profile-sheet :deep(.el-drawer__header) { margin:0; padding:16px; }

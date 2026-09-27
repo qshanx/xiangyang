@@ -8,13 +8,14 @@
   }
   .chat-main, .messages-area, .input-area { background:#f7faf8; }
   .chat-main::before, .chat-main::after { display:none; }
-  .chat-header { position:relative; background:#fff; min-height:60px; border:0; }
-  .mobile-coach-title { display:block; position:absolute; left:50%; transform:translateX(-50%); font-size:18px; color:#253630; }
+  .chat-header { position:relative; background:#fff; height:48px; min-height:48px; padding:2px 12px; box-sizing:border-box; border:0; }
+  .mobile-coach-title { display:block; position:absolute; left:50%; transform:translateX(-50%); font-size:16px; line-height:24px; font-weight:600; color:#253630; }
+  .chat-header .mobile-history-toggle { width:44px; height:44px; }
   .mobile-chat-heading .chat-header-left { position:absolute; left:50%; transform:translateX(-50%); }
   .chat-header-title { display:none; }
   .coach-desktop-return { display:none; }
   .mobile-new-chat { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:8px; border:0; border-radius:12px; background:transparent; color:#253630; cursor:pointer; }
-  .mobile-new-chat svg { width:24px; height:24px; }
+  .mobile-new-chat svg { width:20px; height:20px; }
   .mobile-new-chat:focus-visible { outline:3px solid #3d806a; outline-offset:2px; }
   .messages-area:has(.welcome-message) { justify-content:flex-start; padding:24px 16px; }
   .welcome-message, .mobile-public-entry .welcome-message { margin:0; padding:0; text-align:left; }
