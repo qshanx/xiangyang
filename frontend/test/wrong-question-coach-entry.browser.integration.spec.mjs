@@ -59,6 +59,33 @@ test('错题本的带图变式同时显示平行四边形图示和可作答题�
   })
 })
 
+test('完整解答题按正文展示，可通过对话作答并刷新恢复', {skip, timeout:25000}, async () => {
+  const question={id:'proof-1',type:'short_answer',stem:'已知 $AB=AC$，求证三角形 ABC 的两个底角相等。',answer:'不应展示的参考答案',rubric:'不应展示的评分依据'}
+  const content='请完成证明。\n\n```geometry\nA=point(0,3)\nB=point(-2,0)\nC=point(2,0)\nAB=line(A,B)\nAC=line(A,C)\nBC=line(B,C)\n```\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withConversation(content, async (page, requests) => {
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('两个底角相等'))
+    assert.equal(await page.$(card),null)
+    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/题卡暂未生成完整|重新生成题卡|AI_COACH_QUESTION|参考答案|评分依据/)
+    assert.ok(await page.$('.message.assistant .katex'))
+    await page.setViewport({width:390,height:844})
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    const answer='作顶角平分线 AD，由边角边证明两个三角形全等，所以两个底角相等。'
+    await page.type('textarea[aria-label="给教练的消息"]',answer)
+    await page.click('.input-row button.primary')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    assert.equal(requests.length,1)
+    assert.equal(requests[0].message,answer)
+    await page.reload()
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    const saved=await page.$eval('.conversation',e=>e.textContent)
+    assert.match(saved,/两个底角相等/)
+    assert.ok(saved.includes(answer))
+    assert.doesNotMatch(saved,/题卡暂未生成完整|AI_COACH_QUESTION|参考答案/)
+  })
+})
+
 test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:20000}, async()=>{
  await withConversation('第一步：先证平行四边形。\n已知 $AF=BD$。\n第二步：再证明一个角是直角。\n第三步：得出矩形的结论。',async page=>{
   await page.waitForSelector('.message.assistant > .rich-copy strong')

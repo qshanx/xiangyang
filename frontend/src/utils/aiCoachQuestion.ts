@@ -59,7 +59,7 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
   return undefined
 }
 
-export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion } {
+export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion; openQuestion?: true } {
   const start = content.indexOf(QUESTION_START)
   if (start < 0) {
     const bracket = content.lastIndexOf('[')
@@ -78,7 +78,15 @@ export function splitAiCoachMessage(content: string): { markdown: string; questi
 
   let question: AiCoachQuestion | undefined
   try {
-    question = readQuestion(JSON.parse(content.slice(start + QUESTION_START.length, end)))
+    const value = JSON.parse(content.slice(start + QUESTION_START.length, end))
+    question = readQuestion(value)
+    // Open responses use the existing conversation composer, not choice/fill cards.
+    // Recover only the complete stem; never render answer/rubric or raw protocol data.
+    if (!question && value && typeof value === 'object' && !Array.isArray(value)
+      && ['short_answer', 'essay', 'open', 'open_ended', 'written_response'].includes(value.type)) {
+      const stem = text(value.stem, 6000)
+      if (stem) return { markdown: [markdown, stem].filter(Boolean).join('\n\n'), openQuestion: true }
+    }
   } catch {
     question = undefined
   }
