@@ -9,7 +9,7 @@ import { createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/cor
 const url = process.env.NOTEBOOK_TEST_DATABASE_URL
 test('notebooks initialize once, count privately, and assign atomically only within one owner', { skip: !url }, async () => {
   const target = new URL(url!)
-  assert.ok(['localhost', '127.0.0.1'].includes(target.hostname) && target.pathname === '/notebook_test', 'dedicated local test database required')
+  assert.ok(['localhost', '127.0.0.1'].includes(target.hostname) && ['/notebook_test', '/xiangyang_regression'].includes(target.pathname), 'dedicated local test database required')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
   const suffix = randomUUID().slice(0, 8)

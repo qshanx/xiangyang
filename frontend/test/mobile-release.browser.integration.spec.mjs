@@ -19,7 +19,7 @@ test('错题本首屏加载失败可重试，窄屏和桌面各自保留入口',
       const path = new URL(r.url()).pathname
       if (!path.startsWith('/api/')) return void r.continue()
       if (path === '/api/student/wrong-questions' && fail) return void r.respond({ status:503, contentType:'application/json', body:JSON.stringify({message:'测试断网'}) })
-      const data = path === '/api/auth/me' ? { activeRole:'student', availableRoles:['student'] } : []
+      const data = path === '/api/auth/me' ? { activeRole:'student', availableRoles:['student'] } : path === '/api/student/wrong-question-notebooks' ? [{id:1,name:'数学',count:0}] : []
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${base}/student/wrong-book`)
@@ -59,7 +59,8 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
       const path = new URL(r.url()).pathname
       if (!path.startsWith('/api/')) return void r.continue()
       const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
-        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, subject: i === 109 ? '' : i === 108 ? '科学' : '数学', title: '计算 2 + 3', resolved: i === 107, wrongCount: 1, knowledgePoints: ['加法'] })) : []
+        : path === '/api/student/wrong-question-notebooks' ? [{id:1,name:'数学',count:108},{id:2,name:'语文',count:0},{id:3,name:'英语',count:0},{id:4,name:'科学',count:1}]
+        : path === '/api/student/wrong-questions' ? Array.from({ length: 110 }, (_, i) => ({ id: 12 + i, questionId: 12 + i, notebookId:i === 109 ? null : i === 108 ? 4 : 1, subject: i === 109 ? '' : i === 108 ? '科学' : '数学', title: '计算 2 + 3', resolved: i === 107, wrongCount: 1, knowledgePoints: ['加法'] })) : []
       void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
     await page.goto(`${base}/student/wrong-book`)
@@ -102,6 +103,8 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.select('.mobile-search-row select', '数学')
     await page.click('.mobile-search-row button')
     await page.click('.question-row')
+    await page.waitForSelector('[data-testid="learn-question"]', {visible:true})
+    await page.click('[data-testid="learn-question"]')
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/12')
   } finally { await browser.close() }
 })

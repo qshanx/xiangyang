@@ -12,6 +12,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
         return [
         {
           id: 1,
+          notebookId: 7,
           questionId: 11,
           userAnswer: 'A',
           correctAnswer: 'B',
@@ -75,6 +76,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
+      notebookId: true,
       questionId: true,
       userAnswer: true,
       correctAnswer: true,
@@ -133,5 +135,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     ],
   )
   assert.equal('isMastered' in result.items[0], false)
+  assert.equal(result.items[0].notebookId, 7)
+  assert.equal(result.items[1].notebookId, null)
   assert.equal('legacyMastered' in result.items[0], false)
 })

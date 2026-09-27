@@ -38,6 +38,7 @@ export class StudentWrongQuestionBookController {
     const id = this.readRefId(item.wrongQuestionRef, 'wrong-question')
     return {
       id,
+      notebookId: item.notebookId ?? null,
       questionId: this.readRefId(item.questionRef, 'question'),
       subject: item.subject ?? null,
       title: item.title,

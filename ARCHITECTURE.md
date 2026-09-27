@@ -1,5 +1,9 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## 私有错题本容器接入（2026-09-26，本地，未发布）
+
+学生 notebook controller/service 负责本人本目录与名称创建；`WrongQuestionNotebookOwner` 在 correction owner 内事务化修改题目 `notebookId`，复合外键限制题与本同用户。实体本不是学科或生命周期 revision。旧列表 reader/兼容 DTO 增加可空 notebookId，保留其原授权和学习事实。手机目录消费真实 ID；详情再显式进入既有教练，不以查看详情记为学习完成。拍题三模式、改名/删本与题面版本管理仍为待集成范围，不能据此段宣称已实现。
+
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
 按阿磊确认的单表方案，Prisma 新增 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本。迁移仅新增这一张内容表、索引和约束，未执行业务数据库迁移、未导入正式词表。当前尚无词库运行时 owner、上传/发布 API 或学生读取接线；已有背词页仍是 DEV 预览。上传和版本生命周期的待实现约定见 `docs/specs/词库上传与存储.md`。词库不持有学生复习状态，也不替代 LearningEvidence 或 LearningPlan。

@@ -6,6 +6,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 const wrongQuestionSelect = {
   id: true,
   questionId: true,
+  notebookId: true,
   userAnswer: true,
   correctAnswer: true,
   errorReason: true,
@@ -121,6 +122,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       const knowledgePoints = matchedKnowledgePoints.length ? matchedKnowledgePoints : candidateKnowledgePoints
       return {
         wrongQuestionRef: `wrong-question:${item.id}`,
+        notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
         title: uploaded.title || question?.title || '',

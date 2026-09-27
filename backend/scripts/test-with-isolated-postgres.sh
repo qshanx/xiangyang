@@ -51,6 +51,7 @@ export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
+export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   node --test --require ts-node/register \
     test/document-versioning-postgres.integration.spec.ts \

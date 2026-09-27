@@ -8,16 +8,19 @@
     <div class="mobile-book-statuses" aria-label="按订正状态查看">
       <button v-for="status in statuses.slice(0, 2)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
     </div>
-    <section class="mobile-subject-books" aria-label="我的错题本"><h2>我的错题本</h2><div class="mobile-book-grid">
-      <button v-for="book in mobileBooks" :key="book.subject" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openMobileList('pending', book.subject)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
+    <section class="mobile-subject-books" aria-label="我的错题本"><div class="notebook-heading"><h2>我的错题本</h2><button class="quiet" type="button" aria-label="新建错题本" @click="openCreateNotebook">＋ 新建</button></div>
+      <p v-if="notebookState === 'failed'" role="alert">错题本目录暂时无法加载。<button type="button" class="quiet" @click="loadNotebooks">重试</button></p>
+      <div class="mobile-book-grid">
+      <button v-for="book in mobileBooks" :key="book.key" :data-notebook-id="book.id" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openBook(book)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
     </div></section>
     </section>
-    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet" @click="returnToMobileHome">← 错题本</button><strong>{{ filterSubject ? filterSubject + '错题本' : '我的错题' }}</strong></div>
+    <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
     <input ref="mobileCameraInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="拍照或选择错题图片" @change="selectMobilePhoto" />
     <section class="book-toolbar" aria-label="筛选错题">
       <div class="command-bar">
         <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
+          <label class="desktop-notebooks"><span class="sr-only">选择错题本</span><select aria-label="选择错题本" :value="notebookFilter" @change="changeNotebook"><option value="">全部错题</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option><option value="unfiled">未分类</option></select><button type="button" class="quiet" @click="openCreateNotebook">新建本</button></label>
           <button ref="searchToggle" class="mobile-search-toggle quiet" type="button" aria-label="搜索错题" :aria-expanded="mobileSearchOpen" aria-controls="mobile-wrongbook-search" @click="toggleMobileSearch"><Search aria-hidden="true" /></button>
           <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
           <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
@@ -102,6 +105,22 @@
     </div>
   </div>
   <WrongQuestionUploadDialog :open="uploadOpen" :initial-file="mobilePhoto" @close="uploadOpen = false" @confirmed="onMobileUploadConfirmed" />
+  <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
+  <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
+    <template #header><button type="button" class="quiet notebook-detail-back" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button></template>
+    <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
+      <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
+      <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
+      <div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
+      <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
+      <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
+      <WrongQuestionSourceImage v-if="viewedQuestion.hasSourceImage" :wrong-question-id="viewedQuestion.id" :has-source-image="true" />
+      <details><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
+      <details><summary>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></details>
+      <details><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><p v-if="moveError" role="alert">{{ moveError }}</p></details>
+      <button type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
+    </section>
+  </el-drawer>
 </template>
 
 <script setup lang="ts">
@@ -112,6 +131,8 @@ import { Camera, Reading, Search } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
+import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
+import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 import request from '@/api/request'
 import { trackProductEvent } from '@/modules/product-analytics'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -131,12 +152,62 @@ const wrongList = ref<WrongQuestionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
 const filterStatus = ref<Status>('pending')
+const notebooks = ref<WrongQuestionNotebook[]>([])
+const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
+const createNotebookOpen = ref(false)
+const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
+const currentNotebookLabel = computed(() => notebookFilter.value === 'unfiled' ? '未分类' : notebooks.value.find(b => String(b.id) === notebookFilter.value)?.name || (filterSubject.value ? filterSubject.value + '错题本' : '我的错题'))
+let notebookRun = 0
+async function loadNotebooks() {
+  if (isPreview.value) { notebookState.value = 'ready'; return }
+  const epoch = captureSessionEpoch(), run = ++notebookRun
+  notebookState.value = 'loading'
+  try {
+    const response = await request.get('/student/wrong-question-notebooks')
+    if (!current(epoch) || run !== notebookRun) return
+    notebooks.value = decodeNotebooks(unwrap(response)); notebookState.value = 'ready'
+  } catch { if (current(epoch) && run === notebookRun) { notebooks.value = []; notebookState.value = 'failed' } }
+}
+function openCreateNotebook() { if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
+async function notebookCreated(book: WrongQuestionNotebook) {
+  createNotebookOpen.value = false
+  notebooks.value = [...notebooks.value.filter(b => b.id !== book.id), book]
+  await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined}})
+  void loadNotebooks()
+}
+async function changeNotebook(event: Event) {
+  await router.push({query:{...route.query, notebook:(event.target as HTMLSelectElement).value || undefined, detail:undefined}})
+}
+function openBook(book: {id?: number; key:string; subject?:string}) {
+  if (isPreview.value) { void openMobileList('pending', book.subject); return }
+  void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:undefined,status:'all',detail:undefined}})
+}
+const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
+const moveTarget = ref(''), moving = ref(false), moveError = ref('')
+watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = '' })
+async function moveQuestion() {
+  const question = viewedQuestion.value, target = Number(moveTarget.value)
+  if (!question || moving.value || !Number.isSafeInteger(target) || target < 1) return
+  const epoch = captureSessionEpoch()
+  moving.value = true; moveError.value = ''
+  try {
+    await request.patch(`/student/wrong-question-notebooks/${target}/questions`, {wrongQuestionIds:[question.id]})
+    if (!current(epoch)) return
+    await Promise.all([loadWrongQuestions(), loadNotebooks()])
+  } catch { if (current(epoch)) moveError.value = '移动未确认，请重试或刷新核对。' }
+  finally { moving.value = false }
+}
+function closeQuestionDetail() { void router.replace({query:{...route.query,detail:undefined}}) }
+function learnViewedQuestion() {
+  const target = wrongQuestionCoachRoute(viewedQuestion.value?.id)
+  if (target) void router.push({...target, query:{returnTo:route.fullPath}})
+}
 const mobileListOpen = computed(() => route.query.book === 'list' || typeof route.query.subject === 'string')
 async function openMobileList(status: Status, subject = '') {
-  await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status } })
+  await router.push({ query: { ...route.query, book: 'list', subject: subject || undefined, status, notebook:undefined, detail:undefined } })
 }
 async function returnToMobileHome() {
-  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined } })
+  await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined } })
 }
 const search = ref('')
 const uploadOpen = ref(false)
@@ -153,8 +224,11 @@ const showAnalysis = ref(false)
 const showSourceImage = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject || '未分类'))])
-const mobileBooks = computed(() => [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({ subject, label: subject, count: wrongList.value.filter(q => (q.subject || '未分类') === subject).length })).concat({ subject: '', label: '全部', count: wrongList.value.length }))
-const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || (q.subject || '未分类') === filterSubject.value))
+const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
+  ? [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({key:subject,subject,label:subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})).concat({key:'all',subject:'',label:'全部',count:wrongList.value.length})
+  : [...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未分类',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
+const subjectQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
+  && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
 const matchingQuestions = computed(() => subjectQuestions.value.filter(q => [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
@@ -234,10 +308,9 @@ function resetReview() {
 }
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
-  if (openMobile && id !== null && window.matchMedia('(max-width: 768px)').matches) {
+  if (openMobile && id !== null && (!isPreview.value || window.matchMedia('(max-width: 768px)').matches)) {
     if (isPreview.value) { emit('login-required'); return }
-    const target = wrongQuestionCoachRoute(id)
-    if (target) { void router.push(target); return }
+    void router.push({query:{...route.query,detail:String(id)}}); return
   }
   resetReview()
   selectedId.value = id
@@ -261,9 +334,9 @@ function changeSubject(subject: string) { filterSubject.value = subject; syncSel
 function onSubjectChange(event: Event) { changeSubject((event.target as HTMLSelectElement).value) }
 function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
 watch(search, syncSelection, { flush: 'sync' })
-watch(() => [route.query.book, route.query.subject, route.query.status], () => {
+watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
-  filterStatus.value = route.query.status === 'resolved' ? 'resolved' : 'pending'
+  filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : 'pending'
   search.value = ''
   mobileSearchOpen.value = false
   syncSelection()
@@ -404,16 +477,31 @@ async function askAiAnalysis(question: WrongQuestionItem) {
 }
 const unsubscribe = subscribeSessionEpoch(() => {
   ++listRun
+  ++notebookRun
+  notebooks.value = []
+  notebookState.value = 'loading'
+  createNotebookOpen.value = false
   submitting.value = false
   selectQuestion(null)
   wrongList.value = []
   loadState.value = 'loading'
 })
-onMounted(loadWrongQuestions)
+onMounted(() => { void loadWrongQuestions(); void loadNotebooks() })
 onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
 </script>
 
 <style scoped>
+.notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.notebook-heading button { min-height:44px; white-space:nowrap; }
+.desktop-notebooks { display:flex; gap:8px; align-items:center; }
+.desktop-notebooks select { min-height:44px; max-width:180px; }
+.notebook-detail-back { min-height:44px; justify-self:start; }
+.notebook-question-detail { display:grid; gap:16px; color:var(--color-text-primary); font-size:16px; line-height:1.7; overflow-wrap:anywhere; padding-bottom:env(safe-area-inset-bottom); }
+.notebook-question-detail p { margin:0; }
+.notebook-question-detail summary { min-height:44px; cursor:pointer; }
+.notebook-question-detail button { min-height:44px; }
+.notebook-question-detail select { display:block; max-width:100%; min-height:44px; margin:8px 0; font:inherit; }
+@media (max-width:768px) { .header-actions .desktop-notebooks { display:none; } :global(.notebook-detail-drawer.el-drawer) { width:100vw !important; } .notebook-question-detail { color:var(--color-mobile-notebook-ink); } .notebook-question-detail .primary { background:var(--color-mobile-notebook-soft); color:var(--color-mobile-notebook-action); border:0; box-shadow:none; } }
 .wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
 button, input, textarea, select { font: inherit; }
