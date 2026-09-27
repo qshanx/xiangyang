@@ -5,14 +5,14 @@ const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 
-test('词汇学习先选择当天新词数量，再按复习优先的固定队列答题', { skip, timeout: 60_000 }, async () => {
+test('词汇学习不设新词数量，并按复习优先顺序答题', { skip, timeout: 60_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-card-fixture'))
   await page.setRequestInterception(true)
-  let planQuota = ''
-  const roundQuotas = []
+  const planRequests = []
+  const roundBodies = []
   const answerBodies = []
   let failDraft = false
   page.on('request', request => {
@@ -38,9 +38,9 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
       : path === '/api/student/vocabulary/scopes'
       ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
-        ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 5, activeRound: null })
+        ? (planRequests.push(Object.fromEntries(url.searchParams)), { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, activeRound: null })
         : path === '/api/student/vocabulary/rounds'
-          ? (roundQuotas.push(JSON.parse(request.postData() || '{}').newWordQuota?.toString() || ''), firstCard)
+          ? (roundBodies.push(JSON.parse(request.postData() || '{}')), firstCard)
           : path === '/api/student/vocabulary/answers'
             ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', word: 'right now', meaning: '现在；立刻', nextDueAt: '2026-09-28T00:00:00Z', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
@@ -57,13 +57,8 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.match(await page.$eval('.preparation', element => element.textContent), /待复习题/)
     assert.equal(await page.$('.word-area'), null)
     assert.equal(await page.$eval('.lesson-label option[value="Unit 2"]', option => option.disabled), true)
-    assert.equal(await page.$$eval('.lesson-label select', selects => selects[1]?.value), '5')
-    assert.equal(planQuota, '5')
-    assert.deepEqual(await page.$$eval('.lesson-label select', selects => Array.from(selects[1].querySelectorAll('option')).map(option => option.textContent)), ['5 个', '8 个', '10 个'])
-    const selects = await page.$$('.lesson-label select')
-    await selects[1].select('8')
-    await page.waitForFunction(() => document.querySelectorAll('.lesson-label select')[1]?.value === '8')
-    assert.equal(planQuota, '8')
+    assert.equal(await page.$$eval('.lesson-label select', selects => selects.length), 1, '只需选课时，无新词数量设置')
+    assert.deepEqual(planRequests.at(-1), { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: 'true' })
     for (const [width, height] of [[320, 640], [390, 844], [667, 375]]) {
       await page.setViewport({ width, height })
       await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
@@ -85,13 +80,9 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     await page.$eval('.content-body', e => { e.scrollTop = 0 })
     if (process.env.VOCABULARY_MOBILE_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_MOBILE_SCREENSHOT })
     await page.click('.preparation .primary')
-    assert.deepEqual(roundQuotas, ['8'])
+    assert.deepEqual(roundBodies, [{ grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: true }])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
-    await page.click('.study-settings summary')
-    await page.select('.study-quota select', '10')
-    await page.click('.study-settings summary')
-    await page.waitForFunction(() => document.querySelector('.study-quota select')?.value === '10')
-    assert.deepEqual(roundQuotas, ['8', '10'])
+    assert.equal(await page.$('.study-settings'), null, '学习中不要求设置新词数量')
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
     assert.doesNotMatch(await page.$eval('.study-card', element => element.textContent), /现在；立刻/)
     assert.match(await page.$eval('.answer-form label', element => element.textContent), /写出中文释义/)

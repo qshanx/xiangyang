@@ -64,7 +64,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   await page.select('.scope-picker select',JSON.stringify([scope.grade,scope.edition,scope.volume]))
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('12 个待复习'))
   await page.locator('.hub-panel a').click(); await page.waitForSelector('.preparation')
-  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',newWordQuota:'5'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
+  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',continuous:'true'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
   resolved=true; await page.locator('.today-return a').click()
   await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('暂无待处理错题'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.refresh-arrangements')?.disabled)
