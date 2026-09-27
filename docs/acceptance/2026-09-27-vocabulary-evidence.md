@@ -5,7 +5,7 @@
 ## 实现与路径
 
 - 学生背单词准备页：单元大环图 → 单元方向表现 → 分页单词 → 历史作答；手机详情返回保留筛选。今日学习通过独立薄弱摘要组件进入真实针对性轮次。
-- 管理员：教材词汇 → 查看本人词汇演示 → 同一地图组件。真实 JWT/activeRole 校验、owner/dataset 过滤，不切换角色、不修改正式学生记录。
+- 演示账号：教材词汇 → 学生视角预览 → 同一地图组件。预览页脱离管理员工作区，仍以 admin owner 读取只读演示批次；真实 JWT/activeRole 校验、owner/dataset 过滤，不切换角色、不修改正式学生记录。
 - 词条修订草稿可生成/编辑提示和四选一；人工审核后发布。发布内容固定到 entry 版本，选项按 task 固定顺序，提示从零依次累积三层。无已审核内容继续已有题型。
 - 作答同事务新增 evidence，订正引用首次 attempt；字符差异有规则版本；老记录未知帮助不算独立正确。没有审核语境题显示供给缺失。
 
@@ -17,9 +17,9 @@
 - 从本次修改前 schema 建立第二个临时库，执行实际迁移 SQL 成功（仅新增字段、表、索引）。
 - 用发布同款 ts-node 命令 dry-run；本地 admin 344 词、7 单元、603 条演示作答，重复 apply 不增加记录，既有真实作答总数不变。
 - 真实 AuthModule 登录与 HTTP：学生访问 demo 为 403，另一管理员猜 owner 的 dataset 为 404，admin 访问学生接口为 403；连续完成第一批 5 词后可立即领取下一批。
-- 浏览器实际登录：admin 进入教材词汇再进入演示地图，点击 Unit 3、exhibition 查看错误；桌面词表与详情并列。390px / 320px 无横向溢出，手机详情可返回。
+- 浏览器实际登录：admin 从教材词汇进入独立学生视角预览（无管理员侧栏），默认呈现最需巩固的 Unit 4；电脑地图与词表并列，长词表滚动时地图保留。390px / 320px 无横向溢出；手机点单元到词表，点 exhibition 到历史，返回恢复词表。普通学生直访预览路由被转回本人学生页面。
 - 学生实际页面：选择七上词库，继续学习，hold 的提示初始隐藏，三次点击依次显示拼写观察、英文例句、中文释义；提示后正确返回 assisted，下一词恢复 0/3。
-- 浏览器截图暂存在 `/tmp/vocabulary-evidence-acceptance/`：map-desktop.png、map-mobile-320.png、three-hints-desktop.png、learning-mobile.png。截图使用专用本地数据，不是线上学生证据。
+- 学生视角电脑及手机截图位于本任务可视化目录的 `vocabulary/student-preview-desktop.png` 与 `vocabulary/student-preview-mobile.png`；原学习提示截图暂存在 `/tmp/vocabulary-evidence-acceptance/`。截图使用专用本地数据，不是线上学生证据。
 
 ## 审查与发布边界
 

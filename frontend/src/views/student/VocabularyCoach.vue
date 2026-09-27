@@ -1,5 +1,5 @@
 <template>
-  <main class="vocabulary-coach" :class="{ 'is-studying': view === 'study' }">
+  <main class="vocabulary-coach" :class="{ 'map-mode': view === 'prepare', 'is-studying': view === 'study' }">
     <header class="vocabulary-header">
       <div><router-link class="back mobile-back-icon" :to="mobileReturnPath" aria-label="返回上一级">← 返回 AI 教练</router-link><h1>背单词</h1></div>
       <span v-if="view === 'study' && card?.progress" class="mobile-study-progress">{{ card.lesson.title }} · {{ card.progress.currentTaskNumber }} / {{ card.progress.totalTaskCount }}</span>
@@ -234,3 +234,5 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 </style>
 
 <style scoped>.vocabulary-coach:not(.is-studying){max-width:1120px}.study-hints{text-align:center;display:grid;gap:12px;margin:12px auto 20px;max-width:600px}.study-hints p{margin:0;line-height:1.7}.study-hints button{justify-self:center;min-height:44px;padding:9px 18px;border:1px solid var(--vocab-border);border-radius:10px;color:var(--vocab-primary);background:var(--vocab-surface)}@media(min-width:769px){.context-options{grid-template-columns:1fr 1fr}} </style>
+
+<style scoped>.vocabulary-coach.map-mode{max-width:1280px}.vocabulary-coach.map-mode .preparation{max-width:760px}</style>

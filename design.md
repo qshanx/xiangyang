@@ -238,4 +238,4 @@ Logo 三色即设计系统的三根支柱：
 
 ## 词汇单元学习地图（#650）
 
-一个等角扇区对应一个单元；颜色表示最近有效首次作答中独立正确的比例，同时显示已练覆盖。不是长期掌握概率。80% 以上 `--color-vocab-independent` (#357952)，60–79% `--color-vocab-developing` (#87b88c)，40–59% `--color-vocab-practice` (#a68abb)，低于 40% `--color-vocab-weak` (#cf7779)，无记录 `--color-vocab-unpracticed` (#e4e8e1)。深绿扇区白字，其余深色字；同时提供百分比、键盘单元按钮。电脑词表/详情并列，手机单列详情返回保留筛选。
+一个等角扇区对应一个单元；颜色表示最近有效首次作答中独立正确的比例，同时显示已练覆盖。不是长期掌握概率。80% 以上 `--color-vocab-independent` (#357952)，60–79% `--color-vocab-developing` (#87b88c)，40–59% `--color-vocab-practice` (#a68abb)，低于 40% `--color-vocab-weak` (#cf7779)，无记录 `--color-vocab-unpracticed` (#e4e8e1)。深绿扇区白字，其余深色字；同时提供百分比、键盘单元按钮。电脑词表/详情并列，手机单列详情返回保留筛选。admin 演示数据使用独立学生视角预览页，复用地图且清晰标记演示，不嵌在管理工作区。

@@ -1,5 +1,5 @@
 <template>
-  <router-link v-if="isAdmin" class="vocabulary-demo-link" to="/teacher/vocabulary-demo">查看本人词汇演示 →</router-link>
+  <router-link v-if="isAdmin" class="vocabulary-demo-link" to="/vocabulary-preview">查看本人词汇演示 →</router-link>
 
   <main class="vocabulary-manage">
     <p>导入一行一个词条。可填写 <code>contextHintZh</code> 作为中译英语境题的中文提示；未填写时会使用例句翻译。系统生成英音和 IPA 后，才能发布给学生。</p>
