@@ -31,8 +31,10 @@ test('错题本首屏加载失败可重试，窄屏和桌面各自保留入口',
     await page.click('.page-message button')
     await page.waitForFunction(() => !document.querySelector('.mobile-book-statuses button').disabled)
     assert.match(await page.$eval('.mobile-book-statuses', e => e.textContent), /0 道/)
-    for (const viewport of [{width:320,height:740},{width:390,height:844},{width:667,height:375}]) {
+    for (const viewport of [{width:320,height:740},{width:390,height:844},{width:430,height:932},{width:667,height:375}]) {
       await page.setViewport(viewport)
+      assert.equal(await page.$eval('.book-toolbar', e => getComputedStyle(e).display), 'none', '手机首页不显示桌面筛选区')
+      assert.equal(await page.$eval('.mobile-book-overview', e => getComputedStyle(e).display), 'block', '手机保留简约分本首页')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       assert.equal(await page.$eval('.mobile-capture-button', e => getComputedStyle(e).position), 'static')
       await page.click('.mobile-subject-book')
@@ -40,10 +42,13 @@ test('错题本首屏加载失败可重试，窄屏和桌面各自保留入口',
       await page.click('.mobile-list-heading button')
       await page.waitForSelector('.mobile-book-overview', {visible:true})
     }
-    await page.setViewport({width:1440,height:1000})
+    for (const width of [1024,1440]) {
+    await page.setViewport({width,height:1000})
     assert.equal(await page.$eval('.mobile-book-overview', e => getComputedStyle(e).display), 'none')
     await page.waitForSelector('.book-toolbar .upload', {visible:true})
     assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 3)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 桌面无横向溢出`)
+    }
   } finally { await browser.close() }
 })
 test('手机错题首屏拍照、状态、学科分本，进入列表后点题学习', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
