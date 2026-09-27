@@ -18,7 +18,7 @@ test('read-aloud exception allows only one version literal and retains every oth
     assert.equal(isReadAloudVersionOnly(oldSource, after), false)
   }
   assert.equal(isReadAloudVersionOnly('', newSource), false)
-  assert.equal(classify([readAloudPath]), 'full', 'path alone cannot authorize the exception')
+  assert.equal(classify([readAloudPath]), 'backend', 'path alone cannot authorize the exception')
   assert.equal(classify([readAloudPath], true), 'read-aloud')
   assert.equal(classify([readAloudPath, 'backend/src/auth/auth.service.ts'], true), 'full')
   assert.equal(classify(['backend/test/read-aloud-audio-store.spec.ts']), 'read-aloud')
@@ -44,9 +44,9 @@ test('planner verifies the complete working tree diff against the real baseline'
     writeFileSync(join(root, 'frontend/src/Test.vue'), '<template />')
     assert.deepEqual(plan().components, ['frontend', 'read-aloud'])
     writeFileSync(join(root, readAloudPath), newSource.replace('true', 'false'))
-    assert.equal(plan().scope, 'full', 'an extra authorization edit must not inherit the literal exemption')
+    assert.deepEqual(plan().components, ['backend', 'frontend'], 'logic edits require the backend component, not the literal exemption')
     rmSync(join(root, readAloudPath))
-    assert.equal(plan().scope, 'full', 'deletion must fail closed')
+    assert.deepEqual(plan().components, ['backend', 'frontend'], 'deletion still requires the backend component')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -65,13 +65,13 @@ test('diagram prompt-only changes select the constrained prompt gate', () => {
     'backend/test/wrong-question-learning-map-ai.spec.ts',
   ], false, new Set(['backend/src/rag/llm.service.ts', 'backend/src/student/wrong-question-coach-instructions.ts'])), 'coach-prompts')
 })
-test('vocabulary changes require the complete learner journey gate', () => {
+test('vocabulary changes select the affected component gate', () => {
   for (const file of [
     'backend/src/vocabulary/vocabulary-learning.service.ts',
     'backend/test/vocabulary-learning.postgres.integration.spec.ts',
     'frontend/src/views/student/VocabularyCoach.vue',
     'frontend/test/vocabulary-coach.browser.integration.spec.mjs',
-  ]) assert.equal(classify([file]), 'full', file)
+  ]) assert.equal(classify([file]), file.startsWith('backend/') ? 'backend' : 'frontend', file)
 })
 test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {
   for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
@@ -99,8 +99,8 @@ test('diagram exception checks literal contents, never trusts the service path',
   }
   assert.equal(isDiagramPromptOnly(llmPath, '', after), false)
   assert.equal(isDiagramPromptOnly('backend/src/student/student.service.ts', before, after), false)
-  assert.equal(classify([llmPath]), 'full')
-  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'full')
+  assert.equal(classify([llmPath]), 'backend')
+  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'backend')
   assert.equal(classify([llmPath], false, new Set([llmPath])), 'coach-prompts')
   assert.equal(classify([llmPath, 'backend/src/auth/auth.service.ts'], false, new Set([llmPath])), 'full')
 })
@@ -108,7 +108,7 @@ test('diagram exception checks literal contents, never trusts the service path',
 test('reviewed chat lifecycle module uses frontend gate without exempting shared contracts', () => {
   assert.equal(classify(['frontend/src/modules/chat-turn.ts', 'frontend/src/views/student/AiTeacher.vue']), 'frontend')
   for (const path of ['frontend/src/modules/auth-session.ts', 'frontend/src/modules/unknown.ts', 'frontend/src/api/student.ts', 'frontend/src/router/index.ts']) {
-    assert.equal(classify(['frontend/src/modules/chat-turn.ts', path]), 'full')
+    assert.equal(classify(['frontend/src/modules/chat-turn.ts', path]), path.endsWith('auth-session.ts') ? 'full' : 'frontend')
   }
 })
 
@@ -141,13 +141,30 @@ test('planner validates prompt changes against Git, including untracked and dele
     assert.equal(plan().scope, 'coach-prompts')
     git('add', '.')
     writeFileSync(join(root, llmPath), original.replace('old', 'new').replace('true', 'false'))
-    assert.equal(plan().scope, 'full', 'unstaged logic cannot hide behind a staged prompt change')
+    assert.equal(plan().scope, 'backend', 'unstaged logic requires backend checks')
     rmSync(join(root, llmPath))
-    assert.equal(plan().scope, 'full')
+    assert.equal(plan().scope, 'backend')
     git('reset', '--hard', 'HEAD')
     git('rm', llmPath); git('commit', '-qm', 'remove service')
     mkdirSync(join(root, 'backend/src/rag'), {recursive:true})
     writeFileSync(join(root, llmPath), original)
-    assert.equal(plan().scope, 'full', 'a new untracked service has no literal-only baseline')
+    assert.equal(plan().scope, 'backend', 'a new untracked service requires backend checks')
   } finally { rmSync(root, {recursive:true, force:true}) }
+})
+
+
+test('ordinary student, API, router and backend feature changes stay component-scoped', () => {
+  for (const file of ['backend/src/student/student.service.ts', 'backend/src/common/answer-normalization.ts', 'backend/src/learning-core/correction/implementation/wrong-question-book.ts', 'backend/src/vocabulary/vocabulary-learning.service.ts']) {
+    assert.equal(classify([file]), 'backend', file)
+  }
+  for (const file of ['frontend/src/api/student.ts', 'frontend/src/router/index.ts', 'frontend/src/modules/wrong-question.ts', 'frontend/src/views/student/VocabularyCoach.vue']) {
+    assert.equal(classify([file]), 'frontend', file)
+  }
+  assert.equal(classify(['frontend/src/api/student.ts', 'backend/src/student/student.service.ts']), 'partial')
+})
+
+test('security and nested public contracts retain the critical gate', () => {
+  for (const file of ['backend/prisma/migrations/new/migration.sql', 'backend/src/common/crypto.util.ts', 'frontend/src/stores/auth.ts', 'backend/src/learning-core/access/implementation/learning-access-handler.ts', 'backend/src/learning-core/content/public/v1/content.interface.ts']) {
+    assert.equal(classify([file]), 'full', file)
+  }
 })

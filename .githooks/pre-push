@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Git runs this hook from the pushing worktree, even with a shared hook path.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(git rev-parse --show-toplevel)"
 input=$(mktemp)
 trap 'rm -f "$input"' EXIT

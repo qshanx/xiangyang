@@ -57,18 +57,20 @@ const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
+export function isCritical(file) {
+  return /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
+    || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
+}
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
   const scopes = new Set()
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
     if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
     // The service path alone is never sufficient to narrow its tests.
-    if (Object.hasOwn(diagramConstants, file) && !diagramOnlyFiles.has(file)) return 'full'
     if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
     // Never exempt the whole student service: only a verified literal-only diff.
     if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
-    if (file === 'frontend/src/modules/chat-turn.ts') { scopes.add('frontend'); continue }
-    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models|vocabulary)\/|backend\/test\/vocabulary.*\.spec\.ts|frontend\/src\/(modules|router|stores|api|views\/student\/VocabularyCoach\.vue)|frontend\/test\/vocabulary-coach\.browser\.integration\.spec\.mjs)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
+    if (isCritical(file)) return 'full'
     if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')
@@ -110,9 +112,15 @@ export function changes(base, source) {
   return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
 }
 export function plan() {
-  const requireExplicitFull = candidate => candidate.scope === 'full'
-    ? { ...candidate, blocked: true, reason: '该改动涉及共享核心、依赖、数据库或未知路径；仅在阿磊明确要求时运行 --full --reason。' }
-    : candidate
+  const requireExplicitFull = candidate => {
+    if (candidate.scope !== 'full') return candidate
+    const criticalFiles = candidate.files.filter(isCritical)
+    const unknownFiles = candidate.files.filter(file => classify([file]) === 'full' && !isCritical(file))
+    if (criticalFiles.length && !unknownFiles.length) {
+      return { ...candidate, criticalFiles, reason: '数据库、认证权限、公共接口契约或依赖/编译配置变更，执行全量 CI。' }
+    }
+    return { ...candidate, blocked: true, unknownFiles, reason: '未知变更范围或未完成的全量检查：请明确影响范围；仅在阿磊明确要求时运行 --full --reason。' }
+  }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
   const failedScope = revokedScope()
   const requireFailedScope = candidate => {

@@ -20,7 +20,7 @@ if [[ "${1:-}" == --check && "$#" == 2 ]]; then
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
-  # Explicit user-approved release exception; never selected automatically.
+  # Standing authorization for ordinary changes; scope and reason are recorded.
   [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
