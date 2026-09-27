@@ -422,7 +422,7 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
     assert.equal(countAudioRequests(requests), beforeWord + 1)
     controls.chineseOnly = true
     controls.blocks = 'failed'
-    const failedDiscovery = page.waitForResponse(response => response.url().endsWith('/read-aloud-blocks/81') && response.status() === 503)
+    const failedDiscovery = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/read-aloud-blocks/81') && response.status() === 503)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await failedDiscovery
     await page.waitForFunction(() => document.body.textContent.includes('这是中文解释，不需要朗读。'))
