@@ -141,7 +141,10 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
   assert.equal('legacyMastered' in result.items[0], false)
 })
 
-test('the Prisma correction-book summary aggregates in the database and keeps photo-study precedence', async () => {
+test('the Prisma correction-book summary keeps the legacy list precedence in one ranked started read', async () => {
+  // Regression from #886 review round 4: a newer self-started row must win over
+  // an older photo-session-started row, so the started read is one OR query
+  // ranked by createdAt instead of session-first sequential reads.
   const calls: Array<{ op: string; where: any; select?: any }> = []
   const prisma: any = {
     wrongQuestion: {
@@ -151,7 +154,9 @@ test('the Prisma correction-book summary aggregates in the database and keeps ph
       },
       findNextSummary: async ({ where, select }: any) => {
         calls.push({ op: 'findFirst', where, select })
-        return where.photoStudyCandidate && where.photoStudyCandidate.session ? { id: 7 } : { id: 2 }
+        // The database ranks by createdAt desc: the newer self-started row (5)
+        // wins over the older photo-session-started row (7) in the same read.
+        return { id: 5 }
       },
     },
   }
@@ -162,15 +167,18 @@ test('the Prisma correction-book summary aggregates in the database and keeps ph
   assert.deepEqual(summary, {
     pendingCount: 3,
     resolvedCount: 1,
-    nextWrongRef: 'wrong-question:7',
+    nextWrongRef: 'wrong-question:5',
     nextWrongCoachingStarted: true,
   })
   const findFirstCalls = calls.filter(call => call.op === 'findFirst')
-  assert.equal(findFirstCalls.length, 1, 'a started candidate short-circuits the fallback reads')
+  assert.equal(findFirstCalls.length, 1, 'started candidates are read in one ranked query')
   assert.deepEqual(findFirstCalls[0].where, {
     userId: 8,
     wrongCount: { gt: 0 },
-    photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } },
+    OR: [
+      { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+      { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+    ],
   })
   assert.deepEqual(findFirstCalls[0].select, { id: true }, 'summary reads never load coachingState JSON')
   assert.deepEqual(calls.filter(call => call.op === 'count').map(call => call.where), [
@@ -186,7 +194,7 @@ test('the Prisma correction-book summary falls back to the newest pending row wh
       countSummary: async () => 0,
       findNextSummary: async ({ where, select }: any) => {
         findFirstCalls.push({ where, select })
-        return findFirstCalls.length === 3 ? { id: 4 } : null
+        return findFirstCalls.length === 2 ? { id: 4 } : null
       },
     },
   }
@@ -201,39 +209,15 @@ test('the Prisma correction-book summary falls back to the newest pending row wh
     nextWrongCoachingStarted: false,
   })
   assert.deepEqual(findFirstCalls.map(call => call.where), [
-    { userId: 8, wrongCount: { gt: 0 }, photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
-    { userId: 8, wrongCount: { gt: 0 }, photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+    {
+      userId: 8,
+      wrongCount: { gt: 0 },
+      OR: [
+        { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+        { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+      ],
+    },
     { userId: 8, wrongCount: { gt: 0 } },
   ])
   assert.ok(findFirstCalls.every(call => JSON.stringify(call.select) === JSON.stringify({ id: true })))
-})
-
-test('the Prisma correction-book summary prefers self-started rows only when no session exists', async () => {
-  const findFirstCalls: any[] = []
-  const prisma: any = {
-    wrongQuestion: {
-      countSummary: async () => 1,
-      findNextSummary: async ({ where, select }: any) => {
-        findFirstCalls.push({ where, select })
-        return findFirstCalls.length === 2 ? { id: 9 } : null
-      },
-    },
-  }
-  const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(prisma))
-
-  const summary = await book.summaryLegacy('student:8')
-
-  assert.deepEqual(summary, {
-    pendingCount: 1,
-    resolvedCount: 1,
-    nextWrongRef: 'wrong-question:9',
-    nextWrongCoachingStarted: true,
-  })
-  assert.equal(findFirstCalls.length, 2)
-  assert.deepEqual(findFirstCalls[1].where, {
-    userId: 8,
-    wrongCount: { gt: 0 },
-    photoStudyCandidate: { session: null },
-    coachingState: { path: ['version'], not: 0 },
-  })
 })

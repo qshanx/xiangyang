@@ -169,31 +169,27 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
   /**
    * Count-only aggregation: every query projects ids (or counts) only and never
    * loads question content, answers, or the heavyweight coachingState JSON.
-   * "Started" follows the legacy list semantics with the photo-study session
-   * taking precedence: (session.coachingState ?? coachingState).version > 0.
+   * "Started" follows the legacy list semantics in one ranked read: among all
+   * pending rows, the newest one whose (session.coachingState ??
+   * wrongQuestion.coachingState).version > 0 wins, regardless of which side
+   * supplied the started state.
    */
   async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
     const pendingFilter = { userId, wrongCount: { gt: 0 } }
     const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
     const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, wrongCount: { equals: 0 } } })
-    const sessionStarted = await this.store.wrongQuestion.findNextSummary({
-      where: { ...pendingFilter, photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+    const started = await this.store.wrongQuestion.findNextSummary({
+      where: {
+        ...pendingFilter,
+        OR: [
+          { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+          { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+        ],
+      },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
-    const selfStarted = sessionStarted
-      ? null
-      : await this.store.wrongQuestion.findNextSummary({
-          where: {
-            ...pendingFilter,
-            photoStudyCandidate: { session: null },
-            coachingState: { path: ['version'], not: 0 },
-          },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true },
-        })
-    const started = sessionStarted ?? selfStarted
     const next = started ?? await this.store.wrongQuestion.findNextSummary({
       where: pendingFilter,
       orderBy: { createdAt: 'desc' },
