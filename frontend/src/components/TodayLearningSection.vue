@@ -308,6 +308,17 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
 .module-hint { display:block; margin-top:4px; color:var(--color-brand-ink); font-size:13px; font-weight:680; }
 .module-chev { flex:none; margin-right:2px; color:var(--color-text-secondary); }
 .module-retry-row { padding:0 2px 12px; }
+@media (min-width:761px) {
+  .today-learning { margin-bottom:8px; }
+  .overview-layout { margin-top:24px; }
+  .course-panel { padding:28px 32px; }
+  .course-kicker { margin-bottom:10px; }
+  .course-actions { margin-top:18px; }
+  .module-cards { margin-top:16px; }
+  .module-card { padding:2px 18px 8px; }
+  .module-head { padding-top:12px; }
+  .module-cell { padding-top:11px; padding-bottom:12px; }
+}
 .state { margin-top:32px; padding:24px; border-radius:14px; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:14px; }.text-button { min-height:40px; margin-left:8px; border:0; background:transparent; color:var(--color-brand-ink); font-weight:700; }
 .back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:var(--color-brand-ink); font-size:14px; font-weight:720; }.hub-head { margin:22px 0 30px; }.hub-head > p:not(.eyebrow) { max-width:600px; margin:10px 0 0; color:var(--color-text-secondary); }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:var(--color-secondary-bg); color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"] { color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:var(--color-brand-ink); content:""; }.learning-tabs span { margin-left:5px; color:var(--color-focus-ring); font-size:12px; font-variant-numeric:tabular-nums; }
 .hub-panel { padding:clamp(28px,5vw,48px); border:1px solid var(--color-border); border-radius:22px; background:var(--color-bg-card); }.hub-panel > p:not(.eyebrow) { margin-bottom:28px; }.status-line { display:inline-block; margin:0 0 20px; padding:6px 10px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-brand-ink); font-size:13px; font-weight:700; }.scope-picker { display:grid; gap:8px; max-width:440px; margin:0 0 20px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.scope-picker select { min-height:42px; border:1px solid var(--color-border); border-radius:8px; padding:0 10px; color:var(--color-text-primary); background:var(--color-bg-card); }
