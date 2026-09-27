@@ -31,6 +31,9 @@ const LONG_PRESS_MS = 350
 const SPACE_HOLD_MS = 300
 const TRANSCRIPTION_TIMEOUT_MS = 5_000
 
+// getUserMedia cannot be aborted. Keep its pending request across component lifetimes.
+let pendingMicrophoneRequest: Promise<MediaStream> | undefined
+
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
   const state = ref<VoiceInputState>('idle')
@@ -149,6 +152,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     holdTimer = undefined
     if (!isCurrent(current)) return
     state.value = 'preparing'
+    let stage = '准备对话'
     try {
       if (window.isSecureContext === false) {
         invalidate('idle')
@@ -171,24 +175,28 @@ export function useVoiceInput(options: VoiceInputOptions) {
       }
       current.contextId = contextId as number
       current.targetKey = targetKeyFor(current.contextId)
-      const candidate = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stage = '申请麦克风'
+      const candidate = await acquireMicrophone(() => isCurrent(current))
+      if (!candidate) return
       if (!isCurrent(current)) {
         stopTracks(candidate)
         return
       }
       stream = candidate
+      stage = '创建录音器'
       const mimeType = preferredMimeType()
       recorder = new MediaRecorder(candidate, mimeType ? { mimeType } : undefined)
       chunks = []
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
       recorder.onstop = () => { void submitRecording(current, mimeType || recorder?.mimeType || 'audio/webm') }
+      stage = '启动录音器'
       recorder.start()
       state.value = 'recording'
       maxTimer = window.setTimeout(() => finish(), 60_000)
     } catch (error: any) {
       if (!isCurrent(current)) return
       invalidate('idle')
-      if (error?.name !== 'AbortError') options.onError(microphoneErrorMessage(error?.name))
+      options.onError(recordingStartError(error?.name, stage))
     }
   }
 
@@ -306,6 +314,37 @@ export function useVoiceInput(options: VoiceInputOptions) {
   return { available, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
 }
 
+async function acquireMicrophone(isActive: () => boolean): Promise<MediaStream | undefined> {
+  while (pendingMicrophoneRequest) {
+    // The owner releases obsolete tracks before waking the next waiter.
+    try { await pendingMicrophoneRequest } catch { /* The owner reports its own error. */ }
+    if (!isActive()) return
+  }
+  if (!isActive()) return
+  const request = navigator.mediaDevices.getUserMedia({ audio: true })
+  pendingMicrophoneRequest = request
+  try {
+    const candidate = await request
+    if (!isActive()) {
+      stopTracks(candidate)
+      return
+    }
+    return candidate
+  } finally {
+    if (pendingMicrophoneRequest === request) pendingMicrophoneRequest = undefined
+  }
+}
+
+function recordingStartError(name: string | undefined, stage: string) {
+  // Keep raw exception messages (which may contain identifiers) out of the UI.
+  const code = ['NotAllowedError', 'PermissionDeniedError', 'SecurityError', 'NotFoundError',
+    'DevicesNotFoundError', 'NotReadableError', 'TrackStartError', 'NotSupportedError',
+    'AbortError', 'InvalidStateError', 'OverconstrainedError', 'TypeError'].includes(name || '')
+    ? name : 'UnknownError'
+  const message = stage === '准备对话' ? '对话准备失败，请稍后重试。' : microphoneErrorMessage(name)
+  return `${message}（${stage} / ${code}）`
+}
+
 function microphoneErrorMessage(name: string | undefined) {
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
     return '麦克风访问被阻止，请在系统设置中允许浏览器使用麦克风，并在网站权限中允许录音后重试。'
@@ -314,7 +353,7 @@ function microphoneErrorMessage(name: string | undefined) {
     return '未检测到麦克风，请连接或启用麦克风后重试。'
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
-    return '麦克风可能被占用，请关闭其他录音或通话应用后重试。'
+    return '浏览器未能启动录音，原因尚未确定；请保留下面的步骤和错误码用于排查。'
   }
   if (name === 'NotSupportedError') {
     return '当前浏览器不支持这种录音格式，请更新浏览器后重试；也可用键盘语音输入。'
