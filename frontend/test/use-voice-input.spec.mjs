@@ -293,3 +293,16 @@ test('keyboard blur cancels a recording without uploading and permits a new hold
   f.voice.keydown(spaceEvent())
   assert.equal(f.tracks.length, 2)
 })
+
+
+test('Space keyup and keyboard blur do not stop mouse-held recording', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.begin(f.event(1)); f.runNextTimer(); await flush()
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  assert.equal(f.voice.keydown(spaceEvent()), false)
+  f.voice.keyup(spaceEvent()); f.voice.cancelKeyboard()
+  assert.equal(f.voice.state.value, 'recording')
+  assert.equal(f.requests.length, 0)
+  f.voice.finish(f.event(1)); await flush()
+  assert.equal(f.requests.length, 1)
+})

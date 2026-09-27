@@ -95,7 +95,10 @@ export function useVoiceInput(options: VoiceInputOptions) {
       invalidate('idle')
       return
     }
-    if (state.value === 'recording' && operation) recorder?.stop()
+    if (state.value === 'recording' && operation && recorder?.state === 'recording') {
+      keyboardHeld.value = false
+      recorder.stop()
+    }
   }
 
   function cancel(event?: PointerEvent) {
