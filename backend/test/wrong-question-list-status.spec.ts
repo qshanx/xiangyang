@@ -85,6 +85,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
+      photoStudyCandidate: { select: { regions: true, session: { select: { coachingState: true } } } },
       createdAt: true,
     },
   }])

@@ -650,10 +650,15 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
 test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip: skipReason, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     const requests = []
-    await withMockedCoach({ setupVoice, requests }, async page => {
+    await withMockedCoach({ setupVoice, requests, messages: [] }, async page => {
       await page.waitForFunction(() => document.querySelector('.chat-input')?.placeholder.includes('按住空格'))
-      await verifyHoldSpace(page, '.chat-input', received, 'ai_coach', '31')
+      const hold = await verifyHoldSpace(page, '.chat-input', received, 'ai_coach', '31')
       assert.equal(requests.some(r => r.path.endsWith('/messages/stream')), false, 'voice draft is never sent automatically')
+      await page.click('.send-btn')
+      await page.waitForFunction(() => !document.querySelector('.chat-input')?.value && !document.querySelector('.stop-btn'))
+      await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+      await page.focus('.chat-input')
+      await hold('音频已接收')
     })
   })
 })

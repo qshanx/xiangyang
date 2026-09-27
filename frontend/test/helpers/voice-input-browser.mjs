@@ -38,23 +38,42 @@ export async function withVoiceReceiver(verify) {
 export const voiceBrowserArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
 
 export async function verifyHoldSpace(page, selector, received, surface, contextId) {
-  await page.waitForFunction(selector => document.querySelector(selector)?.placeholder.includes('说'), {}, selector)
+  const value = () => page.$eval(selector, el => el.value)
+  const hold = async expected => {
+    const before = received.length
+    await page.keyboard.down('Space')
+    await page.waitForFunction(selector => document.querySelector(selector)?.readOnly, {}, selector)
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('松开空格')))
+    await page.keyboard.down('Space')
+    await page.keyboard.up('Space')
+    await page.waitForFunction((selector, expected) => document.querySelector(selector)?.value === expected, {}, selector, expected)
+    assert.equal(received.length, before + 1)
+    assert.deepEqual({ ...received.at(-1), size: undefined }, { surface, contextId, size: undefined })
+    assert.equal(await page.$eval(selector, el => el.readOnly), false)
+  }
   await page.focus(selector)
-  await page.keyboard.down('Space')
-  await page.waitForFunction(selector => document.querySelector(selector)?.placeholder.includes('松开空格'), {}, selector)
-  await page.keyboard.down('Space') // OS repeat must not create a second recorder.
-  await page.keyboard.up('Space')
-  await page.waitForFunction(selector => document.querySelector(selector)?.value === '音频已接收', {}, selector)
-  assert.equal(received.length, 1)
-  assert.deepEqual({ ...received[0], size: undefined }, { surface, contextId, size: undefined })
+  await hold('音频已接收')
   await page.keyboard.press('Space')
-  assert.equal(await page.$eval(selector, el => el.value), '音频已接收 ')
-  assert.equal(received.length, 1)
-  await page.$eval(selector, el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+  await page.keyboard.type('补充说明')
+  assert.equal(await value(), '音频已接收 补充说明')
+  await page.$eval(selector, el => el.setSelectionRange(5, 5))
+  await hold('音频已接收音频已接收 补充说明')
+  assert.equal(await page.$eval(selector, el => el.selectionStart), 10)
+  await hold('音频已接收音频已接收音频已接收 补充说明')
+  // Selection is not silently replaced by dictation.
+  await page.$eval(selector, el => el.setSelectionRange(0, 5))
+  await hold('音频已接收音频已接收音频已接收音频已接收 补充说明')
+  await page.$eval(selector, el => { el.value = '   '; el.dispatchEvent(new Event('input', { bubbles: true })); el.setSelectionRange(3, 3) })
+  await hold('   音频已接收')
+  const count = received.length
   await page.keyboard.down('Space')
-  await page.waitForFunction(selector => document.querySelector(selector)?.placeholder.includes('松开空格'), {}, selector)
+  await page.waitForFunction(selector => document.querySelector(selector)?.readOnly, {}, selector)
   await page.$eval(selector, el => el.blur())
   await page.keyboard.up('Space')
+  assert.equal(await value(), '   音频已接收')
   assert.equal(await page.$eval(selector, el => el.readOnly), false)
-  assert.equal(received.length, 1, 'focus loss cancels without uploading')
+  assert.equal(received.length, count, 'focus loss cancels without uploading')
+  await page.focus(selector)
+  await hold('   音频已接收音频已接收')
+  return hold
 }

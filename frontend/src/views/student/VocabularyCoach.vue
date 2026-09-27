@@ -1,7 +1,7 @@
 <template>
   <main class="vocabulary-coach">
     <header class="vocabulary-header">
-      <div><router-link class="back" to="/student/ai-teacher">← 返回 AI 教练</router-link><h1>词汇学习</h1><p>{{ view === 'prepare' ? '选好范围，这一轮专心学完。' : '先完成本轮任务；需要巩固的词会在之后复习。' }}</p></div>
+      <div><router-link class="back mobile-back-icon" :to="mobileReturnPath" aria-label="返回上一级">← 返回 AI 教练</router-link><h1>词汇学习</h1><p>{{ view === 'prepare' ? '选好范围，这一轮专心学完。' : '先完成本轮任务；需要巩固的词会在之后复习。' }}</p></div>
       <button v-if="view === 'study' && scope" class="pause" type="button" @click="togglePause">{{ paused ? '继续学习' : '暂停学习' }}</button>
     </header>
     <section v-if="loading" class="vocabulary-card state">正在准备你的词汇学习…</section>
@@ -43,6 +43,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { vocabularyApi, type VocabularyScope } from '@/api/student'
 const route = useRoute()
+const mobileViewport = ref(window.innerWidth <= 768)
+function updateViewport() { mobileViewport.value = window.innerWidth <= 768 }
+const mobileReturnPath = computed(() => mobileViewport.value ? '/student/mobile-tools' : '/student/ai-teacher')
 const saving = ref(false), draftFailed = ref(false), retryOriginal = ref<any>()
 let draftQueue: Promise<unknown> = Promise.resolve(), draftCount = 0
 function saveDraft() {
@@ -58,8 +61,8 @@ async function diagnose(diagnostic: string) { if (submitting.value) return; subm
 function hasUnsaved() { return saving.value || draftFailed.value || (retrying.value && Boolean(answer.value) && !result.value) }
 function beforeUnload(event: BeforeUnloadEvent) { if (hasUnsaved() || submitting.value) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(() => !submitting.value && (!hasUnsaved() || window.confirm('输入尚未保存，确定放弃并离开？取消可继续编辑。')))
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
-onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
+onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.addEventListener('resize', updateViewport) })
+onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), newWordQuota: newWordQuota.value }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value))); const isLastTask = computed(() => card.value?.progress?.currentTaskNumber === card.value?.progress?.totalTaskCount); const newWordMinimum = computed(() => (card.value?.progress?.newWordCompletedCount || 0) + (card.value?.mode === 'new' && result.value && !card.value?.progress?.currentTaskStarted ? 1 : 0))
 function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || scope.value?.lessons.find(lesson => !lesson.locked)?.code || '' } function unwrap(response: any) { return response?.data ?? response }
@@ -187,5 +190,18 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 .vocabulary-coach .context-hint-text {
   background: #eff5eb;
   color: #426147;
+}
+@media(max-width:768px) {
+  .vocabulary-coach { box-sizing:border-box; padding:12px 16px 24px; }
+  .vocabulary-coach .vocabulary-header { padding:0 0 12px; margin-bottom:12px; border:0; background:none; }
+  .vocabulary-coach .vocabulary-header h1 { font-size:22px; margin:8px 0 0; }
+  .vocabulary-coach .vocabulary-header p,.preparation>.hint { display:none; }
+  .vocabulary-coach .back { display:inline-flex; align-items:center; min-height:44px; }
+  .vocabulary-coach .vocabulary-card { padding:16px; }
+  .preparation h2 { font-size:20px; margin:0 0 12px; }
+  .preparation>h2,.preparation>.plan-counts,.preparation>.plan-note { display:none; }
+  .preparation .plan-counts { gap:16px; margin:16px 0; }
+  .preparation .plan-counts strong { font-size:26px; }
+  .preparation .plan-note { font-size:13px; padding:10px; }
 }
 </style>

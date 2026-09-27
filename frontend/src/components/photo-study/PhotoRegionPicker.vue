@@ -1,0 +1,85 @@
+<template>
+  <section class="region-picker" aria-label="题目区域">
+    <div class="region-stage" ref="stage" @pointermove="movePointer" @pointerup="endPointer" @pointercancel="endPointer">
+      <img v-if="imageUrl" :src="imageUrl" alt="当前题图" draggable="false" />
+      <button v-for="item in visibleRegions" :key="`${item.candidate.id}-${item.index}`" type="button" class="region-box" :class="{ active: item.candidate.id === candidateId && region?.index === item.index }" :style="regionStyle(item.candidate, item.index)" :aria-label="`选择第 ${candidates.indexOf(item.candidate) + 1} 题的第 ${item.index + 1} 个区域`" :aria-pressed="item.candidate.id === candidateId && region?.index === item.index" @click="selectRegion(item.candidate.id, item.index)">
+        <span>{{ candidates.indexOf(item.candidate) + 1 }}</span>
+      </button>
+      <template v-if="currentRect && currentCandidate">
+        <button type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="saving" @pointerdown="startPointer($event, 'move')"><Rank /></button>
+        <button type="button" class="gesture-handle resize" :style="handleStyle('resize')" aria-label="调整题框大小" :disabled="saving" @pointerdown="startPointer($event, 'resize')"><FullScreen /></button>
+      </template>
+    </div>
+    <div class="region-tools">
+      <div class="region-heading"><strong>题目范围</strong><span v-if="saving || draft" role="status">未保存</span><span v-else>已保存</span></div>
+      <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
+      <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="saving" @change="changeField(field.key, $event)" /></label></div></template>
+      <div class="region-buttons"><button type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="currentCandidate" type="button" :disabled="saving" @click="$emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
+      <p v-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
+    </div>
+  </section>
+</template>
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { FullScreen, Rank } from '@element-plus/icons-vue'
+import { displayedImageBounds, naturalRectToDisplay, type CandidateView, type Rect } from '@/modules/photo-study'
+const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean }>()
+const emit = defineEmits<{ 'select-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'add-material': [string] }>()
+const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
+let observer: ResizeObserver | null = null
+const currentCandidate = computed(() => props.candidates.find(item => item.id === props.candidateId) || null)
+const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
+const region = computed(() => pageRegions.value[activeRegionIndex.value])
+const currentRect = computed(() => draft.value || region.value?.rect || null)
+const visibleRegions = computed(() => props.candidates.flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
+const bounds = computed(() => displayedImageBounds(props.page.width, props.page.height, size.value.width || 1, size.value.height || 1))
+const fields = computed<Array<{ key: keyof Rect; label: string; max: number }>>(() => [
+  { key: 'x', label: '左', max: props.page.width - 1 }, { key: 'y', label: '上', max: props.page.height - 1 },
+  { key: 'width', label: '宽', max: props.page.width }, { key: 'height', label: '高', max: props.page.height },
+])
+watch(() => [props.candidateId, props.page.id], () => { activeRegionIndex.value = 0; draft.value = null })
+watch(() => region.value?.rect, () => { draft.value = null })
+function clamp(rect: Rect): Rect {
+  const x = Math.max(0, Math.min(props.page.width - 1, Math.round(rect.x)))
+  const y = Math.max(0, Math.min(props.page.height - 1, Math.round(rect.y)))
+  return { x, y, width: Math.max(1, Math.min(props.page.width - x, Math.round(rect.width))), height: Math.max(1, Math.min(props.page.height - y, Math.round(rect.height))) }
+}
+function regionStyle(candidate: CandidateView, index: number) {
+  const rect = candidate.id === props.candidateId && region.value?.index === index && currentRect.value ? currentRect.value : candidate.regions[index].rect
+  const shown = naturalRectToDisplay(rect, bounds.value, props.page.width, props.page.height)
+  return { left: `${shown.x}px`, top: `${shown.y}px`, width: `${shown.width}px`, height: `${shown.height}px` }
+}
+function selectRegion(candidateId: string, index: number) { emit('select-candidate', candidateId); const pageIndex = props.candidates.find(item => item.id === candidateId)?.regions.slice(0, index + 1).filter(item => item.pageId === props.page.id).length || 1; void nextTick(() => { activeRegionIndex.value = pageIndex - 1 }) }
+function handleStyle(type: 'move' | 'resize') {
+  const shown = naturalRectToDisplay(currentRect.value!, bounds.value, props.page.width, props.page.height)
+  return { left: `${type === 'move' ? shown.x : shown.x + shown.width - 44}px`, top: `${type === 'move' ? shown.y : shown.y + shown.height - 44}px` }
+}
+function save(rect: Rect) { if (!props.saving && currentCandidate.value && region.value) emit('change-region', currentCandidate.value.id, region.value.index, clamp(rect)); draft.value = null }
+function changeField(field: keyof Rect, event: Event) { if (props.saving || !currentRect.value) return; const value = Number((event.target as HTMLInputElement).value); if (Number.isFinite(value)) save({ ...currentRect.value, [field]: value }) }
+let gesture: { pointer: number; kind: 'move' | 'resize'; startX: number; startY: number; rect: Rect } | null = null
+function startPointer(event: PointerEvent, kind: 'move' | 'resize') {
+  if (props.saving || !currentRect.value) return
+  event.preventDefault(); (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  gesture = { pointer: event.pointerId, kind, startX: event.clientX, startY: event.clientY, rect: { ...currentRect.value } }
+}
+function movePointer(event: PointerEvent) {
+  if (!gesture || gesture.pointer !== event.pointerId) return
+  const dx = Math.round((event.clientX - gesture.startX) * props.page.width / bounds.value.width)
+  const dy = Math.round((event.clientY - gesture.startY) * props.page.height / bounds.value.height)
+  draft.value = clamp(gesture.kind === 'move' ? { ...gesture.rect, x: gesture.rect.x + dx, y: gesture.rect.y + dy }
+    : { ...gesture.rect, width: gesture.rect.width + dx, height: gesture.rect.height + dy })
+}
+function endPointer(event: PointerEvent) { if (!gesture || gesture.pointer !== event.pointerId) return; if (draft.value) save(draft.value); gesture = null }
+function keydown(event: KeyboardEvent) {
+  if (props.saving || !currentRect.value || !stage.value?.contains(document.activeElement) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
+  const axis = event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (event.shiftKey ? 'width' : 'x') : (event.shiftKey ? 'height' : 'y')
+  event.preventDefault(); save({ ...currentRect.value, [axis]: currentRect.value[axis] + delta * (event.altKey ? 10 : 1) })
+}
+onMounted(() => { observer = new ResizeObserver(entries => { const box = entries[0]?.contentRect; if (box) size.value = { width: box.width, height: box.height } }); if (stage.value) observer.observe(stage.value); stage.value?.addEventListener('keydown', keydown) })
+onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('keydown', keydown) })
+</script>
+<style scoped>
+.region-picker{display:grid;gap:16px;min-width:0}.region-stage{position:relative;width:100%;aspect-ratio:4/3;max-height:70vh;background:#111;overflow:hidden;border-radius:12px}.region-stage img{width:100%;height:100%;object-fit:contain}.region-box{position:absolute;border:2px solid var(--color-primary);background:#ff950033;color:#fff;text-align:left;cursor:pointer;min-width:24px;min-height:24px}.region-box.active{border-width:3px}.region-box span{display:inline-grid;place-items:center;background:var(--color-primary);color:#111;min-width:26px;height:26px;font-weight:700}.gesture-handle{position:absolute;display:grid;place-items:center;width:44px;height:44px;border:2px solid #fff;border-radius:8px;background:var(--color-primary);color:#111;touch-action:none;cursor:grab}.gesture-handle svg{width:22px;height:22px}.region-tools{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:16px}.region-heading{display:flex;justify-content:space-between}.region-heading span{color:var(--color-text-secondary)}.region-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.region-fields label{display:grid;gap:4px}.region-fields input{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:8px;font:inherit}.region-buttons{display:flex;flex-wrap:wrap;gap:8px}.region-buttons button{min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.region-tools p{font-size:13px;color:var(--color-text-secondary)}button:focus-visible,input:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+@media(max-width:390px){.region-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>

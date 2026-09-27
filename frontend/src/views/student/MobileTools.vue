@@ -2,6 +2,7 @@
   <main class="mobile-tools-page">
     <section class="primary-tools" aria-label="常用工具">
       <button type="button" @click="openWrongBook"><strong>错题本</strong><Notebook aria-hidden="true" /></button>
+      <button class="camera-dock" type="button" @click="openCameraEntry"><strong>拍题</strong><Camera aria-hidden="true" /></button>
       <button type="button" @click="router.push('/student/test-center')"><strong>测试中心</strong><Reading aria-hidden="true" /></button>
     </section>
 
@@ -19,7 +20,7 @@
 </template>
 
 <script setup lang="ts">
-import { Notebook, Collection, Reading, Calendar } from '@element-plus/icons-vue'
+import { Notebook, Camera, Collection, Reading, Calendar } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
@@ -28,6 +29,10 @@ const hasTrialConversation = sessionStorage.getItem('home-coach-has-conversation
 function openWrongBook() {
   if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/wrong-book' } }); return }
   void router.push('/student/wrong-book')
+}
+function openCameraEntry() {
+  if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/photo-study?mode=solve' } }); return }
+  void router.push({ path: '/student/photo-study', query: { mode: 'solve', returnTo: '/student/mobile-tools' } })
 }
 </script>
 

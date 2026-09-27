@@ -1,6 +1,17 @@
 <template>
-  <PageHeader title="个人中心" description="每一点成长，都值得被看见。" />
+  <PageHeader title="个人中心" />
   <main class="profile-page">
+    <section v-if="accountActions" class="profile-card mobile-account-settings" aria-label="手机账号设置">
+      <label v-if="authStore.availableRoles.length > 1" class="mobile-account-row">
+        <span>切换身份</span>
+        <select :value="authStore.activeRole" :disabled="accountActions.switchingRole.value" aria-label="切换当前身份" @change="accountActions.switchRole">
+          <option v-for="role in authStore.availableRoles" :key="role" :value="role">{{ accountActions.roleLabel(role) }}</option>
+        </select>
+      </label>
+      <p v-if="accountActions.switchingRole.value" role="status">正在切换身份，请稍候…</p>
+      <RouterLink class="mobile-account-row" to="/student/attention-center"><span>消息通知</span><span aria-hidden="true">›</span></RouterLink>
+      <button class="mobile-account-row" type="button" @click="accountActions.logout"><span>退出登录</span><span aria-hidden="true">›</span></button>
+    </section>
     <el-skeleton v-if="state.status === 'loading'" :rows="8" animated />
     <section v-else-if="state.status === 'failed'" class="state-panel" aria-live="polite">
       <p>{{ state.message }}</p>
@@ -9,7 +20,7 @@
     <template v-else>
       <section class="profile-card account-card" aria-label="账户资料">
         <div class="avatar" aria-hidden="true"><UserFilled /></div>
-        <div class="account-heading"><h2>{{ state.account.name }}</h2><p>让每一次学习，都向阳而生。</p><el-button class="edit-profile-button" plain type="primary" @click="profileDrawerOpen = true">编辑资料 <EditPen /></el-button></div>
+        <div class="account-heading"><h2>{{ state.account.name }}</h2><el-button class="edit-profile-button" plain type="primary" @click="profileDrawerOpen = true">编辑资料 <EditPen /></el-button></div>
         <img class="profile-leaves" src="@/assets/brand/garden-leaves.svg" alt="" />
         <dl class="account-facts">
           <div><dt>用户名</dt><dd>{{ state.account.username }}</dd></div>
@@ -50,7 +61,7 @@
       </details>
 
       <section class="profile-card learning-entry" aria-labelledby="learning-entry-title">
-        <header class="card-heading"><div><h2 id="learning-entry-title">我的学习</h2><p>回看学习足迹，继续今天的进步。</p></div></header>
+        <header class="card-heading"><div><h2 id="learning-entry-title">我的学习</h2></div></header>
         <nav aria-label="学习入口">
           <RouterLink to="/student/study-analysis">学习画像 / 报告</RouterLink>
           <RouterLink to="/student/study-records">学习记录</RouterLink>
@@ -58,7 +69,7 @@
         </nav>
       </section>
       <section class="profile-card style-entry" aria-labelledby="style-entry-title">
-        <header class="card-heading"><div><h2 id="style-entry-title">界面风格</h2><p>选择一套你喜欢的学习界面配色。</p></div></header>
+        <header class="card-heading"><div><h2 id="style-entry-title">界面风格</h2></div></header>
         <div class="style-theme-options" role="radiogroup" aria-label="学习界面风格">
           <button
             v-for="theme in studentStyleThemes"
@@ -92,7 +103,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
+import { accountActionsKey } from '@/layout/account-actions'
 import { UserFilled, EditPen } from '@element-plus/icons-vue'
 import StudentProfileDrawer from '@/components/StudentProfileDrawer.vue'
 import { useRouter } from 'vue-router'
@@ -106,6 +118,7 @@ import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const accountActions = inject(accountActionsKey, null)
 const accountResource = createStudentAccountResource({
   read: getStudentAccount,
   updateDisplayName: updateStudentDisplayName,
@@ -181,4 +194,12 @@ onUnmounted(accountResource.dispose)
 .style-theme-selected { color:var(--color-primary); font-size:12px; font-weight:700; white-space:nowrap; }
 
 @media (max-width: 640px) { .style-theme-options { grid-template-columns:minmax(0, 1fr); } }
+.mobile-account-settings { display:none; }
+@media (max-width:768px) {
+  .mobile-account-settings { display:grid; gap:0; padding:8px 20px; }
+  .mobile-account-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:52px; width:100%; margin:0; padding:4px 0; border:0; border-bottom:1px solid var(--color-border-light); background:transparent; color:var(--color-text-primary); font:inherit; text-decoration:none; text-align:left; cursor:pointer; }
+  .mobile-account-row:last-child { border-bottom:0; }
+  .mobile-account-row select { max-width:60%; min-height:44px; border:0; background:transparent; color:var(--color-text-regular); font:inherit; }
+  .mobile-account-row:focus-visible, .mobile-account-row select:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+}
 </style>

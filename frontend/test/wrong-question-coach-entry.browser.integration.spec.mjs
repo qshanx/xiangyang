@@ -179,8 +179,13 @@ test('错题教练按住空格录音，松开经真实 multipart 上传回填草
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
       await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
-      await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
+      const hold = await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
       assert.equal(requests.length, 0, 'voice draft is never sent automatically')
+      await page.click('.composer button[type="submit"]')
+      await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+      await page.waitForFunction(() => !document.querySelector('.thinking'))
+      await page.focus('textarea[aria-label="给教练的消息"]')
+      await hold('音频已接收')
     }, { setupVoice })
   })
 })

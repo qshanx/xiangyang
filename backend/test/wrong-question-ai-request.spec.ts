@@ -155,6 +155,16 @@ test('compatibility stream EOF without its completion frame is not successful', 
   assert.deepEqual(chunks, ['partial'])
 })
 
+test('original recognition stream keeps its existing EOF semantics', async () => {
+  const module = new WrongQuestionAiRequest({ get: () => ({ supportsStreaming: () => true,
+    buildStreamRequest: () => ({ url: 'https://synthetic.invalid', method: 'POST', headers: {}, body: {} }),
+    parseStreamLine: (content: string) => ({ content }),
+  }) } as any, {} as any, { resolve: () => null } as any, async () => new Response('recognized-card\n'))
+  const chunks: string[] = []
+  for await (const content of module.stream({ ...request, purpose: 'recognition' })) chunks.push(content)
+  assert.deepEqual(chunks, ['recognized-card'])
+})
+
 test('empty gateway stream is a terminal empty-content failure', async () => {
   const module = new WrongQuestionAiRequest({} as any, { stream: async function* () {} } as any,
     { resolve: () => 'gateway' } as any, async () => { throw Error('unexpected') })

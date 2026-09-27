@@ -124,6 +124,9 @@ export class StudentUploadedWrongQuestionController {
 
   @Post('wrong-questions/:id/coaching/map/stream')
   async mapStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    const cancellation = new AbortController()
+    const cancel = () => cancellation.abort()
+    res.on('close', cancel)
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'private, no-store')
@@ -133,15 +136,18 @@ export class StudentUploadedWrongQuestionController {
     res.write(sseProxyFlushPadding)
     writeEvent(res, 'start', {})
     try {
-      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id)) {
+      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id, cancellation.signal)) {
+        if (cancellation.signal.aborted) break
         if (event.type === 'answer_preview') writeEvent(res, 'answer_preview', { content: event.content })
         else if (event.type === 'first_content') writeEvent(res, 'first_content', {})
         else if (event.type === 'delta') writeEvent(res, 'delta', { content: event.content })
         else writeEvent(res, 'done', event.result)
       }
     } catch (error) {
-      writeEvent(res, 'error', { message: safeLearningMapMessage(error) })
+      if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeLearningMapMessage(error) })
     } finally {
+      res.off('close', cancel)
+      cancellation.abort()
       res.end()
     }
   }

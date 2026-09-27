@@ -12,6 +12,8 @@ type Request = {
   maxTokens: number
   temperature: number
   purpose: 'recognition' | 'guidance' | 'generation'
+  /** Dispatch the supplied checked model instead of reloading it by ID in LlmService. */
+  useModelSnapshot?: boolean
   signal?: AbortSignal
 }
 
@@ -45,7 +47,7 @@ export class WrongQuestionAiRequest {
         const alias = this.gatewayRouting.resolve(model)
         const content = alias
           ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal: lifetime.signal })).content
-          : request.purpose === 'guidance' && this.llm && Number.isInteger(model.id)
+          : request.purpose === 'guidance' && !request.useModelSnapshot && this.llm && Number.isInteger(model.id)
             ? await this.llm.completeWithModelMessages(model.id, messages, maxTokens, temperature, model.modelCode, lifetime.signal)
             : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, timeout, lifetime.signal)
         return content

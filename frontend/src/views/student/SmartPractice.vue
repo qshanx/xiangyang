@@ -1,6 +1,6 @@
 <template>
 <PageHeader title="智能练习" description="根据你的练习数据推荐复习内容" />
-  <button class="back-btn" @click="goBack">← 返回练习中心</button>
+  <button class="back-btn mobile-back-icon" aria-label="返回练习中心" @click="goBack">← 返回练习中心</button>
   <div class="smart-page">
     <div v-if="loading" class="loading">加载中...</div>
 

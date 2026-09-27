@@ -42,7 +42,7 @@
     ></div>
 
     <div class="main-area" :inert="mobileMenuOpen">
-      <header v-if="!props.hideNavigation" class="topbar">
+      <header v-if="!props.hideNavigation && !(props.hideMobileHeader && isMobile)" class="topbar">
         <button
           ref="menuButton"
           class="collapse-btn"
@@ -107,7 +107,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, useId, watch } from 'vue'
+import { accountActionsKey } from './account-actions'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
@@ -124,6 +125,7 @@ const props = withDefaults(defineProps<{
   workspaceTheme?: 'student' | 'teacher' | 'admin' | 'parent'
   focusMode?: boolean
   hideNavigation?: boolean
+  hideMobileHeader?: boolean
 }>(), {
   userName: '',
   brandSubtitle: '',
@@ -131,12 +133,14 @@ const props = withDefaults(defineProps<{
   workspaceTheme: 'student',
   focusMode: false,
   hideNavigation: false,
+  hideMobileHeader: false,
 })
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const switchingRole = ref(false)
+provide(accountActionsKey, { switchingRole, roleLabel, switchRole: handleRoleSwitch, logout: handleLogout })
 const focusNavigationExpanded = ref(false)
 const showInstallReminder = ref(false)
 const showInstallGuide = ref(false)

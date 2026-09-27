@@ -11,8 +11,9 @@ type VoiceInputOptions = {
   ensureContext?: () => Promise<number | null>
   /** Includes stage when a page has more than one draft for the same object. */
   targetKey?: (contextId: number) => string
+  draft?: () => string
   draftRevision?: () => number
-  onTranscript: (text: string) => void
+  onTranscript: (text: string, caret: number) => void
   onError: (message: string) => void
 }
 
@@ -21,10 +22,13 @@ type VoiceOperation = {
   contextId: number | null
   targetKey: string | null
   draftRevision: number | undefined
+  draft: string
+  insertAt: number
   controller: AbortController
 }
 
 const LONG_PRESS_MS = 350
+const SPACE_HOLD_MS = 300
 const TRANSCRIPTION_TIMEOUT_MS = 5_000
 
 export function useVoiceInput(options: VoiceInputOptions) {
@@ -53,22 +57,40 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }
 
   function begin(event: PointerEvent) {
-    if (!available.value || state.value !== 'idle' || operation) return
+    if (!available.value || state.value !== 'idle' || operation || keyboardHeld.value) return
     pointerId = event.pointerId
     ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
-    const current = startOperation()
+    const current = startOperation(event.currentTarget as HTMLTextAreaElement | null)
     holdTimer = window.setTimeout(() => { void startRecording(current) }, LONG_PRESS_MS)
   }
 
   function keydown(event: KeyboardEvent, canStart = true): boolean {
     if (event.code !== 'Space' || event.key !== ' ' || event.isComposing || event.keyCode === 229
-      || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false
+      || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+      cancelKeyboard()
+      return false
+    }
     if (keyboardHeld.value) { event.preventDefault(); return true }
-    if (!canStart || !available.value || state.value !== 'idle' || operation || event.repeat
-      || (event.currentTarget as HTMLTextAreaElement | null)?.value !== '') return false
-    event.preventDefault()
+    const target = event.currentTarget as HTMLTextAreaElement | null
+    if (!canStart || !available.value || state.value !== 'idle' || operation || event.repeat || !target) return false
+    const original = target.value
+    const start = target.selectionStart, end = target.selectionEnd
+    const withSpace = original.slice(0, start) + ' ' + original.slice(end)
     keyboardHeld.value = true
-    void startRecording(startOperation())
+    // Let the first keydown insert its native space, preserving typing and undo.
+    // Only undo that exact insertion if the user keeps holding without editing.
+    holdTimer = window.setTimeout(() => {
+      holdTimer = undefined
+      if (!keyboardHeld.value || target.value !== withSpace
+        || target.selectionStart !== start + 1 || target.selectionEnd !== start + 1) {
+        cancelKeyboard()
+        return
+      }
+      target.value = original
+      target.setSelectionRange(start, end)
+      target.dispatchEvent(new Event('input', { bubbles: true }))
+      void startRecording(startOperation(target))
+    }, SPACE_HOLD_MS)
     return true
   }
 
@@ -108,8 +130,11 @@ export function useVoiceInput(options: VoiceInputOptions) {
     invalidate('idle')
   }
 
-  function startOperation(): VoiceOperation {
+  function startOperation(target?: HTMLTextAreaElement | null): VoiceOperation {
+    const draft = options.draft?.() ?? ''
     const current = {
+      draft,
+      insertAt: Math.min(target?.selectionStart ?? draft.length, draft.length),
       id: ++nextOperationId,
       contextId: null,
       targetKey: null,
@@ -202,11 +227,13 @@ export function useVoiceInput(options: VoiceInputOptions) {
       const payload = response?.data || response
       const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
       if (!text) throw new Error('没有识别到可用文字，请重试。')
-      if (current.draftRevision !== undefined && options.draftRevision?.() !== current.draftRevision) {
+      if ((current.draftRevision !== undefined && options.draftRevision?.() !== current.draftRevision)
+        || (options.draft && options.draft() !== current.draft)) {
         options.onError('草稿已更新，未用语音结果覆盖当前内容。')
         return
       }
-      options.onTranscript(text)
+      const merged = current.draft.slice(0, current.insertAt) + text + current.draft.slice(current.insertAt)
+      options.onTranscript(merged, current.insertAt + text.length)
     } catch (error: any) {
       if (!owns(current) || error?.name === 'CanceledError' || error?.name === 'AbortError') return
       options.onError(error?.response?.data?.message || error?.message || '语音识别暂时不可用，请重试。')

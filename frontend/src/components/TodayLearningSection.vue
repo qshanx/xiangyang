@@ -3,8 +3,7 @@
     <template v-if="!learningHubOpen">
       <header class="overview-head">
         <div>
-          <p class="eyebrow">今日学习</p>
-          <h2 id="today-learning-title">看清进度，再开始学习</h2>
+          <h2 id="today-learning-title">今日学习</h2>
         </div>
         <p class="today-time"><span>今天已学习</span><strong>{{ todayStudyHours }}<small>小时</small></strong></p>
         <button type="button" class="text-button refresh-arrangements" :disabled="refreshing" @click="refresh">刷新安排</button>
@@ -49,7 +48,6 @@
             <strong v-else><small>{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
             <p v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount ? '今天待复习单词' : '当前没有到期单词' }}</p>
           </div>
-          <p class="summary-note">进入学习后可查看并开始处理。</p>
         </aside>
       </div>
       <div v-if="planStatus === 'loaded' && plan?.optionalItems.length" class="more-arrangements">
@@ -63,7 +61,6 @@
       <header class="hub-head">
         <p class="eyebrow">进入学习</p>
         <h2 id="today-learning-title" tabindex="-1">从课程开始</h2>
-        <p>需要复习错题或单词时，在这里切换学习内容。</p>
       </header>
 
       <nav class="learning-tabs" aria-label="学习内容">
@@ -242,4 +239,13 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
 .back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:var(--color-brand-ink); font-size:14px; font-weight:720; }.hub-head { margin:22px 0 30px; }.hub-head > p:not(.eyebrow) { max-width:600px; margin:10px 0 0; color:var(--color-text-secondary); }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:var(--color-secondary-bg); color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"] { color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:var(--color-brand-ink); content:""; }.learning-tabs span { margin-left:5px; color:var(--color-focus-ring); font-size:12px; font-variant-numeric:tabular-nums; }
 .hub-panel { padding:clamp(28px,5vw,48px); border:1px solid var(--color-border); border-radius:22px; background:var(--color-bg-card); }.hub-panel > p:not(.eyebrow) { margin-bottom:28px; }.status-line { display:inline-block; margin:0 0 20px; padding:6px 10px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-brand-ink); font-size:13px; font-weight:700; }.scope-picker { display:grid; gap:8px; max-width:440px; margin:0 0 20px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.scope-picker select { min-height:42px; border:1px solid var(--color-border); border-radius:8px; padding:0 10px; color:var(--color-text-primary); background:var(--color-bg-card); }
 @media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border); border-left:0; }.overview-layout { grid-template-columns:1fr; gap:38px; margin-top:32px; }.course-panel { min-height:300px; padding:28px; }.summary-rail { min-height:0; }.summary-row { padding:21px 0; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-head { margin-bottom:22px; } }
+@media (max-width: 760px) {
+  .overview-head { gap: 12px; }
+  .overview-head h2, .hub-head h2 { font-size: 24px; letter-spacing: normal; }
+  .today-time { padding-top: 10px; }
+  .overview-layout { margin-top: 16px; gap: 20px; }
+  .course-panel { min-height: 0; padding: 20px; }
+  .course-actions { margin-top: 18px; }
+  .summary-row { padding: 14px 0; }
+}
 </style>
