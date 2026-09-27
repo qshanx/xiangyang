@@ -27,7 +27,7 @@
  <button class="primary" :disabled="cardDisabled(message)||!cardAnswers[message.id]?.trim()" @click="submitCard(message)">提交答案</button>
  <p v-if="cardAnswered(message)">已作答，批改见下方对话。</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
 </section>
-<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')" class="question-card" role="status">题卡暂未生成完整，你可以继续对话或重试。<button class="quiet" :disabled="busy||waitingForSavedReply" @click="send('请重新生成上一道完整的可交互题卡，保留原题知识目标。')">重新生成题卡</button></section>
+<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">题卡暂未生成完整，你可以继续对话或重试。<button class="quiet" :disabled="busy||waitingForSavedReply" @click="send('请重新生成上一道完整的可交互题卡，保留原题知识目标。')">重新生成题卡</button></section>
 <WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>

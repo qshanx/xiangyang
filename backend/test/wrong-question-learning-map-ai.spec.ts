@@ -113,6 +113,8 @@ test('错题聊天在学生明确要求画图时开放受控图示代码块', as
  assert.match(reply,/```geometry/)
  assert.match(calls[0].messages[0].content,/学生明确要求画图/)
  assert.match(calls[0].messages[0].content,/```geometry/)
+ assert.match(calls[0].messages[0].content,/解答题、证明题、简答题等开放题直接在普通正文中写出完整题干/)
+ assert.match(calls[0].messages[0].content,/不使用题卡协议，不强行改成选择题或填空题/)
  assert.match(calls[0].messages[0].content,/D=point\(3,0\)/)
  assert.match(calls[0].messages[0].content,/AE=line\(A,E\)/)
  assert.match(calls[0].messages[0].content,/凡是传给 mark 的线段/)
