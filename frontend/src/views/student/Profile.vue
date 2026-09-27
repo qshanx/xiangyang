@@ -29,7 +29,7 @@
       </section>
 
       <button v-if="mobileViewport" class="profile-card compact-row enrollment-entry" type="button" aria-label="查看学籍信息" @click="enrollmentOpen = true"><strong>学籍信息</strong><span>{{ enrollmentSummary }}</span><span aria-hidden="true">›</span></button>
-      <component :is="mobileViewport ? ElDrawer : 'section'" v-bind="panelProps(enrollmentOpen, '学籍信息')" :class="mobileViewport ? 'mobile-profile-sheet' : 'profile-card'" @update:model-value="enrollmentOpen = $event">
+      <component :is="mobileViewport ? ElDrawer : 'section'" v-bind="panelProps(enrollmentOpen, '学籍信息')" :aria-labelledby="mobileViewport ? undefined : 'enrollment-title'" :class="mobileViewport ? 'mobile-profile-sheet' : 'profile-card'" @update:model-value="enrollmentOpen = $event">
         <header class="card-heading"><div><h2 v-if="!mobileViewport" id="enrollment-title">学籍信息</h2><p>由学校或管理员维护，学生端不能修改。</p></div></header>
         <div v-if="state.account.enrollment.status === 'available'" class="enrollment-grid">
           <div><span>年级</span><strong>{{ state.account.enrollment.gradeName || '暂未分配年级' }}</strong></div>
@@ -72,7 +72,7 @@
         <button type="button" class="compact-row" aria-label="修改密码" @click="securityOpen = true"><span>账户与安全</span><span>修改密码</span><span aria-hidden="true">›</span></button>
         <button type="button" class="compact-row" aria-label="选择界面风格" @click="styleOpen = true"><span>界面风格</span><span>{{ selectedThemeName }}</span><span aria-hidden="true">›</span></button>
       </section>
-      <component :is="mobileViewport ? ElDrawer : 'section'" v-bind="panelProps(styleOpen, '界面风格')" :class="mobileViewport ? 'mobile-profile-sheet' : 'profile-card style-entry'" @update:model-value="styleOpen = $event">
+      <component :is="mobileViewport ? ElDrawer : 'section'" v-bind="panelProps(styleOpen, '界面风格')" :aria-labelledby="mobileViewport ? undefined : 'style-entry-title'" :class="mobileViewport ? 'mobile-profile-sheet' : 'profile-card style-entry'" @update:model-value="styleOpen = $event">
         <header v-if="!mobileViewport" class="card-heading"><div><h2 id="style-entry-title">界面风格</h2></div></header>
         <div class="style-theme-options" role="radiogroup" aria-label="学习界面风格">
           <button
