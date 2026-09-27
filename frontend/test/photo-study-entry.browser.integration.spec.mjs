@@ -31,6 +31,8 @@ test('batch-only manual deep link waits for authoritative style and offers retry
     assert.equal(await page.$('.desktop-photo-study'), null)
     await page.click('.photo-entry-state button:first-of-type')
     await page.waitForSelector('.desktop-upload')
+    await page.waitForSelector('.sidebar')
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single', 'restored manual batch uses the same desktop frame')
     assert.equal(await page.$('.desktop-photo-study'), null)
     assert.ok(reads >= 2)
   } finally { await browser.close() }
