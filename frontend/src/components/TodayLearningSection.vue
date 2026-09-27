@@ -43,16 +43,16 @@
             <button type="button" class="module-cell module-cell-action" :disabled="wrongStatus !== 'loaded'" @click="openWrongHub">
               <span class="module-cell-body">
                 <span class="module-label">待订正</span>
-                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ pendingWrong.length }}</span><span class="module-unit">题</span></span>
+                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ pendingWrongCount }}</span><span class="module-unit">题</span></span>
                 <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
-                <span v-if="wrongStatus === 'loaded'" class="module-hint">{{ pendingWrong.length ? (nextWrong?.coachingStarted ? '接着上次的思路继续' : '弄清思路再订正') : '暂无待处理错题' }}</span>
+                <span v-if="wrongStatus === 'loaded'" class="module-hint">{{ pendingWrongCount ? (nextWrong?.coachingStarted ? '接着上次的思路继续' : '弄清思路再订正') : '暂无待处理错题' }}</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
             <router-link class="module-cell" to="/student/wrong-book">
               <span class="module-cell-body">
                 <span class="module-label">已订正</span>
-                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ resolvedWrong.length }}</span><span class="module-unit">题</span></span>
+                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ resolvedWrongCount }}</span><span class="module-unit">题</span></span>
                 <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
                 <span class="module-hint">查看订正记录</span>
               </span>
@@ -102,7 +102,7 @@
 
       <nav class="learning-tabs" aria-label="学习内容">
         <button type="button" :aria-current="activeTab === 'course' ? 'page' : undefined" @click="activeTab = 'course'">课程学习</button>
-        <button type="button" :aria-current="activeTab === 'wrong' ? 'page' : undefined" @click="activeTab = 'wrong'">错题本 <span v-if="wrongStatus === 'loaded'">{{ pendingWrong.length }}</span></button>
+        <button type="button" :aria-current="activeTab === 'wrong' ? 'page' : undefined" @click="activeTab = 'wrong'">错题本 <span v-if="wrongStatus === 'loaded'">{{ pendingWrongCount }}</span></button>
         <button type="button" :aria-current="activeTab === 'words' ? 'page' : undefined" @click="activeTab = 'words'">单词复习 <span v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount }}</span></button>
       </nav>
 
@@ -126,7 +126,7 @@
         <p v-if="wrongStatus === 'loading'" role="status">正在读取错题进度…</p>
         <template v-else-if="wrongStatus === 'failed'"><h3>错题进度暂时未加载</h3><button type="button" class="button-secondary" @click="loadWrong">重新读取</button></template>
         <template v-else-if="nextWrong">
-          <span class="status-line">{{ pendingWrong.length }} 题待处理</span>
+          <span class="status-line">{{ pendingWrongCount }} 题待处理</span>
           <h3>从未完成的错题继续</h3>
           <p>{{ nextWrong.coachingStarted ? '接着上次的思路，继续处理这一题。' : '先处理一道错题，弄清思路再订正。' }}</p>
           <router-link class="button-primary" :to="{ name: 'StudentWrongQuestionCoach', params: { id: String(nextWrong.id) }, query: { from: 'today' } }">{{ nextWrong.coachingStarted ? '继续这一题' : '处理错题' }}</router-link>
@@ -157,7 +157,7 @@ import { computed, onMounted, onUnmounted, ref, type DeepReadonly } from 'vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import type { LearnerTodayPlan, TodayPlanItem } from '@/modules/learning-plan'
-import { decodeWrongQuestionList, type WrongQuestionItem } from '@/modules/wrong-question-correction'
+import { decodeWrongQuestionSummary, type WrongQuestionSummary } from '@/modules/wrong-question-correction'
 import { decodeVocabularyOverview, vocabularyScopeKey, type VocabularyOverviewScope } from '@/modules/today-learning-overview'
 
 const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number; vocabularyTiming?: { isRecommendedNow?: boolean; timing?: { status?: string; recommendedWindow?: string } } | null }>()
@@ -167,7 +167,7 @@ type LearningTab = 'course' | 'wrong' | 'words'
 
 const wrongStatus = ref<Status>('loading')
 const vocabularyStatus = ref<Status>('loading')
-const wrong = ref<WrongQuestionItem[]>([])
+const wrongSummary = ref<WrongQuestionSummary | null>(null)
 const scopes = ref<VocabularyOverviewScope[]>([])
 const selectedScopeKey = ref('')
 const learningHubOpen = ref(false)
@@ -175,9 +175,12 @@ const showMore = ref(false)
 const refreshing = computed(() => wrongStatus.value === 'loading' || vocabularyStatus.value === 'loading')
 function kindLabel(item: TodayPlanItem) { return ({ teacher_assignment: '老师任务', spaced_retest: '到期复测', unmastered_reinforcement: '巩固练习', course_next_lesson: '课程学习', family_agreement: '家庭约定', student_choice: '自主选择' })[item.sourceType] }
 const activeTab = ref<LearningTab>('course')
-const pendingWrong = computed(() => wrong.value.filter(item => !item.isResolved))
-const resolvedWrong = computed(() => wrong.value.filter(item => item.isResolved))
-const nextWrong = computed(() => pendingWrong.value.find(item => item.coachingStarted) ?? pendingWrong.value[0])
+const pendingWrongCount = computed(() => wrongSummary.value?.pendingCount ?? 0)
+const resolvedWrongCount = computed(() => wrongSummary.value?.resolvedCount ?? 0)
+const nextWrong = computed(() => {
+  const summary = wrongSummary.value
+  return summary?.nextWrongId ? { id: summary.nextWrongId, coachingStarted: summary.nextWrongCoachingStarted } : null
+})
 const vocabularyDueCount = computed(() => scopes.value.reduce((total, scope) => total + scope.dueCount, 0))
 const vocabularyUnfinishedCount = computed(() => scopes.value.reduce((total, scope) => total + scope.unfinishedCount, 0))
 const selectedScope = computed(() => scopes.value.find(scope => vocabularyScopeKey(scope) === selectedScopeKey.value))
@@ -196,11 +199,11 @@ async function loadWrong() {
   const run = ++wrongRun
   const epoch = captureSessionEpoch()
   wrongStatus.value = 'loading'
-  wrong.value = []
+  wrongSummary.value = null
   try {
-    const result: any = await request.get('/student/wrong-questions')
+    const result: any = await request.get('/student/wrong-questions/summary')
     if (disposed || run !== wrongRun || !isSessionEpochCurrent(epoch)) return
-    wrong.value = decodeWrongQuestionList(result.data ?? result)
+    wrongSummary.value = decodeWrongQuestionSummary(result.data ?? result)
     wrongStatus.value = 'loaded'
   } catch {
     if (!disposed && run === wrongRun && isSessionEpochCurrent(epoch)) wrongStatus.value = 'failed'
@@ -251,7 +254,7 @@ function onVisible() {
 const unsubscribe = subscribeSessionEpoch(() => {
   ++wrongRun
   ++vocabularyRun
-  wrong.value = []
+  wrongSummary.value = null
   scopes.value = []
   selectedScopeKey.value = ''
   wrongStatus.value = 'loading'

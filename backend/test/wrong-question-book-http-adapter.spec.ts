@@ -7,7 +7,7 @@ import { StudentWrongQuestionBookController } from '../src/student/student-wrong
 
 test('the student HTTP Adapter preserves the wrong-question list while calling the reusable book', async () => {
   const actorRefs: string[] = []
-  const book: Pick<WrongQuestionBookHandler, 'listLegacy'> = {
+  const book: Pick<WrongQuestionBookHandler, 'listLegacy' | 'summaryLegacy'> = {
     listLegacy: async actorRef => {
       actorRefs.push(actorRef)
       return {
@@ -32,6 +32,7 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
         }],
       }
     },
+    summaryLegacy: async () => ({ pendingCount: 0, resolvedCount: 0, nextWrongRef: null, nextWrongCoachingStarted: false }),
   }
   const controller = new StudentWrongQuestionBookController(book, {
     list: async () => new Map([[9, 1]]),
@@ -71,6 +72,34 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
   )
 })
 
+test('the student HTTP Adapter serves the count-only summary without touching answer rows', async () => {
+  const actorRefs: string[] = []
+  const book: Pick<WrongQuestionBookHandler, 'listLegacy' | 'summaryLegacy'> = {
+    listLegacy: async () => ({ items: [] }),
+    summaryLegacy: async actorRef => {
+      actorRefs.push(actorRef)
+      return { pendingCount: 2, resolvedCount: 1, nextWrongRef: 'wrong-question:7', nextWrongCoachingStarted: true }
+    },
+  }
+  const controller = new StudentWrongQuestionBookController(book, { list: async () => new Map() })
+
+  const result = await controller.getWrongQuestionSummary({
+    user: { id: 8, roles: ['student'] },
+  })
+
+  assert.deepEqual(actorRefs, ['student:8'])
+  assert.deepEqual(result, {
+    pendingCount: 2,
+    resolvedCount: 1,
+    nextWrongRef: 'wrong-question:7',
+    nextWrongCoachingStarted: true,
+  })
+  assert.deepEqual(
+    Reflect.getMetadata(HEADERS_METADATA, controller.getWrongQuestionSummary),
+    [{ name: 'Cache-Control', value: 'private, no-store' }],
+  )
+})
+
 test('the student wrong-question Adapter rejects a non-student before reading the book', async () => {
   let reads = 0
   const controller = new StudentWrongQuestionBookController(
@@ -79,6 +108,7 @@ test('the student wrong-question Adapter rejects a non-student before reading th
         reads += 1
         return { items: [] }
       },
+      summaryLegacy: async () => ({ pendingCount: 0, resolvedCount: 0, nextWrongRef: null, nextWrongCoachingStarted: false }),
     },
     { list: async () => new Map() },
   )

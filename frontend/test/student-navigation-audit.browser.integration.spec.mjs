@@ -171,6 +171,7 @@ function fixture(path, practiceCount) {
   }
   if (path === '/api/student/learning-insight') return { learnerRef: 'student:1', status: 'insufficient_data', freshness: 'current', knowledgePoints: [] }
   if (path === '/api/student/family-agreements') return { agreements: [] }
+  if (path === '/api/student/wrong-questions/summary') return { pendingCount: 0, resolvedCount: 0, nextWrongRef: null, nextWrongCoachingStarted: false }
   if (path === '/api/student/today-learning') return {
     planRef: 'learning-plan:9', localDate: '2026-09-04', timezone: 'Asia/Shanghai', version: 1, changeReason: 'urgent_teacher_task', coachAction: null, optionalItems: [],
     mainItem: { itemRef: 'plan-item:41', candidateKey: 'course:12', sourceType: 'course_next_lesson', title: '继续学习：了解二十四节气', description: '当前课程的下一课', scheduledFor: null, priorityTier: 2, priorityReason: '系统按学习进度安排', role: 'main', action: { kind: 'commit_plan_item', target: { kind: 'course_lesson', lessonRef: 'lesson:12' } } },

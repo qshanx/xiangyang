@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
-import type { WrongQuestionBookLegacyItem } from '../implementation/wrong-question-book-legacy'
+import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from '../implementation/wrong-question-book-legacy'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
@@ -56,6 +56,11 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: typeof wrongQuestionSelect
     }): Promise<WrongQuestionRow[]>
+    findManySummary(args: {
+      where: { userId: number }
+      orderBy: { createdAt: 'desc' }
+      select: { id: true; wrongCount: true; coachingState: true }
+    }): Promise<Array<{ id: number; wrongCount: number; coachingState: unknown }>>
   }
   question: {
     findMany(args: {
@@ -75,6 +80,7 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
   return {
     wrongQuestion: {
       findMany: args => prisma.wrongQuestion.findMany(args),
+      findManySummary: args => prisma.wrongQuestion.findMany(args),
     },
     question: {
       findMany: args => prisma.question.findMany(args),
@@ -148,6 +154,24 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         createdAt: item.createdAt.toISOString(),
       }
     })
+  }
+
+  /** Count-only read: never loads question stems, answers or analysis. */
+  async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const rows = await this.store.wrongQuestion.findManySummary({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, wrongCount: true, coachingState: true },
+    })
+    const pending = rows.filter(row => row.wrongCount > 0)
+    const next = pending.find(row => !!row.coachingState && Number((row.coachingState as any).version) > 0) ?? pending[0]
+    return {
+      pendingCount: pending.length,
+      resolvedCount: rows.length - pending.length,
+      nextWrongRef: next ? `wrong-question:${next.id}` : null,
+      nextWrongCoachingStarted: !!next && !!next.coachingState && Number((next.coachingState as any).version) > 0,
+    }
   }
 }
 

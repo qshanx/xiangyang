@@ -15,7 +15,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
  try { for (const width of [1440,390]) {
   const page = await browser.newPage(); await page.setViewport({ width, height:1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
-  let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = []
+  let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = [], wrongListRequests = []
   await page.setRequestInterception(true)
   page.on('request', req => {
    const url = new URL(req.url()), path = url.pathname
@@ -28,7 +28,10 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
     if (failPlan) return void req.respond({status:503,contentType:'application/json',body:'{}'})
     data = { planRef:'learning-plan:1', localDate:'2026-09-20', timezone:'Asia/Shanghai', version:1, changeReason:'initial', mainItem:main, optionalItems:[{...main,itemRef:'plan-item:2',role:'optional',title:'复习：有理数的大小比较'}],coachAction:null }
    }
-   if (path === '/api/student/wrong-questions') data = [1,2].map(id => ({ id, questionId:id,title:'计算有理数加法',subject:'数学',knowledgePoints:['有理数加法'],resolved,coachingStarted:id===2,wrongCount:1 }))
+   if (path === '/api/student/wrong-questions') wrongListRequests.push(path)
+   if (path === '/api/student/wrong-questions/summary') data = resolved
+    ? { pendingCount: 0, resolvedCount: 2, nextWrongRef: null, nextWrongCoachingStarted: false }
+    : { pendingCount: 2, resolvedCount: 0, nextWrongRef: 'wrong-question:2', nextWrongCoachingStarted: true }
    if (path === '/api/student/vocabulary/overview') {
     if (failVocabulary) return void req.respond({status:503,contentType:'application/json',body:'{}'})
     data = {scopes:[{...scope,dueCount:12,unfinishedCount:80,pausedCount:0},{...otherScope,dueCount:3,unfinishedCount:40,pausedCount:0}]}
@@ -81,7 +84,8 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   await openTab(page,'课程学习')
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('课程安排暂时未加载'))
   await openTab(page,'错题本'); assert.ok(await page.$('.hub-panel a'),'wrong-book navigation remains available when plan fails')
-  assert.deepEqual(writes,[],'navigation does not issue completion writes'); await page.close()
+  assert.deepEqual(writes,[],'navigation does not issue completion writes')
+  assert.deepEqual(wrongListRequests,[],'dashboard must show wrong-question counts from the summary, never download the full answer-bearing list'); await page.close()
  }} finally { await browser.close() }
 })
 
@@ -104,6 +108,7 @@ test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入
    if (path === '/api/student/dashboard') data = dashboard
    if (path === '/api/student/today-learning') data = {planRef:'learning-plan:1',localDate:'2026-09-20',timezone:'Asia/Shanghai',version:1,changeReason:'initial',mainItem:task,optionalItems:[retest,{...main,itemRef:'plan-item:3',role:'optional'}],coachAction:null}
    if (path === '/api/student/vocabulary/overview') data = { scopes:[] }
+   if (path === '/api/student/wrong-questions/summary') data = { pendingCount:0, resolvedCount:0, nextWrongRef:null, nextWrongCoachingStarted:false }
    if (path === '/api/student/family-agreements') data = { agreements:[] }
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
