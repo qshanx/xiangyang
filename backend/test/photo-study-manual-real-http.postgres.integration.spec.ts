@@ -10,7 +10,6 @@ import { createHash } from 'node:crypto'
 import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core'
 import { PassportModule } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
-import { JwtStrategy } from '../src/auth/strategies/jwt.strategy'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { TransformInterceptor } from '../src/common/interceptors/transform.interceptor'
@@ -32,6 +31,8 @@ import { createPrismaWrongQuestionNotebookOwner, createPrismaWrongQuestionCoachi
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
 test('manual crop: actual HTTP, image cropping and isolated PostgreSQL with deterministic AI substitute', { skip: !url, timeout: 120_000 }, async () => {
+  // Ordinary CI discovers this opt-in test without dedicated database/auth configuration.
+  const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const target = new URL(url!)
   assert.equal(target.hostname, '127.0.0.1')
   assert.equal(target.pathname, '/photo_study_test')

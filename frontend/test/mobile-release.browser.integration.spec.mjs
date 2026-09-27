@@ -355,6 +355,10 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single')
+    assert.equal(await page.$('.mode-switch'), null, '错题本录入保持专用逐题裁剪，不混入解题模式')
+    await page.goto(`${base}/student/photo-study?mode=collect`)
+    await page.waitForSelector('.photo-camera .mode-switch', { visible: true })
     assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
     assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '录错题')
     for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:3,label:'录错题',mode:'collect'},{index:1,label:'解题',mode:'solve'}]){
