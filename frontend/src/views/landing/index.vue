@@ -1,6 +1,6 @@
 <template>
   <div class="home-entry" :class="{ 'mobile-public-entry': mobile }">
-    <HomeCoachLoginDialog v-model="loginOpen" :role="role" :entry-only="mobile && page !== 'chat'" @authenticated="resumeConversation" @closed="focusInput" />
+    <HomeCoachLoginDialog v-model="loginOpen" :role="role" :entry-only="mobile && page !== 'chat'" @authenticated="enterWorkspace" @closed="focusInput" />
     <header v-if="mobile && (page === 'home' || page === 'profile')" class="mobile-public-header"><h1>{{ page === 'home' ? '工具' : '我的' }}</h1><button type="button" @click="login()">登录</button></header>
     <div v-if="mobile && page === 'home'" class="mobile-home-content"><MobileTools :guest="!auth.isLoggedIn" /></div>
     <main v-else-if="mobile && page === 'profile'" class="mobile-guest-profile"><User aria-hidden="true" /><h2>登录，继续学习</h2><button type="button" @click="login()">登录 / 注册</button></main>
@@ -35,7 +35,7 @@
               <p v-if="busy" role="status">正在思考，请稍候…</p>
             </div>
             <div class="input-area">
-              <p v-if="error" role="alert" class="entry-error">{{ error }} <button v-if="resumeFailed" type="button" @click="resumeConversation">重新连接对话</button></p>
+              <p v-if="error" role="alert" class="entry-error">{{ error }}</p>
               <p v-if="initializing && auth.isLoggedIn" class="trial-note" role="status">正在连接这段对话…</p>
               <form class="composer-shell" @submit.prevent="submit">
                 <div class="input-row"><div class="chat-input-field"><textarea ref="inputField" v-model="question" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" rows="2" maxlength="1200" :disabled="busy || initializing" @keydown.enter.exact="onEnter" /></div></div>
@@ -45,7 +45,7 @@
                   <button v-if="!mobile" type="button" class="model-selector" @click="openAccountTool()" title="登录后选择模型">AI 教练<ArrowDown /></button>
                   <button v-if="!mobile" type="button" class="instruction-settings-button" @click="openAccountTool()" title="登录后设置指令"><EditPen />指令</button>
                   <details v-if="mobile" class="mobile-composer-more"><summary>更多</summary><div><button type="button" @click="openAccountTool()">教材</button><button type="button" @click="openAccountTool()">AI 教练</button><button type="button" @click="openAccountTool()">指令</button></div></details>
-                  <button type="submit" class="send-btn" aria-label="发送" :disabled="busy || initializing || resumeFailed || !question.trim()"><Top />发送</button>
+                  <button type="submit" class="send-btn" aria-label="发送" :disabled="busy || initializing || !question.trim()"><Top />发送</button>
                 </div>
               </form>
               <p class="trial-note">{{ auth.isLoggedIn ? 'AI 回答请结合实际教材核对' : mobile ? `免费体验 · 剩余 ${remaining} 次` : `免费体验 · 剩余 ${remaining} 次真实 AI 回复；上传题目、教材和词汇学习需登录` }}</p>
@@ -78,9 +78,9 @@ import { Sunny, ArrowRight, ArrowDown, Plus, Camera, Expand, Folder, EditPen, To
 import 'katex/dist/katex.min.css'
 const AiTeacher = defineAsyncComponent(() => import('../student/AiTeacher.vue'))
 const nativeReady = ref(false), nativeKey = ref(0)
-const loginOpen = ref(false), resumeFailed = ref(false), pendingQuestion = ref('')
+const loginOpen = ref(false), pendingQuestion = ref('')
 const messageArea = ref<HTMLElement>(), inputField = ref<HTMLTextAreaElement>()
-function focusInput() { if (!initializing.value && !resumeFailed.value) void nextTick(() => inputField.value?.focus()) }
+function focusInput() { if (!initializing.value) void nextTick(() => inputField.value?.focus()) }
 function fillPrompt(text: string) { question.value = text; void nextTick(() => inputField.value?.focus()) }
 function openAccountTool(path = '/student/ai-teacher') { if (busy.value || initializing.value) return; sessionStorage.setItem('home-coach-draft', question.value); if (auth.isLoggedIn && auth.activeRole === 'student') router.push({path, query:{homeEntry:'1'}}); else if (auth.isLoggedIn) enterWorkspace(); else router.push({path:"/login",query:{redirect:`${path}?homeEntry=1`,role:role.value}}) }
 function startNew() { if (busy.value || initializing.value) return; if (auth.isLoggedIn && auth.activeRole === 'student') { nativeReady.value = true; page.value = 'chat' } else if (!auth.isLoggedIn) login(); else enterWorkspace() }
@@ -123,7 +123,7 @@ function openWrongBook() {
 }
 function onEnter(event: KeyboardEvent) { if (!event.isComposing) { event.preventDefault(); void submit() } }
 async function submit() {
-  if (busy.value || initializing.value || resumeFailed.value || !question.value.trim()) return
+  if (busy.value || initializing.value || !question.value.trim()) return
   if (!auth.isLoggedIn && remaining.value === 0) { login(); return }
   busy.value = true; error.value = ''
   const text = question.value.trim()
@@ -137,21 +137,6 @@ async function submit() {
     if (e.response?.status === 403 && !auth.isLoggedIn) { remaining.value = 0; loginOpen.value = true }
     error.value = typeof e.response?.data?.message === 'string' ? e.response.data.message : '暂时无法完成回答，请稍后重试。你的问题已保留。'
   } finally { pendingQuestion.value = ''; busy.value = false }
-}
-async function resumeConversation() {
-  if (auth.activeRole === 'parent') { await router.push('/parent/dashboard'); return }
-  if (mobile.value && auth.activeRole === 'teacher') { await router.push('/teacher/dashboard'); return }
-  if (mobile.value && auth.activeRole === 'student' && page.value !== 'chat') { await router.push('/student/ai-teacher'); return }
-  initializing.value = true; resumeFailed.value = false; error.value = ''
-  nativeReady.value = false
-  role.value = auth.activeRole === 'teacher' ? 'teacher' : 'student'
-  try {
-    const result = await request.get('/home-coach/continue') as any
-    messages.value = result.data.messages; remaining.value = result.data.remaining
-  } catch {
-    resumeFailed.value = true
-    error.value = '已经登录，但暂时无法连接原对话。记录和输入仍保留，请重新连接。'
-  } finally { initializing.value = false; focusInput() }
 }
 onMounted(async () => {
   try {

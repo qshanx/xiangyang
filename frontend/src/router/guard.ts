@@ -21,13 +21,26 @@ export function setupGuards(router: Router) {
     document.title = title ? `${title} - 向阳学力` : '向阳学力'
 
     const isPublic = to.matched.some((r) => r.meta?.isPublic)
+    const authStore = useAuthStore()
+
+    if (to.path === '/' && authStore.isLoggedIn) {
+      try {
+        await authStore.restoreSession()
+      } catch {
+        next()
+        return
+      }
+      if (authStore.activeRole) {
+        next({ path: getDefaultRoute(authStore.activeRole), replace: true })
+        return
+      }
+      authStore.logout()
+    }
 
     if (isPublic) {
       next()
       return
     }
-
-    const authStore = useAuthStore()
 
     if (!authStore.isLoggedIn) {
       next({ path: '/login', query: { redirect: to.fullPath } })
