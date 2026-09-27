@@ -12,6 +12,7 @@ sha=$(git rev-parse HEAD)
 if [[ "${1:-}" == --verify ]]; then
   clean || { echo 'CI 证明无效：请先提交或整理工作区改动。' >&2; exit 1; }
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
+  node scripts/local-ci-coverage.mjs verify
   exit 0
 fi
 diagnostic=false
@@ -29,14 +30,15 @@ elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
-if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]]; then
+if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && node scripts/local-ci-coverage.mjs verify; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
 if [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --partial ]]; then
-  plan=$(node -e 'console.log(JSON.stringify({scope:"partial",components:[...new Set(process.argv[1].split(","))],base:null,reason:process.argv[2],explicitException:true}))' "$2" "$4")
+  required=$(node scripts/local-ci-plan.mjs)
+  plan=$(printf '%s' "$required" | node scripts/local-ci-coverage.mjs select "$2" "$4")
 elif [[ "${1:-}" == --full ]]; then
   plan=$(node -e 'console.log(JSON.stringify({scope:"full",components:["full"],base:null,reason:process.argv[1]}))' "$3")
 else
@@ -56,7 +58,7 @@ mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
-  rm -f "$state/success" "$state/scope"
+  rm -f "$state/success" "$state/scope" "$state/coverage.json"
 fi
 was_clean=false
 clean && was_clean=true
@@ -187,6 +189,7 @@ if [[ "$diagnostic" == true ]]; then
   exit 0
 fi
 if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]]; then
+  node scripts/local-ci-coverage.mjs record "$report/plan.json"
   printf '%s\n' "$LOCAL_CI_SCOPE" > "$state/scope"
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"
   echo "CI 通过：${sha}。可推送后登记本地 CI 状态。"

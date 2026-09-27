@@ -23,7 +23,13 @@ function fromStamp(root) {
     const [sha, node] = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim().split(/\s+/)
     const scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
     if (!/^[a-f0-9]{40}$/.test(sha) || node !== process.version || !scopes.has(scope)) return null
-    return { sha, tree: git('rev-parse', `${sha}^{tree}`), scope, environment: environment(), state: 'success', source: root }
+    const tree = git('rev-parse', `${sha}^{tree}`)
+    const coverage = read(join(root, '.runtime/local-ci/coverage.json'))
+    if (coverage && (coverage.sha !== sha || coverage.tree !== tree || coverage.node !== node || coverage.scope !== scope)) return null
+    // Legacy partial stamps do not establish which components were tested.
+    if (scope !== 'full' && (!coverage?.base || !Array.isArray(coverage.components))) return null
+    return { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
+      environment: environment(), state: 'success', source: root }
   } catch { return null }
 }
 export function localProofs() {
@@ -39,6 +45,7 @@ export function localProofs() {
   return readdirSync(directory()).filter(name => /^[a-f0-9]{40}\.json$/.test(name)).flatMap(name => {
     const proof = read(join(directory(), name))
     if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== environment() || !scopes.has(proof.scope)) return []
+    if (proof.scope !== 'full' && (!proof.base || !Array.isArray(proof.components))) return []
     try { return git('rev-parse', `${proof.sha}^{tree}`) === proof.tree ? [proof] : [] } catch { return [] }
   })
 }

@@ -9,7 +9,7 @@ const ciFiles = new Set([
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
-  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
+  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
   // Authorized release probe configuration, covered by local-ci-config.sh.
@@ -58,7 +58,7 @@ const coachPromptFiles = new Set([
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
 export function isCritical(file) {
-  return /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
+  return /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {

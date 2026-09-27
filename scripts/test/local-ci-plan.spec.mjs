@@ -168,3 +168,10 @@ test('security and nested public contracts retain the critical gate', () => {
     assert.equal(classify([file]), 'full', file)
   }
 })
+
+test('RBAC services, controllers and DTOs require full CI', () => {
+  for (const file of ['backend/src/roles/roles.service.ts', 'backend/src/roles/dto/role.dto.ts', 'backend/src/users/users.service.ts', 'backend/src/users/users.controller.ts', 'backend/src/permissions/permissions.controller.ts']) {
+    assert.equal(classify([file]), 'full', file)
+  }
+  assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
+})

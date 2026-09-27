@@ -1,0 +1,49 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { changes } from './local-ci-plan.mjs'
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+const file = '.runtime/local-ci/coverage.json'
+const read = path => JSON.parse(readFileSync(path, 'utf8'))
+const covers = (selected, required) => selected.includes('full') || required.every(component =>
+  component === 'docs' || selected.includes(component)
+  || (['coach-prompts', 'read-aloud'].includes(component) && selected.includes('backend')))
+
+try {
+  switch (process.argv[2]) {
+    case 'select': {
+      const required = read(0)
+      const components = [...new Set(process.argv[3].split(','))]
+      if (required.blocked || !covers(components, required.components)) {
+        throw Error(`部分 CI 未覆盖必需范围：${required.reason || required.components.join(',')}；请使用默认自动规划。`)
+      }
+      console.log(JSON.stringify({ ...required, scope: 'partial', components,
+        reason: process.argv[4], explicitSelection: true }))
+      break
+    }
+    case 'record': {
+      const plan = read(process.argv[3])
+      const base = plan.base ? git('rev-parse', `${plan.base}^{commit}`) : null
+      if (!base && plan.scope !== 'full') throw Error('部分 CI 缺少验证基线，不能签发证明。')
+      writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
+        node: process.version, scope: plan.scope, components: plan.components, base }))
+      break
+    }
+    case 'verify': {
+      const proof = read(file)
+      if (proof.sha !== git('rev-parse', 'HEAD') || proof.tree !== git('rev-parse', 'HEAD^{tree}')
+        || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()) {
+        throw Error('CI 证明与当前提交、代码树或运行环境不一致。')
+      }
+      if (proof.scope === 'full' && proof.components.length === 1 && proof.components[0] === 'full') break
+      if (!proof.base || proof.components.includes('full')) throw Error('部分 CI 证明缺少有效基线或组件。')
+      const required = changes(proof.base, 'coverage')
+      if (!covers(proof.components, required.components)) throw Error('CI 证明未覆盖当前代码树所需组件。')
+      break
+    }
+    default: throw Error('Use select, record or verify')
+  }
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 2
+}
