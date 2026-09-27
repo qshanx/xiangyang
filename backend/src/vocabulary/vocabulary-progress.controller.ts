@@ -10,7 +10,7 @@ export class StudentVocabularyProgressController {
   @Get('progress') book(@Req() req: any, @Query() scope: VocabularyBookScope) { return this.progress.book(req.user.id, this.scope(scope)) }
   @Get('progress/units/:unitCode') unit(@Req() req: any, @Param('unitCode') unit: string, @Query() query: VocabularyBookScope & { page?: number; search?: string; direction?: string }) { return this.progress.unit(req.user.id, this.scope(query), unit, query) }
   @Get('progress/words/:wordId') history(@Req() req: any, @Param('wordId') wordId: string, @Query('page') page?: number) { return this.progress.history(req.user.id, wordId, page) }
-  @Get('weak-words') weak(@Req() req: any, @Query() query: VocabularyBookScope & { unitCode?: string; direction?: string }) { return this.progress.weakWords(req.user.id, this.scope(query), query.unitCode, query.direction) }
+  @Get('weak-words') async weak(@Req() req: any, @Query() query: VocabularyBookScope & { unitCode?: string; direction?: string }) { return { source: 'real', metricVersion: 'latest-independent-v1', window: 'all-recorded', items: await this.progress.weakWords(req.user.id, this.scope(query), query.unitCode, query.direction) } }
   @Post('targeted-rounds') targeted(@Req() req: any, @Body() body: VocabularyBookScope & { unitCode?: string; direction?: string }) { return this.learning.startTargetedRound(req.user.id, this.scope(body), body.unitCode, body.direction) }
   private scope(value: VocabularyBookScope) { return { grade: value.grade, edition: value.edition, volume: value.volume } }
 }

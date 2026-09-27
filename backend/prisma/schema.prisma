@@ -5579,7 +5579,7 @@ model VocabularyDemoAttempt {
   dataset VocabularyDemoDataset @relation(fields: [datasetId], references: [id], onDelete: Restrict)
   entry VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
   @@unique([datasetId, sequence])
-  @@index([datasetId, entryId, direction, createdAt])
+  @@index([datasetId, entryId, direction, createdAt], map: "vocab_demo_dataset_entry_direction_time_idx")
   @@map("vocabulary_demo_attempts")
   @@schema("public")
 }

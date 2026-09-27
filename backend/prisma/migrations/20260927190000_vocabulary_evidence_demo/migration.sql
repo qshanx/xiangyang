@@ -16,5 +16,5 @@ CREATE TABLE "public"."vocabulary_demo_attempts" (
  CONSTRAINT "vocabulary_demo_attempts_dataset_id_sequence_key" UNIQUE("dataset_id", "sequence"),
  CONSTRAINT "vocabulary_demo_direction" CHECK ("direction" IN ('english_to_chinese','chinese_to_english','context'))
 );
-CREATE INDEX "vocabulary_demo_attempts_dataset_id_entry_id_direction_created_at_idx" ON "public"."vocabulary_demo_attempts"("dataset_id","entry_id","direction","created_at");
+CREATE INDEX "vocab_demo_dataset_entry_direction_time_idx" ON "public"."vocabulary_demo_attempts"("dataset_id","entry_id","direction","created_at");
 CREATE INDEX "vocabulary_attempts_learner_entry_direction_time_idx" ON "public"."vocabulary_attempts"("learner_id","entry_id","direction","created_at");

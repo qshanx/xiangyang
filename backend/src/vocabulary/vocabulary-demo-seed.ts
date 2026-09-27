@@ -1,3 +1,4 @@
+import { spellingDifference } from './vocabulary-evidence'
 import { createHash } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { validateContexts } from './vocabulary-review'
@@ -31,11 +32,11 @@ export async function seedAdminVocabularyDemo(prisma: PrismaClient, apply = fals
         const other = entries.find(candidate => candidate.meaning !== entry.meaning && !entry.acceptedChinese.includes(candidate.meaning) && !candidate.acceptedChinese.includes(entry.meaning))!
         const correctAnswer = direction === 'chinese_to_english' ? entry.word : direction === 'context' ? context.options[context.correctIndex] : entry.meaning
         const answer = revealed ? '[查看答案]' : !wrong ? correctAnswer : direction === 'chinese_to_english' ? entry.word.length > 2 ? entry.word.slice(0, 1) + entry.word.slice(2) : entry.word + entry.word.slice(-1) : direction === 'context' ? context.options[(context.correctIndex + 1) % context.options.length] : other.meaning
-        const evidence = { schemaVersion: 1, taskId: `demo:${index}:${direction}`, contentVersion: entry.id, hintLevel: revealed ? 3 : assisted ? 1 : 0, answerExposed: revealed, retryOf: null, submittedAnswer: answer, correctAnswer, errorType: revealed ? 'revealed' : wrong ? direction === 'chinese_to_english' ? 'spelling_mismatch' : 'choice_mismatch' : null, ...(direction === 'context' ? { options: context.options, prompt: context.sentence } : direction === 'english_to_chinese' ? { options: [entry.meaning, other.meaning], prompt: entry.word } : { prompt: entry.meaning }) }
+        const evidence = { schemaVersion: 1, taskId: `demo:${index}:${direction}`, contentVersion: entry.id, hintLevel: revealed ? 3 : assisted ? 1 : 0, answerExposed: revealed, retryOf: null, submittedAnswer: answer, correctAnswer, ...(wrong && !revealed && direction === 'chinese_to_english' ? { spellingDifference: spellingDifference(correctAnswer, answer) } : {}), errorType: revealed ? 'revealed' : wrong ? direction === 'chinese_to_english' ? 'spelling_mismatch' : 'choice_mismatch' : null, ...(direction === 'context' ? { options: context.options, prompt: context.sentence } : direction === 'english_to_chinese' ? { options: [entry.meaning, other.meaning], prompt: entry.word } : { prompt: entry.meaning }) }
         const first = ++sequence
         const createdAt = new Date(Date.UTC(2026, 8, 1 + index % 24, 8, directionIndex))
         attempts.push({ entryId: entry.id, sequence: first, direction, answer, verdict: revealed ? 'revealed' : wrong ? 'incorrect' : 'correct', isRetry: false, evidence, createdAt })
-        if (wrong && !revealed && index % 3 === 0) attempts.push({ entryId: entry.id, sequence: ++sequence, direction, answer: correctAnswer, verdict: 'correct', isRetry: true, evidence: { ...evidence, answerExposed: true, submittedAnswer: correctAnswer, errorType: null, retryOf: first }, createdAt: new Date(+createdAt + 60000) })
+        if (wrong && !revealed && index % 3 === 0) attempts.push({ entryId: entry.id, sequence: ++sequence, direction, answer: correctAnswer, verdict: 'correct', isRetry: true, evidence: { ...evidence, answerExposed: true, submittedAnswer: correctAnswer, errorType: null, spellingDifference: null, retryOf: first }, createdAt: new Date(+createdAt + 60000) })
       }
     }
     if (existing && await tx.vocabularyDemoAttempt.count({ where: { datasetId: existing.id } }) !== attempts.length) throw new Error('已有批次记录数不一致；停止，不补写或覆盖')

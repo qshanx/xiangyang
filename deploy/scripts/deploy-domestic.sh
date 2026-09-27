@@ -203,6 +203,19 @@ fi
     install -m 600 /dev/null "$cleanup_marker"
   fi
   VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
+  # #650: explicitly requested admin-only demo; never reseed real learner state.
+  vocabulary_demo_request="$PROJECT_DIR/deploy/requests/vocabulary-admin-demo-v1.json"
+  vocabulary_demo_receipt="$DEPLOY_PATH/.vocabulary-admin-demo-v1.applied.json"
+  if [[ -f "$vocabulary_demo_request" && ! -f "$vocabulary_demo_receipt" ]]; then
+    node - "$vocabulary_demo_request" <<'NODE'
+const request = require(process.argv[2]);
+if (request.schemaVersion !== 1 || request.requestRef !== 'vocabulary-admin-demo-v1' || request.ownerUsername !== 'admin' || request.grade !== '七年级' || request.edition !== '鲁教版（五四学制）' || request.volume !== '上册' || request.expectedPublishedWords !== 344 || request.source !== 'demo') throw new Error('Invalid vocabulary demonstration release request');
+NODE
+    npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --dry-run > "$backup_dir/vocabulary-admin-demo-preview.json"
+    npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --apply > "$backup_dir/vocabulary-admin-demo-applied.json"
+    install -m 600 "$backup_dir/vocabulary-admin-demo-applied.json" "$vocabulary_demo_receipt"
+    echo "admin 专属词汇演示已写入；预览和批次回执保存在发布备份目录。"
+  fi
 )
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。

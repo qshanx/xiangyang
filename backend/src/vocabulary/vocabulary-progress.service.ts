@@ -20,7 +20,7 @@ export class VocabularyProgressService {
     if (![scope.grade, scope.edition, scope.volume].every(value => typeof value === 'string' && value.length > 0 && value.length <= 100)) throw new BadRequestException('请选择完整教材范围')
     const source = await this.source(ownerUserId, datasetId)
     if (source.dataset && ['grade', 'edition', 'volume'].some(key => source.dataset![key] !== scope[key])) throw new NotFoundException('演示教材不存在')
-    const entries = await this.prisma.vocabularyEntry.findMany({ where: { ...scope, status: 'published', isCurrent: true }, select: { id: true, wordId: true, word: true, meaning: true, unitCode: true, unitTitle: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })
+    const entries = await this.prisma.vocabularyEntry.findMany({ where: { ...scope, status: 'published', isCurrent: true }, select: { id: true, wordId: true, word: true, meaning: true, unitCode: true, unitTitle: true, contexts: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })
     // Only latest first attempts and historical error counts leave PostgreSQL, not the full history.
     const rows = await this.prisma.$queryRaw<MapAttempt[]>(Prisma.sql`
       WITH valid AS (
@@ -31,7 +31,7 @@ export class VocabularyProgressService {
       )
       SELECT DISTINCT ON (word_id, direction) id, word_id AS "wordId", direction, verdict, is_retry AS "isRetry", evidence, created_at AS "createdAt", "errorCount"
       FROM valid ORDER BY word_id, direction, created_at DESC, id DESC`)
-    return { ...projectVocabulary(entries, rows), source: datasetId ? 'demo' : 'real', metricVersion: 'latest-independent-v1', window: 'all-recorded', asOf: new Date().toISOString() }
+    return { ...projectVocabulary(entries.map(({ contexts, ...entry }) => ({ ...entry, availableDirections: [...VOCABULARY_DIRECTIONS.filter(direction => direction !== 'context' || (Array.isArray(contexts) && contexts.length > 0))] })), rows), source: datasetId ? 'demo' : 'real', metricVersion: 'latest-independent-v1', window: 'all-recorded', asOf: new Date().toISOString() }
   }
   async book(ownerUserId: number, scope: VocabularyBookScope, datasetId?: string) {
     const { words, ...book } = await this.projection(ownerUserId, scope, datasetId)
@@ -58,7 +58,7 @@ export class VocabularyProgressService {
       EXISTS (SELECT 1 FROM public.vocabulary_content_invalidations i WHERE i.entry_id = a.entry_id AND (i.direction IS NULL OR i.direction = a.direction)) AS excluded
       FROM ${source.table} a JOIN public.vocabulary_entries e ON e.id = a.entry_id
       WHERE ${source.where} AND e.word_id = ${wordId}::uuid ORDER BY a.created_at DESC, a.id DESC LIMIT 21 OFFSET ${page * 20}`)
-    return { source: datasetId ? 'demo' : 'real', word: word.word, page, hasMore: items.length > 20, items: items.slice(0, 20) }
+    return { source: datasetId ? 'demo' : 'real', metricVersion: 'latest-independent-v1', window: 'all-recorded', word: word.word, page, hasMore: items.length > 20, items: items.slice(0, 20) }
   }
   async weakWords(ownerUserId: number, scope: VocabularyBookScope, unitCode?: string, direction?: string) {
     if (direction && !VOCABULARY_DIRECTIONS.includes(direction as any)) throw new BadRequestException('方向无效')

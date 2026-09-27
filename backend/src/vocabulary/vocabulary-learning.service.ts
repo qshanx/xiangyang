@@ -1,3 +1,4 @@
+import { spellingDifference } from './vocabulary-evidence'
 import { VocabularyProgressService } from './vocabulary-progress.service'
 import { validateStudyContent, visibleStudyHints } from './vocabulary-study-content'
 import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
@@ -377,7 +378,7 @@ export class VocabularyLearningService {
     const correctAnswer = options ? options[studyContent?.correctIndex ?? context.correctIndex] : direction === 'chinese_to_english' ? entry.word : entry.meaning
     const submittedAnswer = !reveal && options ? options[Number(answer)] : answer.trim()
     const attempt = await this.prisma.vocabularyAttempt.create({ data: { learnerId, entryId: entry.id, learningStateId: state.id, direction, answer: answer.trim(), verdict: judgement.verdict, judgeSource: judgement.source, isRetry, hintUsed: helped,
-      evidence: { schemaVersion: 1, taskId: task.id, contentVersion: entry.id, hintLevel: data.hintLevel || (hintUsed || data.hintUsed ? 1 : 0), answerExposed: Boolean(exposed) || isRetry || reveal || data.hintLevel === 3, retryOf: isRetry ? data.firstAttemptId || null : null, correctAnswer, submittedAnswer, ...(options ? { options } : {}), errorType: reveal ? 'revealed' : ['incorrect', 'partial'].includes(judgement.verdict) ? options ? 'choice_mismatch' : direction === 'chinese_to_english' ? 'spelling_mismatch' : 'meaning_mismatch' : null },
+      evidence: { schemaVersion: 1, taskId: task.id, contentVersion: entry.id, hintLevel: data.hintLevel || (hintUsed || data.hintUsed ? 1 : 0), answerExposed: Boolean(exposed) || isRetry || reveal || data.hintLevel === 3, retryOf: isRetry ? data.firstAttemptId || null : null, correctAnswer, submittedAnswer, ...(!reveal && direction === 'chinese_to_english' && judgement.verdict === 'incorrect' ? { spellingDifference: spellingDifference(correctAnswer, submittedAnswer) } : {}), ...(options ? { options } : {}), errorType: reveal ? 'revealed' : ['incorrect', 'partial'].includes(judgement.verdict) ? options ? 'choice_mismatch' : direction === 'chinese_to_english' ? 'spelling_mismatch' : 'meaning_mismatch' : null },
       ...(stableRequestId ? { requestId: stableRequestId } : {}) } })
     if (!isRetry) data.firstAttemptId = attempt?.id
     if (isRetry) {

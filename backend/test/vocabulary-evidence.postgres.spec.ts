@@ -53,5 +53,34 @@ const url = process.env.VOCABULARY_LEARNING_TEST_DATABASE_URL || process.env.WRO
   assert.equal(history.items[1].evidence.submittedAnswer, '书')
   assert.equal(history.items[1].evidence.correctAnswer, '苹果')
   assert.equal(history.items[0].evidence.retryOf, history.items[1].id)
+  await db.vocabularyContentInvalidation.create({ data: { entryId: entry.id, direction: 'english_to_chinese', reason: '验收失效排除', actorId: owner.id, idempotencyKey: suffix } })
+  assert.equal((await progress.book(owner.id, scope)).units[0].score, null)
+  assert.equal((await progress.history(owner.id, identity.id)).items[0].excluded, true)
+ } finally { await db.$disconnect() }
+})
+
+;(url ? test : test.skip)('拼写证据指出漏字位置；针对性轮次只选择本人已有薄弱方向', async () => {
+ const db = new PrismaClient({ datasources: { db: { url } } })
+ const suffix = randomUUID(), scope = { grade: '七年级', edition: suffix, volume: '上册', unitCode: '1' }
+ try {
+  const owner = await db.user.create({ data: { username: suffix, password: 'test', name: 'student' } })
+  const identity = await db.vocabularyWord.create({ data: { ...scope, word: 'apple', identityKey: suffix } })
+  const entry = await db.vocabularyEntry.create({ data: { ...scope, wordId: identity.id, word: 'apple', meaning: '苹果', partOfSpeech: 'n.', example: 'I eat an apple.', sourceNote: 'test', unitTitle: '第一单元', sortOrder: 1, status: 'published', isCurrent: true, contentHash: suffix, phonetic: '/æpl/', wordAudioRef: '/test.mp3' } })
+  const past = new Date(Date.now() - 5 * 86400000)
+  await db.vocabularyLearningState.create({ data: { learnerId: owner.id, entryId: entry.id, firstDirectionDone: true, createdAt: past, lastAnsweredAt: past } })
+  await db.vocabularyDirectionState.create({ data: { learnerId: owner.id, entryId: entry.id, direction: 'chinese_to_english', dueAt: past } })
+  const learning = new VocabularyLearningService(db, { complete: async () => { throw Error('No AI') } } as any)
+  const card: any = await learning.startRound(owner.id, scope)
+  assert.equal(card.direction, 'chinese_to_english')
+  await learning.answer(owner.id, card.taskId, card.direction, 'aple', false, suffix)
+  const progress = new VocabularyProgressService(db)
+  const history = await progress.history(owner.id, identity.id)
+  assert.deepEqual(history.items[0].evidence.spellingDifference, { ruleVersion: 'spelling-span-v1', position: 3, expected: 'p', actual: '' })
+  assert.equal((await progress.book(owner.id, scope)).units[0].directions[2].available, 0)
+  await learning.advanceRoundTask(owner.id, card.taskId)
+  const targeted: any = await learning.startTargetedRound(owner.id, scope, '1', 'chinese_to_english')
+  assert.equal(targeted.direction, 'chinese_to_english')
+  assert.equal(targeted.entryId, entry.id)
+  await assert.rejects(progress.history(owner.id, identity.id), /作答后/)
  } finally { await db.$disconnect() }
 })
