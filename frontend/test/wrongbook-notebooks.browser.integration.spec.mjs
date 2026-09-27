@@ -79,6 +79,7 @@ test('手机新建本保留失败输入，刷新后按本查看，点题先详�
     await page.waitForSelector('[data-testid="learn-question"]', {visible:true})
     for (const width of [320,390,430,768,1024,1440]) {
       await page.setViewport({width,height:844})
+      await page.waitForFunction(() => !!document.querySelector('[data-testid="learn-question"]')?.closest('.el-drawer__footer') === (innerWidth <= 768))
       await page.waitForFunction(() => {const r = document.querySelector('.notebook-detail-drawer').getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && (innerWidth > 768 || r.left <= 1)})
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 无横向溢出`)
       assert.equal(await page.$eval('[data-testid="learn-question"]', e => e.getBoundingClientRect().height >= 44), true)
