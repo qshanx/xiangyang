@@ -6,7 +6,7 @@ const key = () => crypto.randomUUID()
 const base = '/student/photo-study'
 const data = async <T>(promise: Promise<unknown>): Promise<T> => unwrapPhotoResponse<T>(await promise)
 export const photoStudyApi = {
-  create: (mode: PhotoMode, targetNotebookId: number | null) => data<BatchView>(request.post(`${base}/batches`, { mode, targetNotebookId, requestId: key() })),
+  create: (mode: PhotoMode, targetNotebookId: number | null, collectionStyle?: 'manual_single') => data<BatchView>(request.post(`${base}/batches`, { mode, targetNotebookId, collectionStyle, requestId: key() })),
   draft: () => data<BatchView | null>(request.get(`${base}/draft`)),
   drafts: (offset: number) => data<{ items: BatchView[]; nextOffset: number | null }>(request.get(`${base}/drafts`, { params: { offset } })),
   batch: (id: string) => data<BatchView>(request.get(`${base}/batches/${id}`)),

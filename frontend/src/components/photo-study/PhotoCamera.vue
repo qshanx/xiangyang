@@ -9,9 +9,9 @@
     </div>
     <div class="camera-bottom">
       <div v-if="mode === 'collect' && pageUrls.length" class="captured-pages" aria-label="本次已拍题图"><img v-for="(url,index) in pageUrls" :key="index" :src="url" :alt="`第 ${index + 1} 页缩略图`" /><button type="button" @click="$emit('finish')">完成拍摄</button></div>
-      <div class="mode-switch" role="group" aria-label="拍题模式"><button v-for="item in modes" :key="item.value" type="button" :aria-pressed="mode === item.value" :class="{ active: mode === item.value }" @click="$emit('update:mode', item.value)">{{ item.label }}</button></div>
+      <div v-if="!manualSingle" class="mode-switch" role="group" aria-label="拍题模式"><button v-for="item in modes" :key="item.value" type="button" :aria-pressed="mode === item.value" :class="{ active: mode === item.value }" @click="$emit('update:mode', item.value)">{{ item.label }}</button></div>
       <div class="camera-actions"><button class="icon-button" type="button" aria-label="从相册选图" @click="fileInput?.click()"><Picture /></button><button class="shutter" type="button" aria-label="拍照" :disabled="state !== 'ready'" @click="takePhoto"><Camera /></button><button v-if="torchAvailable" class="icon-button" type="button" :aria-label="torchOn ? '关闭闪光灯' : '打开闪光灯'" :aria-pressed="torchOn" @click="toggleTorch"><Lightning /></button><span v-else class="camera-spacer" /></div>
-      <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden aria-label="选择题目图片" @change="selectFiles" />
+      <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" :multiple="!manualSingle" hidden aria-label="选择题目图片" @change="selectFiles" />
     </div>
   </section>
 </template>
@@ -20,7 +20,7 @@ import { computed, ref } from 'vue'
 import { Camera, Close, Lightning, Picture } from '@element-plus/icons-vue'
 import { usePhotoCamera } from '@/composables/usePhotoCamera'
 import type { PhotoMode } from '@/modules/photo-study'
-const props = defineProps<{ mode: PhotoMode; count: number; pageUrls: string[] }>()
+const props = defineProps<{ mode: PhotoMode; count: number; pageUrls: string[]; manualSingle?: boolean }>()
 const emit = defineEmits<{ 'update:mode': [PhotoMode]; capture: [File]; select: [File[]]; close: []; finish: [] }>()
 const modes: Array<{ value: PhotoMode; label: string }> = [{ value: 'solve', label: '解题' }, { value: 'teacher', label: 'AI 教练' }, { value: 'collect', label: '录错题' }]
 const modeLabel = computed(() => modes.find(item => item.value === props.mode)?.label)

@@ -14,7 +14,7 @@
       <div class="region-heading"><strong>题目范围</strong><span v-if="saving || draft" role="status">未保存</span><span v-else>已保存</span></div>
       <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
       <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="saving" @change="changeField(field.key, $event)" /></label></div></template>
-      <div class="region-buttons"><button type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="currentCandidate" type="button" :disabled="saving" @click="$emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
+      <div class="region-buttons"><button v-if="manualSingle && currentCandidate" type="button" :disabled="saving" @click="save({ x: 0, y: 0, width: page.width, height: page.height })">使用整张图片</button><button v-if="!manualSingle" type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="!manualSingle && currentCandidate" type="button" :disabled="saving" @click="$emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
       <p v-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
     </div>
   </section>
@@ -23,7 +23,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { FullScreen, Rank } from '@element-plus/icons-vue'
 import { displayedImageBounds, naturalRectToDisplay, type CandidateView, type Rect } from '@/modules/photo-study'
-const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean }>()
+const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean }>()
 const emit = defineEmits<{ 'select-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'add-material': [string] }>()
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null
@@ -31,7 +31,7 @@ const currentCandidate = computed(() => props.candidates.find(item => item.id ==
 const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
-const visibleRegions = computed(() => props.candidates.flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
+const visibleRegions = computed(() => props.candidates.filter(candidate => !props.manualSingle || candidate.id === props.candidateId).flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
 const bounds = computed(() => displayedImageBounds(props.page.width, props.page.height, size.value.width || 1, size.value.height || 1))
 const fields = computed<Array<{ key: keyof Rect; label: string; max: number }>>(() => [
   { key: 'x', label: '左', max: props.page.width - 1 }, { key: 'y', label: '上', max: props.page.height - 1 },

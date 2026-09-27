@@ -157,7 +157,7 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', notebook: selectedNotebookId.value || undefined, returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: 'manual_single', notebook: selectedNotebookId.value || undefined, returnTo: route.fullPath } }) }
 function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'all'
