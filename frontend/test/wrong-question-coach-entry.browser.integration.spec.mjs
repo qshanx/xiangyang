@@ -1,3 +1,4 @@
+import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -133,12 +134,13 @@ test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:2
   },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
-  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
+  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1920,height:1080})
+    await setupVoice?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
     const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
     const requests=[]
@@ -148,7 +150,8 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return request.continue()
       let data=[]
-      if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      if(path==='/api/student/voice-input/availability')data={enabled:!!setupVoice}
+      else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
@@ -170,3 +173,14 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
+
+
+test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
+      assert.equal(requests.length, 0, 'voice draft is never sent automatically')
+    }, { setupVoice })
+  })
+})

@@ -1,3 +1,4 @@
+import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -202,10 +203,11 @@ for (const streamBody of ['', 'data: {"t":"半截回答"}\n\n']) {
 
 async function withMockedCoach(options, verify) {
   const { default: puppeteer } = await import('puppeteer-core')
-  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox', ...(options.setupVoice ? voiceBrowserArgs : [])] })
   try {
     const page = await browser.newPage()
     await page.setViewport({ width: 1440, height: 1000 })
+    await options.setupVoice?.(page)
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockApi(request, options))
@@ -226,7 +228,8 @@ async function mockApi(request, options) {
   const method = request.method()
   const path = url.pathname
   let data = []
-  if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+  if (path === '/api/student/voice-input/availability') data = { enabled: !!options.setupVoice }
+  else if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
   else if (path === '/api/student/account') data = account
   else if (path === '/api/student/available-ai-models') data = options.models ?? [{ id: 1, label: 'DeepSeek 直连', usageTag: '通用' }]
   else if (path === '/api/student/learning-projects') data = options.projects ?? []
@@ -640,5 +643,17 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
     assert.equal(await page.$eval('.preview-dialog-title', el => el.textContent), '历史教材 B')
     assert.equal(await page.$eval('.preview-text', el => el.textContent), 'B 版本原文')
     assert.equal(readVersion, '19')
+  })
+})
+
+
+test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip: skipReason, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    const requests = []
+    await withMockedCoach({ setupVoice, requests }, async page => {
+      await page.waitForFunction(() => document.querySelector('.chat-input')?.placeholder.includes('按住空格'))
+      await verifyHoldSpace(page, '.chat-input', received, 'ai_coach', '31')
+      assert.equal(requests.some(r => r.path.endsWith('/messages/stream')), false, 'voice draft is never sent automatically')
+    })
   })
 })

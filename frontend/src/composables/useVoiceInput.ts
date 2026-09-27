@@ -7,7 +7,7 @@ type VoiceInputState = 'idle' | 'preparing' | 'recording' | 'transcribing'
 type VoiceInputOptions = {
   surface: VoiceSurface
   contextId: () => number | null
-  /** Creates the authoritative conversation only after a confirmed long press. */
+  /** Creates the authoritative conversation after a confirmed recording gesture. */
   ensureContext?: () => Promise<number | null>
   /** Includes stage when a page has more than one draft for the same object. */
   targetKey?: (contextId: number) => string
@@ -30,6 +30,9 @@ const TRANSCRIPTION_TIMEOUT_MS = 5_000
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
   const state = ref<VoiceInputState>('idle')
+  const keyboardHeld = ref(false)
+  const holdHint = window.matchMedia?.('(pointer: fine)').matches
+    ? '按住空格说话' : '按住输入框说话'
   let stream: MediaStream | undefined
   let recorder: MediaRecorder | undefined
   let chunks: Blob[] = []
@@ -50,14 +53,36 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }
 
   function begin(event: PointerEvent) {
-    if (!available.value || state.value !== 'idle') return
+    if (!available.value || state.value !== 'idle' || operation) return
     pointerId = event.pointerId
     ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
     const current = startOperation()
     holdTimer = window.setTimeout(() => { void startRecording(current) }, LONG_PRESS_MS)
   }
 
+  function keydown(event: KeyboardEvent, canStart = true): boolean {
+    if (event.code !== 'Space' || event.key !== ' ' || event.isComposing || event.keyCode === 229
+      || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false
+    if (keyboardHeld.value) { event.preventDefault(); return true }
+    if (!canStart || !available.value || state.value !== 'idle' || operation || event.repeat
+      || (event.currentTarget as HTMLTextAreaElement | null)?.value !== '') return false
+    event.preventDefault()
+    keyboardHeld.value = true
+    void startRecording(startOperation())
+    return true
+  }
+
+  function keyup(event: KeyboardEvent) {
+    if (event.code !== 'Space' || !keyboardHeld.value) return
+    event.preventDefault()
+    keyboardHeld.value = false
+    finish()
+  }
+
+  function cancelKeyboard() { if (keyboardHeld.value) cancel() }
+
   function finish(event?: PointerEvent) {
+    if (event && keyboardHeld.value) return
     if (event && pointerId !== undefined && event.pointerId !== pointerId) return
     releasePointer(event)
     if (holdTimer !== undefined) {
@@ -74,6 +99,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }
 
   function cancel(event?: PointerEvent) {
+    if (event && keyboardHeld.value) return
     if (event && pointerId !== undefined && event.pointerId !== pointerId) return
     releasePointer(event)
     invalidate('idle')
@@ -142,6 +168,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     const audio = new Blob(chunks, { type: mimeType })
     releaseMedia()
     pointerId = undefined
+    keyboardHeld.value = false
     if (!current.contextId || audio.size === 0) {
       if (isCurrent(current)) {
         invalidate('idle')
@@ -193,6 +220,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     holdTimer = undefined
     releaseMedia()
     pointerId = undefined
+    keyboardHeld.value = false
     state.value = nextState
   }
 
@@ -236,13 +264,15 @@ export function useVoiceInput(options: VoiceInputOptions) {
     void refreshAvailability()
     document.addEventListener('visibilitychange', cancelWhenHidden)
     window.addEventListener('pagehide', cancelOnPageHide)
+    window.addEventListener('blur', cancelKeyboard)
   })
   onUnmounted(() => {
     document.removeEventListener('visibilitychange', cancelWhenHidden)
     window.removeEventListener('pagehide', cancelOnPageHide)
+    window.removeEventListener('blur', cancelKeyboard)
     cancel()
   })
-  return { available, state, begin, finish, cancel, refreshAvailability }
+  return { available, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
 }
 
 function microphoneErrorMessage(name: string | undefined) {
