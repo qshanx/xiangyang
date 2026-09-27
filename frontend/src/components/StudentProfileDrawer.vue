@@ -15,6 +15,8 @@
           <h2 id="basic-title">基本信息</h2>
           <label for="drawer-name">昵称<input id="drawer-name" v-model="displayName" maxlength="100" :disabled="saving" /></label>
           <div class="info-grid">
+            <div v-if="showAccountFacts"><span>用户名</span><strong>{{ state.account.username }}</strong></div>
+            <div v-if="showAccountFacts"><span>注册日期</span><strong>{{ new Date(state.account.createdAt).toLocaleDateString('zh-CN') }}</strong></div>
             <div><span>年级</span><strong>{{ gradeName }}</strong></div>
             <div><span>学校</span><strong>{{ schoolName }}</strong></div>
             <div><span>联系方式</span><strong>{{ state.account.maskedPhone || '未登记' }}</strong></div>
@@ -34,7 +36,7 @@ import { getStudentAccount, updateStudentAvatarPreset, updateStudentDisplayName 
 import { createStudentAccountResource, type StudentAvatarPreset } from '@/modules/student-account'
 import { useStudentStyleTheme } from '@/modules/student-style-theme'
 
-const props = defineProps<{ modelValue: boolean }>()
+const props = defineProps<{ modelValue: boolean; showAccountFacts?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const { studentStyleTheme } = useStudentStyleTheme()
 const resource = createStudentAccountResource({ read: getStudentAccount, updateDisplayName: updateStudentDisplayName, changePassword: async () => undefined })
