@@ -13,7 +13,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try { for (const width of [1440,390]) {
-  const page = await browser.newPage(); await page.setViewport({ width, height:1100 })
+  const page = await browser.newPage(); await page.setViewport({ width, height:width === 1440 ? 900 : 1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
   let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = [], wrongListRequests = []
   await page.setRequestInterception(true)
@@ -46,6 +46,14 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   await page.goto(`${base}/student/dashboard#today-learning`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
   await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('2题'))
   assert.match(await page.$eval('.today-time',el=>el.textContent),/0\.5小时/)
+  assert.equal(await page.$eval('.dashboard-more', el => el.open), false, 'supplementary modules start folded')
+  if (width === 1440) {
+   const fits = await page.$eval('.content-body', el => el.scrollHeight <= el.clientHeight + 1)
+   assert.ok(fits, 'the desktop overview fits in one 1440×900 viewport')
+  }
+  await page.locator('.dashboard-more summary').click()
+  assert.ok(await page.$('.bottom-row .learning-insight'), 'supplementary learning content remains available')
+  await page.locator('.dashboard-more summary').click()
   assert.equal(await page.$('.more-arrangements ul'),null)
   await page.locator('.more-toggle').click(); await page.waitForSelector('.more-arrangements li'); assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),1); await page.locator('.more-toggle').click()
   assert.equal(await page.$eval('.wrong-card a.module-cell',el=>el.getAttribute('href')),'/student/wrong-book')
