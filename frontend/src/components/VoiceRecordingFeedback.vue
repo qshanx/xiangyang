@@ -14,7 +14,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 
 const props = defineProps<{ keyboardHeld: boolean; anchor?: HTMLElement | null }>()
 const bottom = ref(0)
-const height = ref(280)
+const height = ref(200)
 const left = ref(0)
 const width = ref(window.innerWidth)
 const viewport = window.visualViewport
@@ -23,7 +23,7 @@ function updateViewport() {
   bottom.value = Math.max(0, window.innerHeight - visibleHeight - (viewport?.offsetTop ?? 0))
   const composer = props.anchor?.closest('.input-area, .composer')?.getBoundingClientRect()
   if (window.innerWidth < 768 && composer) bottom.value = Math.max(bottom.value, window.innerHeight - composer.bottom)
-  height.value = Math.min(330, visibleHeight, Math.max(180, visibleHeight * 0.42))
+  height.value = Math.min(220, visibleHeight, Math.max(140, visibleHeight * 0.24))
   width.value = Math.min(720, window.innerWidth)
   const anchor = props.anchor?.getBoundingClientRect()
   const center = window.innerWidth < 768 || !anchor ? window.innerWidth / 2 : anchor.left + anchor.width / 2
@@ -53,9 +53,9 @@ onUnmounted(() => {
   mask-image: linear-gradient(to right, transparent, black 14%, black 86%, transparent);
   pointer-events: none;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 32px 20px max(24px, env(safe-area-inset-bottom));
+  padding: 24px 20px max(24px, env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .voice-recording-feedback::before {
@@ -71,8 +71,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(48px, 8vh, 72px);
-  padding-top: clamp(16px, 5vh, 42px);
+  gap: 24px;
 }
 .voice-recording-feedback p {
   margin: 0;

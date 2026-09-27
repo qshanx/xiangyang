@@ -677,7 +677,8 @@ for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手
       await page.waitForSelector('.voice-recording-feedback')
       const view = await page.$eval('.voice-recording-feedback', el => {
         const rect = el.getBoundingClientRect()
-        return { text: el.textContent, left: rect.left, right: rect.right, bottom: rect.bottom,
+        return { text: el.textContent, left: rect.left, right: rect.right, bottom: rect.bottom, height: rect.height,
+          gap: getComputedStyle(el.querySelector('.voice-recording-feedback__content')).gap,
           viewport: window.innerWidth, viewportHeight: window.innerHeight,
           animation: getComputedStyle(el, '::before').animationName,
           dots: [...el.querySelectorAll('i')].map(dot => getComputedStyle(dot).animationName),
@@ -692,6 +693,8 @@ for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手
         assert.ok(view.bottom <= navTop + 1, '录音反馈不能盖住手机底部导航')
       }
       assert.equal(view.pointer, 'none')
+      assert.ok(view.height <= 220 && view.height <= view.viewportHeight * 0.26, '录音反馈保持紧凑')
+      assert.equal(view.gap, '24px')
       assert.equal(view.animation, 'none')
       assert.deepEqual(view.dots, ['none', 'none', 'none'])
       if (process.env.VOICE_GLOW_SCREENSHOTS) await page.screenshot({ path: `${process.env.VOICE_GLOW_SCREENSHOTS}/recording-${width}.png` })

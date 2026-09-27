@@ -460,5 +460,6 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 
 <style scoped>
 /* Opacity preserves pointer release and keyboard focus on the existing textarea. */
+.composer > .input-row { padding-block: 4px; }
 .composer.voice-recording { opacity: 0; }
 </style>

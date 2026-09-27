@@ -3663,5 +3663,8 @@ onUnmounted(() => {
 
 <style scoped>
 /* Keep the held pointer target and keyboard focus alive while replacing its visual surface. */
+.input-area { padding-block: 8px; }
+.composer-shell .chat-input { padding-block: 8px; }
+.composer-toolbar { padding: 4px 8px; }
 .input-area.voice-recording { opacity: 0; }
 </style>
