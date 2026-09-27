@@ -24,6 +24,7 @@ export const photoStudyApi = {
     candidates: intent.candidates,
     requestId: intent.requestId,
   })),
+  complete: (batchId: string, expectedRevision: number, requestId: string) => data<BatchView>(request.post(`${base}/batches/${batchId}/complete`, { expectedRevision, requestId })),
   notebooks: () => data<WrongQuestionNotebook[]>(request.get('/student/wrong-question-notebooks')),
   createNotebook: (name: string) => data<WrongQuestionNotebook>(request.post('/student/wrong-question-notebooks', { name })),
 }

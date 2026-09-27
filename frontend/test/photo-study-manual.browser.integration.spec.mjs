@@ -122,7 +122,7 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     await page.screenshot({ path: '/private/tmp/issue-905-manual-review-mobile.png' })
     await page.setViewport({ width: 1440, height: 900 })
     await page.click('.review-footer .primary')
-    await page.waitForSelector('.notice[role=status] button')
+    await page.waitForSelector('.manual-actions button')
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.deepEqual(forbiddenCalls, [])
     for (const width of [390, 1440]) { await page.setViewport({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`) }

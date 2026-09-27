@@ -1,7 +1,7 @@
 <template>
   <section class="batch-review" aria-label="拍题核对">
     <div class="review-heading"><h2>{{ batch.mode === 'collect' ? '核对并录入' : '选择要学习的题' }}</h2><span v-if="Object.keys(dirty).length" role="status">题卡修改未保存</span><span v-else-if="!manualSingle">{{ batch.candidates.length }} 道候选题</span></div>
-    <div v-if="batch.mode === 'collect'" class="target-row"><label>存入：<select :value="batch.targetNotebookId ?? ''" :disabled="busy" @change="$emit('target', Number(($event.target as HTMLSelectElement).value) || null)"><option value="">请选择错题本</option><option v-for="book in notebooks" :key="book.id" :value="book.id">{{ book.name }}</option></select></label><button type="button" :disabled="busy" @click="creating = !creating">新建错题本</button></div>
+    <div v-if="batch.mode === 'collect'" class="target-row"><label>存入：<select :value="batch.targetNotebookId ?? ''" :disabled="busy || targetLocked" @change="$emit('target', Number(($event.target as HTMLSelectElement).value) || null)"><option value="">请选择错题本</option><option v-for="book in notebooks" :key="book.id" :value="book.id">{{ book.name }}</option></select></label><button v-if="!targetLocked" type="button" :disabled="busy" @click="creating = !creating">新建错题本</button><span v-else>本页后续题沿用当前错题本</span></div>
     <form v-if="creating" class="create-row" @submit.prevent="submitNotebook"><label>错题本名称<input v-model="newName" maxlength="24" autocomplete="off" :disabled="busy" /></label><button type="submit" :disabled="busy || !newName.trim()">创建并选中</button><button type="button" :disabled="busy" @click="creating = false">取消</button></form>
     <div class="candidate-list"><article v-for="(item, index) in visibleCandidates" :key="item.id" class="candidate-card" :class="{ active: item.id === candidateId }">
       <div class="candidate-top"><button type="button" class="candidate-title" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">{{ manualSingle ? '当前题' : `第 ${index + 1} 题` }} · {{ statusLabel(item) }}</button><label v-if="batch.mode === 'collect' && !manualSingle"><input type="checkbox" :checked="item.selected" :disabled="busy || item.status === 'collected'" @change="$emit('toggle', item.id, ($event.target as HTMLInputElement).checked)" />收录此题</label></div>
@@ -19,7 +19,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { BatchView, CandidateView, EditableCard } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
-const props = defineProps<{ batch: BatchView; candidateId: string | null; notebooks: WrongQuestionNotebook[]; busy: boolean; manualSingle?: boolean }>()
+const props = defineProps<{ batch: BatchView; candidateId: string | null; notebooks: WrongQuestionNotebook[]; busy: boolean; manualSingle?: boolean; targetLocked?: boolean }>()
 const emit = defineEmits<{ select: [string]; toggle: [string, boolean]; recognize: [string]; collect: [string[]]; continue: []; recrop: []; target: [number | null]; 'create-notebook': [string]; 'save-card': [string, EditableCard]; 'dirty-state': [boolean] }>()
 const creating = ref(false), newName = ref('')
 const typeOptions = [{ value: 'single_choice', label: '单选题' }, { value: 'multiple_choice', label: '多选题' }, { value: 'true_false', label: '判断题' }, { value: 'fill_blank', label: '填空题' }, { value: 'short_answer', label: '解答题' }, { value: 'choice', label: '选择题' }]
