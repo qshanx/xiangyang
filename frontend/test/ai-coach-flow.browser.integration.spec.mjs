@@ -663,17 +663,19 @@ test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿
   })
 })
 
-for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手转写与减少动态效果`, { skip: skipReason, timeout: 25_000 }, async () => {
+for (const [width, height] of [[320, 844], [390, 844], [767, 844], [768, 844], [769, 844], [1440, 844], [768, 390]]) test(`录音光晕 ${width}x${height}px 保留松手转写与减少动态效果`, { skip: skipReason, timeout: 25_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     const requests = []
     await withMockedCoach({ setupVoice, requests, messages: [{ id: 1, role: 'assistant', content: '把你卡住的这一步说出来，我们一起看看。' }] }, async page => {
-      await page.setViewport({ width, height: 844, isMobile: width < 768, hasTouch: width < 768 })
+      await page.setViewport({ width, height, isMobile: width <= 768, hasTouch: width <= 768 })
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
       await page.waitForFunction(() => document.querySelector('.chat-input')?.placeholder.includes('按住'))
       assert.equal(await page.$('.voice-recording-feedback'), null)
+      const video = process.env.VOICE_GLOW_VIDEO && width === 390 ? await page.screencast({ path: process.env.VOICE_GLOW_VIDEO, ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg' }) : null
+      if (video) await new Promise(resolve => setTimeout(resolve, 700))
       const box = await (await page.$('.chat-input')).boundingBox()
-      await page.mouse.move(box.x + 30, box.y + 20)
-      await page.mouse.down()
+      if (width <= 768) await page.touchscreen.touchStart(box.x + 30, box.y + 20)
+      else { await page.mouse.move(box.x + 30, box.y + 20); await page.mouse.down() }
       await page.waitForSelector('.voice-recording-feedback')
       const view = await page.$eval('.voice-recording-feedback', el => {
         const rect = el.getBoundingClientRect()
@@ -688,18 +690,21 @@ for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手
       assert.equal(await page.$eval('.input-area', el => getComputedStyle(el).opacity), '0', '录音时原输入框、按钮和建议不能透过光晕显示')
       assert.ok(view.left >= 0 && view.right <= view.viewport + 1)
       assert.ok(view.bottom <= view.viewportHeight + 1)
-      if (width < 768) {
+      if (width <= 768) {
         const navTop = await page.$eval('.mobile-bottom-navigation', el => el.getBoundingClientRect().top)
         assert.ok(view.bottom <= navTop + 1, '录音反馈不能盖住手机底部导航')
       }
       assert.equal(view.pointer, 'none')
-      assert.ok(view.height <= 220 && view.height <= view.viewportHeight * 0.26, '录音反馈保持紧凑')
+      assert.ok(view.height <= 220 && view.height <= Math.max(140, view.viewportHeight * 0.26), '录音反馈保持紧凑')
       assert.equal(view.gap, '24px')
       assert.equal(view.animation, 'none')
       assert.deepEqual(view.dots, ['none', 'none', 'none'])
-      if (process.env.VOICE_GLOW_SCREENSHOTS) await page.screenshot({ path: `${process.env.VOICE_GLOW_SCREENSHOTS}/recording-${width}.png` })
-      await page.mouse.up()
+      if (process.env.VOICE_GLOW_SCREENSHOTS) await page.screenshot({ path: `${process.env.VOICE_GLOW_SCREENSHOTS}/recording-${width}x${height}.png` })
+      if (video) await new Promise(resolve => setTimeout(resolve, 1800))
+      if (width <= 768) await page.touchscreen.touchEnd()
+      else await page.mouse.up()
       await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '音频已接收')
+      if (video) { await new Promise(resolve => setTimeout(resolve, 1200)); await video.stop() }
       assert.equal(await page.$('.voice-recording-feedback'), null)
       assert.equal(await page.$eval('.input-area', el => getComputedStyle(el).opacity), '1', '松开后恢复原输入区')
       assert.equal(received.length, 1)

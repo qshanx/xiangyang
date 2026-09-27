@@ -18,15 +18,16 @@ const height = ref(200)
 const left = ref(0)
 const width = ref(window.innerWidth)
 const viewport = window.visualViewport
+const mobileViewport = window.matchMedia('(max-width: 768px)')
 function updateViewport() {
   const visibleHeight = viewport?.height ?? window.innerHeight
   bottom.value = Math.max(0, window.innerHeight - visibleHeight - (viewport?.offsetTop ?? 0))
   const composer = props.anchor?.closest('.input-area, .composer')?.getBoundingClientRect()
-  if (window.innerWidth < 768 && composer) bottom.value = Math.max(bottom.value, window.innerHeight - composer.bottom)
+  if (mobileViewport.matches && composer) bottom.value = Math.max(bottom.value, window.innerHeight - composer.bottom)
   height.value = Math.min(220, visibleHeight, Math.max(140, visibleHeight * 0.24))
   width.value = Math.min(720, window.innerWidth)
   const anchor = props.anchor?.getBoundingClientRect()
-  const center = window.innerWidth < 768 || !anchor ? window.innerWidth / 2 : anchor.left + anchor.width / 2
+  const center = mobileViewport.matches || !anchor ? window.innerWidth / 2 : anchor.left + anchor.width / 2
   left.value = Math.max(0, Math.min(window.innerWidth - width.value, center - width.value / 2))
 }
 onMounted(() => {
