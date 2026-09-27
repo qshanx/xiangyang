@@ -61,7 +61,7 @@ export class PhotoCollectionService {
     const initial = await this.ownedCandidate(userId, candidateId)
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
     if (replay) return replay as CollectionResult
-    if (initial.wrongQuestionId) return { candidateId, wrongQuestionId: initial.wrongQuestionId, error: null }
+    if (initial.wrongQuestionId) throw new ConflictException(reviewAgain)
     if (initial.revision !== expectedRevision) throw new ConflictException(reviewAgain)
     if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException(reviewAgain)
     if (initial.batch.status !== 'draft' || !initial.selected) throw new ConflictException('请先选择待收录题目')
@@ -79,7 +79,7 @@ export class PhotoCollectionService {
       if (replay) return replay as CollectionResult
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
-      if (candidate.wrongQuestionId) return { candidateId, wrongQuestionId: candidate.wrongQuestionId, error: null }
+      if (candidate.wrongQuestionId) throw new ConflictException(reviewAgain)
       if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null

@@ -7,7 +7,6 @@ const wrongQuestionSelect = {
   id: true,
   notebookId: true,
   questionId: true,
-  notebookId: true,
   userAnswer: true,
   correctAnswer: true,
   errorReason: true,

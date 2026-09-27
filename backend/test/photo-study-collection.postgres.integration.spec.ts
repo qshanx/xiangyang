@@ -48,7 +48,9 @@ test('explicit collection preserves one teaching session, assigns notebook atomi
     const results = await Promise.all([service.collect(user.id, batch.id, [candidate.id], 'collect-1'), service.collect(user.id, batch.id, [candidate.id], 'collect-1')])
     assert.ok(results[0][0].wrongQuestionId, JSON.stringify(results))
     assert.deepEqual(results[0], results[1])
-    assert.deepEqual(await service.collect(user.id, batch.id, [candidate.id], 'collect-2'), results[0])
+    const anotherRequest = await service.collect(user.id, batch.id, [candidate.id], 'collect-2')
+    assert.equal(anotherRequest[0].wrongQuestionId, null)
+    assert.match(anotherRequest[0].error!, /重新加载.*核对/)
     assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 1)
     assert.equal((await store.load(user.id, { kind: 'photo-session', id: sessionId })).correctAnswer, '5')
     const after = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: sessionId } })
@@ -266,6 +268,45 @@ test('partial failure, edited titles, target races, authorization and collection
       assert.equal(calls, beforeCalls)
       assert.equal(await prisma.question.count(), beforeQuestions)
       assert.equal(await prisma.photoStudyReceipt.count({ where: { userId: user.id, requestId: { in: ['stale-target-confirm', 'stale-card-confirm'] } } }), 0)
+    })
+    await t.test('a confirmed request cannot replay a different request that collected the candidate first', async () => {
+      const { batch, candidates: [candidate] } = await fixture()
+      const reviewed = await photos.readBatch(user.id, batch.id)
+      const reviewedCandidate = reviewed.candidates.find(item => item.id === candidate.id)!
+      const staleCommand = { expectedBatchRevision: reviewed.revision, targetNotebookId: reviewed.targetNotebookId!, candidates: [{ id: candidate.id, expectedRevision: reviewedCandidate.revision }] }
+      let firstReview = true, signalStarted!: () => void, release!: () => void
+      const started = new Promise<void>(resolve => { signalStarted = resolve })
+      const delayed = new Promise<void>(resolve => { release = resolve })
+      review = async () => {
+        if (firstReview) {
+          firstReview = false
+          signalStarted()
+          await delayed
+        }
+        return { correctAnswer: '5', analysis: '完整解析' }
+      }
+      const oldConfirmation = service.collect(user.id, batch.id, staleCommand, 'device-a-confirm')
+      await started
+      const current = await photos.readBatch(user.id, batch.id)
+      await photos.updateTarget(user.id, batch.id, another.id, current.revision, 'device-b-target')
+      const deviceB = await photos.readBatch(user.id, batch.id)
+      const deviceBCandidate = deviceB.candidates.find(item => item.id === candidate.id)!
+      const accepted = await service.collect(user.id, batch.id, {
+        expectedBatchRevision: deviceB.revision,
+        targetNotebookId: another.id,
+        candidates: [{ id: candidate.id, expectedRevision: deviceBCandidate.revision }],
+      }, 'device-b-confirm')
+      assert.ok(accepted[0].wrongQuestionId)
+      release()
+      const stale = await oldConfirmation
+      assert.equal(stale[0].wrongQuestionId, null)
+      assert.match(stale[0].error!, /重新加载.*核对/)
+      const replay = await service.collect(user.id, batch.id, staleCommand, 'device-a-confirm')
+      assert.equal(replay[0].wrongQuestionId, null)
+      assert.match(replay[0].error!, /重新加载.*核对/)
+      const collected = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: accepted[0].wrongQuestionId! } })
+      assert.equal(collected.notebookId, another.id)
+      review = async () => ({ correctAnswer: '5', analysis: '完整解析' })
     })
     await t.test('every selected card revision is validated before accepting a mixed snapshot manifest', async () => {
       const { batch, candidates } = await fixture(['已核对题', '设备 B 修改题'])
