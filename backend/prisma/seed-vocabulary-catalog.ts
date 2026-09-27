@@ -103,8 +103,8 @@ async function main() {
       sourceNote: '已审校词库迁移包（2026-09-14）',
       contentHash: contentHash(entry),
     }
-    const saved = await prisma.vocabularyEntry.upsert({ where: { contentHash: data.contentHash }, update: data, create: data })
-    await prisma.vocabularyWord.update({ where: { id: word.id }, data: { currentEntryId: saved.id } })
+    const saved = await prisma.vocabularyEntry.upsert({ where: { contentHash: data.contentHash }, update: {}, create: data })
+    if (!word.currentEntryId) await prisma.vocabularyWord.updateMany({ where: { id: word.id, currentEntryId: null }, data: { currentEntryId: saved.id } })
   }
 
   console.log(`已迁移并发布 ${catalog.entries.length} 条词条，音频目录：${destinationDirectory}`)

@@ -26,8 +26,10 @@ const vocabulary650Reviewed = {
   'backend/prisma/migrations/20260927190000_vocabulary_evidence_demo/migration.sql': 'b6013800d5aa9c4c26ce4c2694a4597c6f2aff1e5a1a8b31f735ded03c4efe0f',
   'backend/prisma/schema.prisma': '6dd6f1105ee44fb409e3dc0a591c729f9beba3febd381c234c71810aae73b1c7',
   'backend/prisma/seed-vocabulary-admin-demo.ts': 'cc0a69056031f06bfad7081d3dfbba8d01c325d0654f46b23ebf0a53d0ce2084',
+  'backend/prisma/publish-vocabulary-study-content.ts': '2a7d995feb064ffcd580766e6bb41f671cb5da958403f0e03f517148ca06c2b5',
   'deploy/requests/vocabulary-admin-demo-v1.json': '0bde219287333a074e17ffcd057708f44d7229f584ebd8e72ad759ec99843662',
-  'deploy/scripts/deploy-domestic.sh': '065ab1ee4bcab00f06f47e8500ca92b64be99a4bdc696b9851e524eb2a95782c',
+  'deploy/requests/vocabulary-grade7-study-content-v1.json': '8f33200bd8798143152fcc35efeff3d99ee3fc6b9cc6a9353fbf73f273ce7535',
+  'deploy/scripts/deploy-domestic.sh': 'b443b7ddefb506bde374d3bb54b26c4d1d7256d555f0bfc5ba91bf7a3245fa26',
   'design.md': 'cfe6ace0196943deb526c0384d9a8c7ac46a8adee7edd8bf8082c6be36f7defb',
 }
 const vocabulary650Files = new Set(Object.keys(vocabulary650Reviewed))

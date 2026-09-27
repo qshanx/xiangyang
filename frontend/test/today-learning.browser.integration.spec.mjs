@@ -38,6 +38,8 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    }
    if (path === '/api/student/vocabulary/scopes') data = [scope,otherScope].map(item => ({...item,lessons:[{code:'U1',title:'Unit 1',order:1,completed:false,locked:false}]}))
    if (path === '/api/student/vocabulary/plan') { wordRequests.push(Object.fromEntries(url.searchParams)); data = {status:'ready',lesson:{code:'U1',title:'Unit 1'},dueReviewCount:12,newWordCount:5,totalTaskCount:17,activeRound:null} }
+   if (path === '/api/student/vocabulary/progress') data = { units:[{unitCode:'U1',unitTitle:'Unit 1',score:null,practicedWords:0,wordCount:1}],practicedWords:0,wordCount:1 }
+   if (path === '/api/student/vocabulary/progress/units/U1') data = { unit:{unitCode:'U1',unitTitle:'Unit 1',score:null,practicedWords:0,wordCount:1,directions:[]},total:1,items:[] }
    if (path === '/api/student/family-agreements') data = {agreements:[]}
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
@@ -71,8 +73,8 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   assert.equal(await page.$('.hub-panel a'),null,'multiple textbooks require explicit choice')
   await page.select('.scope-picker select',JSON.stringify([scope.grade,scope.edition,scope.volume]))
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('12 个待复习'))
-  await page.locator('.hub-panel a').click(); await page.waitForSelector('.preparation')
-  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',continuous:'true'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
+  await page.locator('.hub-panel a').click(); await page.waitForSelector('.word-map')
+  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',continuous:'true'}); assert.match(await page.$eval('.word-map',el=>el.textContent),/Unit 1/)
   resolved=true; await page.locator('.today-return a').click()
   await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('暂无待处理错题'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.refresh-arrangements')?.disabled)
