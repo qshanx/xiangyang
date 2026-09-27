@@ -1,5 +1,5 @@
 <template><Teleport to="body"><div v-if="open" class="mask" @keydown="handleKeydown"><section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1" @paste="handlePaste">
-<header><div><h2>上传错题</h2><p>拍下不会的题，让 AI 帮你整理和练习。</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading" @click="closeDialog">×</button></header>
+<header><div><h2>上传错题</h2></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading" @click="closeDialog">×</button></header>
 <ol class="steps" aria-label="上传进度"><li :class="{active:!file}">1 上传题图</li><li :class="{active:!!file}">2 核对原图</li><li>3 开始辅导</li></ol><div class="dialog-body">
         <div class="image-picker" :class="{ 'has-file': previewUrl }" @dragover.prevent @drop.prevent="handleDrop">
           <input ref="fileInput" class="file-input" accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" />
@@ -26,7 +26,7 @@
 import { ref,watch,nextTick,onUnmounted } from 'vue'
 import request from '@/api/request'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
-const props=defineProps<{open:boolean;initialFile?:File|null}>()
+const props=defineProps<{open:boolean;initialFile?:File|null;autoStart?:boolean;initialRequestId?:string}>()
 const emit=defineEmits<{close:[];confirmed:[value:any]}>()
 const file=ref<File|null>(null),previewUrl=ref(''),loading=ref(false),error=ref('')
 const {elapsedSeconds}=useRequestElapsed(loading)
@@ -41,12 +41,13 @@ const cameraInput = ref<HTMLInputElement | null>(null)
 let returnFocus: HTMLElement | null = null
 let uploadController: AbortController | null = null
 let uploadVersion = 0
+let saveRequestId=''
 function cancelUpload() { uploadVersion++; uploadController?.abort(); uploadController = null; loading.value = false }
 function closeDialog() { if (loading.value) return; closeImage(); cancelUpload(); emit('close') }
 watch(() => props.open, async open => {
   if (open) { if(props.initialFile && props.initialFile !== file.value) acceptImage(props.initialFile); returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
   else { closeImage(); cancelUpload(); returnFocus?.focus() }
-})
+}, { immediate: true })
 // The mobile capture entry opens first, then receives the native camera result.
 watch(() => props.initialFile, selected => { if (props.open && selected && selected !== file.value) acceptImage(selected) })
 function handleKeydown(event: KeyboardEvent) {
@@ -70,10 +71,11 @@ function acceptImage(selected: File) {
     error.value = '请上传不超过 10MB 的 JPEG、PNG 或 WebP 题图。'
     return false
   }
-  saveRequestId = ''
+  saveRequestId = selected === props.initialFile ? props.initialRequestId || '' : ''
   file.value = selected
   clearPreview()
   previewUrl.value = URL.createObjectURL(selected)
+  if (props.autoStart) void upload()
   return true
 }
 function select(event: Event) {
@@ -103,7 +105,6 @@ function removeSelectedImage() {
   resetFileInputs()
   error.value = ''
 }
-let saveRequestId=''
 async function upload() {
   if(!file.value||loading.value)return
   const current=++uploadVersion,controller=new AbortController();uploadController=controller
