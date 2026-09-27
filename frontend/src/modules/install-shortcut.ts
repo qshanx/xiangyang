@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 
 export const installReminderStorageKey = 'xy-install-shortcut-reminder'
+export type InstallMethod = 'native' | 'ios-guide' | 'mac-safari-guide' | 'android-guide'
 
 type NativeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -44,32 +45,45 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
   const isStandalone = ref(isStandaloneBrowser(browser))
   const isIos = ref(isIosBrowser(browser))
   const isMacSafari = ref(isMacSafariBrowser(browser))
+  const isAndroid = /Android/i.test(browser.navigator.userAgent)
+  const isInstalling = ref(false)
+  const installationReported = ref(false)
+  const installAccepted = ref(false)
   const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
   const installedListeners = new Set<() => void>()
-  const installMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => {
+  const guideMethod = computed<Exclude<InstallMethod, 'native'> | null>(() => {
+    if (isStandalone.value) return null
+    if (isIos.value) return 'ios-guide'
+    if (isMacSafari.value) return 'mac-safari-guide'
+    return isAndroid ? 'android-guide' : null
+  })
+  const installMethod = computed<InstallMethod | null>(() => {
     if (isStandalone.value) return null
     if (nativePrompt.value) return 'native'
-    if (isIos.value) return 'ios-guide'
-    return isMacSafari.value ? 'mac-safari-guide' : null
+    return guideMethod.value
   })
   const canOfferManualEntry = computed(() => installMethod.value !== null)
+  const promptSeen = ref(hasSeenInstallPrompt())
+  const shouldOfferMobileReminder = computed(() => canOfferManualEntry.value
+    && !installationReported.value && !installAccepted.value && !promptSeen.value)
 
   const onBeforeInstallPrompt: EventListener = (event) => {
     const installEvent = event as NativeInstallPromptEvent
     if (typeof installEvent.prompt !== 'function') return
+    if (isStandalone.value || installationReported.value) return
     installEvent.preventDefault()
     nativePrompt.value = installEvent
   }
   const onInstalled: EventListener = () => {
     nativePrompt.value = null
-    isStandalone.value = true
+    // Android may report acceptance before a WebAPK is created or installed.
+    // This event does not establish the current window's display mode.
+    installationReported.value = true
     installedListeners.forEach(listener => listener())
   }
 
   browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
   browser.addEventListener('appinstalled', onInstalled)
-
-  let promptSeenForSession = false
 
   function hasSeenInstallPrompt(): boolean {
     try {
@@ -87,11 +101,11 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
   }
 
   function shouldPromptOnStudentLogout(): boolean {
-    return canOfferManualEntry.value && !promptSeenForSession && !hasSeenInstallPrompt()
+    return shouldOfferMobileReminder.value && !hasSeenInstallPrompt()
   }
 
   function markPromptSeen() {
-    promptSeenForSession = true
+    promptSeen.value = true
     try {
       browser.localStorage.setItem(installReminderStorageKey, JSON.stringify({ seen: true }))
     } catch {
@@ -99,16 +113,24 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
     }
   }
 
-  async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+  async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable' | 'failed' | 'busy'> {
+    if (isInstalling.value) return 'busy'
     const prompt = nativePrompt.value
     if (!prompt) return 'unavailable'
     nativePrompt.value = null
+    isInstalling.value = true
     try {
       await prompt.prompt()
       const choice = await prompt.userChoice
-      return choice?.outcome === 'accepted' ? 'accepted' : 'dismissed'
-    } catch {
+      if (choice?.outcome === 'accepted') {
+        installAccepted.value = true
+        return 'accepted'
+      }
       return 'dismissed'
+    } catch {
+      return 'failed'
+    } finally {
+      isInstalling.value = false
     }
   }
 
@@ -125,6 +147,10 @@ export function createInstallShortcutController(browser: BrowserEnvironment) {
 
   return {
     isStandalone,
+    isInstalling,
+    installationReported,
+    shouldOfferMobileReminder,
+    guideMethod,
     installMethod,
     canOfferManualEntry,
     shouldPromptOnStudentLogout,

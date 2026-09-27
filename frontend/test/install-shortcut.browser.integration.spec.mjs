@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 
 const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chromeExecutablePath ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 
 const browserEnvironments = {
+  android: {
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; HUAWEI) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 HuaweiBrowser/15.0',
+    platform: 'Linux armv8l',
+    maxTouchPoints: 5,
+    suppressNativeInstallPrompt: true,
+  },
   chromium: {
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36',
     platform: 'Linux x86_64',
@@ -24,6 +32,124 @@ const browserEnvironments = {
     suppressNativeInstallPrompt: true,
   },
 }
+
+test('安卓手机首页直接提供加桌入口，无原生能力时说明手动步骤且关闭后不反复提示', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-session', resetStorage: false })
+    await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.install-entry-action', { timeout: 5_000 })
+    await captureScreenshot(page, 'android-home-entry')
+    await clickButton(page, '查看添加步骤')
+    await page.waitForSelector('.install-shortcut-prompt', { visible: true })
+    assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /未提供一键添加/)
+    assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /添加到桌面/)
+    await captureScreenshot(page, 'android-manual-guide')
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'android-session')
+    await clickButton(page, '知道了')
+    await page.click('[aria-label="暂不添加到桌面"]')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.app-main-layout')
+    assert.equal(await page.$('.mobile-install-entry'), null)
+    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.install-entry-action')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  } finally { await browser.close() }
+})
+
+test('安卓首页原生添加保留用户手势、防重复点击，并区分取消与接受请求', { skip, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-native' })
+    await page.setViewport({ width: 390, height: 640, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.mobile-install-entry')
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.assign(event, {
+        prompt: async () => { window.__installPrompted = 1; window.__hasUserActivation = navigator.userActivation.isActive },
+        userChoice: new Promise(resolve => { window.__finishInstall = resolve }),
+      })
+      window.dispatchEvent(event)
+    })
+    await clickButton(page, '添加向阳到桌面')
+    await page.waitForSelector('.install-entry-action:disabled')
+    assert.equal(await page.evaluate(() => window.__hasUserActivation), true)
+    assert.equal(await page.$('.install-shortcut-prompt'), null)
+    await page.$eval('.install-entry-action', button => button.click())
+    assert.equal(await page.evaluate(() => window.__installPrompted), 1)
+    await page.evaluate(() => window.__finishInstall({ outcome: 'dismissed' }))
+    await page.waitForFunction(() => document.querySelector('.install-entry-feedback')?.textContent?.includes('已取消'))
+    await dispatchInstallPrompt(page, 'accepted')
+    await clickButton(page, '添加向阳到桌面')
+    await page.waitForFunction(() => document.querySelector('.install-entry-feedback')?.textContent?.includes('已提交添加请求'))
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
+    assert.doesNotMatch(await page.$eval('.install-entry-feedback', element => element.textContent), /已安装|添加成功/)
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'android-native')
+    await captureScreenshot(page, 'android-request-accepted')
+    await clickButton(page, '查看添加步骤')
+    await page.waitForSelector('.install-shortcut-prompt', { visible: true })
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.install-shortcut-prompt', { hidden: true })
+  } finally { await browser.close() }
+})
+
+test('安卓原生安装调用失败显示可操作的错误与手动指引，不伪报取消或安装完成', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-failure' })
+    await page.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.profile-card')
+    await dispatchInstallPrompt(page, 'failed')
+    await clickButton(page, '添加向阳到桌面')
+    await page.waitForFunction(() => document.querySelector('.install-entry-feedback')?.textContent?.includes('未能打开'))
+    assert.doesNotMatch(await page.$eval('.install-entry-feedback', element => element.textContent), /已取消|已安装|添加成功/)
+    assert.equal(await page.evaluate(() => window.__installPrompted), 1)
+    await clickButton(page, '查看添加步骤')
+    await page.waitForSelector('.install-shortcut-prompt', { visible: true })
+    assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /浏览器菜单/)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  } finally { await browser.close() }
+})
+
+test('关闭手机加桌入口后旧确认不重开；手机退出不增加第二次安装提示', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-pending' })
+    await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.mobile-install-entry')
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.assign(event, { prompt: async () => {}, userChoice: new Promise(resolve => { window.__finishInstall = resolve }) })
+      window.dispatchEvent(event)
+    })
+    await clickButton(page, '添加向阳到桌面')
+    await page.click('[aria-label="暂不添加到桌面"]')
+    await page.evaluate(() => window.__finishInstall({ outcome: 'accepted' }))
+    await page.waitForSelector('.mobile-install-entry', { hidden: true })
+    assert.equal(await page.$('.install-entry-feedback'), null)
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'android-pending')
+    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.mobile-profile-logout')
+    await clickButton(page, '退出登录')
+    await page.waitForSelector('.el-message-box__btns .el-button--primary', { visible: true })
+    await page.click('.el-message-box__btns .el-button--primary')
+    await page.waitForFunction(() => location.pathname === '/login')
+    assert.equal(await page.$('.install-shortcut-prompt'), null)
+    assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), null)
+  } finally { await browser.close() }
+})
 
 test('安装启动入口恢复学生会话；无 token 或失效 token 进入带回跳的登录页', { skip, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
@@ -68,6 +194,8 @@ test('Chromium 点击个人中心按钮后直接调起原生安装确认', { ski
     await chromium.waitForSelector('.install-entry-action')
     await clickButton(chromium, '添加向阳到桌面')
     assert.equal(await chromium.evaluate(() => window.__installPrompted), 1)
+    await chromium.waitForFunction(() => document.querySelector('.install-entry-feedback')?.textContent?.includes('已提交添加请求'))
+    assert.doesNotMatch(await chromium.$eval('.install-entry-feedback', element => element.textContent), /查看添加步骤/)
     await chromium.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
     assert.equal(new URL(chromium.url()).pathname, '/student/profile')
     assert.equal(await chromium.evaluate(() => localStorage.getItem('xy-token')), 'native-session')
@@ -271,6 +399,7 @@ test('不支持浏览器和 standalone 环境都不显示无效安装入口', { 
 
 async function createStudentPage(context, { environment, token, expired = false, resetStorage = true }) {
   const page = await context.newPage()
+  page.setDefaultTimeout(5_000)
   await page.evaluateOnNewDocument(({ environment, token, resetStorage }) => {
     for (const [key, value] of Object.entries({
       userAgent: environment.userAgent,
@@ -284,7 +413,7 @@ async function createStudentPage(context, { environment, token, expired = false,
       ? { matches: environment.standalone === true }
       : matchMedia(query)
     if (environment.suppressNativeInstallPrompt) {
-      window.addEventListener('beforeinstallprompt', event => event.stopImmediatePropagation(), true)
+      window.addEventListener('beforeinstallprompt', event => { if (event.isTrusted) event.stopImmediatePropagation() }, true)
     }
     if (resetStorage) localStorage.clear()
     if (token) localStorage.setItem('xy-token', token)
@@ -292,6 +421,32 @@ async function createStudentPage(context, { environment, token, expired = false,
   await page.setRequestInterception(true)
   page.on('request', request => void mockApi(request, expired))
   return page
+}
+
+// Only the external browser-install boundary is simulated; this is not proof of an Android desktop icon.
+async function dispatchInstallPrompt(page, outcome) {
+  await page.evaluate(outcome => {
+    const event = new Event('beforeinstallprompt', { cancelable: true })
+    Object.assign(event, {
+      prompt: async () => {
+        window.__installPrompted = (window.__installPrompted || 0) + 1
+        if (outcome === 'failed') throw new Error('browser rejected prompt')
+      },
+      userChoice: Promise.resolve({ outcome }),
+    })
+    window.dispatchEvent(event)
+  }, outcome)
+}
+
+async function captureScreenshot(page, name) {
+  if (!process.env.INSTALL_TEST_SCREENSHOTS) return
+  await mkdir(process.env.INSTALL_TEST_SCREENSHOTS, { recursive: true })
+  await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+      .map(animation => animation.finished.catch(() => {})))
+  })
+  await page.screenshot({ path: join(process.env.INSTALL_TEST_SCREENSHOTS, `${name}.png`) })
 }
 
 async function mockApi(request, expired) {
