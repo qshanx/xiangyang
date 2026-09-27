@@ -209,7 +209,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
       await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
       await page.$eval(selector, el => { el.value = '甲'.repeat(3995); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(3995, 3995) })
       await page.keyboard.down('Space')
-      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('松开空格'))
+      await page.waitForFunction(() => document.querySelector('.voice-recording-feedback[role="status"]')?.textContent.includes('松开空格'))
       await page.keyboard.up('Space')
       await page.waitForFunction(selector => document.querySelector(selector)?.value.length === 4015 && !document.querySelector(selector)?.readOnly, {}, selector)
       assert.equal(received.length, 1)
