@@ -137,3 +137,61 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await browser.close()
   }
 })
+
+test('连续学习经过第五词直接进入第六词，学生可随时返回', { skip, timeout: 60_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage()
+  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-continuous-fixture'))
+  await page.setRequestInterception(true)
+  const card = index => ({
+    status: 'ready', roundId: 'round:continuous', taskId: `task:${index}`, mode: 'new',
+    entryId: `word:${index}`, lesson: { code: 'Unit 1', title: 'Unit 1', order: index },
+    prompt: `word-${index}`, direction: 'english_to_chinese', ipa: '/test/',
+    audioRef: '/uploads/test.mp3', options: ['释义', '干扰一', '干扰二', '干扰三'],
+    progress: { completedTaskCount: index - 1, currentTaskNumber: index, totalTaskCount: index <= 5 ? 5 : 10 },
+  })
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/')) return void request.continue()
+    const path = url.pathname
+    const advance = path.match(/\/round-tasks\/task:(\d+)\/advance$/)
+    const data = path === '/api/auth/me'
+      ? { activeRole: 'student', availableRoles: ['student'] }
+      : path === '/api/student/vocabulary/scopes'
+        ? [{ grade: '七年级', edition: '鲁教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: 'Unit 1', order: 1, completed: false, locked: false }] }]
+        : path === '/api/student/vocabulary/plan'
+          ? { status: 'ready', lesson: { code: 'Unit 1', title: 'Unit 1' }, activeRound: null }
+          : path === '/api/student/vocabulary/progress'
+            ? { units: [{ unitCode: 'Unit 1', unitTitle: 'Unit 1', score: null, practicedWords: 0, wordCount: 12 }], practicedWords: 0, wordCount: 12 }
+            : path.includes('/api/student/vocabulary/progress/units/')
+              ? { unit: { unitCode: 'Unit 1', unitTitle: 'Unit 1', score: null, practicedWords: 0, wordCount: 12, directions: [] }, total: 12, items: [] }
+            : path === '/api/student/vocabulary/rounds'
+              ? card(1)
+              : path.endsWith('/reveal')
+                ? { verdict: 'revealed', correctAnswer: '释义', word: 'word', meaning: '释义', audioRef: '/uploads/test.mp3', ipa: '/test/' }
+                : advance
+                  ? card(Number(advance[1]) + 1)
+                  : {}
+    void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+  })
+  try {
+    await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.unit-action .practice', { timeout: 5_000 }).catch(async error => { throw new Error(`${error.message}: ${(await page.$eval('body', body => body.textContent)).slice(0, 600)}`) })
+    await page.click('.unit-action .practice')
+    for (let index = 1; index <= 5; index += 1) {
+      await page.waitForFunction(expected => document.querySelector('.word-area strong')?.textContent?.includes(`word-${expected}`), {}, index)
+      await page.click('.answer-form .reveal')
+      await page.waitForSelector('.result')
+      assert.match(await page.$eval('.result-actions .primary', button => button.textContent), /下一词/)
+      await page.click('.result-actions .primary')
+    }
+    await page.waitForFunction(() => document.querySelector('.word-area strong')?.textContent?.includes('word-6'))
+    assert.equal(await page.$('.completion'), null)
+    assert.match(await page.$eval('.desktop-study-progress', element => element.textContent), /第 6 词/)
+    await page.click('.vocabulary-header .back')
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
+  } finally {
+    await browser.close()
+  }
+})
