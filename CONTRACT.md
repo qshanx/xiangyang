@@ -1,5 +1,13 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 私有错题本接入（2026-09-26，本地，未发布）
+
+- `GET /student/wrong-question-notebooks` 返回本人 `{id,name,count}[]`，首次幂等初始化数学/语文/英语；全部和未分类是视图，不是实体本。
+- `POST /student/wrong-question-notebooks {name}` 创建本人本；trim 后 1–24 字符，同用户唯一，系统视图名称保留。重名 409，输入错误 400。
+- `PATCH /student/wrong-question-notebooks/:id/questions {wrongQuestionIds}` 通过 correction owner 原子移本，只改分类，不改原题、原图或教学记录；混入他人题/本时拒绝且不部分写入。
+- 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
+- 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `/student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
+
 ## 学生私人学习项目（2026-09-10）
 
 - `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。
@@ -915,4 +923,3 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - `POST .../coaching/image` multipart 新增 `mode=conversation,requestId`：只保存私有解题图片返回 `{imageId}`，随后通过 conversation_send 引用。同一个请求换图片返回 409。
 
 原始消息和图片先保存；后台错误不回滚前台已保存回复。自然对话候选不转换成固定题组结果，不更新 isMastered、学习画像或正式评分。前端轮询读取后台进度不触发模型请求。
-

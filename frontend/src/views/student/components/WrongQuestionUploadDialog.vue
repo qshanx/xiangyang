@@ -47,6 +47,8 @@ watch(() => props.open, async open => {
   if (open) { if(props.initialFile && props.initialFile !== file.value) acceptImage(props.initialFile); returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
   else { closeImage(); cancelUpload(); returnFocus?.focus() }
 })
+// The mobile capture entry opens first, then receives the native camera result.
+watch(() => props.initialFile, selected => { if (props.open && selected && selected !== file.value) acceptImage(selected) })
 function handleKeydown(event: KeyboardEvent) {
   if (imageExpanded.value) { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeImage() }; return }
   if (event.key === 'Escape') { event.preventDefault(); closeDialog(); return }

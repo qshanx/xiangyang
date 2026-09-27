@@ -8,6 +8,7 @@ export type CorrectionResult = Record<string, unknown> & {
 
 export type WrongQuestionOption = { label: string; content: string }
 export type WrongQuestionItem = {
+  notebookId?: number | null
   coachingStarted?: boolean
   id: number
   questionId: number
@@ -109,6 +110,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
     if (!Array.isArray(knowledgePoints) || knowledgePoints.some(point => typeof point !== 'string')) invalidResponse()
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
       title: optionalText(view.title), questionType: optionalText(view.questionType),
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),

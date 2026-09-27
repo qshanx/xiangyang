@@ -5,6 +5,10 @@
 // ═════════════════════════════════════════════════════════
 
 :root {
+  // 已确认的错题本手机浅绿局部主题，不覆盖桌面全局品牌。
+  --color-mobile-notebook-ink: #253630;
+  --color-mobile-notebook-action: #326f5c;
+  --color-mobile-notebook-soft: #e1f2e9;
   // ─── 品牌色 ────────────────────────────────────
   // 主色 = 朝阳橙（主行动、CTA、激活强调）
   --color-primary: #FF9500;

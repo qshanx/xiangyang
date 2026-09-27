@@ -1,5 +1,7 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import { withProgressHistory } from '../../implementation/wrong-question-progress-history'
+import { LearningCoreError } from '../../../public/v1/errors'
+import type { WrongQuestionNotebookOwner } from '../../public/v1'
 
 type Store = Pick<Prisma.TransactionClient, 'wrongQuestion'>
 type OwnedQuestion = { id: number; userId: number }
@@ -61,4 +63,21 @@ export async function recordUploadedPracticeResult(
 
 export function saveUploadedCoachCard(store: Store, question: OwnedQuestion, card: Prisma.InputJsonValue) {
   return store.wrongQuestion.update({ where: question, data: { uploadCoachCard: card } })
+}
+
+export function createPrismaWrongQuestionNotebookOwner(prisma: PrismaClient): WrongQuestionNotebookOwner {
+  return {
+    assign(userId, wrongQuestionIds, notebookId) {
+      return prisma.$transaction(async tx => {
+        const book = await tx.studentWrongQuestionNotebook.findFirst({ where: { userId, id: notebookId }, select: { id: true, name: true } })
+        if (!book) throw new LearningCoreError('not_found', '错题本不存在')
+        const ownedCount = await tx.wrongQuestion.count({ where: { userId, id: { in: wrongQuestionIds } } })
+        if (ownedCount !== wrongQuestionIds.length) throw new LearningCoreError('not_found', '错题不存在')
+        const assigned = await tx.wrongQuestion.updateMany({ where: { userId, id: { in: wrongQuestionIds } }, data: { notebookId } })
+        if (assigned.count !== wrongQuestionIds.length) throw new LearningCoreError('not_found', '错题不存在')
+        const count = await tx.wrongQuestion.count({ where: { userId, notebookId } })
+        return { ...book, count }
+      })
+    },
+  }
 }
