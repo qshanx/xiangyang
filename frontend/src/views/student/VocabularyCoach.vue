@@ -1,7 +1,8 @@
 <template>
-  <main class="vocabulary-coach">
+  <main class="vocabulary-coach" :class="{ 'is-studying': view === 'study' }">
     <header class="vocabulary-header">
       <div><router-link class="back mobile-back-icon" :to="mobileReturnPath" aria-label="返回上一级">← 返回 AI 教练</router-link><h1>词汇学习</h1><p>{{ view === 'prepare' ? '选好范围，这一轮专心学完。' : '先完成本轮任务；需要巩固的词会在之后复习。' }}</p></div>
+      <span v-if="view === 'study' && card?.progress" class="mobile-study-progress">{{ card.lesson.title }} · {{ card.progress.currentTaskNumber }} / {{ card.progress.totalTaskCount }}</span>
       <button v-if="view === 'study' && scope" class="pause" type="button" @click="togglePause">{{ paused ? '继续学习' : '暂停学习' }}</button>
     </header>
     <section v-if="loading" class="vocabulary-card state">正在准备你的词汇学习…</section>
@@ -23,7 +24,7 @@
     <section v-else-if="view === 'study' && card?.status === 'ready'" class="vocabulary-card study-card" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <template v-if="paused"><div class="paused-state"><h2>休息一下，进度留在这里</h2><p>回来后会从当前题继续。</p><button class="primary" type="button" @click="togglePause">继续学习</button></div></template>
       <template v-else>
-        <div class="card-meta"><span>{{ card.mode === 'review' ? '已学单词复习' : '本课时新词' }}</span><label class="study-quota">今日新词<select v-model.number="newWordQuota" @change="adjustNewWordQuota"><option :value="5" :disabled="5 < newWordMinimum">5 个</option><option :value="8" :disabled="8 < newWordMinimum">8 个</option><option :value="10" :disabled="10 < newWordMinimum">10 个</option></select></label><span>{{ card.lesson.title }} · {{ card.progress.currentTaskNumber }} / {{ card.progress.totalTaskCount }}</span></div>
+        <div class="card-meta"><span>{{ card.mode === 'review' ? '已学单词复习' : '本课时新词' }}</span><details class="study-settings" :open="!mobileViewport"><summary>设置</summary><label class="study-quota">今日新词<select v-model.number="newWordQuota" @change="adjustNewWordQuota"><option :value="5" :disabled="5 < newWordMinimum">5 个</option><option :value="8" :disabled="8 < newWordMinimum">8 个</option><option :value="10" :disabled="10 < newWordMinimum">10 个</option></select></label></details><span class="desktop-study-progress">{{ card.lesson.title }} · {{ card.progress.currentTaskNumber }} / {{ card.progress.totalTaskCount }}</span></div>
         <p v-if="card.progress.stoppedTaskCount" class="content-error" role="status">有 {{ card.progress.stoppedTaskCount }} 道题因内容问题停止，不计入你的成绩；修正后会在后续轮次再练。</p>
         <div class="progress" aria-label="本轮进度"><i :style="{ width: `${card.progress.completedTaskCount / card.progress.totalTaskCount * 100}%` }" /></div>
         <div class="word-area"><template v-if="card.direction === 'context'"><p class="context-prompt">{{ card.sentence }}</p><h2>{{ card.prompt }}</h2><button v-if="card.hasContextHint && !contextHintVisible && !result" class="context-hint" type="button" :disabled="submitting" @click="showContextHint">需要一点提示</button><p v-if="contextHintVisible" class="context-hint-text">{{ card.contextHintZh }}</p></template><template v-else-if="card.direction === 'chinese_to_english' && card.contextPrompt"><p class="context-label">根据语境，写出英文单词</p><strong class="context-prompt">{{ card.contextPrompt }}</strong><button v-if="card.hasContextHint && !contextHintVisible" class="context-hint" type="button" @click="showContextHint">需要一点中文提示</button><p v-if="contextHintVisible" class="context-hint-text">中文提示：{{ card.contextHintZh }}</p></template><template v-else><strong>{{ card.prompt }}<button v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="speaker" :class="audioStatus" type="button" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" :title="audioStatus === 'failed' ? '播放失败，点击重试' : '播放英音'" @click="playAudio"><span v-if="audioStatus === 'loading'">◌</span><span v-else-if="audioStatus === 'playing'">◖</span><span v-else>🔊</span></button></strong><span v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="ipa">{{ card.ipa }}</span></template><div v-if="result && card.direction === 'chinese_to_english'" class="revealed-word"><strong>{{ result.correctAnswer }}<button class="speaker" :class="audioStatus" type="button" aria-label="播放英音" title="播放英音" @click="playAudio">🔊</button></strong><span class="ipa">{{ card.ipa }}</span></div><button v-if="canPlayAudio" class="audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button><audio ref="audio" :src="card.audioRef" preload="none" @playing="audioStatus = 'playing'" @ended="audioStatus = 'idle'" @error="audioStatus = 'failed'" /></div>
@@ -191,7 +192,27 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
   background: #eff5eb;
   color: #426147;
 }
+.mobile-study-progress,.study-settings summary { display:none; }
 @media(max-width:768px) {
+  .vocabulary-coach.is-studying { width:100%; padding:8px 12px 16px; }
+  .is-studying .vocabulary-header { display:flex; align-items:center; gap:8px; margin-bottom:0; padding-bottom:0; }
+  .is-studying .vocabulary-header h1 { display:none; }
+  .is-studying .pause { margin:0; min-height:44px; padding:8px; white-space:nowrap; }
+  .mobile-study-progress { display:block; flex:1; text-align:center; font-size:14px; }
+  .is-studying .study-card { margin-top:4px; padding:12px; box-shadow:none; }
+  .is-studying .card-meta { flex-direction:row; align-items:center; margin-bottom:6px; }
+  .desktop-study-progress { display:none; }
+  .study-settings { position:relative; margin-left:auto; }
+  .study-settings summary { display:flex; align-items:center; min-height:44px; cursor:pointer; }
+  .study-settings[open] .study-quota { position:absolute; right:0; top:44px; z-index:2; padding:12px; width:max-content; background:white; border:1px solid var(--vocab-border); border-radius:12px; box-shadow:0 4px 16px #23382a18; }
+  .is-studying .word-area { padding:16px 4px 8px; overflow-wrap:anywhere; }
+  .is-studying .audio-problem { min-height:44px; margin:0 auto; }
+  .is-studying .result { margin-top:8px; padding:12px; }
+  .is-studying .result p { margin-top:6px; }
+  .is-studying .word-card { margin-top:4px; }
+  .is-studying .result-actions { margin-top:12px; }
+  .is-studying .result-actions button { min-height:44px; }
+  .is-studying .answer-form { margin-top:8px; gap:8px; }
   .vocabulary-coach { box-sizing:border-box; padding:12px 16px 24px; }
   .vocabulary-coach .vocabulary-header { padding:0 0 12px; margin-bottom:12px; border:0; background:none; }
   .vocabulary-coach .vocabulary-header h1 { font-size:22px; margin:8px 0 0; }

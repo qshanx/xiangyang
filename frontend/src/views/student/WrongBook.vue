@@ -106,19 +106,29 @@
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
   <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
-    <template #header><button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button></template>
+    <template #header>
+      <div class="notebook-detail-header" @keydown.esc.stop="detailMoreOpen = false">
+        <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
+        <strong>题目</strong>
+        <button type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
+        <div v-show="detailMoreOpen" id="notebook-detail-more" class="notebook-detail-more">
+          <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
+          <label>移动到其他本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label>
+          <button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button>
+          <p v-if="moveError" role="alert">{{ moveError }}</p>
+        </div>
+      </div>
+    </template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
-      <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
-      <div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
+      <div v-if="!viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
       <WrongQuestionSourceImage v-if="viewedQuestion.hasSourceImage" :wrong-question-id="viewedQuestion.id" :has-source-image="true" />
-      <details><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
-      <details><summary>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></details>
-      <details><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><p v-if="moveError" role="alert">{{ moveError }}</p></details>
-      <button type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
+      <details class="desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
+      <section class="notebook-analysis" aria-label="答案解析"><h2>答案解析</h2><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></section>
     </section>
+    <template #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
   </el-drawer>
 </template>
 
@@ -202,8 +212,8 @@ function openBook(book: {id?: number; key:string; subject?:string}) {
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:undefined,status:'all',detail:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
-const moveTarget = ref(''), moving = ref(false), moveError = ref('')
-watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = '' })
+const moveTarget = ref(''), moving = ref(false), moveError = ref(''), detailMoreOpen = ref(false)
+watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false })
 async function moveQuestion() {
   const question = viewedQuestion.value, target = Number(moveTarget.value)
   if (!question || moving.value || !Number.isSafeInteger(target) || target < 1) return
@@ -500,6 +510,28 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 .desktop-notebooks { display:flex; gap:8px; align-items:center; }
 .desktop-notebooks select { min-height:44px; max-width:180px; }
 .notebook-detail-back { min-height:44px; justify-self:start; }
+.notebook-detail-header { display:grid; grid-template-columns:auto 1fr 44px; align-items:center; width:100%; position:relative; gap:8px; text-align:center; }
+.notebook-more { width:44px; min-height:44px; font-size:24px; }
+.notebook-detail-more { position:absolute; top:100%; right:0; z-index:5; width:min(260px,calc(100vw - 32px)); box-sizing:border-box; padding:16px; text-align:left; border:1px solid var(--color-border); border-radius:12px; background:var(--color-bg-card,#fff); box-shadow:0 8px 24px rgb(0 0 0 / 12%); font-size:16px; }
+.notebook-detail-more select { display:block; width:100%; min-height:44px; margin:8px 0; font:inherit; }
+.notebook-detail-more button { min-height:44px; }
+.notebook-analysis { border-top:1px solid var(--color-border); padding-top:16px; }
+.notebook-analysis h2 { margin:0 0 12px; font-size:18px; }
+.notebook-learn { width:100%; min-height:48px; border-radius:12px; }
+@media(max-width:768px) {
+  :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); }
+  :global(.notebook-detail-drawer .el-drawer__body) { padding:16px; min-height:0; }
+  :global(.notebook-detail-drawer .el-drawer__footer) { padding:12px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--color-border); }
+  .notebook-detail-header { grid-template-columns:44px 1fr 44px; }
+  .notebook-detail-back { width:44px; padding:0; }
+  .desktop-original-answer { display:none; }
+  .notebook-question-detail :deep(.original-image) { margin:0; padding:0; border:0; }
+  .notebook-question-detail :deep(.original-image .heading) { display:none; }
+  .notebook-question-detail :deep(.preview img) { max-height:min(36dvh,280px); }
+  .notebook-detail-header > strong { font-size:18px; }
+  .notebook-detail-header .notebook-more { font-size:24px; }
+  .notebook-learn { background:var(--color-mobile-notebook-soft) !important; color:var(--color-mobile-notebook-action) !important; border:0; box-shadow:none; }
+}
 .notebook-question-detail { display:grid; gap:16px; color:var(--color-text-primary); font-size:16px; line-height:1.7; overflow-wrap:anywhere; padding-bottom:env(safe-area-inset-bottom); }
 .notebook-question-detail p { margin:0; }
 .notebook-question-detail summary { min-height:44px; cursor:pointer; }
