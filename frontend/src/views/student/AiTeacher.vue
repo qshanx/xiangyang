@@ -529,9 +529,10 @@
         <div class="input-row">
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，' + voiceInput.holdHint : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard"></textarea>
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，' + voiceInput.holdHint : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard"></textarea>
           </div>
         </div>
+        <p v-if="voiceInputState !== 'idle'" class="voice-input-status" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : '正在识别语音…' }}</p>
         <div class="composer-toolbar">
           <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
           <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
@@ -1497,10 +1498,11 @@ const voiceInput = useVoiceInput({
     if (!await createNewSession()) return null
     return currentSessionId.value
   },
+  draft: () => userInput.value,
   draftRevision: () => voiceDraftRevision.value,
-  onTranscript: text => {
+  onTranscript: (text, caret) => {
     userInput.value = text
-    void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+    void nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
   },
   onError: message => ElMessage.warning(message),
 })
@@ -1542,14 +1544,14 @@ function quoteReply(index: number) {
   userInput.value = userInput.value.trim() ? `${userInput.value}\n\n${quote}` : quote
   replySelection.value = null
   window.getSelection()?.removeAllRanges()
-  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
 }
 
 function fillConversationPrompt(text: string) {
   if (voiceInputState.value !== 'idle') return
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
-  void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+  void nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
 }
 
 type CoachTopicOption = {
@@ -2610,7 +2612,7 @@ onMounted(async () => {
     if (draft && !userInput.value.trim()) {
       userInput.value = draft
       sessionStorage.removeItem('home-coach-draft')
-      await nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+      await nextTick(() => { resizeChatInput(); chatInput.value?.focus(); chatInput.value?.setSelectionRange(caret, caret) })
     }
   }
   // Phase26-B: 启动健康检查，后端断连时用户可见
@@ -2635,6 +2637,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.voice-input-status { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+
 .vocabulary-preview-surface { overflow: hidden; }
 .vocabulary-preview-entry { display:flex; align-items:center; gap:16px; margin:24px auto 0; padding:16px 20px; width:min(360px,100%); border:1px solid var(--coach-border,var(--color-border)); border-radius:12px; background:var(--coach-accent-soft,var(--color-primary-bg)); color:var(--coach-accent-strong,var(--color-primary-dark)); text-align:left; cursor:pointer; }
 .vocabulary-preview-entry strong { display:block; font-size:15px; }
