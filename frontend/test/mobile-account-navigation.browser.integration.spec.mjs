@@ -4,6 +4,44 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
+test('相邻课时保留返回目录但不继承上一课时的计划任务', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 20000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width: 390, height: 844 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'lesson-context-test'))
+    const completedTasks = [], records = []
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      if (path.endsWith('/complete')) completedTasks.push(path)
+      if (path === '/api/student/study-records') records.push(JSON.parse(r.postData()))
+      const id = Number(path.match(/^\/api\/student\/lessons\/(\d+)$/)?.[1])
+      const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : id ? { id, lessonRef: `lesson:${id}`, courseId: 1, title: `课时${id}`, content: '课文内容', completed: false, nextLesson: id === 1 ? { id: 2, title: '课时2', index: 2 } : null }
+        : {}
+      void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    await page.goto(`${base}/student/lesson/1?view=content&from=today&planTaskRef=daily-task:123&taskRef=old-task&returnTo=%2Fstudent%2Flearning-courses%2Fcourse%3A1`)
+    await page.waitForSelector('.lesson-nav .next-btn')
+    await page.click('.lesson-nav .next-btn')
+    await page.waitForFunction(() => document.querySelector('.lesson-header h2')?.textContent === '课时2')
+    await page.click('.lesson-actions > .action-btn.primary')
+    await page.waitForSelector('.lesson-actions .result-bar')
+    assert.deepEqual(records.map(record => record.lessonId), [2])
+    assert.deepEqual(completedTasks, [], '完成B不能完成A的今日任务')
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { returnTo: '/student/learning-courses/course:1', view: 'content' })
+    await page.goto(`${base}/student/lesson/1?view=content&planTaskRef=daily-task:123`)
+    await page.waitForFunction(() => document.querySelector('.lesson-header h2')?.textContent === '课时1')
+    await page.click('.lesson-actions > .action-btn.primary')
+    await page.waitForSelector('.lesson-actions .result-bar')
+    assert.deepEqual(completedTasks, ['/api/student/daily-tasks/123/complete'], '原课时仍可完成自己的今日任务')
+  } finally { await browser.close() }
+})
+
 test('手机课程返回来源目录，测试读取失败可重试且不显示空列表', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
