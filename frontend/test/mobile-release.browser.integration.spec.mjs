@@ -93,6 +93,8 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.waitForSelector('.mobile-book-overview', { visible:true })
     await page.click('.mobile-book-statuses button')
     await page.waitForSelector('.question-row', { visible:true })
+    // The previous button position becomes a row: do not measure its mouse hover color as the resting mobile card.
+    await page.mouse.move(0, 0)
     assert.equal(await page.$eval('.question-row', e => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)', '手机题卡不继承桌面绿色选中底色')
     assert.equal(await page.$eval('.book-toolbar', e => getComputedStyle(e).borderTopWidth), '0px', '筛选区不再套桌面卡片边框')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook.png') }) }

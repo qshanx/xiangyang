@@ -96,6 +96,16 @@ export function useVoiceInput(options: VoiceInputOptions) {
     if (!isCurrent(current)) return
     state.value = 'preparing'
     try {
+      if (window.isSecureContext === false) {
+        invalidate('idle')
+        options.onError('请使用 HTTPS 安全链接打开页面后再录音。')
+        return
+      }
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        invalidate('idle')
+        options.onError('当前浏览器不支持网页录音，请在支持录音的浏览器中打开；也可用键盘语音输入。')
+        return
+      }
       const contextId = options.contextId() ?? await options.ensureContext?.()
       if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
         if (isCurrent(current)) {
@@ -123,7 +133,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     } catch (error: any) {
       if (!isCurrent(current)) return
       invalidate('idle')
-      if (error?.name !== 'AbortError') options.onError('无法使用麦克风，请检查浏览器授权后重试。')
+      if (error?.name !== 'AbortError') options.onError(microphoneErrorMessage(error?.name))
     }
   }
 
@@ -152,6 +162,8 @@ export function useVoiceInput(options: VoiceInputOptions) {
       form.set('contextId', String(current.contextId))
       form.set('audio', audio, fileNameFor(mimeType))
       const response: any = await request.post('/student/voice-input/transcriptions', form, {
+        // Override the shared JSON default; the browser must supply the multipart boundary.
+        headers: { 'Content-Type': undefined },
         signal: current.controller.signal,
         timeout: TRANSCRIPTION_TIMEOUT_MS,
       })
@@ -231,6 +243,22 @@ export function useVoiceInput(options: VoiceInputOptions) {
     cancel()
   })
   return { available, state, begin, finish, cancel, refreshAvailability }
+}
+
+function microphoneErrorMessage(name: string | undefined) {
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return '麦克风访问被阻止，请在系统设置中允许浏览器使用麦克风，并在网站权限中允许录音后重试。'
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return '未检测到麦克风，请连接或启用麦克风后重试。'
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return '麦克风可能被占用，请关闭其他录音或通话应用后重试。'
+  }
+  if (name === 'NotSupportedError') {
+    return '当前浏览器不支持这种录音格式，请更新浏览器后重试；也可用键盘语音输入。'
+  }
+  return '录音未能启动，请重新打开页面后重试；也可用键盘语音输入。'
 }
 
 function stopTracks(candidate: MediaStream | undefined) {
