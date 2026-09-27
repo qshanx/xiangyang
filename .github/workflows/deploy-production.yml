@@ -7,6 +7,11 @@ on:
         description: "要发布到国内业务服务的 main 分支 40 位 commit SHA"
         required: true
         type: string
+      voice_input_audience:
+        description: "语音输入开放范围：keep 保持现状，all 全部学生，off 关闭"
+        type: choice
+        default: keep
+        options: [keep, all, off]
 
 permissions:
   contents: read
@@ -128,6 +133,10 @@ jobs:
           PORT: ${{ vars.DOMESTIC_SSH_PORT }}
           USER: ${{ vars.DOMESTIC_SSH_USER }}
           DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
+          VOICE_INPUT_AUDIENCE: ${{ inputs.voice_input_audience || 'keep' }}
+          VOLCENGINE_ASR_API_KEY: ${{ secrets.VOLCENGINE_ASR_API_KEY }}
         run: |
-          ssh -i ~/.ssh/domestic_deploy -p "${PORT:-22}" "$USER@$HOST" \
-            "sudo /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
+          # No provider key in command arguments, repository files or logs.
+          python3 -c 'import json,os; print(json.dumps({"audience":os.environ["VOICE_INPUT_AUDIENCE"],"apiKey":os.environ.get("VOLCENGINE_ASR_API_KEY", "")}))' | \
+            ssh -i ~/.ssh/domestic_deploy -p "${PORT:-22}" "$USER@$HOST" \
+              "sudo -n /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
