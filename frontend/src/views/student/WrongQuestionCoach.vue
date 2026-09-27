@@ -457,3 +457,8 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
   .error-bar { padding:8px 12px; margin:0; }
 }
 </style>
+
+<style scoped>
+/* Opacity preserves pointer release and keyboard focus on the existing textarea. */
+.composer.voice-recording { opacity: 0; }
+</style>

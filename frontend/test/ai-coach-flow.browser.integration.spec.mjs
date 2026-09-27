@@ -684,8 +684,13 @@ for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手
           pointer: getComputedStyle(el).pointerEvents }
       })
       assert.match(view.text, /正在听，松开结束/)
+      assert.equal(await page.$eval('.input-area', el => getComputedStyle(el).opacity), '0', '录音时原输入框、按钮和建议不能透过光晕显示')
       assert.ok(view.left >= 0 && view.right <= view.viewport + 1)
       assert.ok(view.bottom <= view.viewportHeight + 1)
+      if (width < 768) {
+        const navTop = await page.$eval('.mobile-bottom-navigation', el => el.getBoundingClientRect().top)
+        assert.ok(view.bottom <= navTop + 1, '录音反馈不能盖住手机底部导航')
+      }
       assert.equal(view.pointer, 'none')
       assert.equal(view.animation, 'none')
       assert.deepEqual(view.dots, ['none', 'none', 'none'])
@@ -693,6 +698,7 @@ for (const width of [320, 390, 1440]) test(`录音光晕 ${width}px 保留松手
       await page.mouse.up()
       await page.waitForFunction(() => document.querySelector('.chat-input')?.value === '音频已接收')
       assert.equal(await page.$('.voice-recording-feedback'), null)
+      assert.equal(await page.$eval('.input-area', el => getComputedStyle(el).opacity), '1', '松开后恢复原输入区')
       assert.equal(received.length, 1)
       assert.equal(requests.some(r => r.path.endsWith('/messages/stream')), false)
     })

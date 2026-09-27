@@ -493,7 +493,7 @@
         </div>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+      <div v-show="activeCoachSurface === 'dialogue'" class="input-area" :class="{ 'voice-recording': voiceInputState === 'recording' }" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <CoachConversationHelp
           :starter="false"
           :followup="Boolean(messages.length && messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.content && !coachQuestionForMessage(messages[messages.length - 1]) && !hasLearningRoundContext)"
@@ -3660,3 +3660,8 @@ onUnmounted(() => {
 </style>
 <style scoped src="./aiTeacherWorkspace.css"></style>
 <style scoped src="./mobileCoach.css"></style>
+
+<style scoped>
+/* Keep the held pointer target and keyboard focus alive while replacing its visual surface. */
+.input-area.voice-recording { opacity: 0; }
+</style>

@@ -21,6 +21,8 @@ const viewport = window.visualViewport
 function updateViewport() {
   const visibleHeight = viewport?.height ?? window.innerHeight
   bottom.value = Math.max(0, window.innerHeight - visibleHeight - (viewport?.offsetTop ?? 0))
+  const composer = props.anchor?.closest('.input-area, .composer')?.getBoundingClientRect()
+  if (window.innerWidth < 768 && composer) bottom.value = Math.max(bottom.value, window.innerHeight - composer.bottom)
   height.value = Math.min(330, visibleHeight, Math.max(180, visibleHeight * 0.42))
   width.value = Math.min(720, window.innerWidth)
   const anchor = props.anchor?.getBoundingClientRect()
@@ -69,15 +71,13 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(20px, 4vh, 38px);
+  gap: clamp(48px, 8vh, 72px);
   padding-top: clamp(16px, 5vh, 42px);
 }
 .voice-recording-feedback p {
   margin: 0;
-  padding: 9px 18px;
-  border-radius: 999px;
-  background: var(--color-voice-recording-label);
-  color: var(--color-voice-recording-foreground);
+  padding: 0;
+  color: var(--color-voice-recording-label);
   font-size: var(--font-size-lg);
   font-weight: 600;
   line-height: 1.5;
