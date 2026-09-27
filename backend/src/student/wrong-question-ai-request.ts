@@ -64,7 +64,9 @@ export class WrongQuestionAiRequest {
   async *stream(request: Request): AsyncIterable<string> {
     const { model, messages, maxTokens, temperature } = request
     const recognition = request.purpose === 'recognition'
-    const lifetime = requestLifetime(request.signal, recognition ? 45_000 : 90_000, recognition ? 15_000 : 12_000)
+    // Explanation generation may exceed 12 seconds before producing visible text.
+    // Keep it within the existing total budget instead of aborting a healthy stream early.
+    const lifetime = requestLifetime(request.signal, recognition ? 45_000 : 90_000, recognition ? 15_000 : 0)
     let iterator: AsyncIterator<string> | undefined
     let contentSeen = false
     try {

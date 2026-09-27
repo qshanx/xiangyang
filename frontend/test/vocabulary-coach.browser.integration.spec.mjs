@@ -28,10 +28,12 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
       status: 'ready', roundId: 'round:one', taskId: 'task:two', mode: 'new', entryId: 'word:calligraphy',
       lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: '书法', direction: 'chinese_to_english',
       word: 'calligraphy', meaning: '书法', ipa: '/kəˈlɪɡrəfi/', audioRef: '/uploads/calligraphy.mp3',
-      contextPrompt: 'She practises ____ after school.', contextHintZh: '她放学后练习书法。',
+      contextPrompt: 'She practises ____ after school.', hasContextHint: true,
       progress: { completedTaskCount: 1, currentTaskNumber: 2, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
-    const data = path === '/api/student/vocabulary/scopes'
+    const data = path.endsWith('/input')
+      ? { saved: true, hint: '她放学后练习书法。' }
+      : path === '/api/student/vocabulary/scopes'
       ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
         ? (planQuota = url.searchParams.get('newWordQuota') || '', { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, newWordQuota: 5, activeRound: null })
@@ -79,6 +81,7 @@ test('词汇学习先选择当天新词数量，再按复习优先的固定队�
     assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
     assert.equal(await page.$('.context-hint-text'), null)
     await page.click('.context-hint')
+    await page.waitForSelector('.context-hint-text')
     assert.match(await page.$eval('.context-hint-text', element => element.textContent), /她放学后练习书法/)
     await page.type('.answer-form input', 'calligraphy')
     await page.click('.answer-form .primary')

@@ -65,6 +65,14 @@ function createFixture(options?: {
       },
     },
     chatMessage: {
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
+      findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
+      updateMany: async ({ where, data }: any) => {
+        const rows = messages.filter(m => m.id === where.id && m.contentType === where.contentType)
+        rows.forEach(m => Object.assign(m, data))
+        order.push(data.contentType === null ? 'complete-assistant' : 'persist-chunk')
+        return { count: rows.length }
+      },
       count: async () => messages.length,
       create: async ({ data }: any) => {
         order.push(data.role === 'user' ? 'persist-user' : 'persist-assistant')
@@ -230,10 +238,15 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
   assert.equal(outcome.answer.sources[0].documentRef, 'document:9')
   assert.equal(outcome.stateVersion, 2)
   assert.deepEqual(fixture.order, [
-    'first-delta',
     'claim-user-sequence',
     'persist-user',
     'persist-assistant',
+    'complete-session',
+    'persist-chunk',
+    'first-delta',
+    'persist-chunk',
+    'claim-user-sequence',
+    'complete-assistant',
     'completed-event',
   ])
   assert.equal(fixture.getModelSelect()?.encryptedApiKey, undefined)

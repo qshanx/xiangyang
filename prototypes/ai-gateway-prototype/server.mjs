@@ -13,6 +13,7 @@ const chatBackend = readChatBackend()
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()
 const speechRoutes = loadSpeechRoutes()
+const transcriptionRoutes = loadTranscriptionRoutes()
 
 if (!gatewaySecret) {
   throw new Error('GATEWAY_SECRET is required')
@@ -403,6 +404,35 @@ function loadSpeechRoutes() {
   return routes
 }
 
+function loadTranscriptionRoutes() {
+  const configured = process.env.AI_GATEWAY_TRANSCRIPTION_ROUTES
+  if (!configured) return new Map()
+  let definitions
+  try {
+    definitions = JSON.parse(configured)
+  } catch {
+    throw new Error('AI_GATEWAY_TRANSCRIPTION_ROUTES must be valid JSON')
+  }
+  if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
+    throw new Error('AI_GATEWAY_TRANSCRIPTION_ROUTES must be an object keyed by model alias')
+  }
+  const routes = new Map()
+  for (const [alias, definition] of Object.entries(definitions)) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || !definition || Array.isArray(definition) || typeof definition !== 'object') {
+      throw new Error('Each transcription route requires a valid alias and object definition')
+    }
+    if (typeof definition.model !== 'string' || !definition.model) throw new Error('Transcription route ' + alias + ' requires a model')
+    const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
+    const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
+    const endpoint = process.env[endpointEnv]
+    const providerKey = process.env[apiKeyEnv]
+    if (!endpoint || !providerKey) throw new Error('Transcription route ' + alias + ' is missing its endpoint or provider credential')
+    try { readHttpBaseUrl(endpoint, 'Transcription route ' + alias + ' endpoint') } catch { throw new Error('Transcription route ' + alias + ' has an invalid endpoint') }
+    routes.set(alias, { alias, model: definition.model, endpoint, providerKey })
+  }
+  return routes
+}
+
 function resolveRoute(body) {
   if (modelRoutes.isLegacySingleRoute) {
     return modelRoutes.routes.get(modelRoutes.defaultAlias)
@@ -427,6 +457,13 @@ function resolveSpeechRoute(body) {
     throw new GatewayError('model_not_available', 400, 'The requested speech model alias is not available')
   }
   return speechRoutes.get(body.model)
+}
+
+function resolveTranscriptionRoute(body) {
+  if (typeof body.model !== 'string' || !transcriptionRoutes.has(body.model)) {
+    throw new GatewayError('model_not_available', 400, 'The requested transcription model alias is not available')
+  }
+  return transcriptionRoutes.get(body.model)
 }
 
 function sanitizeRequestBody(body, route) {
@@ -792,6 +829,49 @@ async function requestSpeechUpstream(route, body, signal, telemetry) {
   throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream speech service rejected the request')
 }
 
+async function requestTranscriptionUpstream(route, body, signal, telemetry) {
+  if (typeof body.audio_base64 !== 'string' || !body.audio_base64.trim()) {
+    throw new GatewayError('invalid_request', 400, 'Transcription request requires audio_base64')
+  }
+  const audio = Buffer.from(body.audio_base64, 'base64')
+  if (audio.length === 0 || audio.length > 10 * 1024 * 1024) {
+    throw new GatewayError('invalid_request', 400, 'Transcription audio must be between 1 byte and 10 MiB')
+  }
+  const contentType = typeof body.content_type === 'string' ? body.content_type : 'audio/webm'
+  if (!['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'].includes(contentType)) {
+    throw new GatewayError('invalid_request', 400, 'Unsupported transcription audio type')
+  }
+  const fileName = typeof body.file_name === 'string' && /^[a-zA-Z0-9._-]{1,96}$/.test(body.file_name)
+    ? body.file_name : 'voice.webm'
+  const form = new FormData()
+  form.set('model', route.model)
+  form.set('file', new Blob([audio], { type: contentType }), fileName)
+  form.set('language', 'zh')
+  let upstream
+  try {
+    upstream = await measured(telemetry, 'transcription_generate', () => fetch(route.endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + route.providerKey },
+      body: form,
+      signal,
+    }))
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream transcription request timed out')
+    throw new GatewayError('upstream_unavailable', 502, 'Upstream transcription service is unavailable')
+  }
+  if (!upstream.ok) {
+    await discardResponseBody(upstream)
+    throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream transcription service rejected the request')
+  }
+  let payload
+  try { payload = await upstream.json() } catch {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream transcription service returned invalid JSON')
+  }
+  const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
+  if (!text) throw new GatewayError('invalid_gateway_response', 502, 'Upstream transcription service returned no text')
+  return { text }
+}
+
 async function normalizeEmbeddingResponse(upstream, route) {
   let payload
   try {
@@ -865,6 +945,7 @@ const server = createServer(async (request, response) => {
       models: [...modelRoutes.routes.keys()],
       embeddingModels: [...embeddingRoutes.routes.keys()],
       speechModels: [...speechRoutes.keys()],
+      transcriptionModels: [...transcriptionRoutes.keys()],
     })
     return
   }
@@ -872,7 +953,8 @@ const server = createServer(async (request, response) => {
   const isChatCompletion = request.url === '/v1/chat/completions'
   const isEmbedding = request.url === '/v1/embeddings'
   const isSpeech = request.url === '/v1/audio/speech'
-  if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding && !isSpeech)) {
+  const isTranscription = request.url === '/v1/audio/transcriptions'
+  if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding && !isSpeech && !isTranscription)) {
     status = 404
     sendError(response, status, 'not_found', 'Not found')
     return
@@ -938,6 +1020,13 @@ const server = createServer(async (request, response) => {
         throw error
       }
       response.end()
+      return
+    }
+
+    if (isTranscription) {
+      const route = resolveTranscriptionRoute(body)
+      status = 200
+      sendJson(response, status, await requestTranscriptionUpstream(route, body, controller.signal, telemetry))
       return
     }
 

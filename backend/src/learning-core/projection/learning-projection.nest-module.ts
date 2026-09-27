@@ -66,8 +66,8 @@ import { PaperAssessmentBatchResultReader } from '../implementation/paper-assess
     },
     {
       provide: PrismaLearnerDashboardSource,
-      useFactory: (prisma: PrismaClient) => new PrismaLearnerDashboardSource(prisma),
-      inject: ['PRISMA'],
+      useFactory: (prisma: PrismaClient, calendar: LearningCalendarPolicy) => new PrismaLearnerDashboardSource(prisma, calendar),
+      inject: ['PRISMA', LEARNING_CALENDAR_POLICY],
     },
     {
       provide: PrismaLearnerStudyAnalysisSource,

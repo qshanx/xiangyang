@@ -750,11 +750,9 @@ test('TutorConversation keeps a same empty KB scope compatible after messages ex
   let updateArgs: any = null
   const handler = new TutorConversationHandler({
     chatSession: {
-      findFirst: async () => ({ ...row('旧标题'), selectedKbIds: null, totalMessages: 2, _count: { messages: 2 } }),
-      update: async (args: any) => {
-        updateArgs = args
-        return { ...row('新标题'), selectedKbIds: '[]', totalMessages: 2 }
-      },
+      findFirst: async () => ({ ...row(updateArgs ? '新标题' : '旧标题'), selectedKbIds: updateArgs ? '[]' : null, totalMessages: 2, _count: { messages: 2 } }),
+      update: async () => assert.fail('same scope also requires compare-and-set'),
+      updateMany: async (args: any) => { updateArgs = args; return { count: 1 } },
     },
   })
 
@@ -764,7 +762,7 @@ test('TutorConversation keeps a same empty KB scope compatible after messages ex
     conversationRef: 'student-v1:41', title: '新标题', knowledgeBaseRefs: [],
   })
 
-  assert.deepEqual(updateArgs, { where: { id: 41 }, data: { title: '新标题', selectedKbIds: '[]' } })
+  assert.deepEqual(updateArgs, { where: { id: 41, userId: 8, selectedKbIds: null }, data: { title: '新标题', selectedKbIds: '[]' } })
   assert.equal(outcome.title, '新标题')
 })
 
@@ -975,3 +973,36 @@ test('V1 message adapter forwards explicit older direction and rejects unknown d
   assert.equal(reads[0].direction, 'older')
   await assert.rejects(controller.getMessages(41, { user: { id: 8 } }, { direction: 'random' }))
 })
+
+for (const messageCount of [0, 2]) {
+  test(`TutorConversation rejects a late same-KB write after another page switches context (${messageCount} messages)`, async () => {
+    let current = { ...row('原标题'), totalMessages: 0, _count: { messages: 0 } }
+    let resume!: () => void, entered!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    const reading = new Promise<void>(resolve => { entered = resolve })
+    const handler = new TutorConversationHandler({
+      chatSession: {
+        findFirst: async () => ({ ...current }),
+        update: async ({ data }: any) => (current = { ...current, ...data }),
+        updateMany: async ({ where, data }: any) => {
+          if (where.selectedKbIds !== current.selectedKbIds) return { count: 0 }
+          current = { ...current, ...data }
+          return { count: 1 }
+        },
+      },
+    }, undefined, undefined, {
+      filterActiveAccessible: async () => { entered(); await gate; return ['knowledge-base:73'] },
+    })
+    const pending = handler.updateContext({
+      type: 'update_tutor_conversation_context', actor: command.actor, context: command.context,
+      conversationRef: 'student-v1:41', title: '迟到标题', knowledgeBaseRefs: ['knowledge-base:73'],
+    })
+    await reading
+    current = { ...current, title: '另页新标题', selectedKbIds: '[62]', totalMessages: messageCount, _count: { messages: messageCount } }
+    resume()
+    await assert.rejects(pending, (error: unknown) => error instanceof LearningCoreError
+      && error.details?.compatibilityCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION')
+    assert.equal(current.selectedKbIds, '[62]')
+    assert.equal(current.title, '另页新标题')
+  })
+}

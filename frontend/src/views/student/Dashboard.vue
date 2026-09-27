@@ -6,7 +6,7 @@
   </div>
 
   <template v-else-if="data">
-    <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
+    <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :today-study-minutes="data.today?.studyMinutes ?? 0" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
 
     <section class="garden-dashboard-summary" aria-label="学习数据">
       <div class="stats-row">

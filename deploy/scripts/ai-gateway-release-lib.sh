@@ -33,12 +33,17 @@ start_gateway() {
   local compose_file="$cwd/deploy/templates/ai-gateway-docker-compose.yml"
   local runtime_env="$cwd/runtime.env"
   local chat_backend
+  local node_base_image
   release_sha="$(basename "$cwd")"
   [[ -r "$compose_file" && -r "$runtime_env" ]] || {
     echo "发布版本缺少不可变的网关运行清单: $cwd" >&2
     return 1
   }
   chat_backend="$(read_chat_backend "$cwd" "$runtime_env")"
+  # Resolve per release, including rollback: never inherit a new release's
+  # image override from the shell or from the shared secrets file.
+  node_base_image="$(read_env_value "$cwd" "$runtime_env" AI_GATEWAY_NODE_BASE_IMAGE)"
+  node_base_image="${node_base_image:-node:22-alpine}"
   if [[ "$chat_backend" == "litellm" ]]; then
     [[ -n "$(read_env_value "$cwd" "$shared_env" LITELLM_SERVICE_KEY)" ]] || {
       echo "AI_GATEWAY_CHAT_BACKEND=litellm 时必须配置 LITELLM_SERVICE_KEY" >&2
@@ -49,6 +54,7 @@ start_gateway() {
     AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
     AI_GATEWAY_IMAGE_TAG="$release_sha" \
     AI_GATEWAY_PORT="$APP_PORT" \
+    AI_GATEWAY_NODE_BASE_IMAGE="$node_base_image" \
       docker compose \
         --profile litellm \
         --project-name "$COMPOSE_PROJECT_NAME" \
@@ -61,6 +67,7 @@ start_gateway() {
   AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
   AI_GATEWAY_IMAGE_TAG="$release_sha" \
   AI_GATEWAY_PORT="$APP_PORT" \
+  AI_GATEWAY_NODE_BASE_IMAGE="$node_base_image" \
     docker compose \
       --project-name "$COMPOSE_PROJECT_NAME" \
       --file "$compose_file" \

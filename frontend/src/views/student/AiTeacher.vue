@@ -365,7 +365,7 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
-                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming }"
+                v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
@@ -432,7 +432,8 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <div v-if="msg.role === 'assistant' && !msg.streaming" class="answer-actions">
+            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ !msg.id ? '回答未完成，请刷新查看保存结果；可重新提问重试。' : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }}</p>
+            <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted || msg.feedback?.rating" class="answer-feedback-thanks" role="status">已收到你的反馈</span>
@@ -527,12 +528,12 @@
 
         <div class="input-row">
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <div class="chat-input-field">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+          <div class="chat-input-field" :class="{ 'voice-recording': voiceInputState === 'recording' }">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" title="回车发送 · Shift+回车换行" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? '正在听，请松开结束' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !userInput.trim() ? '输入问题，按住说话' : '输入问题，或说说你卡在哪里…'" @input="resizeChatInput" @keydown="handleKeydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput"></textarea>
           </div>
         </div>
         <div class="composer-toolbar">
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" :title="isUploading ? '上传中' : '上传题目或图片'" :disabled="voiceInputState !== 'idle'" @click="triggerFileInput"><Plus class="desktop-upload-icon" aria-hidden="true" /><Camera class="mobile-camera-icon" aria-hidden="true" /><span class="upload-label">上传题目</span></button>
           <button ref="materialSelectorRef" type="button" class="material-tool" aria-haspopup="dialog" aria-controls="coach-material-picker" :aria-expanded="showKbSelector" :title="selectedKBs.map(k=>k.name).join('、') || '未引用教材'" @click="openKbSelector"><Folder aria-hidden="true" />{{selectedKBs.length ? `教材 ${selectedKBs.length}` : '教材'}}</button>
 
           <div class="model-selector-row">
@@ -557,7 +558,7 @@
             <EditPen aria-hidden="true" /><span>指令</span>
           </button>
           <button v-if="isLoading" type="button" class="send-btn stop-btn" aria-label="停止回复" title="停止回复" @click="stopReply()"><VideoPause aria-hidden="true" /><span class="send-label">停止</span></button>
-          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
+          <button v-else type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="voiceInputState !== 'idle' || sessionHistoryState !== 'ready' || isLoading || isUploading || isCreatingSession || kbSwitchPending || coachSession.listMutationPending.value || (!userInput.trim() && pendingAttachments.length === 0)"><Top aria-hidden="true" /><span class="send-label">发送</span></button>
         </div>
 
         <div v-if="showKbSelector" id="coach-material-picker" ref="materialPanelRef" class="kb-selector-dropdown" role="dialog" aria-label="选择教材" @keydown="onMaterialPanelKeydown">
@@ -693,7 +694,7 @@ import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
-import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
+import { sendChatTurn } from '@/modules/chat-turn'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -708,6 +709,7 @@ import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAct
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
+import { useVoiceInput } from '@/composables/useVoiceInput'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
@@ -1005,8 +1007,13 @@ function stopReply() {
   const last = messages.value[messages.value.length - 1]
   if (last?.role === 'assistant' && last.streaming) {
     delete last.streaming
-    last.content = last.content && !String(last.content).startsWith('正在')
-      ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+    if (hasLearningRoundContext.value) {
+      last.content = last.content && !String(last.content).startsWith('正在')
+        ? `${last.content}\n\n（已停止，回答未完成。）` : '已停止回复。'
+    } else {
+      last.content = last.content && !String(last.content).startsWith('正在') ? last.content : ''
+      last.contentType = 'process_stopped'
+    }
   }
   isLoading.value = false
 }
@@ -1481,6 +1488,30 @@ function handleHistoryKeydown(event: KeyboardEvent) {
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
+const voiceDraftRevision = ref(0)
+watch(userInput, () => { voiceDraftRevision.value++ }, { flush: 'sync' })
+const voiceInput = useVoiceInput({
+  surface: 'ai_coach',
+  contextId: () => currentSessionId.value,
+  ensureContext: async () => {
+    if (!await createNewSession()) return null
+    return currentSessionId.value
+  },
+  draftRevision: () => voiceDraftRevision.value,
+  onTranscript: text => {
+    userInput.value = text
+    void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
+  },
+  onError: message => ElMessage.warning(message),
+})
+const voiceInputState = voiceInput.state
+const voiceInputAvailable = voiceInput.available
+function beginVoiceInput(event: PointerEvent) {
+  if (userInput.value.trim() || isLoading.value || isUploading.value || isCreatingSession.value) return
+  voiceInput.begin(event)
+}
+function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
+function cancelVoiceInput() { voiceInput.cancel() }
 
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
   scope: () => currentSessionId.value ? '/student/chat-sessions/' + currentSessionId.value : null,
@@ -1500,6 +1531,7 @@ function captureReplySelection(event: Event, index: number) {
     ? { index, text: text.slice(0, 600) } : null
 }
 function quoteReply(index: number) {
+  if (voiceInputState.value !== 'idle') return
   if (isLoading.value) return
   if (replySelection.value?.index !== index) {
     ElMessage.info('先选中回答里没看懂的文字，再点“解释选中内容”。')
@@ -1513,6 +1545,7 @@ function quoteReply(index: number) {
 }
 
 function fillConversationPrompt(text: string) {
+  if (voiceInputState.value !== 'idle') return
   if (sessionHistoryState.value !== 'ready' || isLoading.value || isUploading.value || isCreatingSession.value || kbSwitchPending.value || userInput.value.trim()) return
   userInput.value = text
   void nextTick(() => { resizeChatInput(); chatInput.value?.focus() })
@@ -2230,7 +2263,7 @@ async function allowConversationNavigation(): Promise<boolean> {
   if (navigationConfirmationPending) return false
   navigationConfirmationPending = true
   try {
-    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，未完成的回答不会保存；之前已完成的对话不受影响。', '停止回复并切换？', {
+    await ElMessageBox.confirm('当前回答尚未完成。切换会停止生成，已保存的内容会保留并标记为未完成。', '停止回复并切换？', {
       confirmButtonText: '停止并切换', cancelButtonText: '继续等待', type: 'warning', showClose: false,
     })
     stopReply()
@@ -2401,6 +2434,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(edited?: { content: string; attachments: any[] }) {
+  if (voiceInputState.value !== 'idle') return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
   if (isCreatingSession.value || coachSession.listMutationPending.value) return
@@ -2502,17 +2536,13 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     scrollToBottom(false)
   } catch (error) {
     if (!isActiveOperation()) return
-    if (operation.signal.aborted) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（已停止，回答未完成。）` : '已停止回复。'
-    } else if (error instanceof ChatTurnTimeoutError) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成：请求超时，请重试。）` : '回答请求已超时，请重新提问。'
-    } else if (!learningMode) {
-      assistantMessage.content = fullContent ? `${fullContent}\n\n（回答未完成，请重试。）` : '当前老师暂时无法回答，请重试。'
-    } else {
+    if (learningMode) {
       const errorData = (error as any)?.response?.data
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
-        ? errorData.message
-        : '抱歉，暂时无法回复，请稍后再试。'
+        ? errorData.message : '抱歉，暂时无法回复，请稍后再试。'
+    } else {
+      assistantMessage.content = fullContent
+      assistantMessage.contentType = operation.signal.aborted ? 'process_stopped' : 'process_failed'
     }
     scrollToBottom(false)
   } finally {
@@ -3196,6 +3226,7 @@ onUnmounted(() => {
 .input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
 .chat-input-field { overflow: hidden; border: 1px solid var(--meadow-green-line); border-radius: 11px; background: var(--meadow-panel); transition: border-color .15s, box-shadow .15s; }
 .chat-input-field:focus-within { border-color: var(--meadow-green); box-shadow: 0 0 0 3px rgb(124 181 24 / 14%); }
+.chat-input-field.voice-recording .chat-input { background: #eef8ec; box-shadow: inset 0 0 0 1px var(--meadow-green); }
 .chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
 .chat-input:focus { border-color: transparent; box-shadow: none; }
 .upload-btn { width: 44px; height: 44px; border-color: var(--meadow-green-line); border-radius: 10px; background: var(--meadow-green-soft); color: var(--meadow-green-deep); }

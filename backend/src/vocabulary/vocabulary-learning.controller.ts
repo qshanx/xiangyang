@@ -21,7 +21,8 @@ export class StudentVocabularyController {
   @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.roundId) }
   @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
   @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Body() body: { hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId, body?.hintUsed === true) }
-  @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId, body.hintUsed === true) }
+  @Post('round-tasks/:taskId/input') input(@Param('taskId') taskId: string, @Body() body: { draft?: string; hint?: boolean; diagnostic?: string }, @Req() req: any) { return this.vocabulary.saveTaskInput(req.user.id, taskId, body) }
+  @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english' | 'context'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId, body.hintUsed === true) }
   @Post('pause') pause(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body)) }
   @Post('resume') resume(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body)) }
   @Post('audio-feedback') feedback(@Body() body: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }, @Req() req: any) { return this.vocabulary.saveAudioFeedback(req.user.id, body.entryId, body.rating, body.reason, body.detail) }
@@ -50,5 +51,8 @@ export class VocabularyAdminController {
   @Get('entries') @Permission('course:edit') entries(@Query('status') status?: string) { return this.vocabulary.listAdminEntries(status) }
   @Post('entries/import') @Permission('course:edit') importDrafts(@Body() body: { entries: any[] }, @Req() req: any) { return this.vocabulary.importDrafts(req.user.id, body.entries) }
   @Post('entries/:entryId/generate-british-audio') @Permission('course:edit') generateAudio(@Param('entryId') entryId: string) { return this.vocabulary.generateBritishAudio(entryId) }
-  @Post('entries/:entryId/publish') @Permission('course:edit') publish(@Param('entryId') entryId: string) { return this.vocabulary.publish(entryId) }
+  @Post('entries/:entryId/revisions') @Permission('course:edit') revision(@Param('entryId') entryId: string, @Req() req: any) { return this.vocabulary.createRevision(req.user.id, entryId) }
+  @Post('entries/:entryId/publish') @Permission('course:edit') publish(@Param('entryId') entryId: string, @Body() body: { reason?: string }, @Req() req: any) { return this.vocabulary.publish(req.user.id, entryId, body?.reason) }
+  @Get('entries/:entryId/invalidation-preview') @Permission('course:edit') invalidationPreview(@Param('entryId') entryId: string, @Query('direction') direction?: 'english_to_chinese' | 'chinese_to_english' | 'context') { return this.vocabulary.invalidationPreview(entryId, direction) }
+  @Post('entries/:entryId/invalidations') @Permission('course:edit') invalidate(@Param('entryId') entryId: string, @Body() body: { direction?: 'english_to_chinese' | 'chinese_to_english' | 'context'; reason?: string; idempotencyKey?: string }, @Req() req: any) { return this.vocabulary.invalidateContent(req.user.id, { entryId, direction: body?.direction, reason: body?.reason || '', idempotencyKey: body?.idempotencyKey || '' }) }
 }

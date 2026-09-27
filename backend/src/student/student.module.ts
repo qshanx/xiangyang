@@ -27,6 +27,8 @@ import { StudentUploadedWrongQuestionController } from './student-uploaded-wrong
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
+import { StudentVoiceInputController } from './student-voice-input.controller'
+import { StudentVoiceInputService } from './student-voice-input.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
@@ -55,6 +57,7 @@ import {
     StudentLearningProjectsController,
     StudentNotebooksController,
     StudentController,
+    StudentVoiceInputController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
     StudentWrongQuestionLifecycleController,
@@ -83,6 +86,7 @@ import {
     StudentNotebooksService,
     StudentChatSessionService,
     StudentReadAloudService,
+    StudentVoiceInputService,
     StudentWrongQuestionAiAnalysisService,
     StudentUploadedWrongQuestionService,
     SourceFileTicketService,
