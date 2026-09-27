@@ -160,7 +160,7 @@ const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
 const selectedNotebookId = computed(() => {
   const id = Number(notebookFilter.value)
-  return Number.isSafeInteger(id) && id > 0 ? id : notebooks.value[0]?.id || null
+  return Number.isSafeInteger(id) && id > 0 && notebooks.value.some(book => book.id === id) ? id : null
 })
 const currentNotebookLabel = computed(() => notebookFilter.value === 'unfiled' ? '未分类' : notebooks.value.find(b => String(b.id) === notebookFilter.value)?.name || (filterSubject.value ? filterSubject.value + '错题本' : '我的错题'))
 let notebookRun = 0
