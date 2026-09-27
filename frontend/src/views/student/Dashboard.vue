@@ -36,7 +36,6 @@
     <template v-if="teachbackCount > 0">
       <div class="section-header">
         <h3 class="section-title">巩固与复测</h3>
-        <span class="section-note">间隔复测已在今日学习中标识 · 讲出来才算真的学会</span>
       </div>
       <article class="teachback-card">
         <div class="task-dot teachback-dot">🗣️</div>

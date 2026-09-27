@@ -1,6 +1,6 @@
 <template>
   <PageHeader title="同步练习" description="跟随课程进度进行课时练习" />
-  <button class="back-btn" @click="goBack">← 返回练习中心</button>
+  <button class="back-btn mobile-back-icon" aria-label="返回练习中心" @click="goBack">← 返回练习中心</button>
   <div class="sync-practice-page">
     <div v-if="loading" class="loading">加载中...</div>
 

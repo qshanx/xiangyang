@@ -1,6 +1,6 @@
 <template>
   <div class="paper-review-page">
-    <button class="back-button" type="button" @click="router.back()">返回上传页</button>
+    <button class="back-button mobile-back-icon" aria-label="返回上传页" type="button" @click="router.back()">返回上传页</button>
     <PageHeader title="从试卷中选 3 题批改" description="请核对识别文字、填写你的答案，并从安全建议中选择 3 道题。不会自动批改整份试卷。" />
 
     <section v-if="invalidAttempt" class="state-card" role="status">试卷编号无效，请返回课时后重新上传。</section>

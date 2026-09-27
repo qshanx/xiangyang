@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'learning-from-today': route.query.from === 'today' }">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute" :hide-navigation="isAiTeacherRoute" :class="{ 'learning-from-today': route.query.from === 'today' }">
     <template #topbar-leading>
       <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
@@ -127,6 +127,9 @@ function isActive(basePath: string): boolean {
   [data-student-garden] { --color-bg:#f7faf8; --color-bg-page:#f7faf8; --color-text-primary:#253630; --color-text-regular:#4c6156; --color-primary:#3d806a; --color-primary-dark:#326f5c; --color-brand-ink:#253630; --color-border:#dce6e0; --color-border-light:#e6eee9; --color-focus-ring:#3d806a; background:#f7faf8; }
   [data-student-garden] :deep(.content-body) { background:#f7faf8; }
   [data-student-garden].focus-mode :deep(.content-body) { display:flex; flex-direction:column; min-height:0; }
+  [data-student-garden].focus-mode :deep(.content-body:has(.vocabulary-coach)) { display:block; overflow-y:auto; }
+  [data-student-garden] :deep(.vocabulary-coach .vocabulary-header) { padding:0 0 12px; border:0; background:none; }
+  [data-student-garden] :deep(.wrong-coach), [data-student-garden] :deep(.vocabulary-coach) { --color-primary:var(--color-mobile-notebook-action); --color-primary-dark:var(--color-mobile-notebook-action); }
   [data-student-garden].focus-mode :deep(.ai-teacher-page) { height:100%; min-height:0; flex:1; --workspace-canvas:#f7faf8; --workspace-sidebar:#fff; --workspace-ink:#253630; --workspace-tint:#e1f2e9; --workspace-green:#326f5c; }
   [data-student-garden] :deep(.student-global-search) { display:none; }
   [data-student-garden] :deep(.welcome-message p), [data-student-garden] :deep(.welcome-actions small) { display:none; }

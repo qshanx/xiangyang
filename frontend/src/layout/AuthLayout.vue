@@ -1,6 +1,6 @@
 <template>
   <main class="auth-layout" :class="{ 'login-compact': $route.name === 'Login' }">
-    <router-link to="/" class="back-link">← 返回官网</router-link>
+    <router-link :to="$route.query.homeCoach === 'wrong' ? '/?tab=wrong' : '/'" class="back-link">← 返回官网</router-link>
     <div class="auth-container">
       <div class="auth-card"><router-view /></div>
       <p class="auth-footer">向阳学力 · 让成绩向上，让少年向阳</p>

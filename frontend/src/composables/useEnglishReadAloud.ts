@@ -48,7 +48,7 @@ export function useEnglishReadAloud(options: {
 
   // A display heuristic, not a grammar check. Never join words across Chinese
   // explanations or slash-separated lists to manufacture a sentence.
-  function isReadAloudSentence(block: ReadAloudBlock) {
+  function isReadAloudSentence(block: Pick<ReadAloudBlock, 'displayText'>) {
     return /\b[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’\-]*){2,}[.!?](?=\s|$|[^A-Za-z0-9])/.test(block.displayText)
   }
 
@@ -83,12 +83,17 @@ export function useEnglishReadAloud(options: {
       paragraph.append(button)
     }
     if (value.failed) {
-      const retry = document.createElement('button')
-      retry.type = 'button'
-      retry.className = 'inline-read-aloud-retry'
-      retry.textContent = '重新加载朗读'
-      retry.addEventListener('click', () => void loadReadAloudBlocks(value.message as Record<string, unknown>, options.scope(), true))
-      element.append(retry)
+      for (const paragraph of rendered) {
+        if (!isReadAloudSentence({ displayText: paragraph.textContent || '' }) || paragraph.querySelector('.inline-read-aloud-retry')) continue
+        const retry = document.createElement('button')
+        retry.type = 'button'
+        retry.className = 'inline-read-aloud-retry'
+        retry.title = '英文朗读加载失败，点击重试'
+        retry.setAttribute('aria-label', retry.title)
+        retry.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>'
+        retry.addEventListener('click', () => void loadReadAloudBlocks(value.message as Record<string, unknown>, options.scope(), true))
+        paragraph.append(retry)
+      }
     }
   }
 

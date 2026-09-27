@@ -187,6 +187,11 @@ test('AI coach keeps one stable English read-aloud control across async response
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.inline-read-aloud-retry')
     assert.equal(await page.$$eval('.inline-read-aloud', buttons => buttons.length), 0)
+    assert.equal(await page.$$eval('.inline-read-aloud-retry', buttons => buttons.every(button =>
+      button.textContent === '' && button.querySelector('svg') &&
+      /^(P|LI)$/.test(button.parentElement.tagName) &&
+      button.getAttribute('aria-label').includes('重试') &&
+      button.getBoundingClientRect().height >= 44)), true, 'retry stays a sentence-side accessible speaker icon')
     controls.blocks = 'success'
     await page.click('.inline-read-aloud-retry')
     await page.waitForSelector('.inline-read-aloud')
@@ -416,9 +421,13 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
     await page.waitForSelector('.inline-read-aloud.is-playing')
     assert.equal(countAudioRequests(requests), beforeWord + 1)
     controls.chineseOnly = true
+    controls.blocks = 'failed'
+    const failedDiscovery = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/read-aloud-blocks/81') && response.status() === 503)
     await page.reload({ waitUntil: 'domcontentloaded' })
+    await failedDiscovery
     await page.waitForFunction(() => document.body.textContent.includes('这是中文解释，不需要朗读。'))
     assert.equal(await page.$('.read-aloud-toggle'), null, 'Chinese-only replies do not add irrelevant controls')
     assert.equal(await page.$('.inline-read-aloud'), null)
+    assert.equal(await page.$('.inline-read-aloud-retry'), null, 'failed discovery does not append a retry button to Chinese explanations')
   } finally { releasePhrase(); await browser.close() }
 })
