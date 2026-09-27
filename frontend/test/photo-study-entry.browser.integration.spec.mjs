@@ -38,6 +38,31 @@ test('batch-only manual deep link waits for authoritative style and offers retry
   } finally { await browser.close() }
 })
 
+test('resuming a batch draft clears a stale manual collection style from the URL', { skip: !enabled, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage()
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(token => { localStorage.setItem('xy-token', token); localStorage.setItem('xy-role', 'student') }, process.env.PHOTO_STUDY_BROWSER_TOKEN)
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/auth/me') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { activeRole: 'student', availableRoles: ['student'] } }) })
+    if (path === '/api/student/photo-study/batches/batch-draft') {
+      const batch = { id: 'batch-draft', revision: 2, mode: 'collect', collectionStyle: 'batch', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
+      return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: batch }) })
+    }
+    if (path === '/api/student/wrong-question-notebooks') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 1, name: '数学', count: 0 }] }) })
+    return void request.continue()
+  })
+  try {
+    await page.goto(`${process.env.PHOTO_STUDY_BROWSER_BASE}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=batch-draft`)
+    await page.waitForFunction(() => !new URL(window.location.href).searchParams.has('collectionStyle'))
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
+    assert.equal(await page.$('.sidebar'), null, 'batch draft restores the focused photo-study layout')
+  } finally { await browser.close() }
+})
+
 test('review discard shows collected actions only after its save succeeds', { skip: !enabled, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(process.env.PHOTO_STUDY_BROWSER_IMAGE)
