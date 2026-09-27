@@ -25,6 +25,18 @@ export type WrongQuestionBookLegacyItem = {
   createdAt: string
 }
 
+/**
+ * Count-only projection of the book for lightweight surfaces (student dashboard).
+ * It carries no question content, so it may cross module boundaries freely.
+ */
+export type WrongQuestionBookSummary = {
+  pendingCount: number
+  resolvedCount: number
+  nextWrongRef: string | null
+  nextWrongCoachingStarted: boolean
+}
+
 export interface WrongQuestionBookLegacyReader {
   list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]>
+  summary(actorRef: string): Promise<WrongQuestionBookSummary>
 }

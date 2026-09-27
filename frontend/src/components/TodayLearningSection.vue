@@ -34,21 +34,58 @@
           </div>
         </article>
 
-        <aside class="summary-rail" aria-label="学习概况">
-          <p class="summary-heading">学习概况</p>
-          <div class="summary-row">
-            <span>错题本</span>
-            <strong v-if="wrongStatus === 'loaded'">{{ pendingWrong.length }}<small>题</small></strong>
-            <strong v-else><small>{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
-            <p v-if="wrongStatus === 'loaded'">{{ pendingWrong.length ? '待处理错题' : '暂无待处理错题' }}</p>
+      </div>
+
+      <div class="module-cards">
+        <article class="module-card wrong-card" aria-label="错题本">
+          <header class="module-head"><h3 class="module-name">错题本</h3></header>
+          <div class="module-duo">
+            <button type="button" class="module-cell module-cell-action" :disabled="wrongStatus !== 'loaded'" @click="openWrongHub">
+              <span class="module-cell-body">
+                <span class="module-label">待订正</span>
+                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ pendingWrongCount }}</span><span class="module-unit">题</span></span>
+                <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
+                <span v-if="wrongStatus === 'loaded'" class="module-hint">{{ pendingWrongCount ? (nextWrong?.coachingStarted ? '接着上次的思路继续' : '弄清思路再订正') : '暂无待处理错题' }}</span>
+              </span>
+              <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <router-link class="module-cell" to="/student/wrong-book">
+              <span class="module-cell-body">
+                <span class="module-label">已订正</span>
+                <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ resolvedWrongCount }}</span><span class="module-unit">题</span></span>
+                <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
+                <span class="module-hint">查看订正记录</span>
+              </span>
+              <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </router-link>
           </div>
-          <div class="summary-row">
-            <span>单词复习</span>
-            <strong v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount }}<small>个</small></strong>
-            <strong v-else><small>{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</small></strong>
-            <p v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount ? '今天待复习单词' : '当前没有到期单词' }}</p>
+          <div v-if="wrongStatus === 'failed'" class="module-retry-row"><button type="button" class="text-button" @click="loadWrong">重新读取</button></div>
+        </article>
+
+        <article class="module-card words-card" aria-label="单词复习">
+          <header class="module-head"><h3 class="module-name">单词复习</h3></header>
+          <div class="module-duo">
+            <button type="button" class="module-cell module-cell-action" :disabled="vocabularyStatus !== 'loaded'" @click="openWordsHub">
+              <span class="module-cell-body">
+                <span class="module-label">待复习</span>
+                <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ vocabularyDueCount }}</span><span class="module-unit">个</span></span>
+                <span v-else class="module-state">{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
+                <span v-if="vocabularyStatus === 'loaded'" class="module-hint">{{ vocabularyDueCount ? '先复习到期的单词' : '当前没有到期单词' }}</span>
+              </span>
+              <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="module-cell" :disabled="vocabularyStatus !== 'loaded'" @click="openWordsHub">
+              <span class="module-cell-body">
+                <span class="module-label">学习中</span>
+                <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ vocabularyUnfinishedCount }}</span><span class="module-unit">个</span></span>
+                <span v-else class="module-state">{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
+                <span class="module-hint">选择教材继续</span>
+              </span>
+              <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
           </div>
-        </aside>
+          <div v-if="vocabularyStatus === 'failed'" class="module-retry-row"><button type="button" class="text-button" @click="loadVocabulary">重新读取</button></div>
+        </article>
       </div>
       <div v-if="planStatus === 'loaded' && plan?.optionalItems.length" class="more-arrangements">
         <button type="button" class="text-button more-toggle" :aria-expanded="showMore" @click="showMore = !showMore">其他课程与练习 · {{ plan.optionalItems.length }} 项 {{ showMore ? '−' : '+' }}</button>
@@ -65,7 +102,7 @@
 
       <nav class="learning-tabs" aria-label="学习内容">
         <button type="button" :aria-current="activeTab === 'course' ? 'page' : undefined" @click="activeTab = 'course'">课程学习</button>
-        <button type="button" :aria-current="activeTab === 'wrong' ? 'page' : undefined" @click="activeTab = 'wrong'">错题本 <span v-if="wrongStatus === 'loaded'">{{ pendingWrong.length }}</span></button>
+        <button type="button" :aria-current="activeTab === 'wrong' ? 'page' : undefined" @click="activeTab = 'wrong'">错题本 <span v-if="wrongStatus === 'loaded'">{{ pendingWrongCount }}</span></button>
         <button type="button" :aria-current="activeTab === 'words' ? 'page' : undefined" @click="activeTab = 'words'">单词复习 <span v-if="vocabularyStatus === 'loaded'">{{ vocabularyDueCount }}</span></button>
       </nav>
 
@@ -89,7 +126,7 @@
         <p v-if="wrongStatus === 'loading'" role="status">正在读取错题进度…</p>
         <template v-else-if="wrongStatus === 'failed'"><h3>错题进度暂时未加载</h3><button type="button" class="button-secondary" @click="loadWrong">重新读取</button></template>
         <template v-else-if="nextWrong">
-          <span class="status-line">{{ pendingWrong.length }} 题待处理</span>
+          <span class="status-line">{{ pendingWrongCount }} 题待处理</span>
           <h3>从未完成的错题继续</h3>
           <p>{{ nextWrong.coachingStarted ? '接着上次的思路，继续处理这一题。' : '先处理一道错题，弄清思路再订正。' }}</p>
           <router-link class="button-primary" :to="{ name: 'StudentWrongQuestionCoach', params: { id: String(nextWrong.id) }, query: { from: 'today' } }">{{ nextWrong.coachingStarted ? '继续这一题' : '处理错题' }}</router-link>
@@ -120,7 +157,7 @@ import { computed, onMounted, onUnmounted, ref, type DeepReadonly } from 'vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import type { LearnerTodayPlan, TodayPlanItem } from '@/modules/learning-plan'
-import { decodeWrongQuestionList, type WrongQuestionItem } from '@/modules/wrong-question-correction'
+import { decodeWrongQuestionSummary, type WrongQuestionSummary } from '@/modules/wrong-question-correction'
 import { decodeVocabularyOverview, vocabularyScopeKey, type VocabularyOverviewScope } from '@/modules/today-learning-overview'
 
 const props = defineProps<{ plan: DeepReadonly<LearnerTodayPlan> | null; planStatus: 'loading' | 'loaded' | 'failed'; startingItemRef: string | null; todayStudyMinutes: number; vocabularyTiming?: { isRecommendedNow?: boolean; timing?: { status?: string; recommendedWindow?: string } } | null }>()
@@ -130,7 +167,7 @@ type LearningTab = 'course' | 'wrong' | 'words'
 
 const wrongStatus = ref<Status>('loading')
 const vocabularyStatus = ref<Status>('loading')
-const wrong = ref<WrongQuestionItem[]>([])
+const wrongSummary = ref<WrongQuestionSummary | null>(null)
 const scopes = ref<VocabularyOverviewScope[]>([])
 const selectedScopeKey = ref('')
 const learningHubOpen = ref(false)
@@ -138,9 +175,14 @@ const showMore = ref(false)
 const refreshing = computed(() => wrongStatus.value === 'loading' || vocabularyStatus.value === 'loading')
 function kindLabel(item: TodayPlanItem) { return ({ teacher_assignment: '老师任务', spaced_retest: '到期复测', unmastered_reinforcement: '巩固练习', course_next_lesson: '课程学习', family_agreement: '家庭约定', student_choice: '自主选择' })[item.sourceType] }
 const activeTab = ref<LearningTab>('course')
-const pendingWrong = computed(() => wrong.value.filter(item => !item.isResolved))
-const nextWrong = computed(() => pendingWrong.value.find(item => item.coachingStarted) ?? pendingWrong.value[0])
+const pendingWrongCount = computed(() => wrongSummary.value?.pendingCount ?? 0)
+const resolvedWrongCount = computed(() => wrongSummary.value?.resolvedCount ?? 0)
+const nextWrong = computed(() => {
+  const summary = wrongSummary.value
+  return summary?.nextWrongId ? { id: summary.nextWrongId, coachingStarted: summary.nextWrongCoachingStarted } : null
+})
 const vocabularyDueCount = computed(() => scopes.value.reduce((total, scope) => total + scope.dueCount, 0))
+const vocabularyUnfinishedCount = computed(() => scopes.value.reduce((total, scope) => total + scope.unfinishedCount, 0))
 const selectedScope = computed(() => scopes.value.find(scope => vocabularyScopeKey(scope) === selectedScopeKey.value))
 const scopeQuery = computed(() => selectedScope.value ? { grade: selectedScope.value.grade, edition: selectedScope.value.edition, volume: selectedScope.value.volume } : {})
 const todayStudyHours = computed(() => (Math.max(0, props.todayStudyMinutes) / 60).toFixed(1))
@@ -157,11 +199,11 @@ async function loadWrong() {
   const run = ++wrongRun
   const epoch = captureSessionEpoch()
   wrongStatus.value = 'loading'
-  wrong.value = []
+  wrongSummary.value = null
   try {
-    const result: any = await request.get('/student/wrong-questions')
+    const result: any = await request.get('/student/wrong-questions/summary')
     if (disposed || run !== wrongRun || !isSessionEpochCurrent(epoch)) return
-    wrong.value = decodeWrongQuestionList(result.data ?? result)
+    wrongSummary.value = decodeWrongQuestionSummary(result.data ?? result)
     wrongStatus.value = 'loaded'
   } catch {
     if (!disposed && run === wrongRun && isSessionEpochCurrent(epoch)) wrongStatus.value = 'failed'
@@ -195,6 +237,16 @@ function openLearningHub() {
   learningHubOpen.value = true
 }
 
+function openWrongHub() {
+  activeTab.value = 'wrong'
+  learningHubOpen.value = true
+}
+
+function openWordsHub() {
+  activeTab.value = 'words'
+  learningHubOpen.value = true
+}
+
 function onVisible() {
   if (document.visibilityState === 'visible') refresh()
 }
@@ -202,7 +254,7 @@ function onVisible() {
 const unsubscribe = subscribeSessionEpoch(() => {
   ++wrongRun
   ++vocabularyRun
-  wrong.value = []
+  wrongSummary.value = null
   scopes.value = []
   selectedScopeKey.value = ''
   wrongStatus.value = 'loading'
@@ -231,21 +283,39 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
 .overview-head h2,.hub-head h2 { margin:0; color:var(--color-brand-ink); font-size:clamp(32px,4.3vw,48px); letter-spacing:-.055em; line-height:1.12; }
 .today-time { min-width:210px; margin:0; padding:4px 0 4px 24px; border-left:1px solid var(--color-border); }
 .today-time span { display:block; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.today-time strong { display:block; margin-top:2px; color:var(--color-brand-ink); font-size:34px; font-weight:780; letter-spacing:-.065em; line-height:1.05; font-variant-numeric:tabular-nums; }.today-time small { margin-left:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; letter-spacing:0; }
-.overview-layout { display:grid; grid-template-columns:minmax(0,1.18fr) minmax(290px,.82fr); gap:54px; align-items:stretch; margin-top:44px; }
-.course-panel { display:flex; min-height:355px; flex-direction:column; justify-content:space-between; padding:42px; border:1px solid var(--color-border); border-radius:22px; background:var(--gradient-panel-hero); }.course-kicker { margin:0 0 18px; color:var(--color-brand-ink); font-size:15px; font-weight:760; }.course-panel h3,.hub-panel h3 { max-width:640px; margin:0 0 8px; color:var(--color-brand-ink); font-size:clamp(24px,2.4vw,31px); letter-spacing:-.045em; line-height:1.25; }.course-description,.hub-panel > p:not(.eyebrow) { max-width:590px; margin:0; color:var(--color-text-secondary); font-size:15px; }
+.overview-layout { display:grid; grid-template-columns:minmax(0,1fr); margin-top:44px; }
+.course-panel { display:flex; flex-direction:column; justify-content:space-between; padding:36px 42px; border:1px solid var(--color-border); border-radius:22px; background:var(--gradient-panel-hero); }.course-kicker { margin:0 0 18px; color:var(--color-brand-ink); font-size:15px; font-weight:760; }.course-panel h3,.hub-panel h3 { max-width:640px; margin:0 0 8px; color:var(--color-brand-ink); font-size:clamp(24px,2.4vw,31px); letter-spacing:-.045em; line-height:1.25; }.course-description,.hub-panel > p:not(.eyebrow) { max-width:590px; margin:0; color:var(--color-text-secondary); font-size:15px; }
 .course-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:30px; }.button-primary,.button-secondary { display:inline-flex; min-height:46px; align-items:center; justify-content:center; border-radius:10px; padding:0 20px; font-size:14px; font-weight:720; text-decoration:none; transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease; }.button-primary { border:1px solid var(--color-primary); background:var(--gradient-sun); color:var(--color-text-on-bright); }.button-primary:hover { border-color:var(--color-primary-dark); background:var(--color-primary); }.button-secondary { border:1px solid transparent; background:transparent; color:var(--color-brand-ink); }.button-secondary:hover { border-color:var(--color-border); background:var(--color-secondary-bg); }
-.summary-rail { display:flex; min-height:355px; flex-direction:column; justify-content:center; }.summary-heading { margin:0 0 16px; color:var(--color-text-secondary); font-size:14px; font-weight:720; }.summary-row { padding:25px 0; border-top:1px solid var(--color-border); }.summary-row:last-of-type { border-bottom:1px solid var(--color-border); }.summary-row > span { display:block; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.summary-row strong { display:block; margin:6px 0 2px; color:var(--color-brand-ink); font-size:31px; font-weight:780; letter-spacing:-.065em; line-height:1.05; font-variant-numeric:tabular-nums; }.summary-row strong small { margin-left:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; letter-spacing:0; }.summary-row p { margin:0; color:var(--color-brand-ink); font-size:14px; font-weight:680; }.summary-note { margin:18px 0 0; color:var(--color-text-secondary); font-size:13px; }
+.module-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-top:20px; }
+.module-card { padding:4px 22px 10px; border:1px solid var(--color-border); border-radius:22px; background:var(--color-bg-card); }
+.module-head { padding:16px 2px 0; }
+.module-name { margin:0; color:var(--color-brand-ink); font-size:15px; font-weight:760; }
+.module-duo { display:grid; grid-template-columns:1fr 1fr; }
+.module-cell { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; padding:14px 6px 16px 2px; border:0; border-radius:10px; background:transparent; font:inherit; color:inherit; text-align:left; text-decoration:none; cursor:pointer; transition:background-color 160ms ease; }
+.module-cell:hover { background:var(--color-secondary-bg); }
+.module-cell:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
+.module-cell:disabled { cursor:default; opacity:1; }
+.module-cell + .module-cell { border-left:1px solid var(--color-border); padding-left:18px; }
+.module-cell-body { min-width:0; }
+.module-label { display:block; color:var(--color-text-secondary); font-size:14px; font-weight:650; }
+.module-numrow { display:flex; align-items:baseline; gap:4px; margin-top:4px; font-variant-numeric:tabular-nums; }
+.module-num { color:var(--color-primary-dark); font-size:31px; font-weight:780; letter-spacing:-.065em; line-height:1.05; }
+.module-num-muted { color:var(--color-text-secondary); }
+.module-unit { color:var(--color-text-secondary); font-size:14px; font-weight:650; }
+.module-state { display:block; margin-top:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }
+.module-hint { display:block; margin-top:4px; color:var(--color-brand-ink); font-size:13px; font-weight:680; }
+.module-chev { flex:none; margin-right:2px; color:var(--color-text-secondary); }
+.module-retry-row { padding:0 2px 12px; }
 .state { margin-top:32px; padding:24px; border-radius:14px; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:14px; }.text-button { min-height:40px; margin-left:8px; border:0; background:transparent; color:var(--color-brand-ink); font-weight:700; }
 .back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:var(--color-brand-ink); font-size:14px; font-weight:720; }.hub-head { margin:22px 0 30px; }.hub-head > p:not(.eyebrow) { max-width:600px; margin:10px 0 0; color:var(--color-text-secondary); }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:var(--color-secondary-bg); color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"] { color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:var(--color-brand-ink); content:""; }.learning-tabs span { margin-left:5px; color:var(--color-focus-ring); font-size:12px; font-variant-numeric:tabular-nums; }
 .hub-panel { padding:clamp(28px,5vw,48px); border:1px solid var(--color-border); border-radius:22px; background:var(--color-bg-card); }.hub-panel > p:not(.eyebrow) { margin-bottom:28px; }.status-line { display:inline-block; margin:0 0 20px; padding:6px 10px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-brand-ink); font-size:13px; font-weight:700; }.scope-picker { display:grid; gap:8px; max-width:440px; margin:0 0 20px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.scope-picker select { min-height:42px; border:1px solid var(--color-border); border-radius:8px; padding:0 10px; color:var(--color-text-primary); background:var(--color-bg-card); }
-@media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border); border-left:0; }.overview-layout { grid-template-columns:1fr; gap:38px; margin-top:32px; }.course-panel { min-height:300px; padding:28px; }.summary-rail { min-height:0; }.summary-row { padding:21px 0; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-head { margin-bottom:22px; } }
+@media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border); border-left:0; }.overview-layout { margin-top:32px; }.module-cards { grid-template-columns:1fr; gap:14px; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-head { margin-bottom:22px; } }
 @media (max-width: 760px) {
   .overview-head { gap: 12px; }
   .overview-head h2, .hub-head h2 { font-size: 24px; letter-spacing: normal; }
   .today-time { padding-top: 10px; }
-  .overview-layout { margin-top: 16px; gap: 20px; }
+  .overview-layout { margin-top: 16px; }
   .course-panel { min-height: 0; padding: 20px; }
   .course-actions { margin-top: 18px; }
-  .summary-row { padding: 14px 0; }
 }
 </style>

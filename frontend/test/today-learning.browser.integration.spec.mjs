@@ -15,7 +15,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
  try { for (const width of [1440,390]) {
   const page = await browser.newPage(); await page.setViewport({ width, height:1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
-  let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = []
+  let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = [], wrongListRequests = []
   await page.setRequestInterception(true)
   page.on('request', req => {
    const url = new URL(req.url()), path = url.pathname
@@ -28,7 +28,10 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
     if (failPlan) return void req.respond({status:503,contentType:'application/json',body:'{}'})
     data = { planRef:'learning-plan:1', localDate:'2026-09-20', timezone:'Asia/Shanghai', version:1, changeReason:'initial', mainItem:main, optionalItems:[{...main,itemRef:'plan-item:2',role:'optional',title:'复习：有理数的大小比较'}],coachAction:null }
    }
-   if (path === '/api/student/wrong-questions') data = [1,2].map(id => ({ id, questionId:id,title:'计算有理数加法',subject:'数学',knowledgePoints:['有理数加法'],resolved,coachingStarted:id===2,wrongCount:1 }))
+   if (path === '/api/student/wrong-questions') wrongListRequests.push(path)
+   if (path === '/api/student/wrong-questions/summary') data = resolved
+    ? { pendingCount: 0, resolvedCount: 2, nextWrongRef: null, nextWrongCoachingStarted: false }
+    : { pendingCount: 2, resolvedCount: 0, nextWrongRef: 'wrong-question:2', nextWrongCoachingStarted: true }
    if (path === '/api/student/vocabulary/overview') {
     if (failVocabulary) return void req.respond({status:503,contentType:'application/json',body:'{}'})
     data = {scopes:[{...scope,dueCount:12,unfinishedCount:80,pausedCount:0},{...otherScope,dueCount:3,unfinishedCount:40,pausedCount:0}]}
@@ -39,10 +42,17 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
   await page.goto(`${base}/student/dashboard#today-learning`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
-  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('2题'))
+  await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('2题'))
   assert.match(await page.$eval('.today-time',el=>el.textContent),/0\.5小时/)
   assert.equal(await page.$('.more-arrangements ul'),null)
   await page.locator('.more-toggle').click(); await page.waitForSelector('.more-arrangements li'); assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),1); await page.locator('.more-toggle').click()
+  assert.equal(await page.$eval('.wrong-card a.module-cell',el=>el.getAttribute('href')),'/student/wrong-book')
+  await page.locator('.wrong-card .module-cell-action').click()
+  assert.match(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),/^错题本/,'wrong card opens the wrong-question tab directly')
+  await page.locator('.back-link').click(); await page.waitForSelector('.wrong-card')
+  await page.locator('.words-card .module-cell-action').click()
+  assert.match(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),/^单词复习/,'vocabulary card opens the words tab directly')
+  await page.locator('.back-link').click(); await page.waitForSelector('.wrong-card')
   assert.ok(await page.$eval('.today-learning',el=>el.scrollWidth<=el.clientWidth+1),'fits mobile')
   if (process.env.TODAY_SCREENSHOT_DIR) { await mkdir(process.env.TODAY_SCREENSHOT_DIR,{recursive:true}); await page.$eval('.today-learning',el=>el.scrollIntoView({behavior:'instant',block:'start'})); const box = await (await page.$('.today-learning')).boundingBox(); await page.screenshot({captureBeyondViewport:false,clip:box,path:`${process.env.TODAY_SCREENSHOT_DIR}/today-learning-${width}.png`}) }
   await page.locator('.course-actions .button-secondary').click()
@@ -56,25 +66,26 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   await page.locator('.hub-panel a').click(); await page.waitForSelector('.preparation')
   assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',newWordQuota:'5'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
   resolved=true; await page.locator('.today-return a').click()
-  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('暂无待处理错题'))
+  await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('暂无待处理错题'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.refresh-arrangements')?.disabled)
   await openTab(page,'错题本'); assert.match(await page.$eval('.hub-panel a',el=>el.getAttribute('href')),/\/student\/wrong-book$/)
   await page.locator('.back-link').click()
   failVocabulary=true; await page.locator('.refresh-arrangements').click()
-  await page.waitForFunction(() => document.querySelector('.summary-rail')?.textContent.includes('暂时无法读取'))
+  await page.waitForFunction(() => document.querySelector('.words-card')?.textContent.includes('暂时无法读取'))
   assert.ok(await page.$('.current-item'),'source failures stay isolated')
-  assert.doesNotMatch(await page.$eval('.summary-rail',el=>el.textContent),/当前没有到期单词/)
+  assert.doesNotMatch(await page.$eval('.words-card',el=>el.textContent),/当前没有到期单词/)
   await openTab(page,'单词复习')
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('单词进度暂时未加载'))
   assert.equal(await page.$('.hub-panel a'),null,'stale entry cleared')
   await page.locator('.back-link').click(); failPlan=true
   await page.locator('.refresh-arrangements').click()
   await page.waitForFunction(() => document.querySelector('.current-item')?.textContent.includes('课程与练习安排暂时未加载'))
-  assert.ok(await page.$('.summary-rail'),'plan failure does not hide independent summaries')
+  assert.ok(await page.$('.wrong-card'),'plan failure does not hide independent summaries')
   await openTab(page,'课程学习')
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('课程安排暂时未加载'))
   await openTab(page,'错题本'); assert.ok(await page.$('.hub-panel a'),'wrong-book navigation remains available when plan fails')
-  assert.deepEqual(writes,[],'navigation does not issue completion writes'); await page.close()
+  assert.deepEqual(writes,[],'navigation does not issue completion writes')
+  assert.deepEqual(wrongListRequests,[],'dashboard must show wrong-question counts from the summary, never download the full answer-bearing list'); await page.close()
  }} finally { await browser.close() }
 })
 
@@ -97,13 +108,14 @@ test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入
    if (path === '/api/student/dashboard') data = dashboard
    if (path === '/api/student/today-learning') data = {planRef:'learning-plan:1',localDate:'2026-09-20',timezone:'Asia/Shanghai',version:1,changeReason:'initial',mainItem:task,optionalItems:[retest,{...main,itemRef:'plan-item:3',role:'optional'}],coachAction:null}
    if (path === '/api/student/vocabulary/overview') data = { scopes:[] }
+   if (path === '/api/student/wrong-questions/summary') data = { pendingCount:0, resolvedCount:0, nextWrongRef:null, nextWrongCoachingStarted:false }
    if (path === '/api/student/family-agreements') data = { agreements:[] }
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
   await page.goto(`${base}/student/dashboard#today-learning`)
   await page.waitForFunction(() => document.querySelector('.current-item')?.textContent.includes('老师布置：分数练习'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
-  assert.ok(await page.$('.garden-dashboard-summary'),'original dashboard statistics retained')
+  assert.ok(await page.$('.stats-line'),'dashboard statistics stay as one line')
   assert.equal(await page.$('.more-arrangements ul'),null)
   await page.locator('.current-item .button-primary').click()
   await page.waitForFunction(() => location.pathname === '/student/ai-teacher' && new URLSearchParams(location.search).get('taskRef') === 'daily-task:8')

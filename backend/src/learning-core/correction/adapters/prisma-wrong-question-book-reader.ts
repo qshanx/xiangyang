@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
-import type { WrongQuestionBookLegacyItem } from '../implementation/wrong-question-book-legacy'
+import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from '../implementation/wrong-question-book-legacy'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
@@ -49,6 +49,14 @@ type WrongQuestionRow = Prisma.WrongQuestionGetPayload<{ select: typeof wrongQue
 type QuestionRow = Prisma.QuestionGetPayload<{ select: typeof questionSelect }>
 type SubjectRow = Prisma.SubjectGetPayload<{ select: typeof subjectSelect }>
 
+type WrongQuestionSummaryWhere = {
+  userId: number
+  wrongCount?: { gt: number } | { equals: 0 }
+  OR?: Array<Record<string, unknown>>
+  photoStudyCandidate?: { session: null } | { session: { coachingState: { path: string[]; not: number } } }
+  coachingState?: { path: string[]; not: number }
+}
+
 type WrongQuestionBookStore = {
   wrongQuestion: {
     findMany(args: {
@@ -56,6 +64,12 @@ type WrongQuestionBookStore = {
       orderBy: { createdAt: 'desc' }
       select: typeof wrongQuestionSelect
     }): Promise<WrongQuestionRow[]>
+    countSummary(args: { where: WrongQuestionSummaryWhere }): Promise<number>
+    findNextSummary(args: {
+      where: WrongQuestionSummaryWhere
+      orderBy: { createdAt: 'desc' }
+      select: { id: true }
+    }): Promise<{ id: number } | null>
   }
   question: {
     findMany(args: {
@@ -75,6 +89,8 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
   return {
     wrongQuestion: {
       findMany: args => prisma.wrongQuestion.findMany(args),
+      countSummary: args => prisma.wrongQuestion.count(args),
+      findNextSummary: args => prisma.wrongQuestion.findFirst(args),
     },
     question: {
       findMany: args => prisma.question.findMany(args),
@@ -148,6 +164,43 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         createdAt: item.createdAt.toISOString(),
       }
     })
+  }
+
+  /**
+   * Count-only aggregation: every query projects ids (or counts) only and never
+   * loads question content, answers, or the heavyweight coachingState JSON.
+   * "Started" follows the legacy list semantics in one ranked read: among all
+   * pending rows, the newest one whose (session.coachingState ??
+   * wrongQuestion.coachingState).version > 0 wins, regardless of which side
+   * supplied the started state.
+   */
+  async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const pendingFilter = { userId, wrongCount: { gt: 0 } }
+    const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
+    const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, wrongCount: { equals: 0 } } })
+    const started = await this.store.wrongQuestion.findNextSummary({
+      where: {
+        ...pendingFilter,
+        OR: [
+          { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+          { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    })
+    const next = started ?? await this.store.wrongQuestion.findNextSummary({
+      where: pendingFilter,
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    })
+    return {
+      pendingCount,
+      resolvedCount,
+      nextWrongRef: next ? `wrong-question:${next.id}` : null,
+      nextWrongCoachingStarted: started !== null,
+    }
   }
 }
 

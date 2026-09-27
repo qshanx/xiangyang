@@ -34,6 +34,20 @@ export class StudentWrongQuestionBookController {
     }
   }
 
+  /** Count-only summary for lightweight surfaces (student dashboard); no question content. */
+  @Get('wrong-questions/summary')
+  @Header('Cache-Control', 'private, no-store')
+  async getWrongQuestionSummary(@Req() req: any) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new LearningCoreError('forbidden', '仅学生可读取本人错题本')
+      }
+      return await this.book.summaryLegacy(`student:${req.user.id}`)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   private toLegacyItem(item: StudentWrongQuestionLegacyItem, masteryByWrongQuestionId: Map<number, number>) {
     const id = this.readRefId(item.wrongQuestionRef, 'wrong-question')
     return {
