@@ -3,6 +3,8 @@ import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBoo
 import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
 import { Module } from '@nestjs/common'
 import { StudentLearningProjectsController } from './student-learning-projects.controller'
+import { StudentNotebooksController } from './notebooks/student-notebooks.controller'
+import { StudentNotebooksService } from './notebooks/student-notebooks.service'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -53,6 +55,7 @@ import {
   controllers: [
     StudentCourseCoachController,
     StudentLearningProjectsController,
+    StudentNotebooksController,
     StudentController,
     StudentVoiceInputController,
     StudentLearningProjectionController,
@@ -80,6 +83,7 @@ import {
   providers: [
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
+    StudentNotebooksService,
     StudentChatSessionService,
     StudentReadAloudService,
     StudentVoiceInputService,

@@ -13,6 +13,7 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
       return {
         items: [{
           wrongQuestionRef: 'wrong-question:9',
+          notebookId: 3,
           questionRef: 'question:12',
           subject: '数学',
           title: '2 + 2 = ?',
@@ -43,6 +44,7 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
   assert.deepEqual(actorRefs, ['student:8'])
   assert.deepEqual(result, [{
     id: 9,
+    notebookId: 3,
     questionId: 12,
     subject: '数学',
     title: '2 + 2 = ?',

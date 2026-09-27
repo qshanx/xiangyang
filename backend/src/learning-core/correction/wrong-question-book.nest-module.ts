@@ -9,7 +9,8 @@ import {
   PrismaWrongQuestionLifecycleProcessor,
 } from './adapters/prisma-wrong-question-lifecycle-processor'
 import { WrongQuestionBookHandler } from './implementation/wrong-question-book-handler'
-import { WRONG_QUESTION_BOOK } from './public/v1'
+import { createPrismaWrongQuestionNotebookOwner } from './adapters/prisma/uploaded-wrong-question-state'
+import { WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER } from './public/v1'
 
 @Module({
   providers: [
@@ -36,7 +37,8 @@ import { WRONG_QUESTION_BOOK } from './public/v1'
       provide: WRONG_QUESTION_BOOK,
       useExisting: WrongQuestionBookHandler,
     },
+    { provide: WRONG_QUESTION_NOTEBOOK_OWNER, useFactory: createPrismaWrongQuestionNotebookOwner, inject: ['PRISMA'] },
   ],
-  exports: [WRONG_QUESTION_BOOK],
+  exports: [WRONG_QUESTION_BOOK, WRONG_QUESTION_NOTEBOOK_OWNER],
 })
 export class WrongQuestionBookNestModule {}

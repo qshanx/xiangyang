@@ -1,5 +1,9 @@
 # 向阳学力 · 设计体系（Meadow 青苗绿野）
 
+## 错题本手机补齐（2026-09-26，本地实施）
+
+本会话已批准手机浅绿外观保持不变。新增详情在手机全屏、桌面侧抽屉，使用 `--color-mobile-notebook-ink`（#253630）、`--color-mobile-notebook-action`（#326f5c）、`--color-mobile-notebook-soft`（#e1f2e9）；仅该手机详情使用，不覆盖全站品牌。入口、状态、本目录保留，管理按需展开，不增加标题口号。
+
 > 版本：v1.2 · 2026-09-04 更新：保留 Meadow 品牌方向，完成可读性校准
 
 ## 0. 品牌资产（`frontend/src/assets/brand/`）

@@ -1,7 +1,7 @@
 <template>
   <main class="mobile-tools-page">
     <section class="primary-tools" aria-label="常用工具">
-      <button class="camera-dock" type="button" @click="openCameraEntry"><strong>拍错题</strong><Camera aria-hidden="true" /></button>
+      <button type="button" @click="openWrongBook"><strong>错题本</strong><Notebook aria-hidden="true" /></button>
       <button type="button" @click="router.push('/student/test-center')"><strong>测试中心</strong><Reading aria-hidden="true" /></button>
     </section>
 
@@ -15,41 +15,19 @@
       <router-link v-if="hasTrialConversation" class="today-link" to="/?tab=chat">继续体验对话 →</router-link>
     </section>
 
-    <input ref="cameraInput" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="拍照或选择错题图片" @change="selectPhoto" />
-    <WrongQuestionUploadDialog :open="uploadOpen" :initial-file="photo" @close="uploadOpen = false" @confirmed="onConfirmed" />
   </main>
 </template>
 
 <script setup lang="ts">
-import { Camera, Collection, Reading, Calendar } from '@element-plus/icons-vue'
+import { Notebook, Collection, Reading, Calendar } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
-import { ref } from 'vue'
-import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
-import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 
 const router = useRouter()
 const props = defineProps<{ guest?: boolean }>()
 const hasTrialConversation = sessionStorage.getItem('home-coach-has-conversation') === '1' || !!sessionStorage.getItem('home-coach-draft')
-const cameraInput = ref<HTMLInputElement | null>(null)
-const photo = ref<File | null>(null)
-const uploadOpen = ref(false)
-
-function openCameraEntry() {
+function openWrongBook() {
   if (props.guest) { void router.push({ path: '/login', query: { redirect: '/student/wrong-book' } }); return }
-  cameraInput.value?.click()
-}
-function selectPhoto(event: Event) {
-  const input = event.target as HTMLInputElement
-  const selected = input.files?.[0]
-  if (!selected) return
-  photo.value = selected
-  uploadOpen.value = true
-  input.value = ''
-}
-function onConfirmed(result: { wrongQuestionId?: unknown; startCoaching?: boolean }) {
-  uploadOpen.value = false
-  const target = wrongQuestionCoachRoute(result.wrongQuestionId)
-  void router.push(result.startCoaching !== false && target ? { ...target, state: { uploadConfirmed: true } } : '/student/wrong-book')
+  void router.push('/student/wrong-book')
 }
 </script>
 
