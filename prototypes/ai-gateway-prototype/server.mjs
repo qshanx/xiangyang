@@ -428,7 +428,9 @@ function loadTranscriptionRoutes() {
     const providerKey = process.env[apiKeyEnv]
     if (!endpoint || !providerKey) throw new Error('Transcription route ' + alias + ' is missing its endpoint or provider credential')
     try { readHttpBaseUrl(endpoint, 'Transcription route ' + alias + ' endpoint') } catch { throw new Error('Transcription route ' + alias + ' has an invalid endpoint') }
-    routes.set(alias, { alias, model: definition.model, endpoint, providerKey })
+    const provider = definition.provider || 'openai'
+    if (!['openai', 'volcengine-asr'].includes(provider)) throw new Error('Unsupported transcription provider')
+    routes.set(alias, { alias, model: definition.model, endpoint, providerKey, provider })
   }
   return routes
 }
@@ -847,19 +849,32 @@ async function requestTranscriptionUpstream(route, body, signal, telemetry) {
   form.set('model', route.model)
   form.set('file', new Blob([audio], { type: contentType }), fileName)
   form.set('language', 'zh')
+  const volcengine = route.provider === 'volcengine-asr'
+  const headers = volcengine ? {
+    'Content-Type': 'application/json',
+    'X-Api-Key': route.providerKey,
+    'X-Api-Resource-Id': 'volc.bigasr.auc_turbo',
+    'X-Api-Request-Id': randomUUID(),
+    'X-Api-Sequence': '-1',
+  } : { Authorization: 'Bearer ' + route.providerKey }
+  const upstreamBody = volcengine ? JSON.stringify({
+    user: { uid: 'xiangyang-voice-input' },
+    audio: { data: audio.toString('base64') },
+    request: { model_name: route.model },
+  }) : form
   let upstream
   try {
     upstream = await measured(telemetry, 'transcription_generate', () => fetch(route.endpoint, {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + route.providerKey },
-      body: form,
+      headers,
+      body: upstreamBody,
       signal,
     }))
   } catch (error) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream transcription request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream transcription service is unavailable')
   }
-  if (!upstream.ok) {
+  if (!upstream.ok || (volcengine && upstream.headers.get('x-api-status-code') !== '20000000')) {
     await discardResponseBody(upstream)
     throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream transcription service rejected the request')
   }
@@ -867,7 +882,8 @@ async function requestTranscriptionUpstream(route, body, signal, telemetry) {
   try { payload = await upstream.json() } catch {
     throw new GatewayError('invalid_gateway_response', 502, 'Upstream transcription service returned invalid JSON')
   }
-  const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
+  const resultText = volcengine ? payload?.result?.text : payload?.text
+  const text = typeof resultText === 'string' ? resultText.trim() : ''
   if (!text) throw new GatewayError('invalid_gateway_response', 502, 'Upstream transcription service returned no text')
   return { text }
 }
