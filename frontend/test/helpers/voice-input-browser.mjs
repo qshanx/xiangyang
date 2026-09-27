@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 
 // A real HTTP receiver: do not replace MediaRecorder, FormData or Axios with mocks.
 // Only ASR itself is a fixed response; this verifies transport and draft ownership.
-export async function withVoiceReceiver(verify) {
+export async function withVoiceReceiver(verify, { text = '音频已接收' } = {}) {
   const received = []
   const server = createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
@@ -17,7 +17,7 @@ export async function withVoiceReceiver(verify) {
       assert.ok(audio?.size > 0)
       assert.match(audio.type, /^audio\//)
       received.push({ surface: form.get('surface'), contextId: form.get('contextId'), size: audio.size })
-      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"text":"音频已接收"}')
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ text }))
     } catch (error) {
       received.push({ error: error.message })
       res.writeHead(400); res.end('invalid audio')

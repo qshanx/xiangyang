@@ -175,6 +175,42 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
 }
 
 
+test('错题语音超限保留全文并禁止按钮和回车发送，缩短后恢复', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      const selector = 'textarea[aria-label="给教练的消息"]'
+      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.$eval(selector, el => { el.value = '甲'.repeat(3995); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(3995, 3995) })
+      await page.keyboard.down('Space')
+      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('松开空格'))
+      await page.keyboard.up('Space')
+      await page.waitForFunction(selector => document.querySelector(selector)?.value.length === 4015 && !document.querySelector(selector)?.readOnly, {}, selector)
+      assert.equal(received.length, 1)
+      assert.equal(await page.$eval(selector, el => el.value), '甲'.repeat(3995) + '乙'.repeat(20))
+      assert.equal(await page.$eval('.composer button[type="submit"]', el => el.disabled), true)
+      await page.waitForSelector('#wrong-draft-limit', { visible: true })
+      assert.match(await page.$eval('#wrong-draft-limit', el => el.textContent), /4000.*缩短/)
+      await page.click('.composer button[type="submit"]')
+      await page.focus(selector)
+      await page.keyboard.press('Enter')
+      assert.equal(requests.length, 0)
+      assert.equal(await page.$eval(selector, el => el.value.length), 4015)
+      for (const width of [390, 320]) {
+        await page.setViewport({ width, height: 844 })
+        assert.equal(await page.$eval('#wrong-draft-limit', el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }), true)
+      }
+      await page.$eval(selector, el => { el.setSelectionRange(4000, 4015); el.focus() })
+      await page.keyboard.press('Backspace')
+      await page.waitForFunction(() => !document.querySelector('.composer button[type="submit"]').disabled)
+      assert.equal(await page.$eval(selector, el => el.value.length), 4000)
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].message, '甲'.repeat(3995) + '乙'.repeat(5))
+    }, { setupVoice })
+  }, { text: '乙'.repeat(20) })
+})
+
 test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
