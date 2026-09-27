@@ -102,9 +102,9 @@ test('partial failure, edited titles, target races, authorization and collection
     const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
     const common = new QuestionCoachingService(store, ai)
     const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)
-    const fixture = async (titles = ['计算'], target: number | null = book.id) => {
+    const fixture = async (titles = ['计算'], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
       const key = `case-${++sequence}`
-      const batch = await photos.createBatch(user.id, 'collect', key, target)
+      const batch = await photos.createBatch(user.id, 'collect', key, target, collectionStyle)
       const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, key)
       const candidates = await Promise.all(titles.map(title => prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card: { ...card, title }, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })))
       return { batch, candidates }
@@ -129,6 +129,34 @@ test('partial failure, edited titles, target races, authorization and collection
       await assert.rejects(service.collect(user.id, batch.id, { ...command, candidates: command.candidates.map(item => ({ ...item, expectedRevision: item.expectedRevision + 1 })) }, 'partial'), /请求编号/)
       await assert.rejects(service.collect(user.id, batch.id, [ids[1]], 'partial'))
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, sourceContextRef: { in: ids.map(id => `photo-study:${id}`) } } }), 2)
+    })
+    await t.test('manual collection stays open for a second crop and completes only after pending work is cleared', async () => {
+      const { batch, candidates: [first] } = await fixture(['第一题'], book.id, 'manual_single')
+      const firstView = await photos.readBatch(user.id, batch.id)
+      assert.equal(firstView.collectionStyle, 'manual_single')
+      await assert.rejects(photos.complete(user.id, batch.id, firstView.revision, 'manual-empty'), /至少一道题/)
+      const command = { expectedBatchRevision: firstView.revision, targetNotebookId: book.id, candidates: [{ id: first.id, expectedRevision: first.revision }] }
+      const collected = await service.collect(user.id, batch.id, command, 'manual-collect-first')
+      assert.ok(collected[0].wrongQuestionId)
+      assert.deepEqual(await service.collect(user.id, batch.id, command, 'manual-collect-first'), collected)
+      const afterFirst = await photos.readBatch(user.id, batch.id)
+      assert.equal(afterFirst.status, 'draft')
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, sourceContextRef: `photo-study:${first.id}` } }), 1)
+      const region = [{ pageId: afterFirst.pages[0].id, rect: { x: 0, y: 0, width: 4, height: 8 } }]
+      const secondView = await photos.createCandidate(user.id, batch.id, region, afterFirst.revision, 'manual-second-crop')
+      const second = secondView.candidates.find(item => item.id !== first.id)!
+      await assert.rejects(photos.complete(user.id, batch.id, secondView.revision, 'manual-pending'), /当前题目/)
+      await assert.rejects(photos.complete(other.id, batch.id, secondView.revision, 'manual-other'), /不存在/)
+      await assert.rejects(photos.complete(user.id, batch.id, afterFirst.revision, 'manual-stale'), /更新/)
+      await prisma.photoStudyCandidate.update({ where: { id: second.id }, data: { selected: false, status: 'recognizing' } })
+      await assert.rejects(photos.complete(user.id, batch.id, secondView.revision, 'manual-recognizing'), /当前题目/)
+      const cleared = await photos.saveCandidate(user.id, batch.id, second.id, second.revision, { selected: false }, 'manual-deselect')
+      const completed = await photos.complete(user.id, batch.id, cleared.revision, 'manual-complete')
+      assert.equal(completed.status, 'completed')
+      assert.equal(completed.revision, cleared.revision + 1)
+      assert.deepEqual(await photos.complete(user.id, batch.id, cleared.revision, 'manual-complete'), completed)
+      await assert.rejects(photos.complete(user.id, batch.id, completed.revision, 'manual-again'), /已结束/)
+      await assert.rejects(photos.createCandidate(user.id, batch.id, region, completed.revision, 'manual-after-complete'), /已结束/)
     })
     await t.test('foreign candidates and missing targets fail before model or content work', async () => {
       const { batch, candidates } = await fixture()
@@ -397,6 +425,20 @@ test('partial failure, edited titles, target races, authorization and collection
         await service.collect(user.id, taught.batch.id, [taught.candidates[0].id], 'http-taught-collect')
         const resumed = await post(`/candidates/${taught.candidates[0].id}/teacher`, { requestId: 'http-resume-teacher' })
         assert.equal((await resumed.json() as any).sessionId, session.sessionId)
+        const manual = await fixture(['手动题'], book.id, 'manual_single')
+        const manualView = await photos.readBatch(user.id, manual.batch.id)
+        assert.ok((await service.collect(user.id, manual.batch.id, { expectedBatchRevision: manualView.revision, targetNotebookId: book.id,
+          candidates: [{ id: manual.candidates[0].id, expectedRevision: manual.candidates[0].revision }] }, 'http-manual-collect'))[0].wrongQuestionId)
+        const openManual = await photos.readBatch(user.id, manual.batch.id)
+        const finish = { expectedRevision: openManual.revision, requestId: 'http-manual-complete' }
+        assert.equal((await post(`/batches/${manual.batch.id}/complete`, finish, null)).status, 401)
+        assert.equal((await post(`/batches/${manual.batch.id}/complete`, finish, other.id)).status, 404)
+        const completedResponse = await post(`/batches/${manual.batch.id}/complete`, finish)
+        assert.equal(completedResponse.status, 200); assert.equal(completedResponse.headers.get('cache-control'), 'private, no-store')
+        const completedView = await completedResponse.json() as any
+        assert.equal(completedView.status, 'completed')
+        assert.deepEqual(await (await post(`/batches/${manual.batch.id}/complete`, finish)).json(), completedView)
+        assert.equal((await post(`/batches/${manual.batch.id}/complete`, { expectedRevision: completedView.revision, requestId: 'http-manual-again' })).status, 409)
       } finally { await app.close() }
     })
   } finally { await prisma.$disconnect() }
