@@ -48,8 +48,9 @@ export function completeDailyTask(taskId: number) {
 
 export type VocabularyLesson = { code: string; title: string; order: number; completed: boolean; locked: boolean }
 export type VocabularyScope = { grade: string; edition: string; volume: string; recommended?: boolean; lessons: VocabularyLesson[] }
-export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number }
+export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number; continuous?: boolean }
 export const vocabularyApi = {
+  targeted: (scope: VocabularyScopeQuery & { direction?: string }) => request.post('/student/vocabulary/targeted-rounds', scope),
   taskInput: (taskId: string, input: { draft?: string; hint?: boolean; diagnostic?: string }) => request.post(`/student/vocabulary/round-tasks/${taskId}/input`, input),
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
   timing: () => request.get('/student/vocabulary/timing'),
