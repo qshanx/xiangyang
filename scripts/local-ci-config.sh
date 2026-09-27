@@ -5,9 +5,9 @@ cd "$(dirname "$0")/.."
 node --test scripts/test/issue-closure-gate.spec.mjs scripts/test/issue-map-gate.spec.mjs
 node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs
 node --test deploy/scripts/rag-release-maintenance.spec.cjs
-node --test deploy/scripts/read-ai-gateway-env.spec.mjs
+node --test deploy/scripts/read-ai-gateway-env.spec.mjs deploy/scripts/gateway-build-context.spec.mjs
 node --test deploy/scripts/speech-probe-failure.spec.mjs
-node --test deploy/scripts/ensure-domestic-ai-gateway-env.spec.mjs
+node --test deploy/scripts/ensure-domestic-ai-gateway-env.spec.mjs deploy/scripts/configure-domestic-voice.spec.mjs
 bash deploy/scripts/ai-gateway-release-lib.spec.sh
 bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts'
 node -e 'const fs=require("fs"),path=require("path"),yaml=require("./backend/node_modules/js-yaml");function walk(p){for(const d of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,d.name);if(d.isDirectory())walk(f);else if(/\.ya?ml$/.test(f))yaml.load(fs.readFileSync(f,"utf8"));}}walk(".github");'

@@ -7,7 +7,7 @@ type VoiceInputState = 'idle' | 'preparing' | 'recording' | 'transcribing'
 type VoiceInputOptions = {
   surface: VoiceSurface
   contextId: () => number | null
-  /** Creates the authoritative conversation only after a confirmed long press. */
+  /** Creates the authoritative conversation after a confirmed recording gesture. */
   ensureContext?: () => Promise<number | null>
   /** Includes stage when a page has more than one draft for the same object. */
   targetKey?: (contextId: number) => string
@@ -30,6 +30,9 @@ const TRANSCRIPTION_TIMEOUT_MS = 5_000
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
   const state = ref<VoiceInputState>('idle')
+  const keyboardHeld = ref(false)
+  const holdHint = window.matchMedia?.('(pointer: fine)').matches
+    ? '按住空格说话' : '按住输入框说话'
   let stream: MediaStream | undefined
   let recorder: MediaRecorder | undefined
   let chunks: Blob[] = []
@@ -50,14 +53,36 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }
 
   function begin(event: PointerEvent) {
-    if (!available.value || state.value !== 'idle') return
+    if (!available.value || state.value !== 'idle' || operation) return
     pointerId = event.pointerId
     ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
     const current = startOperation()
     holdTimer = window.setTimeout(() => { void startRecording(current) }, LONG_PRESS_MS)
   }
 
+  function keydown(event: KeyboardEvent, canStart = true): boolean {
+    if (event.code !== 'Space' || event.key !== ' ' || event.isComposing || event.keyCode === 229
+      || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false
+    if (keyboardHeld.value) { event.preventDefault(); return true }
+    if (!canStart || !available.value || state.value !== 'idle' || operation || event.repeat
+      || (event.currentTarget as HTMLTextAreaElement | null)?.value !== '') return false
+    event.preventDefault()
+    keyboardHeld.value = true
+    void startRecording(startOperation())
+    return true
+  }
+
+  function keyup(event: KeyboardEvent) {
+    if (event.code !== 'Space' || !keyboardHeld.value) return
+    event.preventDefault()
+    keyboardHeld.value = false
+    finish()
+  }
+
+  function cancelKeyboard() { if (keyboardHeld.value) cancel() }
+
   function finish(event?: PointerEvent) {
+    if (event && keyboardHeld.value) return
     if (event && pointerId !== undefined && event.pointerId !== pointerId) return
     releasePointer(event)
     if (holdTimer !== undefined) {
@@ -70,10 +95,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
       invalidate('idle')
       return
     }
-    if (state.value === 'recording' && operation) recorder?.stop()
+    if (state.value === 'recording' && operation && recorder?.state === 'recording') {
+      keyboardHeld.value = false
+      recorder.stop()
+    }
   }
 
   function cancel(event?: PointerEvent) {
+    if (event && keyboardHeld.value) return
     if (event && pointerId !== undefined && event.pointerId !== pointerId) return
     releasePointer(event)
     invalidate('idle')
@@ -96,7 +125,18 @@ export function useVoiceInput(options: VoiceInputOptions) {
     if (!isCurrent(current)) return
     state.value = 'preparing'
     try {
+      if (window.isSecureContext === false) {
+        invalidate('idle')
+        options.onError('请使用 HTTPS 安全链接打开页面后再录音。')
+        return
+      }
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        invalidate('idle')
+        options.onError('当前浏览器不支持网页录音，请在支持录音的浏览器中打开；也可用键盘语音输入。')
+        return
+      }
       const contextId = options.contextId() ?? await options.ensureContext?.()
+      if (!isCurrent(current)) return
       if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
         if (isCurrent(current)) {
           invalidate('idle')
@@ -123,7 +163,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     } catch (error: any) {
       if (!isCurrent(current)) return
       invalidate('idle')
-      if (error?.name !== 'AbortError') options.onError('无法使用麦克风，请检查浏览器授权后重试。')
+      if (error?.name !== 'AbortError') options.onError(microphoneErrorMessage(error?.name))
     }
   }
 
@@ -132,6 +172,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     const audio = new Blob(chunks, { type: mimeType })
     releaseMedia()
     pointerId = undefined
+    keyboardHeld.value = false
     if (!current.contextId || audio.size === 0) {
       if (isCurrent(current)) {
         invalidate('idle')
@@ -152,6 +193,8 @@ export function useVoiceInput(options: VoiceInputOptions) {
       form.set('contextId', String(current.contextId))
       form.set('audio', audio, fileNameFor(mimeType))
       const response: any = await request.post('/student/voice-input/transcriptions', form, {
+        // Override the shared JSON default; the browser must supply the multipart boundary.
+        headers: { 'Content-Type': undefined },
         signal: current.controller.signal,
         timeout: TRANSCRIPTION_TIMEOUT_MS,
       })
@@ -181,6 +224,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     holdTimer = undefined
     releaseMedia()
     pointerId = undefined
+    keyboardHeld.value = false
     state.value = nextState
   }
 
@@ -224,13 +268,31 @@ export function useVoiceInput(options: VoiceInputOptions) {
     void refreshAvailability()
     document.addEventListener('visibilitychange', cancelWhenHidden)
     window.addEventListener('pagehide', cancelOnPageHide)
+    window.addEventListener('blur', cancelKeyboard)
   })
   onUnmounted(() => {
     document.removeEventListener('visibilitychange', cancelWhenHidden)
     window.removeEventListener('pagehide', cancelOnPageHide)
+    window.removeEventListener('blur', cancelKeyboard)
     cancel()
   })
-  return { available, state, begin, finish, cancel, refreshAvailability }
+  return { available, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
+}
+
+function microphoneErrorMessage(name: string | undefined) {
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return '麦克风访问被阻止，请在系统设置中允许浏览器使用麦克风，并在网站权限中允许录音后重试。'
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return '未检测到麦克风，请连接或启用麦克风后重试。'
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return '麦克风可能被占用，请关闭其他录音或通话应用后重试。'
+  }
+  if (name === 'NotSupportedError') {
+    return '当前浏览器不支持这种录音格式，请更新浏览器后重试；也可用键盘语音输入。'
+  }
+  return '录音未能启动，请重新打开页面后重试；也可用键盘语音输入。'
 }
 
 function stopTracks(candidate: MediaStream | undefined) {

@@ -7,7 +7,7 @@ ENV NODE_ENV=production
 COPY package.json ./
 RUN npm install --omit=dev --ignore-scripts
 
-COPY server.mjs verify.mjs ./
+COPY server.mjs verify.mjs transcription.spec.mjs ./
 RUN npm test
 
 USER node

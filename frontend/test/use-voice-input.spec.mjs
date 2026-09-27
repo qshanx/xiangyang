@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
+import axios from 'axios'
+import { createServer } from 'node:http'
 
 const flush = async () => { for (let index = 0; index < 8; index++) await Promise.resolve() }
 const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail }); return { promise, resolve, reject } }
 
-function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision = () => 0 } = {}) {
+function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision = () => 0, transport, mediaAvailable = true, recorderAvailable = true, secure = true } = {}) {
   let nextTimer = 0
   const timers = new Map()
   const tracks = []
@@ -26,6 +28,7 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision =
   const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const ref = value => ({ value })
   const window = {
+    isSecureContext: secure,
     setTimeout: callback => { const id = ++nextTimer; timers.set(id, callback); return id },
     clearTimeout: id => timers.delete(id),
   }
@@ -48,7 +51,8 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision =
       this.onstop?.()
     }
   }
-  const request = {
+  if (!mediaAvailable) navigator.mediaDevices = undefined
+  const request = transport || {
     get: async () => ({ enabled: true }),
     post: (_url, _body, options) => {
       const pending = deferred()
@@ -59,12 +63,80 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draftRevision =
   window.addEventListener = () => {}
   window.removeEventListener = () => {}
   const factory = new Function('onMounted', 'onUnmounted', 'ref', 'watch', 'request', 'window', 'navigator', 'MediaRecorder', 'FormData', 'Blob', 'document', `${js}; return useVoiceInput`)
-  const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, (source, callback) => watches.push({ source, callback }), request, window, navigator, MediaRecorder, FormData, Blob, document)
+  const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, (source, callback) => watches.push({ source, callback }), request, window, navigator, recorderAvailable ? MediaRecorder : undefined, FormData, Blob, document)
   const transcripts = [], errors = []
   const voice = useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
   const event = pointerId => ({ pointerId, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} } })
   const runNextTimer = () => { const [id, callback] = timers.entries().next().value; timers.delete(id); callback() }
   return { voice, event, runNextTimer, tracks, recorders, requests, transcripts, errors, callbacks, watches, document, documentListeners }
+}
+
+test('recording reaches HTTP server as an audio file with the real request defaults', { timeout: 5000 }, async t => {
+  const received = deferred()
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const body = new Request('http://localhost/upload', { method: 'POST', headers: req.headers, body: Buffer.concat(chunks) })
+      const form = await body.formData()
+      assert.equal(form.get('surface'), 'ai_coach')
+      assert.equal(form.get('contextId'), '31')
+      assert.equal(await form.get('audio').text(), 'voice')
+      received.resolve()
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"text":"测试录音"}')
+    } catch (error) {
+      received.resolve(error)
+      res.writeHead(400); res.end('没有收到录音，请重试')
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const source = readFileSync(new URL('../src/api/request.ts', import.meta.url), 'utf8')
+    .replace(/^import[^\n]+\n/gm, '')
+    .replace('import.meta.env.VITE_API_BASE_URL', "''")
+    .replace('export default request', 'return request')
+    .replace('export function', 'function')
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const request = new Function('axios', 'captureSessionEpoch', 'invalidateSessionEpoch', 'isSessionRequestAllowed', 'localStorage', 'window', js)(axios, () => 0, () => {}, () => true, { getItem: () => null }, {})
+  request.defaults.baseURL = `http://127.0.0.1:${server.address().port}`
+  request.defaults.proxy = false
+  const fixture = createVoiceInput({ transport: request })
+  try {
+    fixture.voice.available.value = true
+    fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+    fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+    fixture.voice.finish(fixture.event(1))
+    assert.equal(await received.promise, undefined, '服务端必须收到可解析的 multipart 录音文件')
+  } finally {
+    fixture.voice.cancel()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
+for (const scenario of [
+  { name: 'missing microphone API', options: { mediaAvailable: false }, message: /浏览器.*不支持/ },
+  { name: 'missing recorder API', options: { recorderAvailable: false }, message: /浏览器.*不支持/ },
+  { name: 'insecure page', options: { secure: false }, message: /HTTPS/ },
+]) {
+  test(`voice capability feedback: ${scenario.name}`, async () => {
+    const fixture = createVoiceInput(scenario.options)
+    fixture.voice.available.value = true
+    fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+    assert.equal(fixture.tracks.length, 0, 'unsupported recording must not acquire microphone')
+    assert.match(fixture.errors[0], scenario.message)
+    assert.equal(fixture.voice.state.value, 'idle')
+  })
+}
+
+for (const [name, message] of [['NotAllowedError', /系统设置.*麦克风/], ['NotFoundError', /未检测到麦克风/], ['NotReadableError', /被占用/]]) {
+  test(`microphone error explains recovery for ${name}`, async () => {
+    const fixture = createVoiceInput()
+    fixture.voice.available.value = true
+    fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+    fixture.tracks[0].request.reject(Object.assign(new Error('device failure'), { name })); await flush()
+    assert.match(fixture.errors[0], message)
+    assert.equal(fixture.voice.state.value, 'idle')
+  })
 }
 
 test('cancelled or switched voice input ignores late transcription results', async () => {
@@ -158,4 +230,89 @@ test('transcription timeout restores text input and ignores the late result', as
   assert.deepEqual(fixture.errors, ['语音识别超时，请重试。'])
   fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
   assert.equal(fixture.tracks.length, 2)
+})
+
+const spaceEvent = (overrides = {}) => ({ key: ' ', code: 'Space', currentTarget: { value: '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, ...overrides })
+
+test('holding Space starts immediately; repeats and pointer release do not interrupt; keyup transcribes once', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  const down = spaceEvent()
+  assert.equal(f.voice.keydown(down), true)
+  assert.equal(down.defaultPrevented, true)
+  assert.equal(f.tracks.length, 1, 'no long-press timer for keyboard')
+  f.voice.keydown(spaceEvent({ repeat: true }))
+  assert.equal(f.tracks.length, 1)
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  f.voice.finish(f.event(1))
+  assert.equal(f.voice.state.value, 'recording')
+  f.voice.keyup(spaceEvent()); await flush()
+  assert.equal(f.requests.length, 1)
+  f.voice.keyup(spaceEvent()); await flush()
+  assert.equal(f.requests.length, 1)
+  f.requests[0].resolve({ text: '空格录音' }); await flush()
+  assert.deepEqual(f.transcripts, ['空格录音'])
+  assert.equal(f.tracks[0].track.stopped, true)
+})
+
+for (const event of [{ currentTarget: { value: 'hello' } }, { currentTarget: { value: ' ' } }, { isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }, { key: 'Enter', code: 'Enter' }]) {
+  test(`Space leaves normal typing untouched: ${JSON.stringify(event)}`, () => {
+    const f = createVoiceInput(); f.voice.available.value = true
+    const e = spaceEvent(event)
+    assert.equal(f.voice.keydown(e), false)
+    assert.equal(e.defaultPrevented, false)
+    assert.equal(f.tracks.length, 0)
+  })
+}
+
+test('disabled or busy voice does not consume Space', () => {
+  const f = createVoiceInput()
+  assert.equal(f.voice.keydown(spaceEvent()), false)
+  f.voice.available.value = true
+  assert.equal(f.voice.keydown(spaceEvent(), false), false)
+  assert.equal(f.tracks.length, 0)
+})
+
+for (const action of ['release', 'blur']) test(`${action} while permission is pending cannot leave a late microphone running`, async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.keydown(spaceEvent())
+  if (action === 'release') f.voice.keyup(spaceEvent()); else f.voice.cancelKeyboard()
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  assert.equal(f.voice.state.value, 'idle')
+  assert.equal(f.tracks[0].track.stopped, true)
+  assert.equal(f.recorders.length, 0)
+  assert.equal(f.requests.length, 0)
+})
+
+test('keyboard blur cancels a recording without uploading and permits a new hold', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.keydown(spaceEvent()); f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  f.voice.cancelKeyboard()
+  assert.equal(f.requests.length, 0)
+  assert.equal(f.tracks[0].track.stopped, true)
+  assert.equal(f.voice.state.value, 'idle')
+  f.voice.keydown(spaceEvent())
+  assert.equal(f.tracks.length, 2)
+})
+
+
+test('Space keyup and keyboard blur do not stop mouse-held recording', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.begin(f.event(1)); f.runNextTimer(); await flush()
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  assert.equal(f.voice.keydown(spaceEvent()), false)
+  f.voice.keyup(spaceEvent()); f.voice.cancelKeyboard()
+  assert.equal(f.voice.state.value, 'recording')
+  assert.equal(f.requests.length, 0)
+  f.voice.finish(f.event(1)); await flush()
+  assert.equal(f.requests.length, 1)
+})
+
+test('releasing Space while a new conversation is being created must not ask for the microphone later', async () => {
+  const created = deferred()
+  const f = createVoiceInput({ contextId: () => null, ensureContext: () => created.promise })
+  f.voice.available.value = true
+  f.voice.keydown(spaceEvent()); f.voice.keyup(spaceEvent())
+  created.resolve(44); await flush()
+  assert.equal(f.tracks.length, 0)
+  assert.equal(f.voice.state.value, 'idle')
 })
