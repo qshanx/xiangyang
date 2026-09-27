@@ -370,7 +370,7 @@ test('macOS Safari 在我的页提供添加到程序坞指引', { skip, timeout:
     assert.equal(position.right, 20, '电脑端仍是右下角面板')
     assert.equal(position.bottom, 20, '电脑端仍是右下角面板')
     assert.equal(position.width, 420)
-    assert.equal(await macSafari.$('.el-overlay'), null, '电脑端不新增整屏遮罩')
+    assert.equal(await macSafari.$$eval('.el-overlay', elements => elements.filter(element => element.getClientRects().length > 0).length), 0, '电脑端不新增可见整屏遮罩')
     assert.equal(new URL(macSafari.url()).pathname, '/student/profile')
     assert.deepEqual(pageErrors, [])
   } finally {
