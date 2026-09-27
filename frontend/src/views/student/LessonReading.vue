@@ -328,7 +328,11 @@ function goBack() {
 function goToLesson(id: number) {
   stopTimer()
   justCompleted.value = false
-  router.push({ path: '/student/lesson/' + id, query: route.query })
+  const returnTo = typeof route.query.returnTo === 'string' ? route.query.returnTo : undefined
+  router.push({ path: '/student/lesson/' + id, query: {
+    ...(returnTo ? { returnTo } : {}),
+    ...(route.query.view === 'content' ? { view: 'content' } : {}),
+  } })
 }
 
 function goToPractice() {
