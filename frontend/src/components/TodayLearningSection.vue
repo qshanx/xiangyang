@@ -87,6 +87,7 @@
           <div v-if="vocabularyStatus === 'failed'" class="module-retry-row"><button type="button" class="text-button" @click="loadVocabulary">重新读取</button></div>
         </article>
       </div>
+      <VocabularyWeakEntry v-if="selectedScope" :scope="{ grade: selectedScope.grade, edition: selectedScope.edition, volume: selectedScope.volume }" />
       <div v-if="planStatus === 'loaded' && plan?.optionalItems.length" class="more-arrangements">
         <button type="button" class="text-button more-toggle" :aria-expanded="showMore" @click="showMore = !showMore">其他课程与练习 · {{ plan.optionalItems.length }} 项 {{ showMore ? '−' : '+' }}</button>
         <ul v-if="showMore"><li v-for="item in plan.optionalItems" :key="item.itemRef"><div><h3>{{ item.title }}</h3><p>{{ item.priorityReason }}</p></div><button type="button" class="button-secondary" :disabled="!!startingItemRef" @click="$emit('start', item)">{{ startingItemRef === item.itemRef ? '正在进入…' : '进入学习' }}</button></li></ul>
@@ -153,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import VocabularyWeakEntry from '@/components/VocabularyWeakEntry.vue'
 import { computed, onMounted, onUnmounted, ref, type DeepReadonly } from 'vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
