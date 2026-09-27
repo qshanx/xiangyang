@@ -239,17 +239,17 @@ export class VocabularyLearningService {
     const requestedQuota = this.newWordQuota(newWordQuota)
     const requestedActive = await this.activeRound(learnerId, scope)
     if (requestedActive) {
-      await this.adjustActiveRound(learnerId, requestedActive, requestedQuota)
+      if (!continuous) await this.adjustActiveRound(learnerId, requestedActive, requestedQuota)
       await this.beginStudySession(learnerId, requestedActive, requestedQuota)
-      return this.nextForLearner(learnerId, scope, undefined, requestedQuota)
+      return this.nextForLearner(learnerId, scope)
     }
     const plan = await this.buildRoundPlan(learnerId, scope, newWordQuota, continuous)
     if ('status' in plan) return plan
     const existing = await this.activeRound(learnerId, plan.scope)
     if (existing) {
-      await this.adjustActiveRound(learnerId, existing, plan.newWordQuota)
+      if (!continuous) await this.adjustActiveRound(learnerId, existing, plan.newWordQuota)
       await this.beginStudySession(learnerId, existing, plan.newWordQuota)
-      return this.nextForLearner(learnerId, plan.scope, undefined, plan.newWordQuota)
+      return this.nextForLearner(learnerId, plan.scope)
     }
     const round = await this.prisma.vocabularyLearningRound.create({
       data: {
@@ -260,26 +260,30 @@ export class VocabularyLearningService {
     })
     for (const entryId of new Set(plan.newTasks.map(task => task.entryId))) await this.learningStateForEntry(learnerId, plan.entries.find((entry: any) => entry.id === entryId))
     await this.beginStudySession(learnerId, round, plan.newWordQuota)
-    return this.nextForLearner(learnerId, { ...plan.scope, unitCode: plan.lesson.code }, round.id, plan.newWordQuota)
+    return this.nextForLearner(learnerId, { ...plan.scope, unitCode: plan.lesson.code }, round.id)
   }
 
-  async nextForLearner(learnerId: number, scope: Scope, expectedRoundId?: string, newWordQuota?: number) {
+  async nextForLearner(learnerId: number, scope: Scope, expectedRoundId?: string) {
     const round = await this.activeRound(learnerId, scope, expectedRoundId)
     if (!round) return { status: 'not_started' as const, message: '请先查看本轮任务，再开始学习。' }
-    if (await this.stopInvalidTasks(round)) return this.nextForLearner(learnerId, scope, expectedRoundId, newWordQuota)
-    const dailyTaskLimit = this.dailyTaskLimit(round, newWordQuota)
-    if (this.isLegacyRound(round) && this.completedToday(round) >= dailyTaskLimit) {
-      await this.finishStudySession(learnerId, round.id, 'completed')
-      return { status: 'daily_complete' as const, round: this.legacyRoundSummary(round), message: '今天的任务已完成，明天继续其余单词。' }
-    }
+    if (await this.stopInvalidTasks(round)) return this.nextForLearner(learnerId, scope, expectedRoundId)
     const task = round.tasks.find((item: RoundTask) => item.status === 'pending' || item.status === 'answered')
     if (!task) {
+      if (!round.tasks.some((item: RoundTask) => item.reviewData?.targeted)) {
+        await this.appendNewTasks(learnerId, round, DEFAULT_DAILY_NEW_WORD_QUOTA)
+        const continued = await this.activeRound(learnerId, scope, expectedRoundId)
+        if (continued?.tasks.some((item: RoundTask) => item.status === 'pending')) return this.nextForLearner(learnerId, scope, expectedRoundId)
+      }
       await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { status: 'completed', completedAt: new Date() } })
       await this.finishStudySession(learnerId, round.id, 'completed')
       const state = await this.roundSummary(learnerId, round)
       return { status: 'round_complete' as const, ...state, message: '这一轮学习完成了；需要巩固的词已安排后续复习。' }
     }
-    return this.card(task, round, dailyTaskLimit)
+    return this.card(task, round)
+  }
+
+  async next(learnerId: number, scope: Scope, expectedRoundId?: string) {
+    return this.locked(learnerId, service => service.nextForLearner(learnerId, scope, expectedRoundId))
   }
 
   async advanceRoundTask(learnerId: number, taskId: string) {
@@ -656,9 +660,10 @@ export class VocabularyLearningService {
     return { ...content, options: [...content.options.slice(offset), ...content.options.slice(0, offset)], correctIndex: (content.correctIndex - offset + 4) % 4 }
   }
 
-  private card(task: RoundTask, round: any, totalTaskCount = round.tasks.length) {
+  private card(task: RoundTask, round: any) {
     const taskIndex = round.tasks.findIndex((item: RoundTask) => item.id === task.id)
-    const completed = this.isLegacyRound(round) ? this.completedToday(round) : round.tasks.filter((item: RoundTask) => item.status === 'advanced').length
+    const completed = round.tasks.filter((item: RoundTask) => item.status === 'advanced').length
+    const totalTaskCount = round.tasks.length
     const stopped = round.tasks.filter((item: RoundTask) => item.status === 'stopped').length
     const data = task.reviewData || {}, context = data.context
     const result = task.status === 'answered' && task.verdict ? this.taskFeedback(task, data.result || this.answerResult(task.entry, task.direction, task.verdict, undefined, false)) : undefined
@@ -676,7 +681,7 @@ export class VocabularyLearningService {
       ...(contextPrompt ? { contextPrompt } : {}),
       hasContextHint: Boolean(context?.hint || (contextPrompt && task.entry.contextHintZh)),
       ...(data.hintUsed ? { contextHintZh: context?.hint || task.entry.contextHintZh } : {}),
-      progress: { completedTaskCount: completed, stoppedTaskCount: stopped, currentTaskNumber: this.isLegacyRound(round) ? completed + 1 : Math.min(taskIndex + 1, totalTaskCount), totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && item.status !== 'pending' && item.status !== 'stopped').map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
+      progress: { completedTaskCount: completed, stoppedTaskCount: stopped, currentTaskNumber: taskIndex + 1, totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && item.status !== 'pending' && item.status !== 'stopped').map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
       ...(result ? { result } : {}),
     }
   }
@@ -714,9 +719,6 @@ export class VocabularyLearningService {
   private isComplete(state: any) { return Boolean(state?.firstDirectionDone && state?.reverseDirectionDone) }
   private newWordQuota(value?: number) { return value === undefined ? DEFAULT_DAILY_NEW_WORD_QUOTA : DAILY_NEW_WORD_QUOTAS.has(value) ? value : (() => { throw new BadRequestException('今日新词数量请选择 5、8 或 10') })() }
   private isLegacyRound(round: any) { return round.tasks.length > MAX_DAILY_REVIEW_TASKS + MAX_DAILY_NEW_WORD_QUOTA || new Set(round.tasks.map((task: RoundTask) => task.entryId)).size !== round.tasks.length }
-  private completedToday(round: any) { const today = shanghaiDayStart(new Date()); return round.tasks.filter((item: RoundTask & { completedAt?: Date }) => item.status === 'advanced' && item.completedAt && new Date(item.completedAt) >= today).length }
-  private legacyRoundSummary(round: any) { const completed = this.completedToday(round); return { completedTaskCount: completed, totalTaskCount: this.dailyTaskLimit(round), completedWordCount: completed, needsReviewWordCount: 0 } }
-  private dailyTaskLimit(round: any, requestedNewWordQuota?: number) { return this.isLegacyRound(round) ? this.newWordQuota(requestedNewWordQuota ?? round.dailyNewWordQuota) : round.tasks.length }
   private studentFacingContent(scope: Partial<Scope> = {}) { return { status: 'published', isCurrent: true, wordAudioRef: { not: null }, ...scope, NOT: LOCAL_DEMO_SCOPE } }
   private async statesForEntries(learnerId: number, entries: any[]) {
     const wordIds = entries.map(entry => entry.wordId).filter(Boolean)

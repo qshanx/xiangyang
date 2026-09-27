@@ -64,6 +64,16 @@ databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍�
       { state: directionState.state, correctStreak: directionState.correctStreak, intervalDays: directionState.intervalDays },
       { state: 'new', correctStreak: 0, intervalDays: 0 },
     )
+
+    let current: any = card
+    for (let index = 0; index < 5; index += 1) {
+      if (index > 0) await service.revealRoundTask(learner.id, current.taskId)
+      current = await service.advanceRoundTask(learner.id, current.taskId)
+      assert.equal(current.status, 'ready', `第 ${index + 1} 词后应继续下一词`)
+    }
+    assert.equal(current.entryId, entries[5].id)
+    assert.equal(current.progress.currentTaskNumber, 6)
+    assert.equal(await prisma.vocabularyLearningRoundTask.count({ where: { roundId: card.roundId } }), 10)
   } finally {
     await prisma.$disconnect()
   }
