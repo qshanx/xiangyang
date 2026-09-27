@@ -107,10 +107,10 @@
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
   <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
     <template #header>
-      <div class="notebook-detail-header" @keydown.esc.stop="detailMoreOpen = false">
+      <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
         <button type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
         <strong>题目</strong>
-        <button type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
+        <button ref="detailMoreTrigger" type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
         <div v-show="detailMoreOpen" id="notebook-detail-more" class="notebook-detail-more">
           <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
           <label>移动到其他本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label>
@@ -118,17 +118,21 @@
           <p v-if="moveError" role="alert">{{ moveError }}</p>
         </div>
       </div>
+      <button v-else type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
     </template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
-      <div v-if="!viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
+      <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
+      <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
       <WrongQuestionSourceImage v-if="viewedQuestion.hasSourceImage" :wrong-question-id="viewedQuestion.id" :has-source-image="true" />
       <details class="desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
-      <section class="notebook-analysis" aria-label="答案解析"><h2>答案解析</h2><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></section>
+      <component :is="mobileViewport ? 'section' : 'details'" :class="mobileViewport ? 'notebook-analysis' : 'desktop-analysis'" aria-label="答案解析"><h2 v-if="mobileViewport">答案解析</h2><summary v-else>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></component>
+      <details v-if="!mobileViewport"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><p v-if="moveError" role="alert">{{ moveError }}</p></details>
+      <button v-if="!mobileViewport" type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
     </section>
-    <template #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
+    <template v-if="mobileViewport" #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
   </el-drawer>
 </template>
 
@@ -213,6 +217,15 @@ function openBook(book: {id?: number; key:string; subject?:string}) {
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
 const moveTarget = ref(''), moving = ref(false), moveError = ref(''), detailMoreOpen = ref(false)
+const mobileViewport = ref(window.matchMedia('(max-width: 768px)').matches)
+const detailMoreTrigger = ref<HTMLButtonElement>()
+function updateMobileViewport() { mobileViewport.value = window.matchMedia('(max-width: 768px)').matches; detailMoreOpen.value = false }
+function closeDetailMore(event: KeyboardEvent) {
+  if (!detailMoreOpen.value) return
+  event.stopPropagation()
+  detailMoreOpen.value = false
+  detailMoreTrigger.value?.focus()
+}
 watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false })
 async function moveQuestion() {
   const question = viewedQuestion.value, target = Number(moveTarget.value)
@@ -500,8 +513,8 @@ const unsubscribe = subscribeSessionEpoch(() => {
   wrongList.value = []
   loadState.value = 'loading'
 })
-onMounted(() => { void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
-onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
+onMounted(() => { window.addEventListener('resize', updateMobileViewport); void loadWrongQuestions(); void loadNotebooks(); void loadDraft() })
+onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscribe() })
 </script>
 
 <style scoped>
