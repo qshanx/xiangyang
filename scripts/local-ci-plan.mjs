@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { localProofs, revokedScope } from './local-ci-proof.mjs'
@@ -19,6 +20,22 @@ const ciFiles = new Set([
   'prototypes/ai-gateway-prototype/.env.example',
   'prototypes/ai-gateway-prototype/runtime.domestic.env',
 ])
+// 阿磊对 #650 的一次性部分 CI 授权。仅这些已审查内容可映射到受影响组件；
+// 任一文件内容变化或出现其他未知/关键文件，仍回到全量门禁。
+const vocabulary650Reviewed = {
+  'backend/prisma/migrations/20260927190000_vocabulary_evidence_demo/migration.sql': 'b6013800d5aa9c4c26ce4c2694a4597c6f2aff1e5a1a8b31f735ded03c4efe0f',
+  'backend/prisma/schema.prisma': '6dd6f1105ee44fb409e3dc0a591c729f9beba3febd381c234c71810aae73b1c7',
+  'backend/prisma/seed-vocabulary-admin-demo.ts': 'cc0a69056031f06bfad7081d3dfbba8d01c325d0654f46b23ebf0a53d0ce2084',
+  'deploy/requests/vocabulary-admin-demo-v1.json': '0bde219287333a074e17ffcd057708f44d7229f584ebd8e72ad759ec99843662',
+  'deploy/scripts/deploy-domestic.sh': '065ab1ee4bcab00f06f47e8500ca92b64be99a4bdc696b9851e524eb2a95782c',
+  'design.md': 'cfe6ace0196943deb526c0384d9a8c7ac46a8adee7edd8bf8082c6be36f7defb',
+}
+const vocabulary650Files = new Set(Object.keys(vocabulary650Reviewed))
+export function reviewedVocabulary650Partial(files, read = path => readFileSync(path)) {
+  const exceptional = files.filter(file => vocabulary650Files.has(file))
+  if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && classify([file]) === 'full')) return false
+  return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
+}
 const readAloudService = 'backend/src/student/student-read-aloud.service.ts'
 const readAloudTests = new Set([
   'backend/test/read-aloud-audio-store.spec.ts',
@@ -109,6 +126,12 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles)
+  if (scope === 'full' && reviewedVocabulary650Partial(files)) {
+    const affected = new Set(components(files.filter(file => !vocabulary650Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
+    affected.add('backend') // Prisma 迁移及 schema
+    affected.add('config') // 发布脚本、请求及设计契约
+    return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #650: approved exact-file partial CI' }
+  }
   return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
 }
 export function plan() {
