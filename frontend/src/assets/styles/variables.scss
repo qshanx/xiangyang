@@ -5,6 +5,11 @@
 // ═════════════════════════════════════════════════════════
 
 :root {
+  // 阿磊确认的录音状态局部光晕，仅用于真实 recording 状态。
+  --gradient-voice-recording: radial-gradient(ellipse at 35% 82%, rgba(0, 218, 153, 0.96) 0%, rgba(0, 218, 153, 0.55) 32%, transparent 64%), radial-gradient(ellipse at 76% 86%, rgba(78, 164, 255, 0.9) 0%, rgba(78, 164, 255, 0.5) 35%, transparent 68%);
+  --color-voice-recording-label: #175B55;
+  --color-voice-recording-foreground: #FFFFFF;
+
   // 已确认的错题本手机浅绿局部主题，不覆盖桌面全局品牌。
   --color-mobile-notebook-ink: #253630;
   --color-mobile-notebook-action: #326f5c;
