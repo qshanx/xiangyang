@@ -1,6 +1,6 @@
 <template>
-  <ElDialog :model-value="modelValue" :title="entryOnly ? '登录' : '登录，继续这段对话'" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" destroy-on-close @closed="$emit('closed')" @update:model-value="$emit('update:modelValue', $event)">
-    <p v-if="!entryOnly" class="hint">对话和还没发送的问题会保留，登录后继续。</p>
+  <ElDialog :model-value="modelValue" title="登录向阳学力" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" destroy-on-close @closed="$emit('closed')" @update:model-value="$emit('update:modelValue', $event)">
+    <p v-if="!entryOnly" class="hint">登录后进入你的学习工作台。</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
     <p v-if="selectedRole === 'parent'" class="parent-hint" aria-live="polite">家长请使用学生账号，以家长身份登录后查看学习报告。</p>
     <PasswordLoginForm ref="form" :role="selectedRole" @login="signIn" />
