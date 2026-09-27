@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 const flush = async () => { for (let index = 0; index < 8; index++) await Promise.resolve() }
 const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail }); return { promise, resolve, reject } }
 
-function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRevision = () => 0, transport, mediaAvailable = true, recorderAvailable = true, secure = true } = {}) {
+function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRevision = () => 0, transport, mediaAvailable = true, recorderAvailable = true, secure = true, recorderFailure } = {}) {
   let nextTimer = 0
   const timers = new Map()
   const tracks = []
@@ -37,13 +37,13 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRev
     const track = { stopped: false, stop() { this.stopped = true } }
     const stream = { getTracks: () => [track] }
     request.stream = stream
-    tracks.push({ track, request })
+    tracks.push({ track, request, previousTracksStopped: tracks.every(item => item.track.stopped) })
     return request.promise
   } } }
   class MediaRecorder {
     static isTypeSupported() { return true }
-    constructor(stream) { this.stream = stream; this.state = 'inactive'; recorders.push(this) }
-    start() { this.state = 'recording' }
+    constructor(stream) { if (recorderFailure === 'create') throw Object.assign(new Error('device failed'), { name: 'NotReadableError' }); this.stream = stream; this.state = 'inactive'; recorders.push(this) }
+    start() { if (recorderFailure === 'start') throw Object.assign(new Error('device failed'), { name: 'NotReadableError' }); this.state = 'recording' }
     stop() {
       if (this.state !== 'recording') return
       this.state = 'inactive'
@@ -65,10 +65,11 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRev
   const factory = new Function('onMounted', 'onUnmounted', 'ref', 'watch', 'request', 'window', 'navigator', 'MediaRecorder', 'FormData', 'Blob', 'document', `${js}; return useVoiceInput`)
   const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, (source, callback) => watches.push({ source, callback }), request, window, navigator, recorderAvailable ? MediaRecorder : undefined, FormData, Blob, document)
   const transcripts = [], errors = []
-  const voice = useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, draft, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
+  const createAnotherVoice = () => useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, draft, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
+  const voice = createAnotherVoice()
   const event = pointerId => ({ pointerId, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} } })
   const runNextTimer = () => { const [id, callback] = timers.entries().next().value; timers.delete(id); callback() }
-  return { voice, event, runNextTimer, tracks, recorders, requests, transcripts, errors, callbacks, watches, document, documentListeners }
+  return { voice, createAnotherVoice, event, runNextTimer, tracks, recorders, requests, transcripts, errors, callbacks, watches, document, documentListeners }
 }
 
 test('recording reaches HTTP server as an audio file with the real request defaults', { timeout: 5000 }, async t => {
@@ -128,7 +129,7 @@ for (const scenario of [
   })
 }
 
-for (const [name, message] of [['NotAllowedError', /系统设置.*麦克风/], ['NotFoundError', /未检测到麦克风/], ['NotReadableError', /被占用/]]) {
+for (const [name, message] of [['NotAllowedError', /系统设置.*麦克风/], ['NotFoundError', /未检测到麦克风/], ['NotReadableError', /申请麦克风.*NotReadableError/]]) {
   test(`microphone error explains recovery for ${name}`, async () => {
     const fixture = createVoiceInput()
     fixture.voice.available.value = true
@@ -159,8 +160,11 @@ test('late microphone permission releases its own stream and cannot start a newe
   fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
   fixture.voice.finish(fixture.event(1))
   fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 1, 'do not overlap an unfinished microphone request')
   fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
   assert.equal(fixture.tracks[0].track.stopped, true)
+  assert.equal(fixture.tracks.length, 2, 'retry only after the obsolete stream is released')
+  assert.equal(fixture.tracks[1].previousTracksStopped, true)
   assert.equal(fixture.recorders.length, 0)
   fixture.tracks[1].request.resolve(fixture.tracks[1].request.stream); await flush()
   assert.equal(fixture.recorders.length, 1)
@@ -364,4 +368,87 @@ test('transcript inserts at the original caret without replacing the original se
   f.voice.keyup(spaceEvent()); f.requests[0].resolve({ text: '中间' }); await flush()
   assert.deepEqual(f.transcripts, ['前中间后'])
   assert.equal(target.value, '前后')
+})
+
+for (const outcome of ['resolve', 'reject']) test(`cancel while waiting for an old microphone ${outcome} must not acquire again`, async () => {
+  const fixture = createVoiceInput()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.voice.cancel(fixture.event(1))
+  fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 1)
+  fixture.voice.cancel(fixture.event(2))
+  if (outcome === 'resolve') fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream)
+  else fixture.tracks[0].request.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }))
+  await flush()
+  assert.equal(fixture.tracks.length, 1)
+  assert.equal(fixture.voice.state.value, 'idle')
+  assert.deepEqual(fixture.errors, [])
+  fixture.voice.begin(fixture.event(3)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 2, 'cancelled waiter must not lock future attempts')
+  fixture.tracks[1].request.resolve(fixture.tracks[1].request.stream); await flush()
+  assert.equal(fixture.voice.state.value, 'recording')
+  fixture.voice.cancel()
+})
+
+test('old microphone rejection allows the currently held retry to start', async () => {
+  const fixture = createVoiceInput()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.voice.cancel(fixture.event(1))
+  fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 1)
+  fixture.tracks[0].request.reject(Object.assign(new Error('old failure'), { name: 'NotReadableError' }))
+  await flush()
+  assert.equal(fixture.tracks.length, 2)
+  assert.deepEqual(fixture.errors, [], 'old failures must not masquerade as the new attempt')
+  fixture.tracks[1].request.resolve(fixture.tracks[1].request.stream); await flush()
+  assert.equal(fixture.voice.state.value, 'recording')
+  fixture.voice.cancel()
+})
+
+for (const [recorderFailure, stage] of [['create', '创建录音器'], ['start', '启动录音器']]) test(`recording failure identifies ${stage} and releases microphone`, async () => {
+  const fixture = createVoiceInput({ recorderFailure })
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  assert.match(fixture.errors[0], new RegExp(stage + '.*NotReadableError'))
+  assert.doesNotMatch(fixture.errors[0], /关闭其他|被占用/)
+  assert.equal(fixture.tracks[0].track.stopped, true)
+  assert.equal(fixture.voice.state.value, 'idle')
+})
+
+test('a remounted coach waits for the unmounted coach microphone request', async () => {
+  const fixture = createVoiceInput()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.callbacks[1]() // unmount the old coach while native permission is pending
+  const next = fixture.createAnotherVoice()
+  next.available.value = true
+  next.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 1)
+  fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream); await flush()
+  assert.equal(fixture.tracks.length, 2)
+  assert.equal(fixture.tracks[1].previousTracksStopped, true)
+  fixture.tracks[1].request.resolve(fixture.tracks[1].request.stream); await flush()
+  assert.equal(next.state.value, 'recording')
+  next.cancel()
+})
+
+test('context failure reports its own stage without exposing raw exception details', async () => {
+  const fixture = createVoiceInput({ contextId: () => null, ensureContext: async () => { throw new Error('private internal detail') } })
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  assert.equal(fixture.tracks.length, 0)
+  assert.match(fixture.errors[0], /准备对话.*UnknownError/)
+  assert.doesNotMatch(fixture.errors[0], /private|麦克风.*占用/)
+})
+
+test('active microphone AbortError is shown rather than silently ignored', async () => {
+  const fixture = createVoiceInput()
+  fixture.voice.available.value = true
+  fixture.voice.begin(fixture.event(1)); fixture.runNextTimer(); await flush()
+  fixture.tracks[0].request.reject(Object.assign(new Error('native failure'), { name: 'AbortError' })); await flush()
+  assert.match(fixture.errors[0], /申请麦克风.*AbortError/)
+  assert.equal(fixture.voice.state.value, 'idle')
 })
