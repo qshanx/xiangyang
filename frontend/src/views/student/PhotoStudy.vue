@@ -257,7 +257,7 @@ onBeforeRouteUpdate(async to => {
 onMounted(async () => { mobileQuery.addEventListener('change', updateMobile); window.addEventListener('beforeunload', beforeUnload); try { notebooks.value = decodeNotebooks(await photoStudyApi.notebooks()); if (typeof route.query.batch === 'string') { const view = await photoStudyApi.batch(route.query.batch); mode.value = view.mode; setBatch(view) } else if (mode.value === 'collect') await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } })
 onUnmounted(() => { disposed = true; patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => route.query.batch, () => { collectionMessage.value = '' })
-watch(() => [pending.length, currentCandidate.value?.selected, collectedCount.value], () => { if (manualSingle.value && stage.value === 'crop' && !pending.length && !saveError.value && collectedCount.value && !batch.value?.candidates.some(item => item.selected && item.status !== 'collected')) stage.value = 'collected' })
+watch(() => [pending.length, currentCandidate.value?.selected, collectedCount.value], () => { if (manualSingle.value && (stage.value === 'crop' || stage.value === 'review') && !pending.length && !saveError.value && collectedCount.value && !batch.value?.candidates.some(item => item.selected && item.status !== 'collected')) stage.value = 'collected' })
 watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.value?.querySelector<HTMLButtonElement>('button')?.focus(); else if (returnFocus?.isConnected) returnFocus.focus() })
 </script>
 <style scoped>
