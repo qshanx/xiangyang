@@ -12,6 +12,8 @@
       <p class="stats-line">本周学习 <b>{{ weekStudyHours }}</b> 小时 · 累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题 · 正确率 <b>{{ data.summary.accuracy }}</b>%<router-link to="/student/study-analysis" class="stats-more">查看学习分析 →</router-link></p>
     </section>
 
+    <details class="dashboard-more">
+      <summary>更多学习内容<span v-if="todayPlan?.coachAction"> · 有待执行行动</span></summary>
     <section v-if="todayPlan?.coachAction" class="coach-action-card" aria-label="行动与追踪">
       <div class="coach-action-copy">
         <span class="tag tag-sun">行动与追踪</span>
@@ -71,6 +73,7 @@
         <LearningInsightCard :state="insightState" />
       </div>
     </div>
+    </details>
   </template>
 </div>
 </template>
@@ -212,6 +215,12 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 
 <style scoped>
 .student-dashboard { max-width: 1200px; min-width: 0; }
+.dashboard-more { margin-top: 12px; }
+.dashboard-more > summary { width: fit-content; min-height: 40px; display: flex; align-items: center; gap: 8px; list-style: none; color: var(--color-brand-ink); font-size: 13px; font-weight: 700; cursor: pointer; }
+.dashboard-more > summary::-webkit-details-marker { display: none; }
+.dashboard-more > summary::after { content: '⌄'; font-size: 18px; line-height: 1; transition: transform var(--transition-fast); }
+.dashboard-more[open] > summary::after { transform: rotate(180deg); }
+.dashboard-more > summary:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 3px; }
 
 /* ═══ 晨光田野 HERO（对齐 style-meadow 原型 .hero） ═══ */
 .hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 20px; padding: 24px 28px; border-radius: 22px; border: 1px solid var(--color-border); background: linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%); overflow: hidden; flex-wrap: wrap; }

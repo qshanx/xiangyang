@@ -23,6 +23,7 @@
     "prisma:seed": "ts-node --project prisma/tsconfig.json prisma/seed.ts",
     "seed:vocabulary:starter": "ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-starter.ts",
     "seed:vocabulary:catalog": "ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-catalog.ts",
+    "publish:vocabulary:study-content": "ts-node --project prisma/tsconfig.json prisma/publish-vocabulary-study-content.ts",
     "seed:demo-three-role": "ts-node --project prisma/tsconfig.json prisma/seed-demo-three-role.ts",
     "knowledge:audit": "node scripts/knowledge-audit.js",
     "wrongbook:scan-knowledge": "ts-node scripts/scan-uploaded-wrong-question-knowledge-points.ts"

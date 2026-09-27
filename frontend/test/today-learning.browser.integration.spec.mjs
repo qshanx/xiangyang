@@ -13,7 +13,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try { for (const width of [1440,390]) {
-  const page = await browser.newPage(); await page.setViewport({ width, height:1100 })
+  const page = await browser.newPage(); await page.setViewport({ width, height:width === 1440 ? 900 : 1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
   let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = [], wrongListRequests = []
   await page.setRequestInterception(true)
@@ -38,12 +38,22 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
    }
    if (path === '/api/student/vocabulary/scopes') data = [scope,otherScope].map(item => ({...item,lessons:[{code:'U1',title:'Unit 1',order:1,completed:false,locked:false}]}))
    if (path === '/api/student/vocabulary/plan') { wordRequests.push(Object.fromEntries(url.searchParams)); data = {status:'ready',lesson:{code:'U1',title:'Unit 1'},dueReviewCount:12,newWordCount:5,totalTaskCount:17,activeRound:null} }
+   if (path === '/api/student/vocabulary/progress') data = { units:[{unitCode:'U1',unitTitle:'Unit 1',score:null,practicedWords:0,wordCount:1}],practicedWords:0,wordCount:1 }
+   if (path === '/api/student/vocabulary/progress/units/U1') data = { unit:{unitCode:'U1',unitTitle:'Unit 1',score:null,practicedWords:0,wordCount:1,directions:[]},total:1,items:[] }
    if (path === '/api/student/family-agreements') data = {agreements:[]}
    void req.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
   })
   await page.goto(`${base}/student/dashboard#today-learning`); await page.addStyleTag({content:'* { scroll-behavior: auto !important; }'}); await page.waitForSelector('.current-item'); await page.evaluate(() => document.fonts.ready); await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true})
   await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('2题'))
   assert.match(await page.$eval('.today-time',el=>el.textContent),/0\.5小时/)
+  assert.equal(await page.$eval('.dashboard-more', el => el.open), false, 'supplementary modules start folded')
+  if (width === 1440) {
+   const fits = await page.$eval('.content-body', el => el.scrollHeight <= el.clientHeight + 1)
+   assert.ok(fits, 'the desktop overview fits in one 1440×900 viewport')
+  }
+  await page.locator('.dashboard-more summary').click()
+  assert.ok(await page.$('.bottom-row .learning-insight'), 'supplementary learning content remains available')
+  await page.locator('.dashboard-more summary').click()
   assert.equal(await page.$('.more-arrangements ul'),null)
   await page.locator('.more-toggle').click(); await page.waitForSelector('.more-arrangements li'); assert.equal(await page.$$eval('.more-arrangements li',els=>els.length),1); await page.locator('.more-toggle').click()
   assert.equal(await page.$eval('.wrong-card a.module-cell',el=>el.getAttribute('href')),'/student/wrong-book')
@@ -63,8 +73,8 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   assert.equal(await page.$('.hub-panel a'),null,'multiple textbooks require explicit choice')
   await page.select('.scope-picker select',JSON.stringify([scope.grade,scope.edition,scope.volume]))
   await page.waitForFunction(() => document.querySelector('.hub-panel')?.textContent.includes('12 个待复习'))
-  await page.locator('.hub-panel a').click(); await page.waitForSelector('.preparation')
-  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',continuous:'true'}); assert.match(await page.$eval('.preparation',el=>el.textContent),/12/)
+  await page.locator('.hub-panel a').click(); await page.waitForSelector('.word-map')
+  assert.deepEqual(wordRequests.at(-1),{...scope,unitCode:'U1',continuous:'true'}); assert.match(await page.$eval('.word-map',el=>el.textContent),/Unit 1/)
   resolved=true; await page.locator('.today-return a').click()
   await page.waitForFunction(() => document.querySelector('.wrong-card')?.textContent.includes('暂无待处理错题'))
   await page.waitForSelector('.student-dashboard .el-loading-mask',{hidden:true}); await page.waitForFunction(() => !document.querySelector('.refresh-arrangements')?.disabled)
