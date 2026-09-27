@@ -1,7 +1,10 @@
 <template>
   <section v-if="visible" class="install-entry" :class="reminder ? 'mobile-install-entry' : 'profile-card'" aria-label="桌面快捷入口">
     <div class="install-entry-row">
-      <h2>{{ reminder ? '向阳桌面入口' : '桌面快捷入口' }}</h2>
+      <header class="card-heading">
+        <h2>{{ reminder ? '向阳桌面入口' : '桌面快捷入口' }}</h2>
+        <p v-if="!reminder" class="install-entry-explanation">{{ controller?.installMethod.value === 'native' ? '点击后由浏览器确认添加，之后可从桌面直接打开。' : '按浏览器步骤添加到桌面或主屏幕，之后可直接打开。' }}</p>
+      </header>
       <button v-if="controller?.canOfferManualEntry.value || controller?.isInstalling.value" class="install-entry-action" type="button" :disabled="controller?.isInstalling.value" @click="addShortcut">
         {{ controller?.isInstalling.value ? '正在打开…' : controller?.installMethod.value === 'native' ? '添加向阳到桌面' : '查看添加步骤' }}
       </button>
@@ -70,9 +73,11 @@ async function addShortcut() {
 </script>
 
 <style scoped>
-.install-entry { padding: 20px 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: var(--radius-lg); }
-.install-entry-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.install-entry h2 { flex: 1; margin: 0; color: var(--color-text-primary); font-size: 16px; }
+.install-entry { padding: 28px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }
+.install-entry-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.install-entry .card-heading { flex: 1; min-width: 0; margin: 0; }
+.install-entry h2 { margin: 0; color: var(--color-text-primary); }
+.install-entry-explanation { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 14px; }
 .install-entry-action, .install-entry-close { min-height: 44px; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .install-entry-action { flex-shrink: 0; padding: 8px 0; color: var(--color-focus-ring); font-size: 14px; font-weight: 700; }
 .install-entry-action:disabled { color: var(--color-text-secondary); cursor: wait; }
@@ -85,6 +90,9 @@ async function addShortcut() {
 .mobile-install-entry .install-entry-action { font-size: 13px; }
 .mobile-install-entry .install-entry-feedback { padding: 0 8px 8px 0; }
 @media (max-width: 768px) {
+  .install-entry h2 { font-size: 16px; }
+  .mobile-install-entry h2 { font-size: 13px; }
+  .install-entry-explanation { display: none; }
   .install-entry:not(.mobile-install-entry) { padding: 8px 16px; }
   .install-entry:not(.mobile-install-entry) .install-entry-action { font-size: 13px; }
 }

@@ -363,6 +363,14 @@ test('macOS Safari 在我的页提供添加到程序坞指引', { skip, timeout:
     await clickButton(macSafari, '查看添加步骤')
     await macSafari.waitForSelector('.install-shortcut-prompt')
     assert.match(await macSafari.$eval('.install-shortcut-prompt', element => element.textContent), /添加到程序坞/)
+    const position = await macSafari.$eval('.install-shortcut-prompt', element => {
+      const rect = element.getBoundingClientRect()
+      return { right: innerWidth - rect.right, bottom: innerHeight - rect.bottom, width: rect.width }
+    })
+    assert.equal(position.right, 20, '电脑端仍是右下角面板')
+    assert.equal(position.bottom, 20, '电脑端仍是右下角面板')
+    assert.equal(position.width, 420)
+    assert.equal(await macSafari.$('.el-overlay'), null, '电脑端不新增整屏遮罩')
     assert.equal(new URL(macSafari.url()).pathname, '/student/profile')
     assert.deepEqual(pageErrors, [])
   } finally {
