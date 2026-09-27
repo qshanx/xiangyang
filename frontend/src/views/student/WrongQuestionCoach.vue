@@ -40,8 +40,8 @@
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy" @click="removeSelectedImage">移除图片</button></div>
-          <div class="input-row"><button class="quiet" type="button" aria-label="上传解题图片" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? '正在听，请松开结束' : voiceInputState === 'transcribing' ? '正在识别语音…' : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
-          <p v-if="voiceInputAvailable && !input.trim()" class="voice-input-hint">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? '松开后转为可编辑文字' : voiceInputState === 'transcribing' ? '正在识别语音…' : '按住输入框说话' }}</p>
+          <div class="input-row"><button class="quiet" type="button" aria-label="上传解题图片" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
+          <p v-if="voiceInputAvailable && !input.trim()" class="voice-input-hint">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? '松开后转为可编辑文字' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInput.holdHint }}</p>
           <div class="composer-preferences"><span>回车发送 · Shift+回车换行</span></div>
         </form>
         <dialog ref="draftViewer" class="draft-viewer" @click="($event.target===draftViewer)&&draftViewer?.close()"><button type="button" @click="draftViewer?.close()">关闭预览</button><img v-if="imagePreview" :src="imagePreview" alt="待发送图片大图" /></dialog>
@@ -132,13 +132,14 @@ const voiceInput = useVoiceInput({
   onError: message => { error.value = message },
 })
 const voiceInputState = voiceInput.state
+const voiceKeyboardHeld = voiceInput.keyboardHeld
 const voiceInputAvailable = voiceInput.available
 function beginVoiceInput(event: PointerEvent) {
   if (input.value.trim() || busy.value || waitingForSavedReply.value) return
   voiceInput.begin(event)
 }
 function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
-function cancelVoiceInput() { voiceInput.cancel() }
+function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 const drawingMapDiagram=ref(false)
 const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
 const mapReadAloud = computed(() => ({
@@ -209,7 +210,7 @@ async function resizeComposer(){await nextTick();const el=composerInput.value;if
 watch(input,resizeComposer,{flush:'post'})
 function removeSelectedImage(){clearImage();keepPending(null)}
 function clearImage(){draftViewer.value?.close();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value='';pendingImage.value=null;savedImageId=undefined;uploadRequestId='';if(imageInput.value)imageInput.value.value=''}
-function keydown(event:KeyboardEvent){if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
+function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!busy.value&&!waitingForSavedReply.value&&!controlling.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
 async function retry(message:Message){const user=chat.value.messages.find(m=>m.id===message.replyTo);if(user){if(user.stage!==chat.value.stage){await navigateStage(user.stage);if(chat.value.stage!==user.stage)return}await send(user.content,user)}}
 async function send(quick?:string,replay?:Message,stableRequestId?:string){
  if(!snapshot.value||busy.value||waitingForSavedReply.value||voiceInputState.value!=='idle')return

@@ -231,3 +231,88 @@ test('transcription timeout restores text input and ignores the late result', as
   fixture.voice.begin(fixture.event(2)); fixture.runNextTimer(); await flush()
   assert.equal(fixture.tracks.length, 2)
 })
+
+const spaceEvent = (overrides = {}) => ({ key: ' ', code: 'Space', currentTarget: { value: '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, ...overrides })
+
+test('holding Space starts immediately; repeats and pointer release do not interrupt; keyup transcribes once', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  const down = spaceEvent()
+  assert.equal(f.voice.keydown(down), true)
+  assert.equal(down.defaultPrevented, true)
+  assert.equal(f.tracks.length, 1, 'no long-press timer for keyboard')
+  f.voice.keydown(spaceEvent({ repeat: true }))
+  assert.equal(f.tracks.length, 1)
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  f.voice.finish(f.event(1))
+  assert.equal(f.voice.state.value, 'recording')
+  f.voice.keyup(spaceEvent()); await flush()
+  assert.equal(f.requests.length, 1)
+  f.voice.keyup(spaceEvent()); await flush()
+  assert.equal(f.requests.length, 1)
+  f.requests[0].resolve({ text: '空格录音' }); await flush()
+  assert.deepEqual(f.transcripts, ['空格录音'])
+  assert.equal(f.tracks[0].track.stopped, true)
+})
+
+for (const event of [{ currentTarget: { value: 'hello' } }, { currentTarget: { value: ' ' } }, { isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }, { key: 'Enter', code: 'Enter' }]) {
+  test(`Space leaves normal typing untouched: ${JSON.stringify(event)}`, () => {
+    const f = createVoiceInput(); f.voice.available.value = true
+    const e = spaceEvent(event)
+    assert.equal(f.voice.keydown(e), false)
+    assert.equal(e.defaultPrevented, false)
+    assert.equal(f.tracks.length, 0)
+  })
+}
+
+test('disabled or busy voice does not consume Space', () => {
+  const f = createVoiceInput()
+  assert.equal(f.voice.keydown(spaceEvent()), false)
+  f.voice.available.value = true
+  assert.equal(f.voice.keydown(spaceEvent(), false), false)
+  assert.equal(f.tracks.length, 0)
+})
+
+for (const action of ['release', 'blur']) test(`${action} while permission is pending cannot leave a late microphone running`, async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.keydown(spaceEvent())
+  if (action === 'release') f.voice.keyup(spaceEvent()); else f.voice.cancelKeyboard()
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  assert.equal(f.voice.state.value, 'idle')
+  assert.equal(f.tracks[0].track.stopped, true)
+  assert.equal(f.recorders.length, 0)
+  assert.equal(f.requests.length, 0)
+})
+
+test('keyboard blur cancels a recording without uploading and permits a new hold', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.keydown(spaceEvent()); f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  f.voice.cancelKeyboard()
+  assert.equal(f.requests.length, 0)
+  assert.equal(f.tracks[0].track.stopped, true)
+  assert.equal(f.voice.state.value, 'idle')
+  f.voice.keydown(spaceEvent())
+  assert.equal(f.tracks.length, 2)
+})
+
+
+test('Space keyup and keyboard blur do not stop mouse-held recording', async () => {
+  const f = createVoiceInput(); f.voice.available.value = true
+  f.voice.begin(f.event(1)); f.runNextTimer(); await flush()
+  f.tracks[0].request.resolve(f.tracks[0].request.stream); await flush()
+  assert.equal(f.voice.keydown(spaceEvent()), false)
+  f.voice.keyup(spaceEvent()); f.voice.cancelKeyboard()
+  assert.equal(f.voice.state.value, 'recording')
+  assert.equal(f.requests.length, 0)
+  f.voice.finish(f.event(1)); await flush()
+  assert.equal(f.requests.length, 1)
+})
+
+test('releasing Space while a new conversation is being created must not ask for the microphone later', async () => {
+  const created = deferred()
+  const f = createVoiceInput({ contextId: () => null, ensureContext: () => created.promise })
+  f.voice.available.value = true
+  f.voice.keydown(spaceEvent()); f.voice.keyup(spaceEvent())
+  created.resolve(44); await flush()
+  assert.equal(f.tracks.length, 0)
+  assert.equal(f.voice.state.value, 'idle')
+})
