@@ -87,12 +87,12 @@ async function main() {
         const latest = await tx.vocabularyEntry.aggregate({ where: { wordId: source.wordId }, _max: { version: true } })
         const version = (latest._max.version || 0) + 1
         const { id: _id, createdAt: _createdAt, publishedAt: _publishedAt, isCurrent: _isCurrent, status: _status, contentHash: _contentHash, demoAttempts: _demoAttempts, ...copy } = source as typeof source & { demoAttempts?: unknown }
+        await tx.vocabularyEntry.update({ where: { id: source.id }, data: { isCurrent: false } })
         const revision = await tx.vocabularyEntry.create({ data: {
           ...copy, version, studyContent: content, status: 'published', publishedAt: new Date(), isCurrent: true,
           sourceNote: `${source.sourceNote}\n批次 ${batch}：自动生成并抽检四选一与三层提示`,
           contentHash: hash([source.id, version, content]),
         } })
-        await tx.vocabularyEntry.update({ where: { id: source.id }, data: { isCurrent: false } })
         await tx.vocabularyWord.update({ where: { id: source.wordId }, data: { currentEntryId: revision.id } })
       }, { timeout: 20_000 })
       publishedCount++
