@@ -74,7 +74,8 @@ test('desktop resumes existing partially collected candidates without reuploadin
     const page = await browser.newPage()
     page.setDefaultTimeout(10000)
     await page.evaluateOnNewDocument((value: string) => { localStorage.setItem('xy-token', value); localStorage.setItem('xy-role', 'student') }, token)
-    const reuploads: string[] = []
+    const reuploads: string[] = [], candidatePatches: string[] = []
+    page.on('request', (request: any) => { if (request.method() === 'PATCH') candidatePatches.push(new URL(request.url()).pathname) })
     page.on('request', (request: any) => { if (request.method() === 'POST' && /wrong-question-uploads|\/pages$/.test(new URL(request.url()).pathname)) reuploads.push(request.url()) })
     for (const total of [2, 3]) {
       const batch = await call('photo-study/batches', { mode: 'collect', targetNotebookId: book.id, requestId: `batch-resume-${total}` })
@@ -100,7 +101,24 @@ test('desktop resumes existing partially collected candidates without reuploadin
       await page.waitForFunction((remaining: number) => document.querySelector('.review-footer .primary')?.textContent?.includes(`${remaining} 道`), {}, total - 1)
       await page.click('.candidate-card:first-child .candidate-title')
       assert.equal(await page.$eval('.candidate-card:first-child textarea', (input: HTMLTextAreaElement) => input.readOnly), true, 'collected cards stay read-only when inspecting them')
+      await page.waitForSelector('[aria-label="拖动题框"]')
+      assert.equal(await page.$eval('[aria-label="拖动题框"]', (button: HTMLButtonElement) => button.disabled), true, 'collected region cannot enter the pending save queue')
+      assert.equal(await page.$$eval('.region-fields input', (inputs: HTMLInputElement[]) => inputs.every(input => input.disabled)), true)
+      assert.equal(await page.$$eval('.region-buttons button', (buttons: HTMLButtonElement[]) => buttons.find(button => button.textContent === '添加本页材料区域')?.disabled), true)
+      assert.equal(await page.$eval('[aria-label="调整题框大小"]', (button: HTMLButtonElement) => button.disabled), true)
+      await page.click('.region-box[aria-pressed="true"]')
+      await page.keyboard.press('ArrowRight'); await page.keyboard.down('Shift'); await page.keyboard.press('ArrowDown'); await page.keyboard.up('Shift')
+      await page.evaluate(() => {
+        const field = document.querySelector('.region-fields input') as HTMLInputElement
+        field.value = '1'; field.dispatchEvent(new Event('change', { bubbles: true }))
+        for (const control of document.querySelectorAll('.gesture-handle')) control.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 99 }))
+        const stage = document.querySelector('.region-stage')!
+        stage.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 99, clientX: 60, clientY: 60 }))
+        stage.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 99 }))
+        Array.from(document.querySelectorAll<HTMLButtonElement>('.region-buttons button')).find(button => button.textContent === '添加本页材料区域')!.click()
+      })
       await page.click('.candidate-card:nth-child(2) .candidate-title')
+      assert.equal(await page.$eval('[aria-label="拖动题框"]', (button: HTMLButtonElement) => button.disabled), false, 'remaining candidates can still be edited')
       modelFails = false
       const cdp = await page.createCDPSession()
       await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*batches/*/collect', requestStage: 'Response' }] })
@@ -114,6 +132,8 @@ test('desktop resumes existing partially collected candidates without reuploadin
       assert.equal(completed.status, 'completed')
       assert.equal(completed.pages.length, 1)
       assert.equal(new Set(completed.candidates.map((item: any) => item.wrongQuestionId)).size, total)
+      assert.equal(candidatePatches.some(path => path.endsWith(`/${initial.candidates[0].id}`)), false, 'all collected-region edit entry points remain read-only')
+      assert.deepEqual(completed.candidates[0].regions, initial.candidates[0].regions)
       for (const previous of successful) assert.equal(completed.candidates.find((item: any) => item.id === previous.candidateId).wrongQuestionId, previous.wrongQuestionId)
       await page.goto(url)
       await page.waitForSelector('[aria-label="整理已完成"]')
