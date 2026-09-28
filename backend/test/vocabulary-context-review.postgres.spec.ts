@@ -9,11 +9,11 @@ if (url && (new URL(url).hostname !== '127.0.0.1' || !new URL(url).pathname.star
 const db = url ? new PrismaClient({ datasources: { db: { url } } }) : null
 after(async () => db?.$disconnect())
 const question = { id: 'one', sense: '接受', sentence: 'Will you accept the invitation?', question: '对方问你是否愿意做什么？', options: ['接受邀请', '发出邀请'], correctIndex: 0, explanation: 'accept the invitation 表示接受邀请。', source: '本地验收，非生产词库', hint: '注意 invitation。', diagnostic: { question: 'accept 在此表示什么？', options: ['接受', '拒绝'], correctIndex: 0 } }
-async function fixture(direction: string, contexts = true) {
+async function fixture(direction: string, contexts = true, withStudyContent = false) {
   const id = randomUUID(), scope = { grade: '验收年级', edition: id, volume: '上册', unitCode: 'U1' }
   const user = await db!.user.create({ data: { username: id, password: 'test-only', name: '验收同学' } })
   const word = await db!.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`word:${id}`).digest('hex'), ...scope, word: 'accept' } })
-  const entry = await db!.vocabularyEntry.create({ data: { ...scope, wordId: word.id, isCurrent: true, unitTitle: '第一课时', sortOrder: 1, word: 'accept', partOfSpeech: 'verb', meaning: '接受', phonetic: '/əkˈsept/', example: 'Will you accept it?', contextHintZh: '你愿意接受吗？', sourceNote: 'fixture only', status: 'published', wordAudioRef: '/fixture.wav', contentHash: createHash('sha256').update(id).digest('hex'), contexts: contexts ? [question] : [] } })
+  const entry = await db!.vocabularyEntry.create({ data: { ...scope, wordId: word.id, isCurrent: true, unitTitle: '第一课时', sortOrder: 1, word: 'accept', partOfSpeech: 'verb', meaning: '接受', phonetic: '/əkˈsept/', example: 'Will you accept it?', contextHintZh: '你愿意接受吗？', sourceNote: 'fixture only', status: 'published', wordAudioRef: '/fixture.wav', contentHash: createHash('sha256').update(id).digest('hex'), contexts: contexts ? [question] : [], ...(withStudyContent ? { studyContent: { schemaVersion: 1, mnemonic: 'accept 与接受对应', example: 'Will you accept it?', translation: '接受', options: ['拒绝', '接受', '放弃', '寻找'], correctIndex: 1, source: '本地验收' } } : {}) } })
   const yesterday = new Date(Date.now() - 2 * 86400000), later = new Date(Date.now() + 7 * 86400000)
   await db!.vocabularyLearningState.create({ data: { learnerId: user.id, entryId: entry.id, firstDirectionDone: true, reverseDirectionDone: true, createdAt: yesterday, lastAnsweredAt: yesterday } })
   for (const d of ['english_to_chinese', 'chinese_to_english', ...(contexts ? ['context'] : [])]) await db!.vocabularyDirectionState.create({ data: { learnerId: user.id, entryId: entry.id, direction: d, state: 'learning', correctStreak: 1, intervalDays: 3, dueAt: d === direction ? yesterday : later } })
@@ -28,6 +28,28 @@ test('调度：错误次日、独立正确 3/7/14，待确认保留已有证据'
   const third = scheduleRecall(second as any, 'independent', second.dueAt)
   assert.deepEqual([first.intervalDays, second.intervalDays, third.intervalDays], [3, 7, 14])
   assert.equal(scheduleRecall(third as any, 'uncertain', third.dueAt).correctStreak, 3)
+})
+test('主线真实库：英译中后隔日中译英，再隔日出现语境辨义', { skip: !url }, async () => {
+  const f = await fixture('none', true, true)
+  await db!.vocabularyLearningState.updateMany({ where: { learnerId: f.user.id }, data: { firstDirectionDone: false, reverseDirectionDone: false, lastAnsweredAt: null } })
+  await db!.vocabularyDirectionState.deleteMany({ where: { learnerId: f.user.id } })
+  const first: any = await f.service.startRound(f.user.id, f.scope)
+  assert.equal(first.direction, 'english_to_chinese')
+  assert.equal(first.options.length, 4)
+  const answerIndex = first.options.indexOf('接受')
+  assert.equal((await f.service.answer(f.user.id, first.taskId, first.direction, String(answerIndex))).verdict, 'correct')
+  await f.service.advanceRoundTask(f.user.id, first.taskId)
+  await db!.vocabularyLearningState.updateMany({ where: { learnerId: f.user.id }, data: { lastAnsweredAt: f.yesterday } })
+  const reverse: any = await f.service.startRound(f.user.id, f.scope)
+  assert.equal(reverse.direction, 'chinese_to_english')
+  assert.equal(reverse.options, undefined)
+  assert.equal((await f.service.answer(f.user.id, reverse.taskId, reverse.direction, 'accept')).verdict, 'correct')
+  await f.service.advanceRoundTask(f.user.id, reverse.taskId)
+  await db!.vocabularyLearningState.updateMany({ where: { learnerId: f.user.id }, data: { lastAnsweredAt: f.yesterday } })
+  const context: any = await f.service.startRound(f.user.id, f.scope)
+  assert.equal(context.direction, 'context')
+  assert.match(context.sentence, /accept/)
+  assert.equal(context.options[0], '接受邀请')
 })
 test('主线真实库：全部课时已首学仍能复习；拼写错及订正不影响其他方向', { skip: !url }, async () => {
   const f = await fixture('chinese_to_english'), before = await db!.vocabularyDirectionState.findMany({ where: { learnerId: f.user.id, direction: { not: 'chinese_to_english' } } })

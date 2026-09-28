@@ -36,6 +36,8 @@ model VocabularyEntry {
   example             String @db.Text
   exampleTranslation  String? @map("example_translation") @db.Text
   contextHintZh       String? @map("context_hint_zh") @db.Text
+  studyContent Json? @map("study_content")
+  demoAttempts VocabularyDemoAttempt[]
   contexts            Json?
   acceptedEnglish     String[] @default([]) @map("accepted_english")
   acceptedChinese     String[] @default([]) @map("accepted_chinese")
@@ -118,6 +120,7 @@ model User {
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
   identityAccountMutationReceipts IdentityAccountMutationReceipt[]
+  vocabularyDemoDatasets VocabularyDemoDataset[]
   vocabularyDirectionStates VocabularyDirectionState[]
   vocabularyLearningRounds VocabularyLearningRound[]
 
@@ -375,6 +378,7 @@ model VocabularyStudySession {
 }
 
 model VocabularyAttempt {
+  evidence Json?
   id              Int      @id @default(autoincrement())
   learnerId       Int      @map("learner_id")
   entryId         String   @map("entry_id") @db.Uuid
@@ -395,6 +399,7 @@ model VocabularyAttempt {
   @@unique([learnerId, requestId])
   @@map("vocabulary_attempts")
   @@schema("public")
+  @@index([learnerId, entryId, direction, createdAt], map: "vocabulary_attempts_learner_entry_direction_time_idx")
 }
 
 /// An append-only administrator decision that a published content version
@@ -5540,5 +5545,42 @@ model ProductAnalyticsEvent {
   @@id([userId, eventId])
   @@index([receivedAt])
   @@map("product_analytics_events")
+  @@schema("public")
+}
+
+// Demonstrations never write learner attempts or scheduler state.
+model VocabularyDemoDataset {
+  id String @id @default(uuid()) @db.Uuid
+  ownerUserId Int @map("owner_user_id")
+  batchKey String @map("batch_key") @db.VarChar(100)
+  grade String @db.VarChar(50)
+  edition String @db.VarChar(100)
+  volume String @db.VarChar(50)
+  seed String @db.VarChar(100)
+  contentHash String @map("content_hash") @db.VarChar(64)
+  status String @default("active") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  attempts VocabularyDemoAttempt[]
+  @@unique([ownerUserId, batchKey])
+  @@map("vocabulary_demo_datasets")
+  @@schema("public")
+}
+model VocabularyDemoAttempt {
+  id Int @id @default(autoincrement())
+  datasetId String @map("dataset_id") @db.Uuid
+  entryId String @map("entry_id") @db.Uuid
+  sequence Int
+  direction String @db.VarChar(32)
+  answer String @db.Text
+  verdict String @db.VarChar(20)
+  isRetry Boolean @default(false) @map("is_retry")
+  evidence Json
+  createdAt DateTime @map("created_at")
+  dataset VocabularyDemoDataset @relation(fields: [datasetId], references: [id], onDelete: Restrict)
+  entry VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([datasetId, sequence])
+  @@index([datasetId, entryId, direction, createdAt], map: "vocab_demo_dataset_entry_direction_time_idx")
+  @@map("vocabulary_demo_attempts")
   @@schema("public")
 }

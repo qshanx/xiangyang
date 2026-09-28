@@ -40,6 +40,17 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
     await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
     await page.waitForSelector('.profile-page .style-theme-options')
 
+    const accessibility = await page.accessibility.snapshot({ interestingOnly: false })
+    const regionNames = []
+    const collectRegions = node => {
+      if (node.role === 'region') regionNames.push(node.name)
+      for (const child of node.children || []) collectRegions(child)
+    }
+    collectRegions(accessibility)
+    for (const name of ['学籍信息', '界面风格']) {
+      assert.ok(regionNames.includes(name), `桌面读屏应能按名称找到${name}区域`)
+    }
+
     const garden = await readThemeState(page)
     assert.equal(garden.theme, 'garden')
     assert.equal(garden.primary, '#f3b544')
@@ -83,8 +94,18 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
     assert.deepEqual(blueCoach.geometry, gardenCoach.geometry, 'theme selection must not change AI workspace geometry')
 
     await page.setViewport({ width: 390, height: 844 })
+    await page.waitForSelector('.mobile-coach-title', { visible: true })
+    const mobileHeader = await page.$eval('.mobile-coach-title', title => {
+      const header = title.closest('.chat-header')
+      return { height: header.getBoundingClientRect().height, fontSize: getComputedStyle(title).fontSize,
+        buttons: Array.from(header.querySelectorAll('.mobile-history-toggle, .mobile-new-chat')).map(button => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })) }
+    })
+    assert.ok(mobileHeader.height <= 48, '手机导航栏不超过48px')
+    assert.equal(mobileHeader.fontSize, '16px')
+    assert.ok(mobileHeader.buttons.every(button => button.width >= 44 && button.height >= 44), '缩小视觉但保留点击区域')
     await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
-    await page.waitForSelector('.profile-page .style-theme-options')
+    await page.click('[aria-label="选择界面风格"]')
+    await page.waitForSelector('.style-theme-options', { visible: true })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     assert.equal((await readThemeState(page)).theme, 'smart-blue')
 

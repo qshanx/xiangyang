@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoFocusRoute" :hide-navigation="isAiTeacherRoute || isPhotoFocusRoute" :class="{ 'learning-from-today': route.query.from === 'today', 'photo-capture': isPhotoCaptureRoute }">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoFocusRoute" :hide-navigation="isAiTeacherRoute || isPhotoFocusRoute" :class="{ 'learning-from-today': route.query.from === 'today', 'photo-capture': isPhotoCaptureRoute, 'student-home-page': route.path === '/student/dashboard' }">
     <template #topbar-leading>
       <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
@@ -134,9 +134,11 @@ function isActive(basePath: string): boolean {
 </script>
 
 <style scoped>
+.student-home-page :deep(.content-body) { padding-top:24px; padding-bottom:24px; }
 .photo-capture :deep(.mobile-navigation-slot){display:none}
 .mobile-page-title { display:none; }
 @media (max-width:768px) {
+  .student-home-page :deep(.content-body) { padding:16px; }
   .mobile-page-title { display:block; margin:0; font-size:18px; flex:1; }
   [data-student-garden] { --color-bg:#f7faf8; --color-bg-page:#f7faf8; --color-text-primary:#253630; --color-text-regular:#4c6156; --color-primary:#3d806a; --color-primary-dark:#326f5c; --color-brand-ink:#253630; --color-border:#dce6e0; --color-border-light:#e6eee9; --color-focus-ring:#3d806a; background:#f7faf8; }
   [data-student-garden] :deep(.content-body) { background:#f7faf8; }

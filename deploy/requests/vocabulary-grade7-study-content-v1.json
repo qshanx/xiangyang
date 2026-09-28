@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "requestRef": "vocabulary-grade7-study-content-v1",
+  "grade": "七年级",
+  "edition": "鲁教版（五四学制）",
+  "volume": "上册",
+  "expectedPublishedWords": 344,
+  "generationBatch": "grade7-lujiao-top-v1"
+}

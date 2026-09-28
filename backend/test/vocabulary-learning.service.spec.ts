@@ -225,7 +225,7 @@ test('同一个词当天最多安排一个复习方向，复习后仍可领取�
   assert.equal(first.direction, 'english_to_chinese')
 })
 
-test('历史超长轮次沿用开始时选择的每日额度', async () => {
+test('历史长轮次学完第五词后仍可继续第六词', async () => {
   const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
   const prisma: any = roundPrisma(entries)
   const service = new VocabularyLearningService(prisma, {} as any)
@@ -235,8 +235,28 @@ test('历史超长轮次沿用开始时选择的每日额度', async () => {
   for (const task of prisma.__round.tasks.slice(0, 5)) Object.assign(task, { status: 'advanced', completedAt: new Date() })
 
   const next: any = await service.nextForLearner(7, scope, prisma.__round.id)
-  assert.equal(next.status, 'daily_complete')
-  assert.equal(next.round.totalTaskCount, 5)
+  assert.equal(next.status, 'ready')
+  assert.equal(next.progress.currentTaskNumber, 6)
+})
+
+test('连续学习学完第五词后同一轮次继续领取新词', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope, undefined, true)
+  for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+
+  const next: any = await service.nextForLearner(7, scope, prisma.__round.id)
+  assert.equal(next.status, 'ready')
+  assert.equal(next.roundId, prisma.__round.id)
+  assert.equal(next.entryId, entries[5].id)
+  assert.equal(next.progress.currentTaskNumber, 6)
+
+  await service.pause(7, scope)
+  await service.resume(7, scope)
+  const resumed: any = await service.startRound(7, scope, undefined, true)
+  assert.equal(resumed.entryId, entries[5].id)
+  assert.equal(prisma.__round.tasks.length, 10)
 })
 
 test('词汇学习从第一课时顺序解锁，并只固定当天的新词任务', async () => {

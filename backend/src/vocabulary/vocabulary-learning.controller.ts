@@ -5,7 +5,7 @@ import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { DAILY_NEW_WORD_QUOTAS, VocabularyLearningService } from './vocabulary-learning.service'
 
-type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string; newWordQuota?: number | string }
+type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string; newWordQuota?: number | string; continuous?: boolean | string }
 function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume, ...(query.unitCode?.trim() ? { unitCode: query.unitCode.trim() } : {}) } }
 function newWordQuota(query: Partial<ScopeQuery>) { if (query.newWordQuota === undefined) return undefined; const value = Number(query.newWordQuota); if (!DAILY_NEW_WORD_QUOTAS.has(value)) throw new BadRequestException('今日新词数量请选择 5、8 或 10'); return value }
 
@@ -16,10 +16,11 @@ export class StudentVocabularyController {
   @Get('overview') overview(@Req() req: any) { return this.vocabulary.overviewForLearner(req.user.id) }
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
   @Get('timing') timing(@Req() req: any) { return this.vocabulary.todayTiming(req.user.id) }
-  @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query), newWordQuota(query)) }
-  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body)) }
-  @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.nextForLearner(req.user.id, scope(query), query.roundId) }
+  @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query), newWordQuota(query), query.continuous === 'true') }
+  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body), body.continuous === true) }
+  @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.next(req.user.id, scope(query), query.roundId) }
   @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
+  @Post('round-tasks/:taskId/skip') skip(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.skipRoundTask(req.user.id, taskId) }
   @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Body() body: { hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId, body?.hintUsed === true) }
   @Post('round-tasks/:taskId/input') input(@Param('taskId') taskId: string, @Body() body: { draft?: string; hint?: boolean; diagnostic?: string }, @Req() req: any) { return this.vocabulary.saveTaskInput(req.user.id, taskId, body) }
   @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english' | 'context'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId, body.hintUsed === true) }
@@ -48,6 +49,8 @@ export class ParentVocabularyController {
 @Controller('vocabulary-admin')
 export class VocabularyAdminController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
+  @Post('entries/:entryId/generate-study-content') @Permission('course:edit') generateStudyContent(@Param('entryId') id: string, @Req() req: any) { return this.vocabulary.generateStudyContent(req.user.id, id) }
+  @Post('entries/:entryId/study-content') @Permission('course:edit') studyContent(@Param('entryId') id: string, @Body() body: unknown, @Req() req: any) { return this.vocabulary.saveStudyContent(req.user.id, id, body) }
   @Get('entries') @Permission('course:edit') entries(@Query('status') status?: string) { return this.vocabulary.listAdminEntries(status) }
   @Post('entries/import') @Permission('course:edit') importDrafts(@Body() body: { entries: any[] }, @Req() req: any) { return this.vocabulary.importDrafts(req.user.id, body.entries) }
   @Post('entries/:entryId/generate-british-audio') @Permission('course:edit') generateAudio(@Param('entryId') entryId: string) { return this.vocabulary.generateBritishAudio(entryId) }

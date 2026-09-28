@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isReadAloudVersionOnly, isDiagramPromptOnly } from '../local-ci-plan.mjs'
+import { classify, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -73,6 +73,25 @@ test('vocabulary changes select the affected component gate', () => {
     'frontend/test/vocabulary-coach.browser.integration.spec.mjs',
   ]) assert.equal(classify([file]), file.startsWith('backend/') ? 'backend' : 'frontend', file)
 })
+test('#650 partial exception matches only reviewed contents and rejects widened scope', () => {
+  const files = [
+    'backend/prisma/migrations/20260927190000_vocabulary_evidence_demo/migration.sql',
+    'backend/prisma/schema.prisma',
+    'backend/prisma/seed-vocabulary-admin-demo.ts',
+    'backend/prisma/publish-vocabulary-study-content.ts',
+    'deploy/requests/vocabulary-admin-demo-v1.json',
+    'deploy/requests/vocabulary-grade7-study-content-v1.json',
+    'deploy/scripts/deploy-domestic.sh',
+    'design.md',
+    'frontend/src/components/VocabularyProgressMap.vue',
+  ]
+  assert.equal(classify(files), 'full', 'critical changes remain full by default')
+  assert.equal(reviewedVocabulary650Partial(files), true)
+  assert.equal(reviewedVocabulary650Partial([...files, 'backend/src/auth/auth.service.ts']), false)
+  assert.equal(reviewedVocabulary650Partial([...files, 'deploy/scripts/new-release-command.sh']), false)
+  assert.equal(reviewedVocabulary650Partial(files, path => path === 'backend/prisma/schema.prisma' ? 'changed' : readFileSync(path)), false)
+})
+
 test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {
   for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')

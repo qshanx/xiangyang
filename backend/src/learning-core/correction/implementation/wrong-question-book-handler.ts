@@ -1,5 +1,5 @@
 import type { WrongQuestionBook, WrongQuestionLifecycleQuery, WrongQuestionLifecycleView } from '../public/v1'
-import type { WrongQuestionBookLegacyItem } from './wrong-question-book-legacy'
+import type { WrongQuestionBookLegacyItem, WrongQuestionBookSummary } from './wrong-question-book-legacy'
 import type { WrongQuestionLifecycleReader } from './wrong-question-lifecycle-writer'
 import type { WrongQuestionBookReader } from './wrong-question-book-reader'
 import { LearningCoreError } from '../../public/v1/errors'
@@ -27,6 +27,20 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     }
   }
 
+  async summaryLegacy(actorRef: string): Promise<WrongQuestionBookSummary> {
+    if (!isCanonicalNumericLearningRef(actorRef, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可读取本人错题本')
+    }
+    try {
+      const summary = await this.reader.summary(actorRef)
+      if (!this.isValidSummary(summary)) throw new Error('invalid wrong-question summary')
+      return summary
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '错题本暂时不可用')
+    }
+  }
+
   async readLifecycle(query: WrongQuestionLifecycleQuery): Promise<WrongQuestionLifecycleView> {
     this.requireStudent(query.actorRef)
     try {
@@ -44,6 +58,16 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     if (!isCanonicalNumericLearningRef(actorRef, 'student')) {
       throw new LearningCoreError('forbidden', '仅学生可访问本人错题生命周期')
     }
+  }
+
+  private isValidSummary(value: unknown): value is WrongQuestionBookSummary {
+    if (!value || typeof value !== 'object') return false
+    const summary = value as Record<string, unknown>
+    return Number.isSafeInteger(summary.pendingCount) && Number(summary.pendingCount) >= 0
+      && Number.isSafeInteger(summary.resolvedCount) && Number(summary.resolvedCount) >= 0
+      && (summary.nextWrongRef === null || isCanonicalNumericLearningRef(summary.nextWrongRef, 'wrong-question'))
+      && typeof summary.nextWrongCoachingStarted === 'boolean'
+      && (summary.nextWrongRef !== null || summary.nextWrongCoachingStarted === false)
   }
 
   private isValidItem(item: unknown): item is WrongQuestionBookLegacyItem {
