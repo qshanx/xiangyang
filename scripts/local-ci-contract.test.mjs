@@ -54,6 +54,8 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     const partialFailure = run('bash', ['scripts/local-ci.sh'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["gateway","read-aloud"]', FAIL_READ_ALOUD: '1' })
     assert.notEqual(partialFailure.status, 0)
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+    const failedPartialProof = JSON.parse(readFileSync(join(root, '.git/local-ci-proofs', `${git('rev-parse', 'HEAD')}.json`), 'utf8'))
+    assert.deepEqual(failedPartialProof.components, ['gateway', 'read-aloud'], 'failed partial checks retain their actual components')
     const partial = run('bash', ['scripts/local-ci.sh'], { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: '["gateway","read-aloud","ocr"]' })
     assert.equal(partial.status, 0, partial.stdout + partial.stderr)
     assert.equal(existsSync(join(root, '.runtime/local-ci/scope')), true, partial.stdout + partial.stderr)
