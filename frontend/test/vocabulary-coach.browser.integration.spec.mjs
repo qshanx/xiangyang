@@ -110,7 +110,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       assert.ok(layout.options[0].right < layout.options[1].left && layout.options[2].top > layout.options[0].bottom, `${width}px 四选一为 2×2`)
       if (width <= 390) {
         assert.ok(layout.header.top >= 0 && layout.header.bottom < layout.word.top, '顶部进度与题面分开')
-        assert.ok(layout.controls.bottom <= height && layout.controls.top > layout.options[0].top, '不会、提示、读音固定在手机底部')
+        assert.ok(layout.controls.bottom <= height && layout.controls.top > layout.options[0].top, '斩、提示、读音固定在手机底部')
         assert.ok(layout.submit.bottom <= layout.controls.top, `${width}px 提交按钮不被底部操作遮挡`)
       } else {
         assert.ok(layout.options[0].left > layout.word.right, '电脑题面与四选一分区并列')
@@ -193,7 +193,7 @@ test('连续学习经过第五词直接进入第六词，学生可随时返回',
     const url = new URL(request.url())
     if (!url.pathname.startsWith('/api/')) return void request.continue()
     const path = url.pathname
-    const advance = path.match(/\/round-tasks\/task:(\d+)\/advance$/)
+    const skip = path.match(/\/round-tasks\/task:(\d+)\/skip$/)
     const data = path === '/api/auth/me'
       ? { activeRole: 'student', availableRoles: ['student'] }
       : path === '/api/student/vocabulary/scopes'
@@ -206,10 +206,8 @@ test('连续学习经过第五词直接进入第六词，学生可随时返回',
               ? { unit: { unitCode: 'Unit 1', unitTitle: 'Unit 1', score: null, practicedWords: 0, wordCount: 12, directions: [] }, total: 12, items: [] }
             : path === '/api/student/vocabulary/rounds'
               ? card(1)
-              : path.endsWith('/reveal')
-                ? { verdict: 'revealed', correctAnswer: '释义', word: 'word', meaning: '释义', audioRef: '/uploads/test.mp3', ipa: '/test/' }
-                : advance
-                  ? card(Number(advance[1]) + 1)
+              : skip
+                  ? card(Number(skip[1]) + 1)
                   : {}
     void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
   })
@@ -219,11 +217,10 @@ test('连续学习经过第五词直接进入第六词，学生可随时返回',
     await page.click('.unit-action .practice')
     for (let index = 1; index <= 5; index += 1) {
       await page.waitForFunction(expected => document.querySelector('.word-area strong')?.textContent?.includes(`word-${expected}`), {}, index)
-      assert.match(await page.$eval('.study-reveal', button => button.textContent), /不会.*查看答案/)
-      await page.click('.study-reveal')
-      await page.waitForSelector('.result')
-      assert.match(await page.$eval('.result-actions .primary', button => button.textContent), /下一词/)
-      await page.click('.result-actions .primary')
+      assert.match(await page.$eval('.study-skip', button => button.textContent), /斩.*跳过此词/)
+      await page.click('.study-skip')
+      await page.waitForFunction(expected => document.querySelector('.word-area strong')?.textContent?.includes(`word-${expected}`), {}, index + 1)
+      assert.equal(await page.$('.result'), null, '斩后直接进入下一词，不伪造答题结果')
     }
     await page.waitForFunction(() => document.querySelector('.word-area strong')?.textContent?.includes('word-6'))
     assert.equal(await page.$('.completion'), null)

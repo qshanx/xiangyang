@@ -20,6 +20,7 @@ export class StudentVocabularyController {
   @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body), body.continuous === true) }
   @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.next(req.user.id, scope(query), query.roundId) }
   @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
+  @Post('round-tasks/:taskId/skip') skip(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.skipRoundTask(req.user.id, taskId) }
   @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Body() body: { hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId, body?.hintUsed === true) }
   @Post('round-tasks/:taskId/input') input(@Param('taskId') taskId: string, @Body() body: { draft?: string; hint?: boolean; diagnostic?: string }, @Req() req: any) { return this.vocabulary.saveTaskInput(req.user.id, taskId, body) }
   @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english' | 'context'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId, body.hintUsed === true) }
