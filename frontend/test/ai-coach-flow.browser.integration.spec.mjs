@@ -684,7 +684,9 @@ for (const [width, height] of [[320, 844], [390, 844], [767, 844], [768, 844], [
           viewport: window.innerWidth, viewportHeight: window.innerHeight,
           animation: getComputedStyle(el, '::before').animationName,
           dots: [...el.querySelectorAll('i')].map(dot => getComputedStyle(dot).animationName),
-          pointer: getComputedStyle(el).pointerEvents }
+          pointer: getComputedStyle(el).pointerEvents,
+          toolbarPaddingTop: getComputedStyle(document.querySelector('.composer-toolbar')).paddingTop,
+          inputAreaPaddingBottom: getComputedStyle(document.querySelector('.input-area')).paddingBottom }
       })
       assert.match(view.text, /正在听，松开结束/)
       assert.equal(await page.$eval('.input-area', el => getComputedStyle(el).opacity), '0', '录音时原输入框、按钮和建议不能透过光晕显示')
@@ -693,8 +695,10 @@ for (const [width, height] of [[320, 844], [390, 844], [767, 844], [768, 844], [
       if (width <= 768) {
         const navTop = await page.$eval('.mobile-bottom-navigation', el => el.getBoundingClientRect().top)
         assert.ok(view.bottom <= navTop + 1, '录音反馈不能盖住手机底部导航')
+        assert.ok(parseFloat(view.inputAreaPaddingBottom) >= 10, '手机输入区保留安全区底部留白')
       }
       assert.equal(view.pointer, 'none')
+      assert.equal(view.toolbarPaddingTop, '4px', '录音输入区工具栏应保持紧凑内边距')
       assert.ok(view.height <= 220 && view.height <= Math.max(140, view.viewportHeight * 0.26), '录音反馈保持紧凑')
       assert.equal(view.gap, '24px')
       assert.equal(view.animation, 'none')

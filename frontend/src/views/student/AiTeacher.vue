@@ -3234,7 +3234,6 @@ onUnmounted(() => {
 .input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
 .chat-input-field { overflow: hidden; border: 1px solid var(--meadow-green-line); border-radius: 11px; background: var(--meadow-panel); transition: border-color .15s, box-shadow .15s; }
 .chat-input-field:focus-within { border-color: var(--meadow-green); box-shadow: 0 0 0 3px rgb(124 181 24 / 14%); }
-.chat-input-field.voice-recording .chat-input { background: #eef8ec; box-shadow: inset 0 0 0 1px var(--meadow-green); }
 .chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
 .chat-input:focus { border-color: transparent; box-shadow: none; }
 .upload-btn { width: 44px; height: 44px; border-color: var(--meadow-green-line); border-radius: 10px; background: var(--meadow-green-soft); color: var(--meadow-green-deep); }
@@ -3663,8 +3662,8 @@ onUnmounted(() => {
 
 <style scoped>
 /* Keep the held pointer target and keyboard focus alive while replacing its visual surface. */
-.input-area { padding-block: 8px; }
+.input-area { padding-top: 8px; }
 .composer-shell .chat-input { padding-block: 8px; }
-.composer-toolbar { padding: 4px 8px; }
+.composer-shell .composer-toolbar { padding: 4px 8px; }
 .input-area.voice-recording { opacity: 0; }
 </style>
