@@ -169,6 +169,7 @@ for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} pr
     studentWrongQuestionSourceImage: { updateMany: async () => ({ count: 0 }) },
     studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: { ...card, variants: card.variants.slice(0, variantCount) } }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
     subject: { findFirst: async () => ({ id: 3 }) },
+    knowledgePoint: { findMany: async () => [] },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
     question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
     wrongQuestion: { create: async () => ({ id: 77 }) }, studentUploadedWrongQuestionTrainingSet: { create: async ({ data }: any) => trainingSets.push(data) },

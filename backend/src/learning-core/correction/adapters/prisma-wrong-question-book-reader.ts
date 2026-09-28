@@ -136,7 +136,9 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         : subjectById.get(question.subjectId)
       const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
       const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
-      const knowledgePoints = matchedKnowledgePoints.length ? matchedKnowledgePoints : candidateKnowledgePoints
+      const privateTags = (item.uploadCoachCard as any)?.knowledgeTags
+      const hasPrivateTags = Number.isSafeInteger(privateTags?.revision) && privateTags.revision > 0 && Array.isArray(privateTags.labels)
+      const knowledgePoints = hasPrivateTags ? privateTags.labels.filter((label: unknown): label is string => typeof label === 'string') : matchedKnowledgePoints.length ? matchedKnowledgePoints : candidateKnowledgePoints
       return {
         wrongQuestionRef: `wrong-question:${item.id}`,
         notebookId: item.notebookId ?? null,
@@ -151,7 +153,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
           ? { sourceLessonTitle: question.chapter.title }
           : {}),
         knowledgePoints,
-        knowledgePointStatus: matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
+        knowledgePointStatus: hasPrivateTags ? !knowledgePoints.length ? 'missing' : privateTags.status === 'matched' ? 'matched' : 'pending' : matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
         coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
         hasSourceImage: !!item.sourceImage || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
         options: uploaded.options.length ? uploaded.options : question?.options.map(option => ({ ...option })) ?? [],

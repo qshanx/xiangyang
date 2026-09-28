@@ -13,6 +13,7 @@ import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { normalizeAnswer } from '../common/answer-normalization'
+import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -166,7 +167,7 @@ export class StudentUploadedWrongQuestionService {
       const wrong = await createUploadedWrongQuestion(tx, {
         userId, questionId: original.id, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
         errorReason: card.errorReason, remediation: card.remediation, analysis: card.analysis, difficulty: card.difficulty,
-        sourceVersion: questionHash(card), card, coaching: newCoaching([uploadedQuestionContext(card)]),
+        sourceVersion: questionHash(card), card: { ...card, knowledgeTags: await privateKnowledgeTags(tx, subject?.id ?? null, card.knowledgePoints || []) }, coaching: newCoaching([uploadedQuestionContext(card)]),
       })
       const moved = await tx.studentWrongQuestionSourceImage.updateMany({ where: { draftId: draft.id }, data: { draftId: null, wrongQuestionId: wrong.id, expiresAt: null } })
       if (draft.sourceImage && moved.count !== 1) throw new ConflictException('原图保存未完成，请重试确认')
