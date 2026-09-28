@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud'])
+const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial', 'docs'].includes(scope)))
 const environment = () => [process.version, process.platform, process.arch, hostname(), release()].join('|')
 const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
 const location = sha => join(directory(), `${sha}.json`)
@@ -49,13 +50,34 @@ export function localProofs() {
     try { return git('rev-parse', `${proof.sha}^{tree}`) === proof.tree ? [proof] : [] } catch { return [] }
   })
 }
+export function partialComponents(value) {
+  const values = Array.isArray(value) ? value : String(value || '').split(',')
+  if (!values.length || values.some(component => !componentScopes.has(component))) return []
+  return [...new Set(values)]
+}
+export function failedComponents(scope, components) {
+  if (scope === 'full') return ['full']
+  if (scope === 'docs') return []
+  if (scope === 'partial') {
+    const selected = partialComponents(components)
+    // Older tombstones did not record actual components, so their failed
+    // coverage cannot safely be narrowed during a later retry.
+    return selected.length ? selected : ['full']
+  }
+  return componentScopes.has(scope) ? [scope] : ['full']
+}
 export function revoke() {
   const sha = git('rev-parse', 'HEAD')
-  save({ sha, state: 'revoked', scope: process.env.LOCAL_CI_SCOPE || 'full', environment: environment() })
+  const scope = process.env.LOCAL_CI_SCOPE || 'full'
+  save({ sha, state: 'revoked', scope,
+    components: scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope],
+    environment: environment() })
 }
-export function revokedScope() {
+export function revokedComponents() {
   const proof = read(location(git('rev-parse', 'HEAD')))
-  return proof?.state === 'revoked' && proof.environment === environment() ? (scopes.has(proof.scope) ? proof.scope : 'full') : null
+  return proof?.state === 'revoked' && proof.environment === environment()
+    ? failedComponents(proof.scope, proof.components)
+    : null
 }
 export function record() {
   const proof = fromStamp(process.cwd())
