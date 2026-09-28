@@ -2,7 +2,7 @@
   <main class="vocabulary-coach" :class="{ 'map-mode': view === 'prepare', 'is-studying': view === 'study' }">
     <header class="vocabulary-header">
       <div><router-link class="back mobile-back-icon" :to="mobileReturnPath" aria-label="返回上一级">← 返回 AI 教练</router-link><h1>背单词</h1></div>
-      <span v-if="view === 'study' && card?.progress" class="mobile-study-progress">{{ card.lesson.title }} · 第 {{ card.progress.currentTaskNumber }} 词</span>
+      <span v-if="view === 'study' && card?.progress" class="mobile-study-progress"><strong>{{ card.lesson.title }} · 第 {{ card.progress.currentTaskNumber }} 词</strong><small>{{ card.mode === 'review' ? '复习' : '新学' }} · 已完成 {{ card.progress.completedTaskCount }} 题</small></span>
       <button v-if="view === 'study' && scope" class="pause" type="button" @click="togglePause">{{ paused ? '继续学习' : '暂停学习' }}</button>
     </header>
     <section v-if="loading" class="vocabulary-card state">正在准备你的词汇学习…</section>
@@ -15,17 +15,21 @@
       <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :learnable-unit-codes="learnableUnitCodes" @study="startUnit" />
     </section>
 
-    <section v-else-if="view === 'study' && card?.status === 'ready'" class="vocabulary-card study-card" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
+    <section v-else-if="view === 'study' && card?.status === 'ready'" class="vocabulary-card study-card" :class="{ 'choice-card': isStagedChoice }" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <template v-if="paused"><div class="paused-state"><h2>休息一下，进度留在这里</h2><p>回来后会从当前题继续。</p><button class="primary" type="button" @click="togglePause">继续学习</button></div></template>
       <template v-else>
         <div class="card-meta"><span>{{ card.mode === 'review' ? '已学单词复习' : '本课时新词' }}</span><span class="desktop-study-progress">{{ card.lesson.title }} · 第 {{ card.progress.currentTaskNumber }} 词</span></div>
         <p v-if="card.progress.stoppedTaskCount" class="content-error" role="status">有 {{ card.progress.stoppedTaskCount }} 道题因内容问题停止，不计入你的成绩；修正后会在后续轮次再练。</p>
-        <div class="word-area"><template v-if="card.direction === 'context'"><p class="context-prompt">{{ card.sentence }}</p><h2>{{ card.prompt }}</h2><button v-if="card.hasContextHint && !contextHintVisible && !result" class="context-hint" type="button" :disabled="submitting" @click="showContextHint">需要一点提示</button><p v-if="contextHintVisible" class="context-hint-text">{{ card.contextHintZh }}</p></template><template v-else-if="card.direction === 'chinese_to_english' && card.contextPrompt"><p class="context-label">根据语境，写出英文单词</p><strong class="context-prompt">{{ card.contextPrompt }}</strong><button v-if="card.hasContextHint && !contextHintVisible" class="context-hint" type="button" @click="showContextHint">需要一点中文提示</button><p v-if="contextHintVisible" class="context-hint-text">中文提示：{{ card.contextHintZh }}</p></template><template v-else><strong>{{ card.prompt }}<button v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="speaker" :class="audioStatus" type="button" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" :title="audioStatus === 'failed' ? '播放失败，点击重试' : '播放英音'" @click="playAudio"><span v-if="audioStatus === 'loading'">◌</span><span v-else-if="audioStatus === 'playing'">◖</span><span v-else>🔊</span></button></strong><span v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="ipa">{{ card.ipa }}</span></template><div v-if="result && card.direction === 'chinese_to_english'" class="revealed-word"><strong>{{ result.correctAnswer }}<button class="speaker" :class="audioStatus" type="button" aria-label="播放英音" title="播放英音" @click="playAudio">🔊</button></strong><span class="ipa">{{ card.ipa }}</span></div><button v-if="canPlayAudio" class="audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button><audio ref="audio" :src="card.audioRef" preload="none" @playing="audioStatus = 'playing'" @ended="audioStatus = 'idle'" @error="audioStatus = 'failed'" /></div>
-        <section v-if="card.maxHintLevel && !result" class="study-hints"><p v-for="(hint, index) in card.hints" :key="index">{{ hint }}</p><button type="button" :disabled="submitting || card.hintLevel >= card.maxHintLevel" @click="showStudyHint">{{ card.hintLevel >= 3 ? '提示已全部显示' : '提示' }} {{ card.hintLevel }}/3</button></section>
+        <div class="study-workspace" :class="{ 'has-choices': isStagedChoice && !result }">
+        <div class="word-area"><template v-if="card.direction === 'context'"><p class="context-prompt">{{ card.sentence }}</p><h2>{{ card.prompt }}</h2><button v-if="card.hasContextHint && !contextHintVisible && !result" class="context-hint" type="button" :disabled="submitting" @click="showContextHint">需要一点提示</button><p v-if="contextHintVisible" class="context-hint-text">{{ card.contextHintZh }}</p></template><template v-else-if="card.direction === 'chinese_to_english' && card.contextPrompt"><p class="context-label">根据语境，写出英文单词</p><strong class="context-prompt">{{ card.contextPrompt }}</strong><button v-if="card.hasContextHint && !contextHintVisible" class="context-hint" type="button" @click="showContextHint">需要一点中文提示</button><p v-if="contextHintVisible" class="context-hint-text">中文提示：{{ card.contextHintZh }}</p></template><template v-else><strong>{{ card.prompt }}<button v-if="card.direction === 'english_to_chinese' && canPlayAudio && (!isStagedChoice || result)" class="speaker" :class="audioStatus" type="button" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" :title="audioStatus === 'failed' ? '播放失败，点击重试' : '播放英音'" @click="playAudio"><span v-if="audioStatus === 'loading'">◌</span><span v-else-if="audioStatus === 'playing'">◖</span><span v-else>🔊</span></button></strong><span v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="ipa">{{ card.ipa }}</span></template><div v-if="result && card.direction === 'chinese_to_english'" class="revealed-word"><strong>{{ result.correctAnswer }}<button class="speaker" :class="audioStatus" type="button" aria-label="播放英音" title="播放英音" @click="playAudio">🔊</button></strong><span class="ipa">{{ card.ipa }}</span></div><button v-if="canPlayAudio && (!isStagedChoice || result)" class="audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button><audio ref="audio" :src="card.audioRef" preload="none" @playing="audioStatus = 'playing'" @ended="audioStatus = 'idle'" @error="audioStatus = 'failed'" /></div>
+        <section v-if="card.maxHintLevel && !result" class="study-hints" aria-live="polite"><p v-for="(hint, index) in card.hints" :key="index">{{ hint }}</p><span v-if="!card.hints?.length" class="hint-placeholder">想不起词义？点下方提示</span></section>
         <p v-if="result && notice" class="inline-notice" role="alert">{{ notice }}</p>
         <section v-if="result?.diagnostic" class="answer-form"><h2>再辨认一下词义</h2><p>{{ result.diagnostic.question }}</p><button v-for="(option, index) in result.diagnostic.options" :key="index" :disabled="submitting" @click="diagnose(String(index))">{{ option }}</button><button :disabled="submitting" @click="diagnose('unknown')">不确定，看看解释</button></section>
-        <form v-else-if="!result" class="answer-form" @submit.prevent="submit" @keydown.enter="preventComposing"><div v-if="card.options" class="context-options"><button v-for="(option, index) in card.options" :key="index" type="button" :class="{ selected: answer === String(index) }" :aria-pressed="answer === String(index)" :disabled="submitting" @click="answer = String(index); saveDraft()">{{ option }}</button></div><label v-else>{{ card.direction === 'english_to_chinese' ? '写出中文释义' : card.contextPrompt ? '填入英文单词' : '根据中文写出英文单词' }}</label><input v-if="!card.options" v-model="answer" :disabled="submitting" @input="saveDraft" :placeholder="card.direction === 'english_to_chinese' ? '输入中文释义' : '输入英文单词'" autocomplete="off" autofocus /><small role="status">{{ saving ? '输入保存中…' : draftFailed ? '输入保存失败，请重试' : answer && !retrying ? '输入已保存' : '' }}</small><button v-if="draftFailed" type="button" @click="saveDraft">重试保存</button><p v-if="notice" class="inline-notice">{{ notice }}</p><button class="primary" type="submit" :disabled="!answer.trim() || submitting">{{ submitting ? '判定中…' : '提交答案' }}</button><button class="reveal" type="button" @click="reveal">{{ retrying ? '暂不订正，继续' : '不会，查看答案' }}</button></form>
+        <form v-else-if="!result" class="answer-form" :class="{ 'choice-form': isStagedChoice }" @submit.prevent="submit" @keydown.enter="preventComposing"><div v-if="card.options" class="context-options" role="group" :aria-label="card.direction === 'context' ? '选择语境答案' : '选择中文释义'"><button v-for="(option, index) in card.options" :key="index" type="button" :class="{ selected: answer === String(index) }" :aria-pressed="answer === String(index)" :disabled="submitting" @click="answer = String(index); saveDraft()">{{ option }}</button></div><label v-else>{{ card.direction === 'english_to_chinese' ? '写出中文释义' : card.contextPrompt ? '填入英文单词' : '根据中文写出英文单词' }}</label><input v-if="!card.options" v-model="answer" :disabled="submitting" @input="saveDraft" :placeholder="card.direction === 'english_to_chinese' ? '输入中文释义' : '输入英文单词'" autocomplete="off" autofocus /><small role="status">{{ saving ? (card.options ? '选择保存中…' : '输入保存中…') : draftFailed ? (card.options ? '选择保存失败，请重试' : '输入保存失败，请重试') : answer && !retrying ? (card.options ? '选择已保存' : '输入已保存') : '' }}</small><button v-if="draftFailed" type="button" @click="saveDraft">重试保存</button><p v-if="notice" class="inline-notice">{{ notice }}</p><button class="primary" type="submit" :disabled="!answer.trim() || submitting">{{ submitting ? '判定中…' : '提交答案' }}</button><button v-if="!isStagedChoice" class="reveal" type="button" @click="reveal">{{ retrying ? '暂不订正，继续' : '不会，查看答案' }}</button></form>
         <section v-else class="result" :class="result.verdict"><strong>{{ verdictLabel(result.verdict) }}</strong><span>参考答案：{{ result.correctAnswer }}</span><details v-if="result.word" class="word-card"><summary>{{ result.word }} · 查看词卡</summary><p>{{ result.ipa }} · {{ result.meaning }}</p></details><p v-if="result.explanation">{{ result.explanation }}</p><p v-if="result.diagnosis">{{ result.diagnosis }}</p><p v-if="result.nextDueAt" class="review-date">{{ directionLabel(card.direction) }}：{{ dueLabel(result.nextDueAt) }}再练</p><p v-if="result.outcome === 'assisted'">本次借助提示或已见过答案，下次需独立确认。</p><p v-if="result.retry">订正：{{ verdictLabel(result.retry.verdict) }}；首次结果和复习日期不变。</p><p v-if="result.verdict !== 'correct'">已记为待复习；本轮可以继续，不会自动重新插回。</p><p v-else>本次答对不代表已经长期掌握。</p><div class="result-actions"><button v-if="result.verdict !== 'correct' && !result.retry" type="button" @click="retry">再试一次</button><button class="primary" type="button" :disabled="submitting" @click="advance">下一词 →</button></div></section>
+        <div v-if="isStagedChoice && !result" class="study-controls" role="group" aria-label="背单词操作"><button class="study-reveal" type="button" :disabled="submitting" @click="reveal"><strong>不会</strong><small>{{ retrying ? '暂不订正' : '查看答案' }}</small></button><button class="study-hint-control" type="button" :disabled="submitting || card.hintLevel >= card.maxHintLevel" @click="showStudyHint"><strong>提示</strong><small>{{ card.hintLevel }}/{{ card.maxHintLevel }}</small></button><button class="study-audio-control" type="button" :disabled="!canPlayAudio" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" @click="playAudio"><strong aria-hidden="true">🔊</strong><small>读音</small></button></div>
+        <button v-if="isStagedChoice && !result && canPlayAudio" class="audio-problem choice-audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button>
+        </div>
       </template>
     </section>
     <section v-else-if="view === 'complete'" class="vocabulary-card completion"><span class="completion-mark">✓</span><h2>{{ completedRound?.status === 'unit_complete' ? '本单元新词已学完' : '这一段学完了' }}</h2><p>需要巩固的词会按复习安排再次出现。</p><div v-if="completedRound?.round" class="plan-counts"><div><strong>{{ completedRound.round.completedWordCount || 0 }}</strong><span>完成词数</span></div><div><strong>{{ completedRound.round.needsReviewWordCount || 0 }}</strong><span>需再复习</span></div></div><ul v-if="completedRound?.reviewPlan?.length" class="review-plan"><li v-for="(item, index) in completedRound.reviewPlan" :key="index">{{ item.word }} · {{ directionLabel(item.direction) }} · {{ dueLabel(item.nextDueAt) }}复习</li></ul><button v-if="completedRound?.status !== 'unit_complete'" class="primary wide" type="button" @click="continueLearning">继续学习</button><button class="wide" type="button" @click="view = 'prepare'; loadPlan()">返回学习地图</button></section>
@@ -61,6 +65,7 @@ onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.
 onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
+const isStagedChoice = computed(() => card.value?.direction === 'english_to_chinese' && card.value?.maxHintLevel === 3 && Array.isArray(card.value?.options))
 const learnableUnitCodes = computed(() => plan.value?.activeRound ? [plan.value.activeRound.unitCode] : scope.value?.lessons.filter(lesson => !lesson.locked).map(lesson => lesson.code) || [])
 function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || scope.value?.lessons.find(lesson => !lesson.locked)?.code || '' } function unwrap(response: any) { return response?.data ?? response }
 let targetedQueryHandled = false
@@ -235,4 +240,59 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 .map-entry .scope-label{display:grid;gap:8px;max-width:400px}
 .map-entry .scope-label select{min-height:44px}
 @media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}}
+</style>
+
+<style scoped>
+.vocabulary-coach.is-studying { max-width:1120px; }
+.choice-card .word-area { padding:32px 16px 8px; }
+.choice-card .word-area strong { font-size:clamp(38px, 4vw, 56px); overflow-wrap:anywhere; }
+.choice-card .study-hints { min-height:96px; margin:4px auto 12px; align-content:center; }
+.choice-card .study-hints p { font-size:17px; color:var(--vocab-ink); }
+.choice-card .hint-placeholder { color:var(--vocab-muted); font-size:14px; }
+.choice-card .context-options { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.choice-card .context-options button { min-height:100px; padding:14px; border:1px solid var(--vocab-border); border-radius:16px; background:var(--vocab-surface-muted); color:var(--vocab-ink); text-align:center; font-size:17px; line-height:1.45; overflow-wrap:anywhere; }
+.choice-card .context-options button.selected { border-color:var(--vocab-primary); background:#e5f0e2; outline:2px solid var(--vocab-primary); outline-offset:-2px; }
+.choice-card .context-options button:focus-visible,.study-controls button:focus-visible { outline:3px solid var(--vocab-primary); outline-offset:2px; }
+.choice-form { margin-top:0; }
+.choice-form .primary { min-height:50px; }
+.choice-form small[role="status"]:empty { display:none; }
+.study-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px; padding:12px 0 0; border-top:1px solid var(--vocab-border); }
+.study-controls button { display:grid; place-content:center; justify-items:center; gap:2px; min-height:60px; border:0; border-radius:12px; background:transparent; color:var(--vocab-primary-dark); cursor:pointer; }
+.study-controls button:disabled { opacity:.45; cursor:default; }
+.study-controls strong { font-size:22px; line-height:1.2; }
+.study-controls small { font-size:12px; line-height:1.3; }
+.choice-audio-problem { justify-self:center; }
+@media(min-width:769px) {
+  .study-workspace.has-choices { display:grid; grid-template-columns:minmax(280px,.8fr) minmax(420px,1.2fr); grid-template-rows:minmax(160px,auto) minmax(100px,auto) auto auto; column-gap:32px; align-items:start; }
+  .choice-card .study-workspace.has-choices .word-area { grid-column:1; grid-row:1; }
+  .choice-card .study-workspace.has-choices .study-hints { grid-column:1; grid-row:2; }
+  .choice-card .study-workspace.has-choices .answer-form { grid-column:2; grid-row:1 / span 4; }
+  .choice-card .study-workspace.has-choices .study-controls { grid-column:1; grid-row:3; }
+  .choice-card .study-workspace.has-choices .choice-audio-problem { grid-column:1; grid-row:4; }
+}
+@media(max-width:768px) {
+  .vocabulary-coach.is-studying .vocabulary-header { position:sticky; top:0; z-index:6; padding:8px 12px; background:#f7faf8; border-bottom:1px solid var(--vocab-border); }
+  .mobile-study-progress { display:grid; gap:2px; min-width:0; }
+  .mobile-study-progress strong { font-size:14px; font-weight:700; }
+  .mobile-study-progress small { font-size:11px; color:var(--vocab-muted); }
+  .is-studying .study-card.choice-card { padding:14px 14px 112px; }
+  .choice-card .word-area { padding:22px 4px 4px; }
+  .choice-card .word-area strong { font-size:clamp(36px, 10vw, 48px); }
+  .choice-card .study-hints { min-height:52px; margin:4px 0 12px; gap:6px; }
+  .choice-card .study-hints p { font-size:14px; line-height:1.45; }
+  .choice-card .context-options { gap:10px; }
+  .choice-card .context-options button { min-height:88px; padding:10px; font-size:15px; }
+  .choice-card .choice-form { gap:8px; }
+  .study-controls { position:fixed; left:0; right:0; bottom:0; z-index:5; margin:0; padding:8px 12px max(8px,env(safe-area-inset-bottom)); border:1px solid var(--vocab-border); border-bottom:0; border-radius:18px 18px 0 0; background:#fff; box-shadow:0 -8px 24px rgb(35 56 42 / 10%); }
+  .study-controls button { min-height:56px; }
+}
+@media(max-width:360px) {
+  .is-studying .study-card.choice-card { padding-inline:10px; }
+  .choice-card .word-area { padding:8px 4px 0; }
+  .choice-card .study-hints { min-height:34px; margin:0 0 6px; }
+  .choice-card .context-options { gap:8px; }
+  .choice-card .context-options button { min-height:70px; font-size:14px; }
+  .choice-card .choice-form .primary { min-height:44px; }
+  .mobile-study-progress strong { font-size:13px; }
+}
 </style>

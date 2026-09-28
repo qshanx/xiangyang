@@ -94,18 +94,51 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.equal(await page.$('.answer-form input'), null)
     assert.match(await page.$eval('.answer-form .inline-notice', element => element.textContent), /原输入未提交，请重新选择/)
     assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), false)
-    assert.ok(await page.$('.speaker'))
-    assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
+    assert.equal(await page.$('.word-area .speaker'), null, '四选一读音放在底部操作区')
+    assert.ok(await page.$('.study-controls .study-audio-control'))
+    assert.match(await page.$eval('.mobile-study-progress', element => element.textContent), /第一课时 · 第 1 词/)
+    for (const [width, height] of [[390, 844], [320, 640], [1440, 900]]) {
+      await page.setViewport({ width, height })
+      const layout = await page.evaluate(() => {
+        const bounds = element => { const { top, right, bottom, left } = element.getBoundingClientRect(); return { top, right, bottom, left } }
+        const rect = selector => bounds(document.querySelector(selector))
+        const options = [...document.querySelectorAll('.context-options button')].map(bounds)
+        return { width:innerWidth, height:innerHeight, header:rect('.vocabulary-header'), word:rect('.word-area'), hint:rect('.study-hints'), controls:rect('.study-controls'), submit:rect('.choice-form .primary'), options, columns:getComputedStyle(document.querySelector('.context-options')).gridTemplateColumns.split(' ').length, overflow:document.documentElement.scrollWidth > innerWidth }
+      })
+      assert.equal(layout.overflow, false, `${width}px 不横向溢出`)
+      assert.equal(layout.columns, 2, `${width}px 四个选项排成两列`)
+      assert.ok(layout.options[0].right < layout.options[1].left && layout.options[2].top > layout.options[0].bottom, `${width}px 四选一为 2×2`)
+      if (width <= 390) {
+        assert.ok(layout.header.top >= 0 && layout.header.bottom < layout.word.top, '顶部进度与题面分开')
+        assert.ok(layout.controls.bottom <= height && layout.controls.top > layout.options[0].top, '不会、提示、读音固定在手机底部')
+        assert.ok(layout.submit.bottom <= layout.controls.top, `${width}px 提交按钮不被底部操作遮挡`)
+      } else {
+        assert.ok(layout.options[0].left > layout.word.right, '电脑题面与四选一分区并列')
+      }
+      if (width === 320 && process.env.VOCABULARY_STUDY_320_SCREENSHOT) await page.screenshot({ path:process.env.VOCABULARY_STUDY_320_SCREENSHOT })
+      if (width === 1440 && process.env.VOCABULARY_STUDY_DESKTOP_SCREENSHOT) await page.screenshot({ path:process.env.VOCABULARY_STUDY_DESKTOP_SCREENSHOT })
+    }
+    await page.setViewport({ width:390, height:844 })
+    await page.$eval('.content-body', element => { element.scrollTop = 100 })
+    assert.ok(await page.$eval('.vocabulary-header', element => element.getBoundingClientRect().top >= 0), '滚动选项时顶部进度保持可见')
+    await page.$eval('.content-body', element => { element.scrollTop = 0 })
+    if (process.env.VOCABULARY_STUDY_SCREENSHOT) await page.screenshot({ path:process.env.VOCABULARY_STUDY_SCREENSHOT })
     await page.click('.pause')
     await page.waitForSelector('.paused-state')
     await page.click('.paused-state .primary')
     await page.waitForSelector('.answer-form')
     assert.ok(await page.$eval('.answer-form .primary', e => e.getBoundingClientRect().bottom <= innerHeight), '提交答案首屏可见')
     for (const level of [1, 2, 3]) {
-      await page.click('.study-hints button')
+      await page.click('.study-hint-control')
       await page.waitForFunction(expected => document.querySelectorAll('.study-hints p').length === expected, {}, level)
       assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), level === 3)
+      assert.match(await page.$eval('.study-hint-control', element => element.textContent), new RegExp(`${level}/3`))
     }
+    assert.equal(await page.$eval('.study-hint-control', element => element.disabled), true, '第三次提示后停止继续请求')
+    await page.setViewport({ width:320, height:640 })
+    await page.$eval('.content-body', element => { element.scrollTop = element.scrollHeight })
+    assert.ok(await page.evaluate(() => document.querySelector('.choice-form .primary').getBoundingClientRect().bottom <= document.querySelector('.study-controls').getBoundingClientRect().top), '第三层翻译展开后仍能滚动到提交按钮')
+    await page.setViewport({ width:390, height:844 })
     await page.click('.context-options button:nth-child(1)')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
@@ -123,6 +156,8 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.click('.word-card summary')
     await page.click('.result .primary')
     await page.waitForSelector('.context-prompt')
+    assert.equal(await page.$('.study-controls'), null, '拼写题不出现英译中专用操作区')
+    assert.ok(await page.$('.answer-form .reveal'))
     assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
     assert.equal(await page.$('.context-hint-text'), null)
     await page.click('.context-hint')
@@ -151,6 +186,7 @@ test('连续学习经过第五词直接进入第六词，学生可随时返回',
     entryId: `word:${index}`, lesson: { code: 'Unit 1', title: 'Unit 1', order: index },
     prompt: `word-${index}`, direction: 'english_to_chinese', ipa: '/test/',
     audioRef: '/uploads/test.mp3', options: ['释义', '干扰一', '干扰二', '干扰三'],
+    hints: [], hintLevel: 0, maxHintLevel: 3,
     progress: { completedTaskCount: index - 1, currentTaskNumber: index, totalTaskCount: index <= 5 ? 5 : 10 },
   })
   page.on('request', request => {
@@ -183,7 +219,8 @@ test('连续学习经过第五词直接进入第六词，学生可随时返回',
     await page.click('.unit-action .practice')
     for (let index = 1; index <= 5; index += 1) {
       await page.waitForFunction(expected => document.querySelector('.word-area strong')?.textContent?.includes(`word-${expected}`), {}, index)
-      await page.click('.answer-form .reveal')
+      assert.match(await page.$eval('.study-reveal', button => button.textContent), /不会.*查看答案/)
+      await page.click('.study-reveal')
       await page.waitForSelector('.result')
       assert.match(await page.$eval('.result-actions .primary', button => button.textContent), /下一词/)
       await page.click('.result-actions .primary')
