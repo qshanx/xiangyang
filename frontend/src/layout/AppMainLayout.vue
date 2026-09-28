@@ -81,7 +81,6 @@
         </div>
       </header>
 
-      <InstallShortcutEntry v-if="isMobile && authStore.activeRole === 'student' && ['/student/dashboard', '/student/ai-teacher'].includes(route.path)" :key="route.path" reminder />
       <slot name="context-navigation" />
 
       <main class="content">
@@ -116,7 +115,6 @@ import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
-import InstallShortcutEntry from '@/components/InstallShortcutEntry.vue'
 import { installShortcut, type InstallMethod } from '@/modules/install-shortcut'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
