@@ -5,6 +5,17 @@ export type UploadedQuestionKnowledgePoint = {
   subjectId: number
 }
 
+/** Only published, subject-scoped catalog points may confirm a private tag. */
+export async function privateKnowledgeTags(store: Pick<import('@prisma/client').Prisma.TransactionClient, 'knowledgePoint'>, subjectId: number | null, labels: string[], revision = 1) {
+  const clean = [...new Set(labels.filter(label => typeof label === 'string').map(label => label.trim()).filter(Boolean))].slice(0, 5).map(label => label.slice(0, 80))
+  const points = subjectId && clean.length ? await store.knowledgePoint.findMany({
+    where: { chapter: { subjectId, course: { status: 1 } } },
+    select: { id: true, name: true, chapterId: true },
+  }) : []
+  const match = matchUploadedQuestionKnowledgePoints({ subjectId, labels: clean, knowledgePoints: points.map(point => ({ ...point, subjectId: subjectId! })) })
+  return { revision, labels: clean, subjectId, matchedIds: match.matched.map(point => point.id), status: !clean.length ? 'missing' : match.matched.length && !match.unmatchedLabels.length && !match.ambiguousLabels.length ? 'matched' : 'pending' }
+}
+
 export type UploadedQuestionKnowledgeMatch = {
   matched: UploadedQuestionKnowledgePoint[]
   unmatchedLabels: string[]
