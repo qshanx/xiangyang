@@ -33,16 +33,21 @@ const browserEnvironments = {
   },
 }
 
-test('安卓手机首页直接提供加桌入口，无原生能力时说明手动步骤且关闭后不反复提示', { skip, timeout: 20_000 }, async () => {
+test('安卓手机首页不展示加桌入口，“我的”保留手动添加步骤', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const context = await browser.createBrowserContext()
     const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-session', resetStorage: false })
     await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
-    await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.install-entry-action', { timeout: 5_000 })
-    await captureScreenshot(page, 'android-home-entry')
+    await page.goto(`${baseUrl}/student/dashboard#today-learning`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.app-main-layout', { timeout: 5_000 })
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
+    await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.app-main-layout')
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
+    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.install-entry-action')
     await clickButton(page, '查看添加步骤')
     await page.waitForSelector('.install-shortcut-prompt', { visible: true })
     assert.match(await page.$eval('.install-shortcut-prompt', element => element.textContent), /未提供一键添加/)
@@ -50,25 +55,52 @@ test('安卓手机首页直接提供加桌入口，无原生能力时说明手�
     await captureScreenshot(page, 'android-manual-guide')
     assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'android-session')
     await clickButton(page, '知道了')
-    await page.click('[aria-label="暂不添加到桌面"]')
-    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.goto(`${baseUrl}/student/dashboard#today-learning`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.app-main-layout')
-    assert.equal(await page.$('.mobile-install-entry'), null)
-    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.install-entry-action')
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   } finally { await browser.close() }
 })
 
-test('安卓首页原生添加保留用户手势、防重复点击，并区分取消与接受请求', { skip, timeout: 25_000 }, async () => {
+test('安卓首页捕获原生安装提示后，仅在“我的”复用同一提示', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'dashboard-native-prompt' })
+    await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/dashboard#today-learning`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.app-main-layout')
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.assign(event, {
+        prompt: async () => { window.__dashboardPromptCalls = (window.__dashboardPromptCalls || 0) + 1 },
+        userChoice: Promise.resolve({ outcome: 'accepted' }),
+      })
+      window.dispatchEvent(event)
+      window.__dashboardPromptWasCaptured = event.defaultPrevented
+    })
+    assert.equal(await page.evaluate(() => window.__dashboardPromptWasCaptured), true)
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
+
+    await clickButton(page, '我的')
+    await page.waitForFunction(() => location.pathname === '/student/profile')
+    await page.waitForSelector('.install-entry-action')
+    await clickButton(page, '添加向阳到桌面')
+    await page.waitForFunction(() => window.__dashboardPromptCalls === 1)
+    assert.equal(await page.evaluate(() => window.__dashboardPromptCalls), 1)
+  } finally { await browser.close() }
+})
+
+test('安卓“我的”原生添加保留用户手势、防重复点击，并区分取消与接受请求', { skip, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
     const context = await browser.createBrowserContext()
     const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-native' })
     await page.setViewport({ width: 390, height: 640, isMobile: true, hasTouch: true })
-    await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.mobile-install-entry')
+    await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.install-entry-action')
     await page.evaluate(() => {
       const event = new Event('beforeinstallprompt', { cancelable: true })
       Object.assign(event, {
@@ -120,7 +152,7 @@ test('安卓原生安装调用失败显示可操作的错误与手动指引，�
   } finally { await browser.close() }
 })
 
-test('关闭手机加桌入口后旧确认不重开；手机退出不增加第二次安装提示', { skip, timeout: 20_000 }, async () => {
+test('手机首页不保留加桌入口；手机退出不增加第二次安装提示', { skip, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
@@ -128,17 +160,8 @@ test('关闭手机加桌入口后旧确认不重开；手机退出不增加第�
     const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'android-pending' })
     await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
     await page.goto(`${baseUrl}/student/dashboard`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.mobile-install-entry')
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      Object.assign(event, { prompt: async () => {}, userChoice: new Promise(resolve => { window.__finishInstall = resolve }) })
-      window.dispatchEvent(event)
-    })
-    await clickButton(page, '添加向阳到桌面')
-    await page.click('[aria-label="暂不添加到桌面"]')
-    await page.evaluate(() => window.__finishInstall({ outcome: 'accepted' }))
-    await page.waitForSelector('.mobile-install-entry', { hidden: true })
-    assert.equal(await page.$('.install-entry-feedback'), null)
+    await page.waitForSelector('.app-main-layout')
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
     assert.equal(await page.evaluate(() => localStorage.getItem('xy-token')), 'android-pending')
     await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.mobile-profile-logout')
