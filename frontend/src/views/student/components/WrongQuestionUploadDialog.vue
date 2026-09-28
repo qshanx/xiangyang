@@ -26,7 +26,7 @@
 import { ref,watch,nextTick,onUnmounted } from 'vue'
 import request from '@/api/request'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
-const props=defineProps<{open:boolean;initialFile?:File|null;autoStart?:boolean;initialRequestId?:string}>()
+const props=defineProps<{open:boolean;initialFile?:File|null;autoStart?:boolean;initialRequestId?:string;notebookId?:string|number|null}>()
 const emit=defineEmits<{close:[];confirmed:[value:any]}>()
 const file=ref<File|null>(null),previewUrl=ref(''),loading=ref(false),error=ref('')
 const {elapsedSeconds}=useRequestElapsed(loading)
@@ -42,6 +42,7 @@ let returnFocus: HTMLElement | null = null
 let uploadController: AbortController | null = null
 let uploadVersion = 0
 let saveRequestId=''
+let uploadNotebookId: string | number | null | undefined
 function cancelUpload() { uploadVersion++; uploadController?.abort(); uploadController = null; loading.value = false }
 function closeDialog() { if (loading.value) return; closeImage(); cancelUpload(); emit('close') }
 watch(() => props.open, async open => {
@@ -72,6 +73,7 @@ function acceptImage(selected: File) {
     return false
   }
   saveRequestId = selected === props.initialFile ? props.initialRequestId || '' : ''
+  uploadNotebookId = props.notebookId
   file.value = selected
   clearPreview()
   previewUrl.value = URL.createObjectURL(selected)
@@ -112,6 +114,7 @@ async function upload() {
   loading.value=true;error.value=''
   try{
     const form=new FormData();form.append('file',file.value);form.append('mode','conversation');form.append('requestId',saveRequestId);form.append('userAnswer','')
+    if(uploadNotebookId !== undefined && uploadNotebookId !== null)form.append('notebookId',String(uploadNotebookId))
     const response:any=await request.post('/student/wrong-question-uploads',form,{headers:{'Content-Type':'multipart/form-data'},signal:controller.signal,timeout:30000})
     if(current!==uploadVersion)return
     const result=response.data?.data||response.data||response
