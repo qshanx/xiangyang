@@ -73,7 +73,7 @@ test('vocabulary changes select the affected component gate', () => {
     'frontend/test/vocabulary-coach.browser.integration.spec.mjs',
   ]) assert.equal(classify([file]), file.startsWith('backend/') ? 'backend' : 'frontend', file)
 })
-test('#650 partial exception matches only reviewed contents and rejects widened scope', () => {
+test('#650 prior partial exception expires when the reviewed release script changes', () => {
   const files = [
     'backend/prisma/migrations/20260927190000_vocabulary_evidence_demo/migration.sql',
     'backend/prisma/schema.prisma',
@@ -86,7 +86,7 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
     'frontend/src/components/VocabularyProgressMap.vue',
   ]
   assert.equal(classify(files), 'full', 'critical changes remain full by default')
-  assert.equal(reviewedVocabulary650Partial(files), true)
+  assert.equal(reviewedVocabulary650Partial(files), false, 'new production release hook invalidates the one-time partial exception')
   assert.equal(reviewedVocabulary650Partial([...files, 'backend/src/auth/auth.service.ts']), false)
   assert.equal(reviewedVocabulary650Partial([...files, 'deploy/scripts/new-release-command.sh']), false)
   assert.equal(reviewedVocabulary650Partial(files, path => path === 'backend/prisma/schema.prisma' ? 'changed' : readFileSync(path)), false)
