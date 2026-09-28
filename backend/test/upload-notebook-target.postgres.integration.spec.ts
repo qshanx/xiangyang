@@ -127,7 +127,7 @@ test('legacy upload saves its original notebook atomically and replay never reve
         for (const [index, scenario] of ['file', 'paste', 'drop', 'lost-response'].entries()) {
           const returnTo = `/student/wrong-book?notebook=${a}`
           await page.goto(`http://127.0.0.1:5193${returnTo}`)
-          await page.waitForFunction((id: number) => document.querySelector<HTMLSelectElement>('.desktop-notebooks select')?.value === String(id), {}, a)
+          await page.waitForFunction((name: string) => document.querySelector('.notebook-picker')?.textContent?.includes(name), {}, books[0].name)
           await page.click('.header-actions .upload')
           await page.waitForSelector('[role=dialog][aria-label="上传错题"]')
           let cdp: any
