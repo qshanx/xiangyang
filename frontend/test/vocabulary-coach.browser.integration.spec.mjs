@@ -150,10 +150,15 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       assert.equal(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none')
     }
     if (process.env.VOCABULARY_RESULT_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_RESULT_SCREENSHOT })
-    await page.click('.word-card summary')
-    await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
-    assert.ok(await page.$eval('.result .primary', e => e.getBoundingClientRect().bottom <= innerHeight), '展开词卡后仍能滚动到操作按钮')
-    await page.click('.word-card summary')
+    if (process.env.VOCABULARY_RESULT_DESKTOP_SCREENSHOT) {
+      await page.setViewport({ width:1440, height:900 })
+      await page.screenshot({ path:process.env.VOCABULARY_RESULT_DESKTOP_SCREENSHOT })
+      await page.setViewport({ width:390, height:844 })
+    }
+    assert.equal(await page.$eval('.result-details', e => e.open), false, '复习日期和解释默认收起')
+    await page.click('.result-details summary')
+    assert.match(await page.$eval('.result-details', e => e.textContent), /right now.*再练/s)
+    await page.click('.result-details summary')
     await page.click('.result .primary')
     await page.waitForSelector('.context-prompt')
     assert.equal(await page.$('.study-controls'), null, '拼写题不出现英译中专用操作区')
