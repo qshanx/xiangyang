@@ -36,8 +36,9 @@ test('accepted current input reaches the final model boundary intact, including 
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
   ] }) class TestModule {}
   const app = await NestFactory.create(TestModule, { logger: false })
+  let modelId: number | undefined
   try {
-    await prisma.aiModel.create({ data: { name: `input-${Date.now()}`, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192, allowStudentSelect: 1, connectionStatus: 1 } })
+    modelId = (await prisma.aiModel.create({ data: { name: `input-${Date.now()}`, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192, allowStudentSelect: 1, connectionStatus: 1 } })).id
     const role = await prisma.role.upsert({ where: { name: 'student' }, create: { name: 'student', displayName: '学生' }, update: {} })
     const user = await prisma.user.create({ data: { username: `current-input-${Date.now()}`, name: '合成学生', password: 'unused', roles: { create: { roleId: role.id } } } })
     const jwt = new JwtService({ secret: process.env.JWT_SECRET })
@@ -114,5 +115,11 @@ test('accepted current input reaches the final model boundary intact, including 
     reply = '已收到你的推理。'
     assert.equal((await action({ action: 'conversation_send', stage, message: '请继续讲解', requestId: 'after-interrupted-card' })).status, 201)
     assert.ok(calls.at(-1).filter((item: any) => item.role !== 'system').every((item: any) => !textOf(item).includes('[AI_COACH_QUESTION]') || !textOf(item).includes('[历史对话已压缩')), 'unfinished-history prefix must not push a whole card into text truncation')
-  } finally { await app.close(); await prisma.$disconnect() }
+  } finally {
+    try { await app.close() }
+    finally {
+      try { if (modelId !== undefined) await prisma.aiModel.delete({ where: { id: modelId } }) }
+      finally { await prisma.$disconnect() }
+    }
+  }
 })
