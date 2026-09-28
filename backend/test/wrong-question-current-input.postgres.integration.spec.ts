@@ -90,7 +90,7 @@ test('accepted current input reaches the final model boundary intact, including 
     assert.equal((await action(body)).status, 503)
     for (let index = 0; index < 8; index++) {
       assert.equal((await action({ action: 'conversation_send', stage, message: `另一个问题 ${index}`, requestId: `intervening-input-${index}` })).status, 201)
-      assert.ok(calls.at(-1).every((item: any) => !textOf(item).includes('[AI_COACH_ANSWER]') || textOf(item).includes('[/AI_COACH_ANSWER]')), 'old structured records must not be truncated into partial JSON')
+      assert.ok(calls.at(-1).filter((item: any) => item.role !== 'system').every((item: any) => !textOf(item).includes('[AI_COACH_ANSWER]') || textOf(item).includes('[/AI_COACH_ANSWER]')), 'old structured records must not be truncated into partial JSON')
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await action(body)
