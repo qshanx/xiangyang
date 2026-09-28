@@ -1,5 +1,6 @@
 <template>
-  <main class="desktop-photo-study">
+  <PhotoStudy v-if="batch?.mode === 'collect'" />
+  <main v-else class="desktop-photo-study">
     <header><button type="button" @click="close">← 返回错题本</button><h1>上传错题</h1></header>
     <p v-if="loading" role="status">正在读取已上传的题图…</p>
     <section v-else-if="savedQuestionId" aria-label="继续解题">
@@ -12,20 +13,22 @@
       <button type="button" @click="continuePage">继续四步解题</button>
     </section>
     <p v-if="error" role="alert">{{ error }} <button v-if="!savedQuestionId" type="button" @click="loadBatch">重试读取</button></p>
-    <WrongQuestionUploadDialog :open="open" :initial-file="initialFile" :initial-request-id="initialRequestId" auto-start @close="close" @confirmed="confirmed" />
+    <WrongQuestionUploadDialog :open="open" :initial-file="initialFile" :initial-request-id="initialRequestId" :notebook-id="notebookId" auto-start @close="close" @confirmed="confirmed" />
   </main>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import { photoStudyApi } from '@/api/photo-study'
 import { photoError, type BatchView } from '@/modules/photo-study'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 const route = useRoute(), router = useRouter()
+const PhotoStudy = defineAsyncComponent(() => import('./PhotoStudy.vue'))
 const open = ref(false), loading = ref(false), entering = ref(false), error = ref('')
 const batch = ref<BatchView | null>(null), pageId = ref(''), initialFile = ref<File | null>(null), initialRequestId = ref(''), savedQuestionId = ref<number | null>(null)
 const returnTo = typeof route.query.returnTo === 'string' && route.query.returnTo.startsWith('/student/') ? route.query.returnTo : '/student/wrong-book'
+const notebookId = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : undefined)
 async function close() { await router.push(returnTo) }
 async function loadBatch() {
   const id = route.query.batch
@@ -58,7 +61,7 @@ async function enterCoach() {
   if (!target || entering.value) return
   entering.value = true; error.value = ''
   try {
-    const failure = await router.replace({ ...target, state: { uploadConfirmed: true } })
+    const failure = await router.replace({ ...target, query: { returnTo }, state: { uploadConfirmed: true } })
     if (failure) throw new Error('navigation failed')
   } catch { error.value = '题目已保存，暂时无法进入辅导，请重试，无需重新上传。' }
   finally { entering.value = false }

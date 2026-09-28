@@ -71,18 +71,23 @@ export class StudentUploadedWrongQuestionService {
   /** Save private source evidence before any model call. Same upload request replays one record. */
   async startImageConversation(userId: number, image: UploadedImage, body: any) {
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId) || typeof body.userAnswer !== 'string' || body.userAnswer.length > 4000) throw new BadRequestException('上传请求格式不正确')
+    const notebookId = body.notebookId === undefined ? undefined : Number(body.notebookId)
+    if (notebookId !== undefined && (!/^[1-9]\d*$/.test(String(body.notebookId)) || !Number.isSafeInteger(notebookId) || notebookId > 2147483647)) throw new BadRequestException('错题本格式不正确')
     const source = sourceImageData(image.mimetype, await readFile(image.path))
     const ref = `conversation-upload:${body.requestId}`
+    // Keep the original target immutable even after the learner moves the question.
+    const targetRef = notebookId === undefined ? ref : `${ref}:n${notebookId}`
     return this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${userId}:${ref}`}))`
-      const existing = await tx.wrongQuestion.findFirst({ where: { userId, sourceContextRef: ref }, include: { sourceImage: true } })
+      const existing = await tx.wrongQuestion.findFirst({ where: { userId, OR: [{ sourceContextRef: ref }, { sourceContextRef: { startsWith: `${ref}:n` } }] }, include: { sourceImage: true } })
       if (existing) {
-        if (existing.sourceImage?.sha256 !== source.sha256 || existing.userAnswer !== body.userAnswer) throw new ConflictException('上传请求内容已变化')
+        if (existing.sourceContextRef !== targetRef || existing.sourceImage?.sha256 !== source.sha256 || existing.userAnswer !== body.userAnswer) throw new ConflictException('上传请求内容已变化')
         return { wrongQuestionId: existing.id, startCoaching: true }
       }
+      if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
       const bank = await publicBank(tx, userId)
       const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
-      const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, sourceContextRef: ref, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: {}, coaching: newCoaching() })
+      const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: {}, coaching: newCoaching() })
       await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
       return { wrongQuestionId: wrong.id, startCoaching: true }
     })

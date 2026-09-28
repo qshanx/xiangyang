@@ -6,16 +6,16 @@
         <span>{{ candidates.indexOf(item.candidate) + 1 }}</span>
       </button>
       <template v-if="currentRect && currentCandidate">
-        <button type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="saving" @pointerdown="startPointer($event, 'move')"><Rank /></button>
-        <button type="button" class="gesture-handle resize" :style="handleStyle('resize')" aria-label="调整题框大小" :disabled="saving" @pointerdown="startPointer($event, 'resize')"><FullScreen /></button>
+        <button type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="editingDisabled" @pointerdown="startPointer($event, 'move')"><Rank /></button>
+        <button type="button" class="gesture-handle resize" :style="handleStyle('resize')" aria-label="调整题框大小" :disabled="editingDisabled" @pointerdown="startPointer($event, 'resize')"><FullScreen /></button>
       </template>
     </div>
     <div class="region-tools">
       <div class="region-heading"><strong>题目范围</strong><span v-if="saving || draft" role="status">未保存</span><span v-else>已保存</span></div>
       <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
-      <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="saving" @change="changeField(field.key, $event)" /></label></div></template>
-      <div class="region-buttons"><button type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="currentCandidate" type="button" :disabled="saving" @click="$emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
-      <p v-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
+      <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="editingDisabled" @change="changeField(field.key, $event)" /></label></div></template>
+      <div class="region-buttons"><button type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="currentCandidate" type="button" :disabled="editingDisabled" @click="!editingDisabled && $emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
+      <p v-if="currentCandidate?.wrongQuestionId">此题已收录，题目范围仅供查看。</p><p v-else-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
     </div>
   </section>
 </template>
@@ -28,6 +28,7 @@ const emit = defineEmits<{ 'select-candidate': [string]; 'change-region': [strin
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null
 const currentCandidate = computed(() => props.candidates.find(item => item.id === props.candidateId) || null)
+const editingDisabled = computed(() => props.saving || !!currentCandidate.value?.wrongQuestionId)
 const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
@@ -54,16 +55,16 @@ function handleStyle(type: 'move' | 'resize') {
   const shown = naturalRectToDisplay(currentRect.value!, bounds.value, props.page.width, props.page.height)
   return { left: `${type === 'move' ? shown.x : shown.x + shown.width - 44}px`, top: `${type === 'move' ? shown.y : shown.y + shown.height - 44}px` }
 }
-function save(rect: Rect) { if (!props.saving && currentCandidate.value && region.value) emit('change-region', currentCandidate.value.id, region.value.index, clamp(rect)); draft.value = null }
-function changeField(field: keyof Rect, event: Event) { if (props.saving || !currentRect.value) return; const value = Number((event.target as HTMLInputElement).value); if (Number.isFinite(value)) save({ ...currentRect.value, [field]: value }) }
+function save(rect: Rect) { if (!editingDisabled.value && currentCandidate.value && region.value) emit('change-region', currentCandidate.value.id, region.value.index, clamp(rect)); draft.value = null }
+function changeField(field: keyof Rect, event: Event) { if (editingDisabled.value || !currentRect.value) return; const value = Number((event.target as HTMLInputElement).value); if (Number.isFinite(value)) save({ ...currentRect.value, [field]: value }) }
 let gesture: { pointer: number; kind: 'move' | 'resize'; startX: number; startY: number; rect: Rect } | null = null
 function startPointer(event: PointerEvent, kind: 'move' | 'resize') {
-  if (props.saving || !currentRect.value) return
+  if (editingDisabled.value || !currentRect.value) return
   event.preventDefault(); (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   gesture = { pointer: event.pointerId, kind, startX: event.clientX, startY: event.clientY, rect: { ...currentRect.value } }
 }
 function movePointer(event: PointerEvent) {
-  if (!gesture || gesture.pointer !== event.pointerId) return
+  if (editingDisabled.value || !gesture || gesture.pointer !== event.pointerId) return
   const dx = Math.round((event.clientX - gesture.startX) * props.page.width / bounds.value.width)
   const dy = Math.round((event.clientY - gesture.startY) * props.page.height / bounds.value.height)
   draft.value = clamp(gesture.kind === 'move' ? { ...gesture.rect, x: gesture.rect.x + dx, y: gesture.rect.y + dy }
@@ -71,7 +72,7 @@ function movePointer(event: PointerEvent) {
 }
 function endPointer(event: PointerEvent) { if (!gesture || gesture.pointer !== event.pointerId) return; if (draft.value) save(draft.value); gesture = null }
 function keydown(event: KeyboardEvent) {
-  if (props.saving || !currentRect.value || !stage.value?.contains(document.activeElement) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  if (editingDisabled.value || !currentRect.value || !stage.value?.contains(document.activeElement) || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
   const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
   const axis = event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (event.shiftKey ? 'width' : 'x') : (event.shiftKey ? 'height' : 'y')
   event.preventDefault(); save({ ...currentRect.value, [axis]: currentRect.value[axis] + delta * (event.altKey ? 10 : 1) })
