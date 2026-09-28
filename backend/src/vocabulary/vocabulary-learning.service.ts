@@ -16,6 +16,8 @@ const DEFAULT_DAILY_NEW_WORD_QUOTA = 5
 export const DAILY_NEW_WORD_QUOTAS = new Set([5, 8, 10])
 const MAX_DAILY_NEW_WORD_QUOTA = 10
 const MAX_DAILY_REVIEW_TASKS = 10
+const CHOICE_UPGRADE_SCOPE = { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册' }
+const CHOICE_UPGRADE_BATCH = 'grade7-lujiao-top-v1'
 
 @Injectable()
 export class VocabularyLearningService {
@@ -267,6 +269,8 @@ export class VocabularyLearningService {
     const round = await this.activeRound(learnerId, scope, expectedRoundId)
     if (!round) return { status: 'not_started' as const, message: '请先查看本轮任务，再开始学习。' }
     if (await this.stopInvalidTasks(round)) return this.nextForLearner(learnerId, scope, expectedRoundId)
+    const oldChoices = round.tasks.filter((task: RoundTask) => task.status === 'pending' && task.direction === 'english_to_chinese' && !task.entry.studyContent).map((task: RoundTask) => task.entry)
+    if (oldChoices.length && (await this.upgradeLegacyChoices(round, oldChoices)).size) return this.nextForLearner(learnerId, scope, expectedRoundId)
     const task = round.tasks.find((item: RoundTask) => item.status === 'pending' || item.status === 'answered')
     if (!task) {
       if (!round.tasks.some((item: RoundTask) => item.reviewData?.targeted)) {
@@ -631,19 +635,42 @@ export class VocabularyLearningService {
     const entries = (round.contents || []).map((content: any) => content.entry).filter(Boolean)
     const states = await this.statesForEntries(learnerId, entries)
     const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entry.wordId, state]))
-    const usedEntryIds = new Set((round.tasks as RoundTask[]).map(task => task.entryId))
+    const usedWordIds = new Set((round.tasks as RoundTask[]).map(task => task.entry.wordId))
     const candidates = entries
       .filter((entry: any) => entry.unitCode === round.unitCode)
-      .filter((entry: any) => !usedEntryIds.has(entry.id))
+      .filter((entry: any) => !usedWordIds.has(entry.wordId))
       .filter((entry: any) => {
         const state = stateByEntry.get(entry.wordId)
         return !state || (!state.firstDirectionDone && !state.reverseDirectionDone && !state.lastAnsweredAt)
       })
       .slice(0, count)
     if (!candidates.length) return
+    const upgraded = await this.upgradeLegacyChoices(round, candidates)
+    const selected = candidates.map((entry: any) => upgraded.get(entry.wordId) || entry)
     const firstPosition = Math.max(0, ...(round.tasks as RoundTask[]).map(task => task.position))
-    await this.prisma.vocabularyLearningRoundTask.createMany({ data: candidates.map((entry: any, index: number) => ({ roundId: round.id, entryId: entry.id, direction: 'english_to_chinese', kind: 'new', position: firstPosition + index + 1 })) })
-    for (const entry of candidates) await this.learningStateForEntry(learnerId, entry)
+    await this.prisma.vocabularyLearningRoundTask.createMany({ data: selected.map((entry: any, index: number) => ({ roundId: round.id, entryId: entry.id, direction: 'english_to_chinese', kind: 'new', position: firstPosition + index + 1 })) })
+    for (const entry of selected) await this.learningStateForEntry(learnerId, entry)
+  }
+
+  private async upgradeLegacyChoices(round: any, entries: any[]) {
+    const upgraded = new Map<string, any>()
+    if (!Object.entries(CHOICE_UPGRADE_SCOPE).every(([key, value]) => round[key] === value)) return upgraded
+    const legacy = [...new Map(entries.filter(entry => !entry.studyContent).map(entry => [entry.wordId, entry])).values()]
+    if (!legacy.length) return upgraded
+    const revisions = await this.prisma.vocabularyEntry.findMany({ where: { wordId: { in: legacy.map(entry => entry.wordId) }, status: 'published' } })
+    for (const old of legacy) {
+      const revision = revisions.find((entry: any) => entry.wordId === old.wordId && entry.version === old.version + 1 && entry.studyContent?.generationBatch === CHOICE_UPGRADE_BATCH
+        && entry.word === old.word && entry.meaning === old.meaning && entry.phonetic === old.phonetic && entry.wordAudioRef === old.wordAudioRef && entry.example === old.example)
+      if (!revision) continue
+      validateStudyContent(revision.studyContent, revision.meaning)
+      for (const task of (round.tasks as RoundTask[]).filter(task => task.entryId === old.id && task.direction === 'english_to_chinese' && task.status === 'pending')) {
+        const data = { ...(task.reviewData || {}), choiceUpgrade: { fromEntryId: old.id, toEntryId: revision.id, batch: CHOICE_UPGRADE_BATCH }, ...(task.reviewData?.draft ? { legacyDraft: task.reviewData.draft, draft: '' } : {}) }
+        await this.prisma.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { entryId: revision.id, reviewData: data } })
+      }
+      await this.prisma.vocabularyLearningRoundContent.updateMany({ where: { roundId: round.id, wordId: old.wordId, entryId: old.id }, data: { entryId: revision.id } })
+      upgraded.set(old.wordId, revision)
+    }
+    return upgraded
   }
 
   private async currentRoundTask(learnerId: number, taskId: string): Promise<RoundTask> {
@@ -673,7 +700,7 @@ export class VocabularyLearningService {
       status: 'ready' as const, roundId: round.id, taskId: task.id, mode: task.kind, entryId: task.entryId,
       lesson: { code: task.entry.unitCode, title: task.entry.unitTitle, order: task.entry.sortOrder },
       prompt: task.direction === 'context' ? context?.question : task.direction === 'english_to_chinese' ? task.entry.word : task.entry.meaning, direction: task.direction,
-      draft: data.draft || '', hintUsed: Boolean(data.hintUsed),
+      draft: data.draft || '', hintUsed: Boolean(data.hintUsed), ...(data.choiceUpgrade?.fromEntryId && data.legacyDraft && !data.draft ? { choiceUpgradeNotice: '题型已更新为四选一，原输入未提交，请重新选择。' } : {}),
       ...(task.direction === 'english_to_chinese' || (result && !result.diagnostic) ? { ipa: task.entry.phonetic, audioRef: task.entry.wordAudioRef } : {}),
       ...(result && !result.diagnostic ? { word: task.entry.word, meaning: task.entry.meaning } : {}),
       ...(context ? { sentence: context.sentence, options: context.options } : {}),
