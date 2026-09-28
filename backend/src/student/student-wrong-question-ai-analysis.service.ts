@@ -609,7 +609,7 @@ export class StudentWrongQuestionAiAnalysisService {
     return 1000
   }
 
-  async collectWrongQuestionConversation(input: { sessionId: string; wrongQuestionId: number; previousSummary: string; messages: Array<{ id: string; role: string; content: string; status: string }>; coveredMessageIds: string[] }) {
+  async collectWrongQuestionConversation(input: { sessionId: string; wrongQuestionId: number; previousSummary: string; messages: Array<{ id: string; role: string; content: string; status: string }>; coveredMessageIds: string[] }, photoStudyOfficialOnly = false) {
     const collectorInput = {
       ...input,
       messages: input.messages.map(message => {
@@ -625,7 +625,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return { questionMessageId: item.questionMessageId as string, answerMessageId: item.answerMessageId as string, questionQuote: item.questionQuote as string, answerQuote: item.answerQuote as string, reason: item.reason as string }
       })
       return { summary: value.summary as string, items }
-    }, 'collection', 1800)
+    }, 'collection', 1800, photoStudyOfficialOnly)
   }
 
   async generateSingleVariant(input: unknown): Promise<UploadedWrongQuestionVariant> {

@@ -94,7 +94,7 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async saveConversationImage(userId: number, id: number, image: UploadedImage, body: any) {
-    await this.requireLegacyTarget(userId, id)
+    await this.conversations.requireTarget(userId, id)
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId)) throw new BadRequestException('图片请求格式不正确')
     const source = sourceImageData(image.mimetype, await readFile(image.path))
     return this.prisma.$transaction(async tx => {
@@ -235,7 +235,7 @@ export class StudentUploadedWrongQuestionService {
 
   async learningAction(userId: number, id: number, body: any, stream?: ConversationStream) {
     if (typeof body?.action === 'string' && body.action.startsWith('conversation_')) {
-      await this.requireLegacyTarget(userId, id)
+      await this.conversations.requireTarget(userId, id)
       await this.conversations.action(userId, id, body, stream)
       return this.coaching(userId, id)
     }

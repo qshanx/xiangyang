@@ -1,5 +1,6 @@
 <template>
-  <main class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
+  <PhotoSessionCoach v-if="photoSessionId" :key="photoSessionId" :session-id="photoSessionId" :wrong-question-id="id" />
+  <main v-else class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
     <div class="coach-topbar" :inert="mobileSourceOpen">
       <header class="coach-header"><button class="quiet mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
       <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/4⌄</button>
@@ -57,7 +58,7 @@
 <script setup lang="ts">
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { trackProductEvent } from '@/modules/product-analytics'
@@ -75,6 +76,8 @@ import WrongQuestionLearningHistory from './components/WrongQuestionLearningHist
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
+const PhotoSessionCoach = defineAsyncComponent(() => import('./PhotoSessionCoach.vue'))
+const photoSessionId = ref('')
 // Keep simple option labels with their formula without changing saved teaching text.
 function compactOptions(content:string){
  return content.replace(/(^|\n)([A-H][.、．])\s*\n+\s*(\${1,2})\s*([^$\n]+?)\s*\3/g, (_match, start, label, _delimiter, formula)=>`${start}${label} $${formula.trim()}$`)
@@ -212,7 +215,7 @@ function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.
 async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=mobilePractice.value&&!mobileHistoryOpen.value&&(force||visibleMessages.value.length===1)?0:conversationElement.value.scrollHeight}
 function remember(){if(!snapshot.value)return;localDrafts[chat.value.stage]=input.value;try{sessionStorage.setItem(draftKey,JSON.stringify(localDrafts))}catch{}}
 watch(input,()=>{voiceDraftRevision.value++;remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
-async function load(silent=false,allowBusy=false){const epoch=captureSessionEpoch(),sequence=generation;if(!silent)loading.value=!snapshot.value;try{const value=await request.get(base);if(disposed||sequence!==generation||!isSessionEpochCurrent(epoch)||silent&&!allowBusy&&(busy.value||controlling.value))return;const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}if(!silent||previousStage!==chat.value.stage){input.value=localDrafts[chat.value.stage]??chat.value.drafts[chat.value.stage]??'';if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=pendingSend.message;error.value='';followBottom=true}await scroll(!silent)}catch(e:any){if(!silent&&!disposed&&sequence===generation&&isSessionEpochCurrent(epoch))error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'}finally{if(!disposed)loading.value=false}}
+async function load(silent=false,allowBusy=false){const epoch=captureSessionEpoch(),sequence=generation;if(!silent)loading.value=!snapshot.value;try{const value=await request.get(base);if(disposed||sequence!==generation||!isSessionEpochCurrent(epoch)||silent&&!allowBusy&&(busy.value||controlling.value))return;const resolved:any=(value as any).data||value;if(resolved.wrongQuestionId===id&&typeof resolved.sessionId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(resolved.sessionId)){photoSessionId.value=resolved.sessionId;return}const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}if(!silent||previousStage!==chat.value.stage){input.value=localDrafts[chat.value.stage]??chat.value.drafts[chat.value.stage]??'';if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=pendingSend.message;error.value='';followBottom=true}await scroll(!silent)}catch(e:any){if(!silent&&!disposed&&sequence===generation&&isSessionEpochCurrent(epoch))error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'}finally{if(!disposed)loading.value=false}}
 async function control(action:string,targetStage?:Phase){if(!snapshot.value||controlling.value)return false;controlling.value=true;const epoch=captureSessionEpoch();try{const response=await request.post(base+'/action',{action,stage:chat.value.stage,targetStage,message:input.value,requestId:crypto.randomUUID()});if(disposed||!isSessionEpochCurrent(epoch))return false;apply(response);return true}catch(e:any){if(!disposed)error.value=e?.response?.data?.message||'操作未保存，请重试。';return false}finally{controlling.value=false}}
 function abort(){generation++;replyStream.cancel();busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}
 async function navigateStage(stage:Phase){if(!snapshot.value||controlling.value||stage===chat.value.stage)return;voiceInput.cancel();remember();abort();if(await control('conversation_stage',stage)){input.value=localDrafts[stage]??chat.value.drafts[stage]??'';error.value='';if(stage==='practice'&&!chat.value.messages.some(m=>m.stage==='practice'))await send('请根据原题和刚才的讲解，出一道条件完整的变式题。')}}
