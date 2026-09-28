@@ -385,7 +385,6 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .composer > .stage-continue { margin:0 auto 8px; }
 .composer > .quick-actions { margin:0 auto 6px; }
 .composer > .input-row { margin:0 auto; border-color:var(--color-control-border); padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
-.composer.voice-recording .input-row textarea { background:#e7f4fc; box-shadow:inset 0 0 0 1px #207fad; }
 .voice-input-hint { margin:5px 4px 0; color:#70818b; font-size:12px; }
 .draft-limit-error { margin:6px 4px 0; color:var(--color-danger); font-size:var(--font-size-sm); }
 .input-row textarea { min-height:46px; max-height:160px; resize:none; padding:4px 2px; font-size:16px; line-height:1.55; }
@@ -456,4 +455,10 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
   .input-row textarea { font-size:16px; min-height:44px; max-height:100px; }
   .error-bar { padding:8px 12px; margin:0; }
 }
+</style>
+
+<style scoped>
+/* Opacity preserves pointer release and keyboard focus on the existing textarea. */
+.composer > .input-row { padding-block: 4px; }
+.composer.voice-recording { opacity: 0; }
 </style>
