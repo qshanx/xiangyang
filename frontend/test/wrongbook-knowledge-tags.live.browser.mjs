@@ -38,6 +38,10 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=save-knowledge-tags]') && document.querySelector('.knowledge-tag-editor')?.textContent.includes('浏览器保存标签'))
   await page.reload()
   await page.waitForFunction(() => document.querySelector('.knowledge-tag-editor')?.textContent.includes('浏览器保存标签'))
+  await page.waitForFunction(() => {
+    const rect = document.querySelector('.notebook-detail-drawer')?.getBoundingClientRect()
+    return rect && Math.abs(rect.left) < 1 && Math.abs(rect.right - innerWidth) < 1
+  })
   await page.screenshot({ path: '/tmp/wrongbook-tags-real-db-detail.png', fullPage: false })
   console.log('Real student API + PostgreSQL browser save/reload passed at 390/1440 widths')
 } finally { await browser.close() }

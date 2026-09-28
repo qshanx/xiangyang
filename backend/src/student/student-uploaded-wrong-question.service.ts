@@ -3,9 +3,9 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
 import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream } from './wrong-question-conversation'
-import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { sourceImageData } from './wrong-question-source-image'
@@ -49,6 +49,11 @@ export class StudentUploadedWrongQuestionService {
     if (await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId } }, select: { id: true } })) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
   }
   private readonly conversations: WrongQuestionConversationSession
+
+  async saveKnowledgeTags(userId: number, id: number, expectedCard: Prisma.JsonValue | null, expectedUpdatedAt: Date, tags: Prisma.InputJsonObject & { labels: string[] }) {
+    const saved = await saveUploadedKnowledgeTags(this.prisma, { id, userId }, { expectedCard, expectedUpdatedAt, tags })
+    if (saved.count !== 1) throw new ConflictException('题目已更新，请刷新后重试')
+  }
 
   private collectionTimer?: ReturnType<typeof setInterval>
   private collecting = false

@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Header, Inject, Injectable, NotFoundException, Param, ParseIntPipe, Patch, Post, Req, ServiceUnavailableException } from '@nestjs/common'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { PrismaClient } from '@prisma/client'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
@@ -55,10 +55,8 @@ export class StudentKnowledgeTagsService {
   }
 
   private async save(row: Awaited<ReturnType<StudentKnowledgeTagsService['owned']>>, labels: string[], subjectId: number | null) {
-    const card = cardObject(row.uploadCoachCard)
     const knowledgeTags = await privateKnowledgeTags(this.prisma, subjectId, labels, this.view(row).revision + 1)
-    const saved = await this.prisma.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, updatedAt: row.updatedAt, uploadCoachCard: { equals: row.uploadCoachCard === null ? Prisma.DbNull : row.uploadCoachCard } }, data: { uploadCoachCard: { ...card, knowledgePoints: knowledgeTags.labels, knowledgeTags } } })
-    if (saved.count !== 1) throw new ConflictException('题目已更新，请刷新后重试')
+    await this.uploads.saveKnowledgeTags(row.userId, row.id, row.uploadCoachCard, row.updatedAt, knowledgeTags)
     return this.read(row.userId, row.id)
   }
 }
