@@ -1,4 +1,5 @@
 import { StudentCourseCoachController } from './student-course-coach.controller'
+import { StudentKnowledgeTagsController, StudentKnowledgeTagsService } from './student-knowledge-tags'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
 import { Module } from '@nestjs/common'
@@ -62,6 +63,7 @@ import {
 
 @Module({
   controllers: [
+    StudentKnowledgeTagsController,
     StudentCourseCoachController,
     StudentLearningProjectsController,
     StudentNotebooksController,
@@ -92,6 +94,7 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
+    StudentKnowledgeTagsService,
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
     StudentNotebooksService,
