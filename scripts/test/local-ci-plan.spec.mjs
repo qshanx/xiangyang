@@ -86,10 +86,17 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
     'frontend/src/components/VocabularyProgressMap.vue',
   ]
   assert.equal(classify(files), 'full', 'critical changes remain full by default')
-  assert.equal(reviewedVocabulary650Partial(files), true)
-  assert.equal(reviewedVocabulary650Partial([...files, 'backend/src/auth/auth.service.ts']), false)
-  assert.equal(reviewedVocabulary650Partial([...files, 'deploy/scripts/new-release-command.sh']), false)
-  assert.equal(reviewedVocabulary650Partial(files, path => path === 'backend/prisma/schema.prisma' ? 'changed' : readFileSync(path)), false)
+  // The one-off authorization is historical, not an assertion that every future
+  // feature branch must keep the reviewed schema and design document unchanged.
+  const snapshot = '4890e943458a3e5e3a980679b385d49edbb8924a'
+  const contents = new Map(files.map(path => [path, execFileSync('git', ['show', `${snapshot}:${path}`])]))
+  const readReviewed = path => contents.get(path)
+  assert.equal(reviewedVocabulary650Partial(files, readReviewed), true)
+  assert.equal(reviewedVocabulary650Partial([...files, 'backend/src/auth/auth.service.ts'], readReviewed), false)
+  assert.equal(reviewedVocabulary650Partial([...files, 'deploy/scripts/new-release-command.sh'], readReviewed), false)
+  for (const changed of files.filter(path => path !== 'frontend/src/components/VocabularyProgressMap.vue')) {
+    assert.equal(reviewedVocabulary650Partial(files, path => path === changed ? 'changed' : readReviewed(path)), false, changed)
+  }
 })
 
 test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {

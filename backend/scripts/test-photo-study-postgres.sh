@@ -15,7 +15,8 @@ export JWT_SECRET='photo-study-isolated-secret'
 "$pg_bin/initdb" -D "$test_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null
 "$pg_bin/pg_ctl" -D "$test_root/data" -l "$test_root/server.log" -o "-h 127.0.0.1 -p $port -k $test_root" -w start >/dev/null
 "$pg_bin/createdb" -h 127.0.0.1 -p "$port" -U codex photo_study_test
-git show f4fea2e588f68a1d777875a20fe27e1c67b23dd1:backend/prisma/schema.prisma > "$test_root/pre-task.prisma"
+# Pin the merged main schema, including vocabulary migrations, before adding collection_style.
+git show deeec6c103b9f399eb414156c87576a9c21519e1:backend/prisma/schema.prisma > "$test_root/pre-task.prisma"
 ./node_modules/.bin/prisma db push --schema "$test_root/pre-task.prisma" --skip-generate >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel "$test_root/pre-task.prisma" > "$test_root/baseline-diff.txt"
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20260927000000_manual_photo_collection/migration.sql >/dev/null
