@@ -24,6 +24,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: 'right now', direction: 'english_to_chinese',
       word: 'right now', meaning: '现在；立刻', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3',
       options: ['旅程', '现在；立刻', '羽毛', '市场'], hints: [], hintLevel: 0, maxHintLevel: 3,
+      draft: '', choiceUpgradeNotice: '题型已更新为四选一，原输入未提交，请重新选择。',
       progress: { completedTaskCount: 0, currentTaskNumber: 1, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
     const secondCard = {
@@ -91,6 +92,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
     assert.equal(await page.$$eval('.context-options button', buttons => buttons.length), 4)
     assert.equal(await page.$('.answer-form input'), null)
+    assert.match(await page.$eval('.answer-form .inline-notice', element => element.textContent), /原输入未提交，请重新选择/)
     assert.equal(await page.$eval('.study-hints', element => element.textContent.includes('现在；立刻')), false)
     assert.ok(await page.$('.speaker'))
     assert.equal(await page.$eval('.speaker', element => element.textContent), '🔊')
