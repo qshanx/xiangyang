@@ -237,10 +237,11 @@ export class WrongQuestionConversationSession {
       for (const m of history) {
         if (m.id === assistantId || !m.content && !m.imageId) continue
         const maximum = m.role === 'assistant' ? 2800 : 1000
+        const historyContent = m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`
         // Drop oversized old protocol records whole; never send half a question
         // or answer JSON block. The current validated input is never compacted.
-        if (m.id !== current.id && m.content.length > maximum && /\[AI_COACH_(?:ANSWER|QUESTION)\]/.test(m.content)) continue
-        let parts: any = m.id === current.id ? m.content : compactConversationContent(m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`, maximum)
+        if (m.id !== current.id && historyContent.length > maximum && /\[AI_COACH_(?:ANSWER|QUESTION)\]/.test(historyContent)) continue
+        let parts: any = m.id === current.id ? m.content : compactConversationContent(historyContent, maximum)
         if (m.imageId && !recentImageIds.has(m.id)) parts += '\n历史图片：' + (accepted.collection.transcripts?.[m.id] || '原始图片已保存，本轮未展开；不要推断其中内容。')
         if (m.imageId && recentImageIds.has(m.id)) {
           const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: m.imageId, wrongQuestionId: id } })

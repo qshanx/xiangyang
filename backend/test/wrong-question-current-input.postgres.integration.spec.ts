@@ -21,11 +21,12 @@ test('accepted current input reaches the final model boundary intact, including 
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const calls: any[] = []
   let failNext = false
+  let reply = '已收到你的推理。'
   // Only the external model is substituted. The actual context builder and AI
   // request adapter must deliver the complete accepted request to this boundary.
   const model: any = { async *stream(input: any) {
     calls.push(structuredClone(input.messages))
-    yield { content: '已收到你的推理。' }
+    yield { content: reply }
     if (failNext) { failNext = false; throw new Error('synthetic interrupted stream') }
   } }
   const coach = new StudentWrongQuestionAiAnalysisService(prisma, {} as any, model, { enabled: true, resolve: () => 'synthetic-current-input' } as any)
@@ -106,5 +107,12 @@ test('accepted current input reaches the final model boundary intact, including 
     assert.equal((await action({ ...body, message: '字'.repeat(4001), requestId: 'current-input-too-long' })).status, 400)
     assert.equal(calls.length, count)
     assert.equal((await action({ ...body, message: answer + '不同' })).status, 409)
+    const card = (stem: string) => `[AI_COACH_QUESTION]${JSON.stringify({ id: 'interrupted-card', stem })}[/AI_COACH_QUESTION]`
+    reply = card('甲'.repeat(2795 - card('').length))
+    failNext = true
+    assert.equal((await action({ action: 'conversation_send', stage, message: '请继续出题', requestId: 'interrupted-card-input' })).status, 503)
+    reply = '已收到你的推理。'
+    assert.equal((await action({ action: 'conversation_send', stage, message: '请继续讲解', requestId: 'after-interrupted-card' })).status, 201)
+    assert.ok(calls.at(-1).filter((item: any) => item.role !== 'system').every((item: any) => !textOf(item).includes('[AI_COACH_QUESTION]') || !textOf(item).includes('[历史对话已压缩')), 'unfinished-history prefix must not push a whole card into text truncation')
   } finally { await app.close(); await prisma.$disconnect() }
 })
