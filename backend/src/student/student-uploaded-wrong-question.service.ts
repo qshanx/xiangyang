@@ -8,6 +8,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Optional, L
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import sharp = require('sharp')
 import { sourceImageData } from './wrong-question-source-image'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
@@ -293,6 +294,33 @@ export class StudentUploadedWrongQuestionService {
     const checked = sourceImageData(source.mimeType, Buffer.from(source.data))
     if (checked.sha256 !== source.sha256) throw new BadRequestException('原图校验失败，请联系老师')
     return checked
+  }
+
+  private readonly thumbnails = new Map<string, { data: Buffer; etag: string; expiresAt: number }>()
+
+  async thumbnail(userId: number, id: number) {
+    // Check ownership and source versions on every request, including cache hits.
+    // Only read metadata here; cached previews never reread or crop the full page.
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: {
+      sourceImage: { select: { sha256: true } },
+      photoStudyCandidate: { select: { id: true, revision: true, regions: true, batch: { select: { userId: true, pages: { select: { id: true, sha256: true }, orderBy: { id: 'asc' } } } } } },
+    } })
+    if (!row || (row.photoStudyCandidate && row.photoStudyCandidate.batch.userId !== userId)) throw new NotFoundException('错题图片不存在')
+    if (!row.sourceImage && !row.photoStudyCandidate) throw new NotFoundException('这道题尚未保留原图')
+    const key = createHash('sha256').update(JSON.stringify([userId, id, row])).digest('hex')
+    const now = Date.now()
+    for (const [cachedKey, value] of this.thumbnails) if (value.expiresAt <= now) this.thumbnails.delete(cachedKey)
+    const cached = this.thumbnails.get(key)
+    if (cached) return cached
+    const source = await this.sourceImage(userId, id)
+    const data = await sharp(source.data, { limitInputPixels: 40_000_000 }).rotate().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 75 }).toBuffer()
+    const result = { data, etag: `"${createHash('sha256').update(key).update(data).digest('hex')}"`, expiresAt: now + 300_000 }
+    // Bound both entry count and retained bytes (at most 16 MiB per process).
+    if (data.length <= 256 * 1024) {
+      if (this.thumbnails.size >= 64) this.thumbnails.delete(this.thumbnails.keys().next().value!)
+      this.thumbnails.set(key, result)
+    }
+    return result
   }
 
   async supplementSourceImage(userId: number, id: number, image: UploadedImage) {

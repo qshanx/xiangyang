@@ -44,9 +44,11 @@ test('student edits private knowledge tags and refreshes without changing anothe
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let aiFailure = false, aiCalls = 0, variantsMode = false
   let onAiRequest: (() => Promise<void>) | undefined
-  const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async destination => {
+  let variantRequest = ''
+  const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
     assert.equal(destination, 'https://open.bigmodel.cn/api/paas/v4/chat/completions')
     aiCalls++
+    if (variantsMode) variantRequest = String(options?.body || '')
     if (onAiRequest) await onAiRequest()
     if (aiFailure) return new Response('unavailable', { status: 503 })
     if (variantsMode) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ variants: Array.from({ length: 5 }, (_, index) => ({ title: `计算 ${index}+1`, type: 'short_answer', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: String(index + 1), analysis: '相加', options: [] })) }) } }] }))
@@ -78,13 +80,41 @@ test('student edits private knowledge tags and refreshes without changing anothe
     await prisma.chapter.create({ data: { courseId, subjectId, title: '代数', knowledgePoints: { create: [{ name: '因式分解' }, { name: '同名知识点' }, { name: '同名知识点' }] } } })
     await prisma.question.update({ where: { id: questionId }, data: { subjectId } })
     const mistakes = await Promise.all(userIds.map(userId => prisma.wrongQuestion.create({ data: { userId, questionId, sourceType: 'upload', userAnswer: '', correctAnswer: '(x-3)²', uploadCoachCard: { knowledgePoints: ['完全平方公式'], title: question.title }, coachingState: { version: 2 } } })))
-    await prisma.studentWrongQuestionSourceImage.create({ data: { wrongQuestionId: mistakes[0].id, ...sourceImageData('image/png', await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="180"><rect width="360" height="180" fill="white"/><text x="20" y="65" font-size="26">x² − 6x + 9 = ?</text><text x="20" y="120" font-size="20">A. (x−3)²   B. (x+3)²</text></svg>')).png().toBuffer()) } })
+    await prisma.studentWrongQuestionSourceImage.create({ data: { wrongQuestionId: mistakes[0].id, ...sourceImageData('image/png', await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="180"><rect width="360" height="180" fill="white"/><text x="20" y="65" font-size="26">x² − 6x + 9 = ?</text><text x="20" y="120" font-size="20">A. (x−3)²   B. (x+3)²</text></svg>')).resize(2400, 1200).png().toBuffer()) } })
     process.env.ENCRYPTION_KEY ||= 'isolated-knowledge-test-key-32-characters'
     modelId = (await prisma.aiModel.create({ data: { name: suffix, provider: 'zhipu', modelCode: 'glm-5.3-flash', encryptedApiKey: encrypt('synthetic-no-real-key'), apiEndpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', maxTokensLimit: 4096, connectionStatus: 1, isDefault: 1 } })).id
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     const token = (id: number) => new JwtService({ secret }).sign({ sub: id, username: suffix, type: 'access', activeRole: 'student', tver: 1 })
     const send = (user: number, id: number, method = 'GET', body?: unknown) => fetch(`${base}/student/wrong-questions/${id}/knowledge-tags`, { method, headers: { Authorization: `Bearer ${token(user)}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const imageUrl = `${base}/student/wrong-questions/${mistakes[0].id}`
+    const imageHeaders = { Authorization: `Bearer ${token(userIds[0])}` }
+    const original = await fetch(`${imageUrl}/source-image`, { headers: imageHeaders })
+    const originalBytes = Buffer.from(await original.arrayBuffer())
+    const thumbnail = await fetch(`${imageUrl}/thumbnail`, { headers: imageHeaders })
+    assert.equal(thumbnail.status, 200, await thumbnail.clone().text())
+    assert.equal(thumbnail.headers.get('content-type'), 'image/webp')
+    assert.match(thumbnail.headers.get('cache-control') || '', /private.*no-cache/)
+    const thumbnailBytes = Buffer.from(await thumbnail.arrayBuffer())
+    const dimensions = await sharp(thumbnailBytes).metadata()
+    assert.equal(dimensions.width, 480)
+    assert.equal(dimensions.height, 240)
+    assert.ok(thumbnailBytes.length < originalBytes.length / 2, `thumbnail ${thumbnailBytes.length} should be much smaller than original ${originalBytes.length}`)
+    const etag = thumbnail.headers.get('etag')!
+    assert.ok(etag)
+    const cached = await fetch(`${imageUrl}/thumbnail`, { headers: { ...imageHeaders, 'If-None-Match': etag } })
+    assert.equal(cached.status, 304)
+    assert.equal((await cached.arrayBuffer()).byteLength, 0)
+    assert.equal((await fetch(`${imageUrl}/thumbnail`, { headers: { Authorization: `Bearer ${token(userIds[1])}`, 'If-None-Match': etag } })).status, 404)
+    assert.equal((await fetch(`${imageUrl}/thumbnail`, { headers: { 'If-None-Match': etag } })).status, 401)
+    const replacement = sourceImageData('image/png', await sharp({ create: { width: 800, height: 800, channels: 3, background: '#eee' } }).png().toBuffer())
+    await prisma.studentWrongQuestionSourceImage.update({ where: { wrongQuestionId: mistakes[0].id }, data: replacement })
+    const changed = await fetch(`${imageUrl}/thumbnail`, { headers: { ...imageHeaders, 'If-None-Match': etag } })
+    assert.equal(changed.status, 200, 'a changed source must not replay an old cached preview')
+    assert.notEqual(changed.headers.get('etag'), etag)
+    await prisma.studentWrongQuestionSourceImage.delete({ where: { wrongQuestionId: mistakes[0].id } })
+    assert.equal((await fetch(`${imageUrl}/thumbnail`, { headers: { ...imageHeaders, 'If-None-Match': changed.headers.get('etag')! } })).status, 404, 'deleted evidence is not served from cache')
+    await prisma.studentWrongQuestionSourceImage.create({ data: { wrongQuestionId: mistakes[0].id, ...sourceImageData('image/png', originalBytes) } })
     const before = await send(userIds[0], mistakes[0].id)
     assert.equal(before.status, 200)
     const initial = await before.json() as any
@@ -119,9 +149,9 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.equal((await recognize(userIds[0], mistakes[0].id, 4)).status, 503)
     assert.deepEqual((await (await send(userIds[0], mistakes[0].id)).json() as any).labels, ['因式分解'], 'recognition failure retains saved tags')
     aiFailure = false
-    onAiRequest = async () => { onAiRequest = undefined; assert.equal((await send(userIds[0], mistakes[0].id, 'PATCH', { labels: ['手动标签'], expectedRevision: 4 })).status, 200) }
+    onAiRequest = async () => { onAiRequest = undefined; assert.equal((await send(userIds[0], mistakes[0].id, 'PATCH', { labels: ['手动标签', '同名知识点'], expectedRevision: 4 })).status, 200) }
     assert.equal((await recognize(userIds[0], mistakes[0].id, 4)).status, 409, 'late AI result cannot overwrite a manual edit')
-    assert.deepEqual((await (await send(userIds[0], mistakes[0].id)).json() as any).labels, ['手动标签'])
+    assert.deepEqual((await (await send(userIds[0], mistakes[0].id)).json() as any).labels, ['手动标签', '同名知识点'])
     const callsBeforeForbidden = aiCalls
     assert.equal((await recognize(userIds[1], mistakes[0].id, 5)).status, 404)
     assert.equal(aiCalls, callsBeforeForbidden)
@@ -129,13 +159,19 @@ test('student edits private knowledge tags and refreshes without changing anothe
     variantsMode = true
     const training = await fetch(`${base}/student/wrong-questions/${mistakes[0].id}/coaching/practice`, { method: 'POST', headers: { Authorization: `Bearer ${token(userIds[0])}` } })
     assert.equal(training.status, 201, await training.clone().text())
+    assert.doesNotMatch(variantRequest, /手动标签|同名知识点/, 'pending private labels must not influence the external variant prompt')
+    assert.match(variantRequest, /完全平方公式/, 'the original recognition context remains separate from editable annotations')
+    const generated = await prisma.question.findMany({ where: { createdById: userIds[0], sourceRef: `wrong-question:${mistakes[0].id}` }, select: { content: true } })
+    assert.equal(generated.length, 5)
+    for (const item of generated) assert.deepEqual((item.content as any).knowledgePoints, ['完全平方公式'], 'variant metadata retains only its existing learning context')
     const afterTraining = await (await send(userIds[0], mistakes[0].id)).json() as any
     assert.equal(afterTraining.revision, 5, 'generating practice must preserve the private tag revision')
-    assert.deepEqual(afterTraining.labels, ['手动标签'])
+    assert.deepEqual(afterTraining.labels, ['手动标签', '同名知识点'])
     variantsMode = false
     const notebook = await prisma.studentWrongQuestionNotebook.create({ data: { userId: userIds[0], name: '数学' } })
     const batch = await prisma.photoStudyBatch.create({ data: { userId: userIds[0], mode: 'collect', targetNotebookId: notebook.id } })
-    const candidate = await prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', regions: [], card: { title: question.title, subject: subjectName, knowledgePoints: ['因式分解'], type: 'short_answer', difficulty: 2, options: [], correctAnswer: '(x-3)²', analysis: '完全平方', userAnswer: '', variants: [] }, solution: { answer: '(x-3)²', explanation: '完全平方' } } })
+    const page = await prisma.photoStudyPage.create({ data: { batchId: batch.id, uploadKey: 'thumbnail-fixture', width: 2400, height: 1200, order: 0, ...sourceImageData('image/png', originalBytes) } })
+    const candidate = await prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', regions: [{ pageId: page.id, rect: { x: 0, y: 0, width: 1200, height: 1200 } }], card: { title: question.title, subject: subjectName, knowledgePoints: ['因式分解'], type: 'short_answer', difficulty: 2, options: [], correctAnswer: '(x-3)²', analysis: '完全平方', userAnswer: '', variants: [] }, solution: { answer: '(x-3)²', explanation: '完全平方' } } })
     const collected = await fetch(`${base}/student/photo-study/batches/${batch.id}/collect`, { method: 'POST', headers: { Authorization: `Bearer ${token(userIds[0])}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedBatchRevision: batch.revision, targetNotebookId: notebook.id, candidates: [{ id: candidate.id, expectedRevision: candidate.revision }], requestId: 'tags-collect-test' }) })
     assert.equal(collected.status, 200, await collected.clone().text())
     const collectedItems = await collected.json() as any[]
@@ -144,6 +180,11 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.deepEqual(autoTags.labels, ['因式分解'])
     assert.equal(autoTags.status, 'matched', 'recognized labels are matched during collection without another model call')
     assert.equal(aiCalls, callsBeforeForbidden + 1)
+    const cropThumbnail = await fetch(`${base}/student/wrong-questions/${collectedItems[0].wrongQuestionId}/thumbnail`, { headers: imageHeaders })
+    assert.equal(cropThumbnail.status, 200)
+    const cropDimensions = await sharp(Buffer.from(await cropThumbnail.arrayBuffer())).metadata()
+    assert.equal(cropDimensions.width, 480)
+    assert.equal(cropDimensions.height, 480, 'photo-study preview uses the selected square crop, not the whole page')
     if (process.env.KNOWLEDGE_UI_BASE && process.env.CHROME_EXECUTABLE_PATH) {
       const result = await promisify(execFile)(process.execPath, [resolve(__dirname, '../../frontend/test/wrongbook-knowledge-tags.live.browser.mjs')], { env: { ...process.env, KNOWLEDGE_API_BASE: base, KNOWLEDGE_TEST_TOKEN: token(userIds[0]), KNOWLEDGE_WRONG_ID: String(mistakes[0].id) }, timeout: 60000 })
       console.log(result.stdout.trim())
@@ -154,6 +195,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     if (modelId) await prisma.aiModel.delete({ where: { id: modelId } })
     await prisma.photoStudyReceipt.deleteMany({ where: { userId: { in: userIds } } })
     await prisma.photoStudyCandidate.deleteMany({ where: { batch: { userId: { in: userIds } } } })
+    await prisma.photoStudyPage.deleteMany({ where: { batch: { userId: { in: userIds } } } })
     await prisma.photoStudyBatch.deleteMany({ where: { userId: { in: userIds } } })
     await prisma.studentUploadedWrongQuestionTrainingSet.deleteMany({ where: { userId: { in: userIds } } })
     await prisma.studentWrongQuestionSourceImage.deleteMany({ where: { wrongQuestion: { userId: { in: userIds } } } })

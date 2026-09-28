@@ -84,7 +84,7 @@ export async function saveUploadedCoachCard(store: Store, question: OwnedQuestio
   if (!row) throw new LearningCoreError('not_found', '错题不存在')
   const tags = (row.uploadCoachCard as any)?.knowledgeTags
   const next = tags?.revision && card && typeof card === 'object' && !Array.isArray(card)
-    ? { ...card, knowledgeTags: tags, knowledgePoints: tags.labels } : card
+    ? { ...card, knowledgeTags: tags } : card
   const result = await store.wrongQuestion.updateMany({ where: { ...question, uploadCoachCard: { equals: row.uploadCoachCard ?? Prisma.DbNull } }, data: { uploadCoachCard: next } })
   if (result.count !== 1) throw new LearningCoreError('idempotency_conflict', '题目已更新，请重试')
   return result
@@ -98,7 +98,7 @@ export function saveUploadedKnowledgeTags(store: Store, question: OwnedQuestion,
   const card = change.expectedCard && typeof change.expectedCard === 'object' && !Array.isArray(change.expectedCard) ? change.expectedCard : {}
   return store.wrongQuestion.updateMany({
     where: { ...question, updatedAt: change.expectedUpdatedAt, uploadCoachCard: { equals: change.expectedCard ?? Prisma.DbNull } },
-    data: { uploadCoachCard: { ...card, knowledgePoints: change.tags.labels, knowledgeTags: change.tags } },
+    data: { uploadCoachCard: { ...card, knowledgeTags: change.tags } },
   })
 }
 

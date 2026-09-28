@@ -13,11 +13,12 @@ test('手机两列题图卡片显示知识点，点题看详情，桌面仍是�
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'mobile-tags-fixture'))
     const source = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64')
     let tags = { labels: ['三角形全等的判定', '垂线'], status: 'matched', revision: 1 }, recognitionFailed = false
+    const imageRequests = []
     await page.setRequestInterception(true)
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (!path.startsWith('/api/')) return void request.continue()
-      if (path.endsWith('/source-image')) return void request.respond({ status: 200, contentType: 'image/png', body: source })
+      if (path.endsWith('/source-image') || path.endsWith('/thumbnail')) { imageRequests.push(path); return void request.respond({ status: 200, contentType: 'image/png', body: source }) }
       if (path.includes('/knowledge-tags')) {
         if (path.endsWith('/recognize')) {
           if (!recognitionFailed) { recognitionFailed = true; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '知识点识别暂未完成，原标签已保留' }) }) }
@@ -49,9 +50,13 @@ test('手机两列题图卡片显示知识点，点题看详情，桌面仍是�
         assert.match(await page.$eval('.question-row:nth-child(2)', el => el.innerText), /待确认/)
       }
     }
+    assert.ok(imageRequests.some(path => path.endsWith('/thumbnail')), '列表必须请求小尺寸预览')
+    assert.equal(imageRequests.filter(path => path.endsWith('/source-image')).length, 0, '浏览列表不能下载详情原图')
     await page.setViewport({ width: 390, height: 844 })
     await page.click('.question-row')
     await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+    await page.waitForFunction(() => document.querySelector('[aria-label="查看错题"] img'))
+    assert.ok(imageRequests.some(path => path.endsWith('/source-image')), '打开详情仍能查看清晰原图')
     assert.ok(await page.$('[data-testid=learn-question]'), '详情仍保留原来的学习入口')
     await page.waitForSelector('[data-testid=edit-knowledge-tags]', { visible: true })
     await page.click('[data-testid=edit-knowledge-tags]')

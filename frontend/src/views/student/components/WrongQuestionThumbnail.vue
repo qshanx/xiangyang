@@ -1,6 +1,6 @@
 <template>
   <span ref="host" class="question-thumbnail">
-    <img v-if="url" :src="url" alt="错题原图" />
+    <img v-if="url" :src="url" alt="错题预览" />
     <span v-else>{{ failed ? '原图暂时不可用，点击查看题目' : '正在读取题目图片…' }}</span>
   </span>
 </template>
@@ -17,7 +17,7 @@ let disposed = false, observer: IntersectionObserver | undefined
 async function load() {
   const epoch = captureSessionEpoch()
   try {
-    const blob = await request.get(`/student/wrong-questions/${props.wrongQuestionId}/source-image`, { responseType: 'blob' }) as unknown as Blob
+    const blob = await request.get(`/student/wrong-questions/${props.wrongQuestionId}/thumbnail`, { responseType: 'blob' }) as unknown as Blob
     if (disposed || !isSessionEpochCurrent(epoch)) return
     if (!(blob instanceof Blob) || !['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) throw new Error('invalid image')
     url.value = URL.createObjectURL(blob)
