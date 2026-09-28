@@ -153,10 +153,13 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.click('.context-options button:nth-child(1)')
     await page.click('.answer-form .primary')
     await page.waitForSelector('.result.incorrect')
+    assert.equal(await page.$eval('.result-details', e => e.open), false, '答错后解释默认收起')
+    assert.ok(await page.$('.result-actions .retry-action'), '答错后首屏保留直接订正')
     for (const [width, height] of [[390, 700], [320, 640]]) {
       await page.setViewport({ width, height })
       await page.$eval('.content-body', e => { e.scrollTop = 0 })
       assert.ok(await page.$eval('.result .primary', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '下一词无需滚动即可操作')
+      assert.ok(await page.$eval('.result .retry-action', e => { const r=e.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight }), '再试一次无需展开详情即可操作')
       assert.ok(await page.$eval('.word-area', e => e.getBoundingClientRect().top >= 0), '单词与反馈同屏')
       assert.equal(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none')
     }

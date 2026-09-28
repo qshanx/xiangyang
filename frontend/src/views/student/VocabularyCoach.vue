@@ -30,7 +30,7 @@
         <section v-else class="result" :class="result.verdict">
           <strong>{{ verdictLabel(result.verdict) }}</strong>
           <span>正确答案：{{ result.correctAnswer }}</span>
-          <div class="result-actions"><button class="primary" type="button" :disabled="submitting" @click="advance">下一词 →</button></div>
+          <div class="result-actions" :class="{ 'has-retry': result.verdict !== 'correct' && !result.retry }"><button v-if="result.verdict !== 'correct' && !result.retry" class="retry-action" type="button" :disabled="submitting" @click="retry">再试一次</button><button class="primary" type="button" :disabled="submitting" @click="advance">下一词 →</button></div>
           <details class="result-details"><summary>学习详情</summary>
             <p v-if="result.word">{{ result.word }} · {{ result.ipa }} · {{ result.meaning }}</p>
             <p v-if="result.explanation">{{ result.explanation }}</p>
@@ -40,7 +40,6 @@
             <p v-if="result.retry">订正：{{ verdictLabel(result.retry.verdict) }}；首次结果和复习日期不变。</p>
             <p v-if="result.verdict !== 'correct'">已记为待复习；本轮不会自动重新插回。</p>
             <p v-else>本次答对不代表已经长期掌握。</p>
-            <button v-if="result.verdict !== 'correct' && !result.retry" type="button" @click="retry">再试一次</button>
             <button v-if="canPlayAudio" type="button" @click="feedbackOpen = true">读音有问题</button>
           </details>
         </section>
@@ -273,6 +272,8 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 .choice-card .context-options button.selected { border-color:var(--vocab-primary); background:#e5f0e2; outline:2px solid var(--vocab-primary); outline-offset:-2px; }
 .choice-card .context-options button:focus-visible,.study-controls button:focus-visible { outline:3px solid var(--vocab-primary); outline-offset:2px; }
 .result-actions .primary { width:100%; min-height:52px; }
+.result-actions.has-retry { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.result-actions .retry-action { min-height:52px; border:1px solid var(--vocab-primary); background:#fff; color:var(--vocab-primary-dark); }
 .result-details { margin-top:8px; border-top:1px solid currentColor; }
 .result-details summary { display:flex; align-items:center; min-height:44px; width:max-content; max-width:100%; cursor:pointer; font-size:14px; font-weight:600; }
 .result-details button { margin-top:12px; background:#fff; color:inherit; }
