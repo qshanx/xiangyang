@@ -34,13 +34,20 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
       contextPrompt: 'She practises ____ after school.', hasContextHint: true,
       progress: { completedTaskCount: 1, currentTaskNumber: 2, totalTaskCount: 2, dueReviewCount: 1, newWordCount: 1 },
     }
+    const thirdCard = {
+      status: 'ready', roundId: 'round:one', taskId: 'task:three', mode: 'review', entryId: 'word:calligraphy',
+      lesson: { code: 'Unit 1', title: '第一课时', order: 1 }, prompt: '这句话中，“calligraphy”表达什么意思？',
+      direction: 'context', sentence: 'She practises calligraphy after school.',
+      options: ['书法', '音乐', '书店', '花园'], hasContextHint: true,
+      progress: { completedTaskCount: 2, currentTaskNumber: 3, totalTaskCount: 3, dueReviewCount: 2, newWordCount: 1 },
+    }
     const input = path.endsWith('/input') ? JSON.parse(request.postData() || '{}') : {}
     const data = path.endsWith('/input')
       ? input.hint && path.includes('task:one')
         ? { saved: true, hints: ['读音线索：/raɪt naʊ/', 'I need to leave right now.', '现在；立刻'].slice(0, ++hintCalls), hintLevel: hintCalls }
         : { saved: true, hint: '她放学后练习书法。' }
       : path === '/api/student/vocabulary/scopes'
-      ? [{ grade: '七年级', edition: '人教版', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
+      ? [{ grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', recommended: true, lessons: [{ code: 'Unit 1', title: '第一课时', order: 1, completed: false, locked: false }, { code: 'Unit 2', title: '第二课时', order: 2, completed: false, locked: true }] }]
       : path === '/api/student/vocabulary/plan'
         ? (planRequests.push(Object.fromEntries(url.searchParams)), { status: 'ready', lesson: { code: 'Unit 1', title: '第一课时' }, dueReviewCount: 1, newWordCount: 1, totalTaskCount: 2, activeRound: null })
         : path === '/api/student/vocabulary/progress'
@@ -53,9 +60,11 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
             ? (answerBodies.push(JSON.parse(request.postData() || '{}')), { verdict: 'incorrect', correctAnswer: '现在；立刻', word: 'right now', meaning: '现在；立刻', nextDueAt: '2026-09-28T00:00:00Z', ipa: '/raɪt naʊ/', audioRef: '/uploads/right-now.mp3' })
             : path === '/api/student/vocabulary/round-tasks/task:one/advance'
               ? secondCard
-              : path === '/api/auth/me'
-                ? { activeRole: 'student', availableRoles: ['student'] }
-                : {}
+              : path === '/api/student/vocabulary/round-tasks/task:two/advance'
+                ? thirdCard
+                : path === '/api/auth/me'
+                  ? { activeRole: 'student', availableRoles: ['student'] }
+                  : {}
     void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
   })
 
@@ -63,10 +72,11 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.unit-action .practice', { timeout: 5_000 })
     assert.match(await page.$eval('.word-map', element => element.textContent), /单元学习地图/)
+    assert.match(await page.$eval('.study-path', element => element.textContent), /英译中 → 次日中译英 → 语境辨义/)
     assert.equal(await page.$('.preparation'), null)
     assert.equal(await page.$('.word-area'), null)
     assert.equal(await page.$$eval('.mobile-unit-action .practice', buttons => buttons.length), 1)
-    assert.deepEqual(planRequests.at(-1), { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: 'true' })
+    assert.deepEqual(planRequests.at(-1), { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'Unit 1', continuous: 'true' })
     for (const [width, height] of [[320, 640], [390, 844], [667, 375]]) {
       await page.setViewport({ width, height })
       await page.$eval('.content-body', e => { e.scrollTop = e.scrollHeight })
@@ -86,7 +96,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     if (process.env.VOCABULARY_MOBILE_SCREENSHOT) await page.screenshot({ path: process.env.VOCABULARY_MOBILE_SCREENSHOT })
     await page.click('.mobile-unit-action .practice')
     await page.waitForFunction(() => document.querySelector('.study-card'))
-    assert.deepEqual(roundBodies, [{ grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'Unit 1', continuous: true }])
+    assert.deepEqual(roundBodies, [{ grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'Unit 1', continuous: true }])
     await page.waitForSelector('.word-area strong', { timeout: 5_000 })
     assert.equal(await page.$('.study-settings'), null, '学习中不要求设置新词数量')
     assert.match(await page.$eval('.word-area strong', element => element.textContent), /^right now/)
@@ -97,6 +107,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     assert.equal(await page.$('.word-area .speaker'), null, '四选一读音放在底部操作区')
     assert.ok(await page.$('.study-controls .study-audio-control'))
     assert.match(await page.$eval('.mobile-study-progress', element => element.textContent), /第一课时 · 第 1 词/)
+    assert.match(await page.$eval('.card-meta', element => element.textContent), /第 1 层 · 英译中/)
     for (const [width, height] of [[390, 844], [320, 640], [1440, 900]]) {
       await page.setViewport({ width, height })
       const layout = await page.evaluate(() => {
@@ -161,6 +172,7 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.click('.result-details summary')
     await page.click('.result .primary')
     await page.waitForSelector('.context-prompt')
+    assert.match(await page.$eval('.card-meta', element => element.textContent), /第 2 层 · 中译英/)
     assert.equal(await page.$('.study-controls'), null, '拼写题不出现英译中专用操作区')
     assert.ok(await page.$('.answer-form .reveal'))
     assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises ____ after school/)
@@ -172,6 +184,18 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.click('.answer-form .primary')
     await page.waitForFunction(() => document.querySelectorAll('.result').length > 0)
     assert.equal(answerBodies.at(-1).hintUsed, true)
+    await page.click('.result .primary')
+    await page.waitForFunction(() => document.querySelector('.card-meta')?.textContent?.includes('第 3 层'))
+    assert.match(await page.$eval('.card-meta', element => element.textContent), /第 3 层 · 语境辨义/)
+    assert.match(await page.$eval('.context-prompt', element => element.textContent), /She practises calligraphy after school/)
+    assert.equal(await page.$$eval('.context-options button', buttons => buttons.length), 4)
+    assert.equal(await page.$('.answer-form input'), null)
+    for (const [width, height] of [[320, 640], [390, 844], [1440, 900]]) {
+      await page.setViewport({ width, height })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 语境题不横向溢出`)
+      assert.ok(await page.$eval('.card-meta', element => element.getBoundingClientRect().width > 0), `${width}px 当前层可见`)
+    }
+    await page.setViewport({ width: 390, height: 844 })
     await page.click('.vocabulary-header .back')
     await page.waitForFunction(() => location.pathname === '/student/mobile-tools')
     assert.notEqual(await page.$eval('.mobile-navigation-slot', e => getComputedStyle(e).display), 'none', '离开学习后恢复导航')
