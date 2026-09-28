@@ -11,7 +11,6 @@
 
     <section v-else-if="view === 'prepare'" class="map-entry">
       <label class="scope-label">教材范围<select v-model="scopeKey" @change="selectScope"><option v-for="item in scopes" :key="scopeId(item)" :value="scopeId(item)">{{ item.grade }} · {{ item.edition }} · {{ item.volume }}</option></select></label>
-      <p v-if="scope?.grade === '七年级' && scope?.edition === '鲁教版（五四学制）' && scope?.volume === '上册'" class="study-path">学习路径：英译中 → 次日中译英 → 语境辨义</p>
       <p v-if="notice" class="inline-notice" role="alert">{{ notice }}</p>
       <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :learnable-unit-codes="learnableUnitCodes" @study="startUnit" />
     </section>
@@ -254,7 +253,6 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 <style scoped>
 .vocabulary-coach.map-mode{max-width:1320px}
 .map-entry{display:grid;gap:8px}
-.study-path{margin:0;color:var(--vocab-muted);font-size:13px;line-height:1.5}
 .map-entry .scope-label{display:grid;gap:8px;max-width:400px}
 .map-entry .scope-label select{min-height:44px}
 @media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}}

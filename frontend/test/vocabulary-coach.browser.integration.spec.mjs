@@ -72,7 +72,6 @@ test('学生从单元地图进入学习，英译中四选一按点击逐层显�
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.unit-action .practice', { timeout: 5_000 })
     assert.match(await page.$eval('.word-map', element => element.textContent), /单元学习地图/)
-    assert.match(await page.$eval('.study-path', element => element.textContent), /英译中 → 次日中译英 → 语境辨义/)
     assert.equal(await page.$('.preparation'), null)
     assert.equal(await page.$('.word-area'), null)
     assert.equal(await page.$$eval('.mobile-unit-action .practice', buttons => buttons.length), 1)

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
@@ -11,7 +10,6 @@ type CatalogEntry = {
 }
 const scope = { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册' }
 const batch = 'grade7-lujiao-context-v1'
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const correctedExamples: Record<string, { sentence: string; translation: string }> = {
   'UNIT-1\u0000such': { sentence: 'She is such a kind person that everyone likes her.', translation: '她是如此善良的人，大家都喜欢她。' },
   'UNIT-6\u0000lift': { sentence: 'The lift is broken, so we must take the stairs.', translation: '电梯坏了，所以我们必须走楼梯。' },
@@ -34,13 +32,14 @@ export function generateContextContent(entry: CatalogEntry, studyContent: unknow
     options,
     correctIndex: options.indexOf(entry.meaning),
     explanation: `句子译文：${translation}`,
-    source: correction ? '已审校词库例句校正（语境题批次 2026-09-28）' : '已审校词库例句（语境题批次 2026-09-28）',
+    source: correction ? '词库例句校正；句中义项待审校' : '词库例句；句中义项待审校',
     hint: '先读完整句话，再根据前后文判断。',
   }]
   return validateContexts(result)
 }
 
 async function main() {
+  if (process.argv.includes('--apply')) throw new Error('语境题仍是待审候选；此命令不发布词条。请先逐题审校，再使用独立的审校清单发布流程。')
   const catalog = JSON.parse(await readFile(join(__dirname, 'seed-data', 'vocabulary-catalog-v1.json'), 'utf8')).entries as CatalogEntry[]
   const entries = catalog.filter(item => item.grade === scope.grade && item.edition === scope.edition && item.volume === scope.volume)
   if (entries.length !== 344) throw new Error(`目标词条数量异常：${entries.length}`)
@@ -56,32 +55,7 @@ async function main() {
       if (Array.isArray(published.contexts) && published.contexts.length && JSON.stringify(validateContexts(published.contexts)) !== JSON.stringify(contexts)) throw new Error(`已有不同的语境题，拒绝覆盖：${entry.unitCode} ${entry.word}`)
       return { entry, published, contexts }
     })
-    if (!process.argv.includes('--apply')) {
-      const sample = planned.filter((_, index) => index % 15 === 0 || index === planned.length - 1).map(({ entry, contexts }) => ({ unit: entry.unitCode, word: entry.word, ...contexts[0] }))
-      console.log(JSON.stringify({ batch, count: planned.length, sample }, null, 2))
-      return
-    }
-    let publishedCount = 0
-    for (const { published, contexts } of planned) {
-      if (published.contexts?.length) continue
-      await prisma.$transaction(async (tx: any) => {
-        await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text', published.wordId)
-        const word = await tx.vocabularyWord.findUniqueOrThrow({ where: { id: published.wordId } })
-        if (word.currentEntryId !== published.id) throw new Error(`发布期间词条版本变化：${published.word}`)
-        const latest = await tx.vocabularyEntry.aggregate({ where: { wordId: published.wordId }, _max: { version: true } })
-        const version = (latest._max.version || 0) + 1
-        const { id: _id, createdAt: _createdAt, publishedAt: _publishedAt, isCurrent: _isCurrent, status: _status, contentHash: _contentHash, demoAttempts: _demoAttempts, ...copy } = published as typeof published & { demoAttempts?: unknown }
-        await tx.vocabularyEntry.update({ where: { id: published.id }, data: { isCurrent: false } })
-        const revision = await tx.vocabularyEntry.create({ data: {
-          ...copy, version, contexts, status: 'published', publishedAt: new Date(), isCurrent: true,
-          sourceNote: `${published.sourceNote}\n批次 ${batch}：由已审校词库例句与四选一释义生成、抽检语境题`,
-          contentHash: hash([published.id, version, contexts]),
-        } })
-        await tx.vocabularyWord.update({ where: { id: published.wordId }, data: { currentEntryId: revision.id } })
-      }, { timeout: 20_000 })
-      publishedCount++
-    }
-    console.log(JSON.stringify({ batch, total: entries.length, publishedCount, alreadyPublished: entries.length - publishedCount }))
+    console.log(JSON.stringify({ batch, count: planned.length, reviewStatus: 'pending', candidates: planned.map(({ entry, contexts }) => ({ unit: entry.unitCode, word: entry.word, meaning: entry.meaning, sentence: contexts[0].sentence, translation: contexts[0].explanation.replace(/^句子译文：/, ''), context: contexts[0] })) }, null, 2))
   } finally { await prisma.$disconnect() }
 }
 

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { generateStudyContent } from '../prisma/publish-vocabulary-study-content'
 import { generateContextContent } from '../prisma/publish-vocabulary-context-content'
 
-test('七年级上册 344 词的语境题使用词库例句及唯一正确释义', () => {
+test('七年级上册 344 词待审语境候选具备例句、四选一和唯一答案', () => {
   const catalog = JSON.parse(readFileSync(join(__dirname, '../prisma/seed-data/vocabulary-catalog-v1.json'), 'utf8')).entries
   const entries = catalog.filter((item: any) => item.grade === '七年级' && item.edition === '鲁教版（五四学制）' && item.volume === '上册')
   assert.equal(entries.length, 344)

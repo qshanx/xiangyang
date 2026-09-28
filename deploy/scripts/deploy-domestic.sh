@@ -221,24 +221,6 @@ NODE
     install -m 600 "$backup_dir/vocabulary-grade7-study-content-applied.json" "$vocabulary_content_receipt"
     echo "✅ 七年级上册 344 词四选一与逐层提示已发布；预览和批次回执保存在发布备份目录。"
   fi
-  vocabulary_context_request="$PROJECT_DIR/deploy/requests/vocabulary-grade7-context-v1.json"
-  vocabulary_context_receipt="$DEPLOY_PATH/.vocabulary-grade7-context-v1.applied.json"
-  if [[ -f "$vocabulary_context_request" && ! -f "$vocabulary_context_receipt" ]]; then
-    node - "$vocabulary_context_request" <<'NODE'
-const request = require(process.argv[2]);
-if (request.schemaVersion !== 1 || request.requestRef !== 'vocabulary-grade7-context-v1' || request.grade !== '七年级' || request.edition !== '鲁教版（五四学制）' || request.volume !== '上册' || request.expectedPublishedWords !== 344 || request.generationBatch !== 'grade7-lujiao-context-v1' || request.issue !== 650) throw new Error('Invalid vocabulary context release request');
-NODE
-    npx ts-node --project prisma/tsconfig.json prisma/publish-vocabulary-context-content.ts \
-      > "$backup_dir/vocabulary-grade7-context-preview.json"
-    npx ts-node --project prisma/tsconfig.json prisma/publish-vocabulary-context-content.ts --apply \
-      > "$backup_dir/vocabulary-grade7-context-applied.json"
-    node - "$backup_dir/vocabulary-grade7-context-applied.json" <<'NODE'
-const receipt = require(process.argv[2]);
-if (receipt.batch !== 'grade7-lujiao-context-v1' || receipt.total !== 344 || receipt.publishedCount + receipt.alreadyPublished !== 344) throw new Error('Vocabulary context publication receipt mismatch');
-NODE
-    install -m 600 "$backup_dir/vocabulary-grade7-context-applied.json" "$vocabulary_context_receipt"
-    echo "✅ 七年级上册 344 词语境题已发布；预览和批次回执保存在发布备份目录。"
-  fi
   # #650: explicitly requested admin-only demo; never reseed real learner state.
   vocabulary_demo_request="$PROJECT_DIR/deploy/requests/vocabulary-admin-demo-v1.json"
   vocabulary_demo_receipt="$DEPLOY_PATH/.vocabulary-admin-demo-v1.applied.json"
