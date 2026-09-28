@@ -116,7 +116,7 @@ async function run(intent:Intent) {
     else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){input.value='';image.value=null}
     remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
   } catch(e:any) {
-    if(current(epoch,sequence)){conflicted.value=(e?.response?.status || e?.status)===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。'}
+    if(current(epoch,sequence)){const status=e?.response?.status || e?.status;if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。'}
   } finally { if(current(epoch,sequence)){busy.value=false;streamed.value='';controller=undefined} }
 }
 async function retry(){if(pending.value)await run(pending.value)}
