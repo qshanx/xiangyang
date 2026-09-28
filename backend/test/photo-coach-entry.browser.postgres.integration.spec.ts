@@ -38,7 +38,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const requests: any[] = []
-  let holdStream=false, finishStream:(()=>void)|undefined
+  let holdStream=false, failPractice=false, finishStream:(()=>void)|undefined
   // Only the model HTTP destination is substituted; all application services,
   // ownership checks, persistence and browser calls run unchanged.
   const coach = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, async (url, options) => {
@@ -47,6 +47,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     if(body.stream && holdStream)return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({choices:[{delta:{content:'正在核对停止测试'}}]})}\n\n`));finishStream=()=>{try{controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));controller.close()}catch{}}}}),{headers:{'Content-Type':'text/event-stream'}})
     if (body.stream) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '保留你的推理，请解释第二步。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if(body.messages[0].content.includes('【错题对话中的自适应练习】')){
+      if(failPractice)return new Response('',{status:503})
       const context=JSON.parse(body.messages.find((item:any)=>item.role==='user').content)
       const answer=context.intent==='submit_answer'?JSON.parse(body.messages.at(-1).content).studentAnswer:null
       const turn={hintProvided:false,target:'加法',reply:'请继续独立作答。',reason:'检查计算',decision:answer?'explain':'ask',assessment:answer?{verdict:'incorrect',quote:answer,feedback:'这次还需要检查计算。'}:null,question:answer?null:{prompt:`合成变式 ${context.practice.rounds.length+1}：3+4=?`,answer:'7',rubric:'3+4=7',responseMode:'open',options:[],multiple:false}}
@@ -218,6 +219,20 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await page.waitForFunction(()=>!(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
     await clickText('移除')
     assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',(input:HTMLTextAreaElement)=>input.value),'无效图片的说明应保留')
+    await clickText('变式练习');await idle()
+    await page.type('textarea[aria-label="给教练的消息"]','模型失败时的未评估答案')
+    failPractice=true;await clickText('提交答案');await page.waitForSelector('[role="alert"]');await idle()
+    await clickText('同步进度');await page.waitForFunction(()=>document.body.textContent?.includes('上次练习尚未完成'))
+    await clickText('暂停练习')
+    await page.waitForFunction(()=>!(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
+    const paused=await read(`wrong-questions/${wrong.id}/coaching`)
+    assert.equal(paused.dialoguePending,undefined);assert.equal(paused.dialoguePractice.status,'paused')
+    assert.equal(paused.dialoguePractice.draftAnswer,'模型失败时的未评估答案')
+    assert.equal(paused.dialoguePractice.rounds.at(-1).responses.length,0)
+    assert.equal(paused.messages.filter((item:any)=>item.content==='模型失败时的未评估答案').length,1)
+    await clickText('学习地图');await idle()
+    assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).viewPhase,'guide')
+    failPractice=false
     await page.type('textarea[aria-label="给教练的消息"]','退出时的私有草稿')
     await page.evaluate("(async()=>{const auth=await import('/src/modules/auth-session.ts');localStorage.removeItem('xy-token');auth.invalidateSessionEpoch()})()")
     assert.equal(await page.evaluate((id:string)=>sessionStorage.getItem(`photo-coach-draft:${id}`),session.id),null)

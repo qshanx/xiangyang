@@ -13,9 +13,9 @@
           <article v-if="streamed" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
         </div>
         <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="busy" @click="retry">重试原请求</button><button type="button" :disabled="busy" @click="load">同步进度</button></p>
-        <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="busy" @click="act('dialogue_pause', input)">暂停练习</button></p>
+        <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="busy" @click="pausePractice">暂停练习</button></p>
         <form class="composer" @submit.prevent="send">
-          <div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="busy || !!pending" @click="act('dialogue_start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="busy || !!pending" @click="act('dialogue_chat','请继续练习。')">继续练习</button><button type="button" :disabled="busy || !!pending" @click="act('dialogue_chat','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="busy || !!pending" @click="act('dialogue_adjust',label)">{{ label }}</button><button type="button" :disabled="busy" @click="act('dialogue_pause',input)">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="busy || !!pending" @click="act('dialogue_resume','')">继续练习</button></div>
+          <div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="busy || !!pending" @click="act('dialogue_start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="busy || !!pending" @click="act('dialogue_chat','请继续练习。')">继续练习</button><button type="button" :disabled="busy || !!pending" @click="act('dialogue_chat','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="busy || !!pending" @click="act('dialogue_adjust',label)">{{ label }}</button><button type="button" :disabled="busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="busy || !!pending" @click="act('dialogue_resume','')">继续练习</button></div>
           <p v-if="image">已选解题图片：{{ image.name }} <button type="button" :disabled="busy || !!pending" @click="image=null">移除</button></p>
           <div class="input-row"><button type="button" aria-label="上传解题图片" :disabled="busy || !!pending" @click="imageInput?.click()">＋</button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :readonly="busy || !!pending" placeholder="说说你的想法，或上传解题过程…" @keydown="keydown" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else type="submit" :disabled="!!pending || (!input.trim() && !image) || input.length > 4000">发送</button></div>
           <button v-if="phase === 'review'" type="button" :disabled="busy || !!pending || !input.trim() || input.length > 2000" @click="execute('/reflection',{reflection:input},false)">保存为反思</button>
@@ -120,6 +120,22 @@ async function run(intent:Intent) {
   } finally { if(current(epoch,sequence)){busy.value=false;streamed.value='';controller=undefined} }
 }
 async function retry(){if(pending.value)await run(pending.value)}
+async function pausePractice(){
+  if(busy.value)return
+  busy.value=true;const epoch=captureSessionEpoch(),sequence=++generation
+  controller=new AbortController()
+  try{
+    const value=await request.get(base,{signal:controller.signal})
+    if(!current(epoch,sequence))return
+    apply(value)
+    // Only the owner's pause command may consume a saved, unassessed answer.
+    // Keep the original request locally until the replacement receipt is durable.
+    const intent:Intent={path:'/action',stream:false,body:{action:'dialogue_pause',message:snapshot.value!.dialoguePending?.message || input.value,version:snapshot.value!.version,requestId:crypto.randomUUID()}}
+    if(!await persistIntent(intent) || !current(epoch,sequence))return
+    pending.value=intent;busy.value=false;await run(intent)
+  }catch(e:any){if(current(epoch,sequence))error.value=e?.response?.data?.message || '暂停尚未保存，原请求与输入保留，请重试。'}
+  finally{if(current(epoch,sequence)){busy.value=false;controller=undefined}}
+}
 function act(action:string,message:string,extra:Record<string,unknown>={}) {
   if(!snapshot.value||busy.value||pending.value)return
   return execute('/action',{action,message,version:snapshot.value.version,requestId:crypto.randomUUID(),...extra},action==='chat')
