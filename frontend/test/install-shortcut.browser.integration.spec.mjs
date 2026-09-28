@@ -62,6 +62,36 @@ test('安卓手机首页不展示加桌入口，“我的”保留手动添加�
   } finally { await browser.close() }
 })
 
+test('安卓首页捕获原生安装提示后，仅在“我的”复用同一提示', { skip, timeout: 20_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const context = await browser.createBrowserContext()
+    const page = await createStudentPage(context, { environment: browserEnvironments.android, token: 'dashboard-native-prompt' })
+    await page.setViewport({ width: 390, height: 720, isMobile: true, hasTouch: true })
+    await page.goto(`${baseUrl}/student/dashboard#today-learning`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.app-main-layout')
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true })
+      Object.assign(event, {
+        prompt: async () => { window.__dashboardPromptCalls = (window.__dashboardPromptCalls || 0) + 1 },
+        userChoice: Promise.resolve({ outcome: 'accepted' }),
+      })
+      window.dispatchEvent(event)
+      window.__dashboardPromptWasCaptured = event.defaultPrevented
+    })
+    assert.equal(await page.evaluate(() => window.__dashboardPromptWasCaptured), true)
+    assert.equal(await page.$('section[aria-label="桌面快捷入口"]'), null)
+
+    await clickButton(page, '我的')
+    await page.waitForFunction(() => location.pathname === '/student/profile')
+    await page.waitForSelector('.install-entry-action')
+    await clickButton(page, '添加向阳到桌面')
+    await page.waitForFunction(() => window.__dashboardPromptCalls === 1)
+    assert.equal(await page.evaluate(() => window.__dashboardPromptCalls), 1)
+  } finally { await browser.close() }
+})
+
 test('安卓“我的”原生添加保留用户手势、防重复点击，并区分取消与接受请求', { skip, timeout: 25_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
