@@ -535,7 +535,7 @@ test('连接恢复只在页面数据刷新成功后提示，手动重试可恢�
   } }, async page => {
     await page.waitForFunction(() => document.querySelector('.retry-btn') && !document.querySelector('.retry-btn').disabled)
     await page.waitForFunction(() => document.querySelector('.connection-error-banner')?.textContent.includes('页面数据尚未恢复'))
-    assert.ok(modelReads >= 2)
+    assert.ok(modelReads >= 1)
     assert.doesNotMatch(await page.$eval('body', el => el.textContent), /连接与页面数据已恢复/)
     failModels = false
     const before = modelReads

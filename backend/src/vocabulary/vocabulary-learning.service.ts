@@ -294,6 +294,19 @@ export class VocabularyLearningService {
     return this.locked(learnerId, service => service.advanceRoundTaskLocked(learnerId, taskId))
   }
 
+  async skipRoundTask(learnerId: number, taskId: string) {
+    return this.locked(learnerId, async service => {
+      const task = await service.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
+      if (!task) throw new BadRequestException('当前题已失效，请重新加载')
+      await service.requireActiveStudySession(learnerId, task.roundId)
+      if (task.status === 'skipped') return service.nextForLearner(learnerId, service.roundScope(task.round), task.roundId)
+      if (task.status !== 'pending') throw new BadRequestException('本题已经作答，不能跳过')
+      await service.prisma.vocabularyLearningRoundTask.update({ where: { id: task.id }, data: { status: 'skipped', completedAt: new Date(), reviewData: { ...(task.reviewData || {}), draft: '' } } })
+      await service.touchStudySession(learnerId, task.roundId)
+      return service.nextForLearner(learnerId, service.roundScope((task as any).round), task.roundId)
+    })
+  }
+
   private async advanceRoundTaskLocked(learnerId: number, taskId: string) {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
@@ -615,7 +628,7 @@ export class VocabularyLearningService {
       return
     }
     const newTasks = (round.tasks as RoundTask[]).filter(task => task.kind === 'new')
-    const completedNewCount = new Set(newTasks.filter(task => task.status !== 'pending').map(task => task.entryId)).size
+    const completedNewCount = new Set(newTasks.filter(task => ['answered', 'advanced'].includes(task.status)).map(task => task.entryId)).size
     if (quota < completedNewCount) throw new BadRequestException('今日新词数量不能低于已经完成的新词数')
 
     if (quota < newTasks.length) {
@@ -708,7 +721,7 @@ export class VocabularyLearningService {
       ...(contextPrompt ? { contextPrompt } : {}),
       hasContextHint: Boolean(context?.hint || (contextPrompt && task.entry.contextHintZh)),
       ...(data.hintUsed ? { contextHintZh: context?.hint || task.entry.contextHintZh } : {}),
-      progress: { completedTaskCount: completed, stoppedTaskCount: stopped, currentTaskNumber: taskIndex + 1, totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && item.status !== 'pending' && item.status !== 'stopped').map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
+      progress: { completedTaskCount: completed, stoppedTaskCount: stopped, currentTaskNumber: taskIndex + 1, totalTaskCount, dueReviewCount: round.tasks.filter((item: RoundTask) => item.kind === 'review').length, newWordCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new').map((item: RoundTask) => item.entryId)).size, newWordQuota: round.dailyNewWordQuota, newWordCompletedCount: new Set(round.tasks.filter((item: RoundTask) => item.kind === 'new' && ['answered', 'advanced'].includes(item.status)).map((item: RoundTask) => item.entryId)).size, currentTaskStarted: task.status !== 'pending' },
       ...(result ? { result } : {}),
     }
   }

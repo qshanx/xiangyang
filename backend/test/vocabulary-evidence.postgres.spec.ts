@@ -59,6 +59,36 @@ const url = process.env.VOCABULARY_LEARNING_TEST_DATABASE_URL || process.env.WRO
  } finally { await db.$disconnect() }
 })
 
+;(url ? test : test.skip)('斩词仅跳过当前题，不生成作答或掌握证据，下轮仍可学习', async () => {
+ const db = new PrismaClient({ datasources: { db: { url } } })
+ const suffix = randomUUID(), scope = { grade: '七年级', edition: suffix, volume: '上册', unitCode: '1' }
+ try {
+  const owner = await db.user.create({ data: { username: suffix, password: 'test', name: 'student' } })
+  const identity = await db.vocabularyWord.create({ data: { ...scope, word: 'apple', identityKey: suffix } })
+  await db.vocabularyEntry.create({ data: { ...scope, wordId: identity.id, word: 'apple', meaning: '苹果', partOfSpeech: 'n.', example: 'An apple.', sourceNote: 'test', unitTitle: '第一单元', sortOrder: 1, status: 'published', isCurrent: true, contentHash: suffix, phonetic: '/æpl/', wordAudioRef: '/test.mp3', studyContent: { schemaVersion: 1, mnemonic: '注意两个 p。', example: 'An apple.', translation: '苹果', options: ['苹果', '书', '猫', '狗'], correctIndex: 0, source: '审核测试' } } })
+  const secondIdentity = await db.vocabularyWord.create({ data: { ...scope, word: 'book', identityKey: `${suffix}-book` } })
+  await db.vocabularyEntry.create({ data: { ...scope, wordId: secondIdentity.id, word: 'book', meaning: '书', partOfSpeech: 'n.', example: 'A book.', sourceNote: 'test', unitTitle: '第一单元', sortOrder: 2, status: 'published', isCurrent: true, contentHash: `${suffix}-book`, phonetic: '/bʊk/', wordAudioRef: '/book.mp3', studyContent: { schemaVersion: 1, mnemonic: '注意 oo。', example: 'A book.', translation: '书', options: ['书', '苹果', '猫', '狗'], correctIndex: 0, source: '审核测试' } } })
+  const learning = new VocabularyLearningService(db, { complete: async () => { throw Error('No AI') } } as any)
+  const first: any = await learning.startRound(owner.id, scope, undefined, true)
+  const second: any = await learning.skipRoundTask(owner.id, first.taskId)
+  assert.equal(second.status, 'ready')
+  assert.notEqual(second.entryId, first.entryId)
+  assert.equal(second.progress.newWordCompletedCount, 0)
+  const repeated: any = await learning.skipRoundTask(owner.id, first.taskId)
+  assert.equal(repeated.taskId, second.taskId)
+  const end: any = await learning.skipRoundTask(owner.id, second.taskId)
+  assert.equal(end.status, 'round_complete')
+  const skipped = await db.vocabularyLearningRoundTask.findUniqueOrThrow({ where: { id: first.taskId } })
+  assert.equal(skipped.status, 'skipped')
+  assert.equal(skipped.verdict, null)
+  assert.equal(await db.vocabularyAttempt.count({ where: { learnerId: owner.id } }), 0)
+  assert.equal(await db.vocabularyDirectionState.count({ where: { learnerId: owner.id } }), 0)
+  const again: any = await learning.startRound(owner.id, scope, undefined, true)
+  assert.equal(again.status, 'ready')
+  assert.equal(again.entryId, first.entryId)
+ } finally { await db.$disconnect() }
+})
+
 ;(url ? test : test.skip)('拼写证据指出漏字位置；针对性轮次只选择本人已有薄弱方向', async () => {
  const db = new PrismaClient({ datasources: { db: { url } } })
  const suffix = randomUUID(), scope = { grade: '七年级', edition: suffix, volume: '上册', unitCode: '1' }

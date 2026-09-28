@@ -51,6 +51,7 @@ test('访客看体验页，已登录和注册成功进入正式页面', { skip: 
         void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
       })
       await page.goto(`${base}/register?homeCoach=continue`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[placeholder="手机号"]', { timeout: 5000 })
       await page.type('input[placeholder="手机号"]', '13900000000')
       await page.type('input[placeholder="至少 8 位，包含字母和数字"]', 'Example123')
       await page.type('input[placeholder="再次输入密码"]', 'Example123')
