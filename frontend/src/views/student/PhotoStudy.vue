@@ -3,6 +3,8 @@
     <PhotoCamera v-if="stage === 'capture' && mobile && !initializing" :mode="mode" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '').filter(Boolean) || []" @update:mode="switchMode" @capture="file => uploadFiles([file])" @select="uploadFiles" @close="close" @finish="stage='review'" />
     <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ mode === 'collect' ? '录入错题' : mode === 'teacher' ? 'AI 教练拍题' : '拍题解题' }}</h1><span v-if="batch">{{ batch.pages.length }} 页</span></header>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
+    <section v-if="batch?.status === 'completed'" class="notice" aria-label="整理已完成"><p>这批错题已全部收录，原有题目和学习记录已保留。</p><button type="button" @click="goNotebook">返回错题本</button></section>
+    <template v-else>
     <section v-if="stage === 'draft-choice'" class="draft-choice"><h2>未完成的整理</h2><p>已保存的图片、题框和核对内容可以继续使用。</p><div v-for="(item,index) in drafts" :key="item.id"><button type="button" @click="resumeDraft(item)">继续第 {{ index + 1 }} 批 · {{ notebooks.find(book => book.id === item.targetNotebookId)?.name || '未分类' }}（{{ item.pages.length }} 张图片）</button></div><div><button v-if="nextDraftOffset !== null" type="button" :disabled="loadingDrafts" @click="loadMoreDrafts">{{ loadingDrafts ? '正在加载…' : '查看更多未完成批次' }}</button><button type="button" @click="startNew">开始新一批</button></div></section>
     <section v-if="leaveTarget" ref="leaveDialog" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="离开拍题" @keydown="onLeaveKeydown"><p>{{ saving || busy ? '正在保存，请等待完成后再离开。' : unsaved ? '本地修改尚未保存。继续编辑，或放弃未保存修改后离开。' : '修改已保存，可以离开。' }}</p><button type="button" @click="leaveTarget=null">继续编辑</button><button type="button" :disabled="saving || busy" @click="discardAndLeave">{{ unsaved ? '放弃未保存修改' : '离开' }}</button></section>
     <section v-if="(stage === 'capture' || stage === 'review') && !initializing" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><strong>上传题图</strong><p>选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。</p><button type="button" :disabled="busy || !!pending.length || !!saveError" @click="fileInput?.click()">{{ batch?.pages.length ? '继续添加图片' : '选择图片' }}</button><input ref="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden aria-label="选择题图" @change="chooseFiles" /></div><div class="desktop-modes" role="group" aria-label="拍题模式"><button v-for="item in modes" :key="item.value" type="button" :aria-pressed="mode === item.value" :disabled="busy" @click="switchMode(item.value)">{{ item.label }}</button></div></section>
@@ -15,6 +17,7 @@
     </section>
     <div v-if="stage === 'review' && batch && currentPage && !batch.candidates.some(item => item.regions.some(region => region.pageId === currentPage!.id))" class="notice">本页没有自动定位到题目。可重试定位，或在原图上手动添加题目区域。 <button type="button" :disabled="busy || !!pending.length" @click="retryLocate">重试自动定位</button></div>
     <div v-if="stage === 'review' && batch && batch.mode === 'collect' && collectionMessage" class="notice" role="status">{{ collectionMessage }} <button type="button" @click="goNotebook">查看错题本</button></div>
+    </template>
   </main>
 </template>
 <script setup lang="ts">
@@ -56,7 +59,7 @@ let collectionIntent: CollectionIntent | null = null
 const imageAttempts: Record<string,number> = {}
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
 function selectCandidate(id: string) { candidateId.value = id; const item = batch.value?.candidates.find(candidate => candidate.id === id); if (item && !item.regions.some(region => region.pageId === pageId.value)) pageId.value = item.regions[0]?.pageId || pageId.value }
-function queue(id: string, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }) { if (busy.value || pending.length || saveError.value) return; patchQueue.enqueue(id, patch) }
+function queue(id: string, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }) { if (busy.value || pending.length || saveError.value || batch.value?.candidates.find(candidate => candidate.id === id)?.wrongQuestionId) return; patchQueue.enqueue(id, patch) }
 function saveRegion(id: string, index: number, rect: Rect) { const item = batch.value?.candidates.find(candidate => candidate.id === id); const region = item?.regions[index]; if (!item || !region || !canEditPhotoRegion(imageStates[region.pageId])) return; queue(id, { regions: item.regions.map((current, i) => i === index ? { pageId: current.pageId, rect } : current) }) }
 function toggleSelected(id: string, selected: boolean) { queue(id, { selected }) }
 function saveCard(id: string, card: EditableCard) { queue(id, { card }) }
@@ -67,7 +70,8 @@ function setBatch(view: BatchView) {
   if (batch.value?.id === view.id) patchQueue.reconcile(view)
   else patchQueue.load(view)
   pageId.value = view.pages.find(page => page.id === pageId.value)?.id || view.pages[0]?.id || null
-  candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value)?.id || view.candidates[0]?.id || null
+  candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value && !candidate.wrongQuestionId)?.id || view.candidates.find(candidate => !candidate.wrongQuestionId)?.id || view.candidates[0]?.id || null
+  if (candidateId.value) selectCandidate(candidateId.value)
   stage.value = view.pages.length ? 'review' : 'capture'
   view.pages.forEach(page => { void loadImage(page.id) })
 }

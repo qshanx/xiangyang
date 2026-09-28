@@ -49,7 +49,7 @@ test('识别题面默认作答，原图只在需要核对时展开', async () =>
   assert.doesNotMatch(closed, /原题图片预览/)
 
   const opened = await html({ selected: { ...question, hasSourceImage: true }, showSourceImage: true })
-  assert.match(opened, /收起原图/)
+  assert.match(opened, /收起原题/)
   assert.match(opened, /原题图片预览/)
 })
 test('多选题沿用已确认的识别题型与选项，不被旧题库降为单选', async () => {

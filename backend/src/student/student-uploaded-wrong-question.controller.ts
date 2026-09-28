@@ -98,6 +98,22 @@ export class StudentUploadedWrongQuestionController {
     try { return await this.uploads.supplementSourceImage(req.user.id, id, file) } finally { try { unlinkSync(file.path) } catch {} }
   }
 
+  @Get('wrong-questions/:id/thumbnail')
+  async thumbnail(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    const image = await this.uploads.thumbnail(req.user.id, id)
+    // Store privately, but revalidate authorization before every reuse.
+    res.setHeader('Cache-Control', 'private, no-cache')
+    res.setHeader('Vary', 'Authorization')
+    res.setHeader('ETag', image.etag)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    const matches = String(req.headers['if-none-match'] || '').split(',').map(value => value.trim().replace(/^W\//, ''))
+    if (matches.includes(image.etag) || matches.includes('*')) { res.status(304).end(); return }
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader('Content-Length', image.data.length)
+    res.end(image.data)
+  }
+
   @Get('wrong-questions/:id/upload-training')
   @Header('Cache-Control', 'private, no-store')
   training(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.training(req.user.id, id) }

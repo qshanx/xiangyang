@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { localProofs, revokedScope } from './local-ci-proof.mjs'
+import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
@@ -136,6 +136,15 @@ export function changes(base, source) {
   }
   return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
 }
+export function requireFailedComponents(candidate, failedComponents) {
+  if (candidate.scope === 'full' || !failedComponents?.length) return candidate
+  if (failedComponents.includes('full')) return { ...candidate, scope: 'full', components: ['full'] }
+  const required = new Set(candidate.components)
+  required.delete('docs')
+  for (const component of failedComponents) required.add(component)
+  const scopes = [...required].sort()
+  return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
+}
 export function plan() {
   const requireExplicitFull = candidate => {
     if (candidate.scope !== 'full') return candidate
@@ -147,16 +156,7 @@ export function plan() {
     return { ...candidate, blocked: true, unknownFiles, reason: '未知变更范围或未完成的全量检查：请明确影响范围；仅在阿磊明确要求时运行 --full --reason。' }
   }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
-  const failedScope = revokedScope()
-  const requireFailedScope = candidate => {
-    if (!failedScope || candidate.scope === failedScope || failedScope === 'docs') return candidate
-    if (failedScope === 'full') return { ...candidate, scope: 'full', components: ['full'] }
-    const required = new Set(candidate.components)
-    required.delete('docs')
-    required.add(failedScope)
-    const scopes = [...required].sort()
-    return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
-  }
+  const requireFailedScope = candidate => requireFailedComponents(candidate, revokedComponents())
   const taskPartial = () => {
     let reference = git('merge-base', 'HEAD', 'origin/main')
     if (reference === git('rev-parse', 'HEAD')) reference = git('rev-parse', 'HEAD^')

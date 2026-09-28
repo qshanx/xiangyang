@@ -430,12 +430,16 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
       if (width === 390) {
         await page.click('.mobile-book-statuses button')
         await page.waitForSelector('.mobile-list-heading', { visible: true })
-        await page.click('[aria-label="搜索错题"]')
       }
-      await page.select(width === 390 ? '.mobile-search-row select' : '.home-wrongbook .subject-filter select', '科学')
+      await page.click('.home-wrongbook .notebook-picker input')
+      await page.type('.home-wrongbook .notebook-picker input', '科学')
+      await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 1)
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
       assert.equal(await page.$$eval('.question-row', es => es.length), 1)
       if (width !== 390) {
         await page.click('.question-row')
+        await page.waitForSelector('.question-detail', { visible: true })
         assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -454,6 +458,7 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
         await page.waitForSelector('.question-row', { visible: true })
         await page.click('.question-row')
       } else {
+        await page.click('.home-wrongbook .question-row')
         await page.waitForSelector('.home-wrongbook .text-answer textarea')
         await page.type('.home-wrongbook .text-answer textarea', '3/4')
         await page.click('.home-wrongbook .practice-actions button[type="submit"]')
