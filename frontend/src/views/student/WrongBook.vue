@@ -19,38 +19,42 @@
       <div class="command-bar">
         <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
-          <label class="desktop-notebooks"><span class="sr-only">选择错题本</span><select aria-label="选择错题本" :value="notebookFilter" @change="changeNotebook"><option value="">全部错题</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option><option value="unfiled">未分类</option></select><button type="button" class="quiet" @click="openCreateNotebook">新建本</button></label>
-          <button ref="searchToggle" class="mobile-search-toggle quiet" type="button" aria-label="搜索错题" :aria-expanded="mobileSearchOpen" aria-controls="mobile-wrongbook-search" @click="toggleMobileSearch"><Search aria-hidden="true" /></button>
-          <label class="subject-filter"><span class="sr-only">选择学科</span><select :value="filterSubject" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></label>
-          <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg><input v-model="search" type="search" placeholder="搜索错题…" :disabled="submitting" /></label>
-          <button type="button" class="quiet upload" :disabled="submitting" @click="openCapture">录入错题</button>
+          <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" filterable aria-label="选择或搜索错题本" placeholder="选择错题本" no-match-text="没有匹配的错题本" :disabled="submitting" :loading="notebookState === 'loading'" @change="changeNotebook">
+            <el-option label="全部错题" value="" />
+            <el-option v-for="book in notebookOptions" :key="book.value" :label="book.label" :value="book.value" />
+            <el-option v-if="!isPreview" label="未分类" value="unfiled" />
+            <template #footer>
+              <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
+              <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
+            </template>
+          </el-select>
+          <button type="button" class="secondary capture-action upload" :disabled="submitting" @click="openCapture">录入错题</button>
           <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
     </section>
-    <div v-if="mobileSearchOpen" id="mobile-wrongbook-search" class="mobile-search-row" role="search" @keydown.esc="closeMobileSearch"><input ref="mobileSearchInput" v-model="search" type="search" aria-label="搜索题目、知识点或来源" placeholder="搜索错题" /><button type="button" class="quiet" @click="closeMobileSearch">取消</button><select :value="filterSubject" aria-label="选择学科" :disabled="submitting || loadState !== 'ready'" @change="onSubjectChange"><option v-for="subject in subjects" :key="subject" :value="subject">{{ subject || '全部学科' }}</option></select></div>
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
-    <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected }">
-      <aside class="notebook-directory" aria-label="我的错题本"><div class="notebook-heading"><strong>我的错题本</strong><button type="button" class="quiet" @click="openCreateNotebook">＋ 新建</button></div><button type="button" :class="{ active: !notebookFilter }" :aria-pressed="!notebookFilter" @click="selectNotebook('')">全部错题 <span>{{ wrongList.length }}</span></button><button v-for="book in notebooks" :key="book.id" type="button" :class="{ active: notebookFilter === String(book.id) }" :aria-pressed="notebookFilter === String(book.id)" @click="selectNotebook(String(book.id))">{{ book.name }} <span>{{ book.count }}</span></button><button type="button" :class="{ active: notebookFilter === 'unfiled' }" :aria-pressed="notebookFilter === 'unfiled'" @click="selectNotebook('unfiled')">未分类 <span>{{ wrongList.filter(q => q.notebookId === null).length }}</span></button><p v-if="notebookState === 'failed'" role="alert">错题本目录暂时无法加载。<button type="button" @click="loadNotebooks">重试</button></p><button v-if="latestDraft" type="button" class="resume-draft" @click="resumeCapture">继续上次整理</button></aside>
-      <aside class="question-list" aria-label="错题目录">
-        <div class="list-heading"><strong>{{ filteredList.length }} 道错题</strong><span>最近收录在前</span></div>
+    <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
+      <aside v-show="!selected" class="question-list" aria-label="错题目录">
         <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
-          <div class="row-meta"><span class="desktop-question-meta">{{ question.subject || '未分类' }} · {{ wrongQuestionTypeLabel(question.questionType) }}</span><span class="mobile-question-meta">{{ question.subject || '未分类' }} · {{ knowledgePointLabel(question) }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span><span class="mobile-question-meta" aria-hidden="true">›</span></div>
-          <div class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
-          <div class="row-foot"><span>{{ knowledgePointLabel(question) }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
+          <div class="row-meta"><span class="mobile-question-meta">{{ [question.subject, ...question.knowledgePoints].filter(Boolean).join(' · ') }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span><span class="mobile-question-meta" aria-hidden="true">›</span></div>
+          <WrongQuestionThumbnail v-if="question.hasSourceImage" :wrong-question-id="question.id" />
+          <div v-else class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
+          <div class="row-foot"><span>{{ [question.subject, question.knowledgePoints.length ? knowledgePointLabel(question) : ''].filter(Boolean).join(' · ') }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
+          <div v-if="question.knowledgePoints.length" class="mobile-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePointStatus === 'pending'">待确认</small></div>
         </button>
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
         <div class="detail-top"><button type="button" class="quiet back-button mobile-back-icon" aria-label="返回列表" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><div v-if="selected.createdAt || selected.hasSourceImage" class="question-heading-actions"><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span><button v-if="selected.hasSourceImage" type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原图' : '查看原题' }}</button></div></div>
-          <section class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>作答这道题</h2><div v-if="selected.hasSourceImage" class="question-heading-actions"><button type="button" class="quiet source-image-button" :aria-expanded="showSourceImage" @click="showSourceImage = !showSourceImage">{{ showSourceImage ? '收起原题' : '查看原题' }}</button></div></div>
+          <section v-if="selected.knowledgePoints.length" class="knowledge-context" :class="`status-${selected.knowledgePointStatus}`" aria-label="关联知识点">
             <div class="knowledge-context-heading"><span>关联知识点</span><strong>{{ selected.knowledgePointStatus === 'matched' ? '已关联' : selected.knowledgePointStatus === 'pending' ? '待确认' : '待补充' }}</strong></div>
             <div v-if="selected.knowledgePoints.length" class="knowledge-chips"><span v-for="point in selected.knowledgePoints" :key="point">{{ point }}</span></div>
-            <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : selected.knowledgePointStatus === 'pending' ? '题目识别到了这些知识点，后台核对后会自动归档。' : '暂未关联知识点；不影响先完成这道题，需要时可查看原题核对。' }}</p>
+            <p>{{ selected.knowledgePointStatus === 'matched' ? '已从题库知识点目录关联，可据此回看同类题。' : '题目识别到了这些知识点，后台核对后会自动归档。' }}</p>
           </section>
           <WrongQuestionSourceImage v-if="showSourceImage && selected.hasSourceImage" :key="selected.id" :wrong-question-id="selected.id" :has-source-image="selected.hasSourceImage" />
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title || reviewQuestion?.title || '题目内容暂缺')" />
@@ -101,7 +105,6 @@
           <details v-if="!reviewResult && (selected.sourceCourseName || selected.sourceLessonTitle)" class="question-context" aria-label="题目来源"><summary>题目来源</summary><dl><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl></details>
         </div>
       </article>
-      <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
   </div>
   <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
@@ -127,6 +130,7 @@
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
       <WrongQuestionSourceImage v-if="viewedQuestion.hasSourceImage" :wrong-question-id="viewedQuestion.id" :has-source-image="true" />
+      <WrongQuestionKnowledgeTags v-if="!isPreview" :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" />
       <details class="desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
       <component :is="mobileViewport ? 'section' : 'details'" :class="mobileViewport ? 'notebook-analysis' : 'desktop-analysis'" aria-label="答案解析"><h2 v-if="mobileViewport">答案解析</h2><summary v-else>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></component>
       <details v-if="!mobileViewport"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><p v-if="moveError" role="alert">{{ moveError }}</p></details>
@@ -139,10 +143,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { Camera, Reading, Search } from '@element-plus/icons-vue'
+import { ElMessage, type SelectInstance } from 'element-plus'
+import { Camera, Reading } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
+import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
+import WrongQuestionKnowledgeTags from './components/WrongQuestionKnowledgeTags.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
 import { photoStudyApi } from '@/api/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
@@ -172,6 +178,16 @@ const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
 const createNotebookOpen = ref(false)
 const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
+const notebookPicker = ref<SelectInstance>()
+const notebookSelection = computed(() => notebookFilter.value || (filterSubject.value ? `subject:${filterSubject.value}` : ''))
+const notebookOptions = computed(() => {
+  const options = isPreview.value
+    ? mobileBooks.value.filter(book => book.subject).map(book => ({ value: `subject:${book.subject}`, label: book.label }))
+    : notebooks.value.map(book => ({ value: String(book.id), label: book.name }))
+  // Keep bookmarked legacy subject links visible until the student chooses a notebook.
+  if (filterSubject.value && !options.some(option => option.value === `subject:${filterSubject.value}`)) options.push({ value: `subject:${filterSubject.value}`, label: `${filterSubject.value}（按学科）` })
+  return options
+})
 const selectedNotebookId = computed(() => {
   const id = Number(notebookFilter.value)
   return Number.isSafeInteger(id) && id > 0 && notebooks.value.some(book => book.id === id) ? id : null
@@ -205,17 +221,19 @@ async function notebookCreated(book: WrongQuestionNotebook) {
   await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined}})
   void loadNotebooks()
 }
-async function changeNotebook(event: Event) {
-  await router.push({query:{...route.query, notebook:(event.target as HTMLSelectElement).value || undefined, detail:undefined}})
-}
-async function selectNotebook(value: string) {
-  await router.push({query:{...route.query, notebook:value || undefined, detail:undefined}})
+function createFromPicker() { notebookPicker.value?.blur(); openCreateNotebook() }
+async function changeNotebook(value: string) {
+  const subject = value.startsWith('subject:') ? value.slice(8) : undefined
+  await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined}})
 }
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:undefined,status:'all',detail:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
+function updateKnowledgeTags(id: number, value: { labels: string[]; status: 'matched' | 'pending' | 'missing' }) {
+  wrongList.value = wrongList.value.map(question => question.id === id ? { ...question, knowledgePoints: value.labels, knowledgePointStatus: value.status } : question)
+}
 const moveTarget = ref(''), moving = ref(false), moveError = ref(''), detailMoreOpen = ref(false)
 const mobileViewport = ref(window.matchMedia('(max-width: 768px)').matches)
 const detailMoreTrigger = ref<HTMLButtonElement>()
@@ -251,10 +269,6 @@ async function openMobileList(status: Status, subject = '') {
 async function returnToMobileHome() {
   await router.push({ query: { ...route.query, book: undefined, subject: undefined, status: undefined, notebook:undefined, detail:undefined } })
 }
-const search = ref('')
-const mobileSearchOpen = ref(false), mobileSearchInput = ref<HTMLInputElement | null>(null), searchToggle = ref<HTMLButtonElement | null>(null)
-async function toggleMobileSearch() { if (mobileSearchOpen.value) { closeMobileSearch(); return }; mobileSearchOpen.value = true; await nextTick(); mobileSearchInput.value?.focus() }
-function closeMobileSearch() { search.value = ''; mobileSearchOpen.value = false; searchToggle.value?.focus() }
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
@@ -264,9 +278,8 @@ const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subje
 const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
   ? [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({key:subject,subject,label:subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})).concat({key:'all',subject:'',label:'全部',count:wrongList.value.length})
   : [...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未分类',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
-const subjectQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
+const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
-const matchingQuestions = computed(() => subjectQuestions.value.filter(q => [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
 const nextInFilter = computed(() => {
@@ -366,16 +379,11 @@ function revealQuestion() {
   })
 }
 function returnToList() { selectQuestion(null) }
-function syncSelection() { selectQuestion(filteredList.value[0]?.id ?? null) }
-function changeSubject(subject: string) { filterSubject.value = subject; syncSelection() }
-function onSubjectChange(event: Event) { changeSubject((event.target as HTMLSelectElement).value) }
+function syncSelection() { selectQuestion(null) }
 function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
-watch(search, syncSelection, { flush: 'sync' })
 watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
   filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : 'pending'
-  search.value = ''
-  mobileSearchOpen.value = false
   syncSelection()
 }, { immediate: true })
 
@@ -520,8 +528,15 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 <style scoped>
 .notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .notebook-heading button { min-height:44px; white-space:nowrap; }
-.desktop-notebooks { display:flex; gap:8px; align-items:center; }
-.desktop-notebooks select { min-height:44px; max-width:180px; }
+.notebook-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }
+.notebook-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
+.notebook-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
+.notebook-picker :deep(.el-select__input:focus-visible) { outline:none; }
+.notebook-picker :deep(.el-select__wrapper.is-focused) { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+:global(.wrongbook-picker-menu) { max-width:calc(100vw - 32px); --el-color-primary:var(--color-secondary-dark); }
+:global(.wrongbook-picker-menu .el-select-dropdown__item) { min-height:44px; display:flex; align-items:center; }
+:global(.wrongbook-picker-menu .el-select-dropdown__item span) { overflow:hidden; text-overflow:ellipsis; }
+.create-notebook-option { width:100%; min-height:44px; text-align:left; color:var(--color-secondary-dark); }
 .notebook-detail-back { min-height:44px; justify-self:start; }
 .notebook-detail-header { display:grid; grid-template-columns:auto 1fr 44px; align-items:center; width:100%; position:relative; gap:8px; text-align:center; }
 .notebook-more { width:44px; min-height:44px; font-size:24px; }
@@ -550,11 +565,10 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-question-detail summary { min-height:44px; cursor:pointer; }
 .notebook-question-detail button { min-height:44px; }
 .notebook-question-detail select { display:block; max-width:100%; min-height:44px; margin:8px 0; font:inherit; }
-@media (max-width:768px) { .header-actions .desktop-notebooks { display:none; } :global(.notebook-detail-drawer.el-drawer) { width:100vw !important; } .notebook-question-detail { color:var(--color-mobile-notebook-ink); } .notebook-question-detail .primary { background:var(--color-mobile-notebook-soft); color:var(--color-mobile-notebook-action); border:0; box-shadow:none; } }
+@media (max-width:768px) { :global(.notebook-detail-drawer.el-drawer) { width:100vw !important; } .notebook-question-detail { color:var(--color-mobile-notebook-ink); } .notebook-question-detail .primary { background:var(--color-mobile-notebook-soft); color:var(--color-mobile-notebook-action); border:0; box-shadow:none; } }
 .wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }
 .book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
-.notebook-mobile{display:none}.desktop-notebook-select{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}.desktop-notebook-select select{max-width:150px;min-height:44px;padding:6px;border:1px solid var(--color-control-border);border-radius:9px;background:var(--color-bg-card);color:var(--color-text-primary)}
-.notebook-directory{display:grid;align-content:start;gap:4px;min-width:0;padding:12px;border:1px solid var(--color-border);border-radius:14px;background:var(--color-bg-card)}.notebook-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 6px 10px}.notebook-heading .quiet{min-height:44px;padding:4px 8px;white-space:nowrap}.notebook-directory>button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--color-text-primary);text-align:left;overflow-wrap:anywhere}.notebook-directory>button.active{background:var(--color-secondary-bg);color:var(--color-brand-ink);font-weight:700}.notebook-directory>button span{flex:none}.notebook-directory .resume-draft{margin-top:10px;border:1px solid var(--color-control-border)}.notebook-directory p{font-size:13px;line-height:1.5}.notebook-directory p button{min-height:44px;border:0;background:transparent;color:var(--color-brand-ink)}
+.notebook-mobile{display:none}
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
@@ -564,32 +578,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .primary:hover:not(:disabled) { background: #cf7100; }
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
-.book-toolbar { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #dfe5d8; }
+.book-toolbar { display: grid; gap: 10px; padding: 4px 0 16px; border-bottom: 1px solid var(--color-border); }
 .command-bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0; }
-.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.header-actions .primary, .header-actions .quiet { white-space: nowrap; }
-.start-correction { padding: 9px 14px; }
+.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.header-actions .primary, .header-actions .secondary, .header-actions .quiet { white-space: nowrap; }
+.start-correction { min-height:44px; padding: 10px 18px; border:0; box-shadow:var(--shadow-primary); }
 .start-correction span { margin-left: 10px; }
-.statuses { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.statuses button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 12px; white-space: nowrap; color: #63715b; background: transparent; border: 1px solid transparent; border-radius: 8px; font-size: 14px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
-.statuses button:hover:not(:disabled) { background: #e1e9d7; color: #38541e; }
-.statuses button.active { background: #fff; border-color: #cbdcb5; color: #38541e; font-weight: 600; box-shadow: none; }
+.statuses { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.statuses button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; white-space: nowrap; color: var(--color-text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-button); font-size: 14px; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.statuses button:hover:not(:disabled) { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.statuses button.active { background: var(--color-secondary-bg); border-color: var(--color-border); color: var(--color-secondary-dark); font-weight: 700; box-shadow: none; }
 .statuses button:active:not(:disabled) { transform: scale(.97); }
 .statuses span { color: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .statuses button { transition: none; }.statuses button:active:not(:disabled) { transform: none; } }
-.subject-filter, .search { position: relative; min-width: 0; }
-.subject-filter select { appearance: none; width: 120px; min-height: 40px; padding: 8px 30px 8px 12px; border: 1px solid #dce4d2; border-radius: 9px; color: #526740; background: #fff; cursor: pointer; font-size: 14px; }
-.subject-filter select:disabled { cursor: default; opacity: .55; }
-.subject-filter svg, .search svg { position: absolute; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; color: #68765d; pointer-events: none; }
-.subject-filter svg { right: 10px; }
-.search svg { left: 11px; width: 18px; height: 18px; }
-.search input { width: 200px; min-height: 40px; box-sizing: border-box; padding: 9px 12px 9px 36px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
-.header-actions .upload { color: var(--accent, #397b3e); padding: 10px 8px; }
-.header-actions .upload:hover:not(:disabled) { background: #f1f5ed; }
-.book-workspace { display: grid; grid-template-columns: minmax(165px, 205px) clamp(240px, 25%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.capture-action { min-height:44px; padding:10px 16px; border-color:var(--color-border); background:var(--color-secondary-bg); color:var(--color-secondary-dark); }
+.capture-action:hover:not(:disabled) { border-color:var(--color-secondary); background:color-mix(in srgb, var(--color-secondary-bg) 76%, var(--color-secondary)); color:var(--color-secondary-dark); }
+.book-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .question-list { min-width: 0; background: #fff; border: 1px solid #e0e8d8; border-radius: 14px; overflow: hidden; }
-.list-heading { display: flex; justify-content: space-between; padding: 16px 18px; font-size: 12px; border-bottom: 1px solid #edf0e8; }
-.list-heading span { color: #87917c; }
 .question-row { display: block; width: 100%; padding: 18px; text-align: left; border: 0; border-bottom: 1px solid #edf0e8; border-left: 3px solid transparent; color: inherit; background: #fff; }
 .question-row:last-child { border-bottom: 0; }
 .question-row:hover:not(:disabled) { background: #f9fbf5; }
@@ -670,15 +675,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .review-result h4 { margin-bottom: 8px; }
 .result-correct { color: #4b7b2a; }
 .result-wrong, .error-message { color: #b05430; }
-.back-button { display: none; }
+.back-button { display: inline-flex; }
+.command-bar { flex-wrap:wrap; }
+.header-actions { flex-wrap:wrap; }
+@media (min-width:769px) {
+  .browsing .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; border:0; background:transparent; overflow:visible; }
+  .browsing .list-empty { grid-column:1 / -1; }
+  .browsing .question-row { position:relative; display:flex; flex-direction:column; gap:12px; min-width:0; padding:40px 16px 14px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-bg-card); }
+  .browsing .question-row:hover { border-color:var(--color-secondary); }
+  .browsing .row-meta { position:absolute; top:10px; right:12px; }
+  .browsing .state-dot { padding:2px 7px; border-radius:var(--radius-md); background:var(--color-primary-bg); color:var(--color-warning); font-size:12px; line-height:1.5; }
+  .browsing .state-dot::before { display:none; }
+  .browsing .state-dot.resolved { background:var(--color-secondary-bg); color:var(--color-success); }
+  .browsing .row-foot { width:100%; font-size:12px; }
+  .browsing .row-title { min-height:120px; margin:0; font-size:16px; align-items:flex-start; }
+  .browsing .row-title .rich-copy { -webkit-line-clamp:5; }
+  .browsing .row-foot { margin-top:auto; }
+}
+@media (min-width:769px) and (max-width:1023px) { .browsing .question-list { grid-template-columns:minmax(0,1fr); } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
-  .notebook-directory,.desktop-notebook-select{display:none}.notebook-mobile{display:flex;align-items:end;gap:8px;min-width:0;flex-wrap:wrap}.notebook-mobile label{display:grid;gap:4px;flex:1;min-width:0}.notebook-mobile select{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary)}.notebook-mobile button{min-height:44px;white-space:nowrap}.notebook-mobile p[role=alert]{flex-basis:100%;margin:0;color:var(--el-color-danger)}
+  .notebook-mobile{display:flex;align-items:end;gap:8px;min-width:0;flex-wrap:wrap}.notebook-mobile label{display:grid;gap:4px;flex:1;min-width:0}.notebook-mobile select{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary)}.notebook-mobile button{min-height:44px;white-space:nowrap}.notebook-mobile p[role=alert]{flex-basis:100%;margin:0;color:var(--el-color-danger)}
   .command-bar { align-items: stretch; flex-direction: column; gap: 12px; }
   .header-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
   .statuses { width: 100%; }
   .statuses button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 6px; }
-  .subject-filter select, .search input { width: 100%; min-height: 44px; }
+  .notebook-picker { width:100%; grid-column:1 / -1; }
   .header-actions button { min-height: 44px; }
   .detail-open .book-toolbar { display: none; }
   .book-workspace { display: block; }
@@ -696,7 +718,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .result-actions { gap: 6px; }
   .result-actions button { padding: 9px 10px; }
 }
-.mobile-book-overview,.mobile-list-heading,.mobile-capture-entry,.mobile-search-toggle,.mobile-search-row,.mobile-question-meta { display:none; }
+.mobile-book-overview,.mobile-list-heading,.mobile-capture-entry,.mobile-question-meta,.mobile-knowledge-tags { display:none; }
 @media (max-width:768px) {
   .wrongbook-page { padding-bottom:24px; }
   .mobile-book-home .mobile-book-overview { display:block; }
@@ -724,7 +746,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .mobile-book-overview button:disabled { opacity:.55; cursor:default; }
   .mobile-capture-entry > .quiet { background:#fff; border-radius:12px; min-height:44px; }
   .book-toolbar { border:0; padding:0 0 12px; }
-  .command-bar { flex-direction:row; align-items:center; gap:8px; }
+  .command-bar { flex-direction:column; align-items:stretch; gap:8px; }
   .statuses { width:auto; flex:1; gap:20px; background:transparent; border:0; }
   .statuses button { flex:none; position:relative; min-height:48px; padding:8px 0; background:transparent; border:0; border-radius:0; color:#77828a; }
   .statuses button.active { background:transparent; box-shadow:none; color:#253630; }
@@ -732,20 +754,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .statuses button:last-child { display:none; }
   .statuses button span { background:transparent; font-size:12px; color:#77828a; }
   .header-actions { display:block; }
-  .header-actions .search,.header-actions .upload,.header-actions .subject-filter,.header-actions .start-correction { display:none; }
-  .mobile-search-toggle { display:grid; place-items:center; min-width:44px; min-height:44px; }
-  .mobile-search-toggle svg { width:21px; height:21px; }
-  .mobile-search-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:0 0 16px; }
-  .mobile-search-row input,.mobile-search-row select { width:100%; min-width:0; min-height:44px; padding:10px; border:1px solid #dce6e0; border-radius:12px; background:#fff; color:#253630; font:inherit; font-size:16px; }
-  .mobile-search-row select { grid-column:1 / -1; }
-  .question-list { display:grid; gap:12px; border:0; background:transparent; border-radius:0; overflow:visible; }
-  .list-heading,.row-meta .desktop-question-meta,.row-meta .state-dot,.row-number,.row-foot { display:none; }
-  .row-meta .mobile-question-meta { display:inline; }
-  .question-row,.question-row.selected { padding:22px 18px; border:0; border-radius:22px; background:#fff; box-shadow:none; color:#253630; }
+  .header-actions .upload,.header-actions .start-correction { display:none; }
+  .notebook-picker { width:100%; }
+  .notebook-picker :deep(.el-select__input), .notebook-picker :deep(.el-select__placeholder) { font-size:16px; }
+  .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px; border:0; background:transparent; border-radius:0; overflow:visible; }
+  .list-empty { grid-column:1 / -1; }
+  .row-meta .state-dot,.row-number,.row-foot { display:none; }
+  .row-meta .mobile-question-meta { display:none; }
+  .question-row,.question-row.selected { display:flex; flex-direction:column; min-width:0; gap:10px; padding:12px; border:0; border-radius:16px; background:#fff; box-shadow:none; color:#253630; }
   .question-row::before { display:none; }
   .question-row:active { background:#eaf5ef; }
-  .row-meta { margin-bottom:14px; color:#74827a; font-size:12px; }
-  .row-title { font-size:16px; line-height:1.8; }
+  .row-meta { display:none; }
+  .row-title { display:-webkit-box; -webkit-line-clamp:7; -webkit-box-orient:vertical; overflow:hidden; height:196px; font-size:15px; line-height:28px; overflow-wrap:anywhere; }
+  .question-row :deep(.question-thumbnail) { height:196px; overflow:hidden; }
+  .question-row :deep(.question-thumbnail img) { height:196px; object-fit:contain; }
+  .mobile-knowledge-tags { display:flex; flex-wrap:wrap; gap:4px; min-width:0; text-align:left; }
+  .mobile-knowledge-tags span { max-width:100%; padding:3px 6px; border-radius:6px; background:#f3f6f3; color:#5f7166; font-size:11px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mobile-knowledge-tags small { color:#946018; font-size:11px; line-height:24px; }
   .question-row:focus-visible { outline:3px solid #3d806a; outline-offset:3px; }
   :global([data-student-garden][data-student-style] .wrongbook-page .book-toolbar),
   :global([data-student-garden][data-student-style] .wrongbook-page .question-list) { background:transparent; border:0; box-shadow:none; padding:0; }

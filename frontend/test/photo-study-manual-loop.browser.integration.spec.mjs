@@ -143,7 +143,8 @@ for (const total of [1, 3]) test(`manual collection keeps one page for ${total} 
     await reopened.setRequestInterception(true)
     reopened.on('request', respondRequest)
     await reopened.goto(`${origin}/student/photo-study?mode=collect&batch=loop-fixture`, { waitUntil: 'domcontentloaded' })
-    await reopened.waitForSelector('section[role=status] button')
+    await reopened.waitForSelector('section[aria-label="整理已完成"] button')
+    assert.equal(await reopened.$eval('section[aria-label="整理已完成"] button', button => button.textContent), '返回待订正')
     assert.equal((await reopened.$$('.manual-actions button')).length, 0, 'completed batch cannot be edited or completed again')
   } finally { await browser.close() }
 })

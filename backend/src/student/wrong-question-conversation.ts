@@ -220,6 +220,8 @@ export class WrongQuestionConversationSession {
     if (replay) { observation?.mark('replayedMs'); if (observation) observation.context.replayed = true }
     stream?.onAccepted?.(this.publicState(accepted))
     if (replay) return
+    const currentId = accepted.messages.find(message => message.id === assistantId)?.replyTo
+    const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -241,12 +243,18 @@ export class WrongQuestionConversationSession {
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
       if (latestLearningMap) recentHistory.add(latestLearningMap.id)
-      const history = accepted.messages.filter(message => recentHistory.has(message.id))
+      // A retry can target an older accepted input. Keep that exact input once,
+      // last in the request, independently of the recent-history window.
+      const history = [...accepted.messages.filter(message => recentHistory.has(message.id) && message.id !== current.id), current]
       const recentImageIds = new Set(history.filter(m => m.imageId).slice(-3).map(m => m.id))
       for (const m of history) {
         if (m.id === assistantId || !m.content && !m.imageId) continue
         const maximum = m.role === 'assistant' ? 2800 : 1000
-        let parts: any = compactConversationContent(m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`, maximum)
+        const historyContent = m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`
+        // Drop oversized old protocol records whole; never send half a question
+        // or answer JSON block. The current validated input is never compacted.
+        if (m.id !== current.id && historyContent.length > maximum && /\[AI_COACH_(?:ANSWER|QUESTION)\]/.test(historyContent)) continue
+        let parts: any = m.id === current.id ? m.content : compactConversationContent(historyContent, maximum)
         if (m.imageId && !recentImageIds.has(m.id)) parts += '\n历史图片：' + (accepted.collection.transcripts?.[m.id] || '原始图片已保存，本轮未展开；不要推断其中内容。')
         if (m.imageId && recentImageIds.has(m.id)) {
           const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: m.imageId, wrongQuestionId: id } })

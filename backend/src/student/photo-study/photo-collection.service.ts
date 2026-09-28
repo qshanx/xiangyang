@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { createPhotoUploadedContent } from '../student-uploaded-wrong-question.service'
+import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
 
 const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
@@ -90,7 +91,7 @@ export class PhotoCollectionService {
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
       const wrong = await this.owner.create({ userId, notebookId: book.id, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,
-        sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card }, tx)
+        sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
         solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)

@@ -252,3 +252,31 @@ test('错题教练按住空格录音，松开经真实 multipart 上传回填草
     }, { setupVoice })
   })
 })
+
+test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      const selector = 'textarea[aria-label="给教练的消息"]'
+      await page.waitForSelector(selector)
+      await page.setViewport({ width: 768, height: 390, isMobile: true, hasTouch: true })
+      await page.waitForSelector(selector)
+      const textarea = await page.$(selector)
+      assert.ok(textarea)
+      const box = await textarea.boundingBox()
+      assert.ok(box)
+      await page.touchscreen.touchStart(box.x + 30, box.y + 20)
+      await page.waitForSelector('.voice-recording-feedback')
+      const feedback = await page.$eval('.voice-recording-feedback', element => {
+        const rect = element.getBoundingClientRect()
+        const composer = document.querySelector('.composer').getBoundingClientRect()
+        return { bottom: rect.bottom, composerBottom: composer.bottom, opacity: getComputedStyle(document.querySelector('.composer')).opacity }
+      })
+      assert.equal(feedback.opacity, '0', '录音时保留原输入 DOM 但隐藏其视觉内容')
+      assert.ok(feedback.bottom <= feedback.composerBottom + 1, '录音反馈不能越过错题教练输入区下缘')
+      await page.touchscreen.touchEnd()
+      await page.waitForFunction(selector => document.querySelector(selector)?.value === '音频已接收' && !document.querySelector(selector)?.readOnly, {}, selector)
+      assert.equal(received.length, 1)
+      assert.equal(requests.length, 0, '触摸录音回填草稿后不自动发送')
+    }, { setupVoice })
+  })
+})
