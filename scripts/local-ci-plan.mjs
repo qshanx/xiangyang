@@ -104,7 +104,7 @@ const backendTestRunners = new Set([
   'backend/scripts/test-learning-report-postgres.sh',
 ])
 export function isCritical(file) {
-  return ['backend/.env.example', 'docker-compose.yml'].includes(file)
+  return ['backend/.env.example', 'docker-compose.yml', 'deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore'].includes(file)
     || /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
@@ -118,7 +118,7 @@ export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles =
     // Never exempt the whole student service: only a verified literal-only diff.
     if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
     if (isCritical(file)) return 'full'
-    if (backendTestRunners.has(file)) scopes.add('backend')
+    if (backendTestRunners.has(file) || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) scopes.add('backend')
     else if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts') scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')

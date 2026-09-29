@@ -35,3 +35,6 @@ vite.config.d.ts
 
 # Private generated learning reports
 private-data/
+
+# Private local staging configuration, databases and artifacts
+.local-staging/

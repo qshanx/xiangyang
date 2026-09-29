@@ -147,12 +147,15 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     await worker.tick(); files.writeReportFile = write
     assert.equal((await reports.job({ userId: student.id, role: 'student' }, modifiedAttachment.jobId)).status, 'failed')
     assert.equal((await body(`/${attachment.reportId}`)).version, 1)
+    // Retry must reuse the frozen private image bytes, even if the source blob changes.
+    await writeFile(join(assetDirectory, 'question-image'), Buffer.from('changed source blob'))
     for (let n = 0; n < 2; n++) {
       const retry = await fetch(`${base}/student/learning-report-jobs/${modifiedAttachment.jobId}/retry`, { method: 'POST', headers: { 'x-test-user': String(student.id), 'x-test-role': 'student', 'Idempotency-Key': 'e2e-retry', 'Content-Type': 'application/json' }, body: '{}' })
       assert.equal(retry.status, 201); assert.equal((await retry.json() as any).id, modifiedAttachment.jobId)
     }
     await Promise.all([worker.tick(), new (ReportLifecycle as any)(db, store, files, llm, assets).tick()])
     const v2 = await store.published(student.id, attachment.reportId, null); assert.equal(v2.version, 2)
+    await writeFile(join(assetDirectory, 'question-image'), png)
     assert.equal(previousVersions[0], null); assert.deepEqual(previousVersions[1], v1.content)
     assert.deepEqual(v2.content.scope, v1.content.scope); assert.match(JSON.stringify(v2.content), /数学修改版/)
     assert.deepEqual(await body(`/${attachment.reportId}/versions/1`), openVersion)

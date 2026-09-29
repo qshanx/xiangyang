@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isAbsolute, join, sep } from 'node:path'
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
-const keyPattern = new RegExp(`^(${uuid})\\.(${uuid})\\.(docx|tmp)$`, 'i')
+const keyPattern = new RegExp(`^(${uuid})\\.(${uuid})\\.(docx|asset|tmp)$`, 'i')
 const isJob = new RegExp(`^${uuid}$`, 'i')
 const forbidden = (path: string) => path.split(sep).some(part => ['uploads', 'public', 'static'].includes(part.toLowerCase()))
 
@@ -23,21 +23,35 @@ export class PrivateReportFiles {
   }
 
   async writeReportFile(jobId: string, bytes: Buffer): Promise<{ fileKey: string; sha256: string }> {
+    return this.writePrivateFile(jobId, bytes, 'docx')
+  }
+  async writeAssetFile(jobId: string, bytes: Buffer): Promise<{ fileKey: string; sha256: string }> {
+    return this.writePrivateFile(jobId, bytes, 'asset')
+  }
+  private async writePrivateFile(jobId: string, bytes: Buffer, extension: 'docx' | 'asset'): Promise<{ fileKey: string; sha256: string }> {
     if (!isJob.test(jobId) || !bytes.length) throw new Error('report_file_invalid')
     const directory = await this.directory()
-    const stem = `${jobId}.${randomUUID()}`; const fileKey = `${stem}.docx`; const temporary = join(directory, `${stem}.tmp`)
+    const stem = `${jobId}.${randomUUID()}`; const fileKey = `${stem}.${extension}`; const temporary = join(directory, `${stem}.tmp`)
     const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
     try { await file.writeFile(bytes); await file.sync() } finally { await file.close() }
     try {
       // Hard-link installation is atomic and exclusive, so a published name is never overwritten.
       await link(temporary, join(directory, fileKey))
-      const sha256 = createHash('sha256').update(await this.readReportFile(fileKey)).digest('hex')
+      const sha256 = createHash('sha256').update(await this.readPrivateFile(fileKey)).digest('hex')
       return { fileKey, sha256 }
     } finally { await unlink(temporary) }
   }
 
   async readReportFile(fileKey: string): Promise<Buffer> {
-    if (!keyPattern.test(fileKey) || !fileKey.endsWith('.docx')) throw new Error('report_file_invalid')
+    if (!fileKey.endsWith('.docx')) throw new Error('report_file_invalid')
+    return this.readPrivateFile(fileKey)
+  }
+  async readAssetFile(fileKey: string): Promise<Buffer> {
+    if (!fileKey.endsWith('.asset')) throw new Error('report_file_invalid')
+    return this.readPrivateFile(fileKey)
+  }
+  private async readPrivateFile(fileKey: string): Promise<Buffer> {
+    if (!keyPattern.test(fileKey) || fileKey.endsWith('.tmp')) throw new Error('report_file_invalid')
     const file = await open(join(await this.directory(), fileKey), constants.O_RDONLY | constants.O_NOFOLLOW)
     try { if (!(await file.stat()).isFile()) throw new Error('report_file_invalid'); return await file.readFile() } finally { await file.close() }
   }

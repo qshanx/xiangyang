@@ -4,6 +4,7 @@ import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, Ta
   MathSquareBrackets, type MathComponent, type ParagraphChild } from 'docx'
 import sharp = require('sharp')
 import type { Block, Inline, ReportContent } from '../public/v1/learning-report.interface'
+import { parseReportLayout, ReportLayout } from '../implementation/report-layout'
 import { parseReportContent } from '../implementation/report-content'
 
 export const REPORT_DOCX_WRITER = Symbol('REPORT_DOCX_WRITER')
@@ -62,16 +63,16 @@ function inline(content: Inline[]): ParagraphChild[] {
 }
 const paragraph = (content: Inline[], keepNext = false) => new Paragraph({ children: inline(content), keepNext, keepLines: true, spacing: { after: 120, line: 320 } })
 const border = { style: BorderStyle.SINGLE, size: 4, color: 'D9D9D9' }
-async function block(value: Block, assets: Map<string, Buffer>, keepNext = false): Promise<Paragraph | Table> {
+async function block(value: Block, assets: Map<string, Buffer>, layout: ReportLayout, keepNext = false): Promise<Paragraph | Table> {
   switch (value.kind) {
     case 'paragraph': return paragraph(value.content, keepNext)
     case 'table': {
       if (value.rows.some(row => row.length !== value.headers.length)) throw new Error('report_table_invalid')
-      const width = Math.floor(9360 / value.headers.length)
+      const width = Math.floor(layout.tableWidthTwips / value.headers.length)
       const cell = (children: Inline[], header: boolean) => new TableCell({ width: { size: width, type: WidthType.DXA },
         margins: { top: 100, bottom: 100, left: 120, right: 120 }, ...(header ? { shading: { fill: 'E8EEF4' } } : {}),
         children: [paragraph(children)] })
-      return new Table({ width: { size: 9360, type: WidthType.DXA }, columnWidths: value.headers.map(() => width),
+      return new Table({ width: { size: layout.tableWidthTwips, type: WidthType.DXA }, columnWidths: value.headers.map(() => width),
         borders: { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border },
         rows: [new TableRow({ tableHeader: true, children: value.headers.map(text => cell([{ kind: 'text', text }], true)) }),
           ...value.rows.map(row => new TableRow({ children: row.map(content => cell(content, false)) }))] })
@@ -82,7 +83,7 @@ async function block(value: Block, assets: Map<string, Buffer>, keepNext = false
       if (bytes.length > REPORT_IMAGE_MAX_BYTES) throw new Error('report_image_unsupported')
       const meta = await sharp(bytes).metadata()
       if (!meta.width || !meta.height || !['png', 'jpeg', 'gif', 'bmp'].includes(meta.format || '')) throw new Error('report_image_unsupported')
-      const ratio = Math.min(1, 520 / meta.width, 360 / meta.height)
+      const ratio = Math.min(1, layout.imageMaxWidthPx / meta.width, 360 / meta.height)
       return new Paragraph({ keepNext, children: [new ImageRun({ type: meta.format === 'jpeg' ? 'jpg' : meta.format as 'png' | 'gif' | 'bmp', data: bytes,
         transformation: { width: Math.max(1, Math.round(meta.width * ratio)), height: Math.max(1, Math.round(meta.height * ratio)) },
         altText: { title: value.alt, description: value.alt, name: value.assetId } })], spacing: { after: 180 } })
@@ -91,8 +92,9 @@ async function block(value: Block, assets: Map<string, Buffer>, keepNext = false
   }
 }
 
-export async function renderReportDocx(raw: ReportContent, assets: Map<string, Buffer>): Promise<Buffer> {
+export async function renderReportDocx(raw: ReportContent, assets: Map<string, Buffer>, rawLayout: unknown = {}): Promise<Buffer> {
   const content = parseReportContent(raw)
+  const layout = parseReportLayout(rawLayout, content)
   const children: Array<Paragraph | Table> = [new Paragraph({ text: content.title, heading: HeadingLevel.TITLE }),
     paragraph([{ kind: 'text', text: `${content.learnerName}　学习范围：${content.scope.subjects.join('、') || '本次对话实际涉及学科'}` }])]
   for (const section of content.sections) {
@@ -100,7 +102,10 @@ export async function renderReportDocx(raw: ReportContent, assets: Map<string, B
     for (const item of section.items) {
       if (item.title.trim() !== section.title.trim())
         children.push(new Paragraph({ text: item.title, heading: HeadingLevel.HEADING_2, keepNext: true }))
-      for (const entry of item.blocks) children.push(await block(entry, assets, section.kind === 'practice'))
+      for (const [index, entry] of item.blocks.entries()) {
+        if (layout.pageBreakBefore.includes(`${section.id}/${item.id}/${index}`)) children.push(new Paragraph({ pageBreakBefore: true, keepNext: true, children: [] }))
+        children.push(await block(entry, assets, layout, section.kind === 'practice'))
+      }
     }
   }
   if (content.limitations.length) {
@@ -108,9 +113,9 @@ export async function renderReportDocx(raw: ReportContent, assets: Map<string, B
     for (const limitation of content.limitations) children.push(paragraph([{ kind: 'text', text: limitation }]))
   }
   return Packer.toBuffer(new Document({ creator: '向阳学力', title: content.title,
-    styles: { default: { document: { run: { font: { ascii: 'Arial', hAnsi: 'Arial', eastAsia: 'PingFang SC' }, size: 22, color: '000000' } },
+    styles: { default: { document: { run: { font: { ascii: 'Arial', hAnsi: 'Arial', eastAsia: 'PingFang SC' }, size: layout.bodyFontPt * 2, color: '000000' } },
       title: { run: { size: 38, bold: true, color: '000000' }, paragraph: { spacing: { after: 260 } } },
       heading1: { run: { size: 28, bold: true, color: '000000' }, paragraph: { spacing: { before: 240, after: 160 } } },
       heading2: { run: { size: 24, bold: true, color: '000000' }, paragraph: { spacing: { before: 160, after: 100 } } } } },
-    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1100, right: 1273, bottom: 1100, left: 1273 } } }, children }] }))
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: layout.marginTwips ?? 1100, right: layout.marginTwips ?? 1273, bottom: layout.marginTwips ?? 1100, left: layout.marginTwips ?? 1273 } } }, children }] }))
 }

@@ -258,3 +258,12 @@ test('#911 exact reviewed before/after trees select partial and reject drift or 
     assert.equal(plan().scope, 'full', 'unreviewed source tree is not exempt')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('Pi container and staging configuration require full verification', () => {
+  for (const file of ['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore']) {
+    assert.equal(isCritical(file), true)
+    assert.equal(classify([file]), 'full')
+  }
+  assert.equal(classify(['services/pi-report/agent.mjs']), 'backend')
+  assert.equal(isCritical('services/unknown/Dockerfile'), false)
+})

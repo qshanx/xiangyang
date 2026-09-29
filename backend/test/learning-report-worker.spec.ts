@@ -9,7 +9,7 @@ test('publication requires the exact base version', () => {
 
 test('worker never publishes before confirmed file and records a safe failure code', async () => {
   const calls: string[] = []
-  const store = { claim: async () => ({ id: 'job', attempt: 1 }), heartbeat: async () => true,
+  const store = { loadCandidate: async () => null, freezeCandidate: async () => {}, claim: async () => ({ id: 'job', attempt: 1 }), heartbeat: async () => true,
     rendering: async () => { calls.push('rendering') }, publish: async () => { calls.push('publish') },
     fail: async (_job: unknown, code: string) => { calls.push(code) } }
   await new ReportWorker(store as any, async () => ({}) as any, async () => { throw new Error('private provider secret') }).runOnce()
@@ -22,7 +22,7 @@ test('worker waits for file storage and transaction completion in order', async 
   const stored = new Promise<void>(resolve => { releaseFile = resolve })
   let releasePublication!: () => void
   const committed = new Promise<void>(resolve => { releasePublication = resolve })
-  const store = { claim: async () => ({ id: 'job', attempt: 1 }), heartbeat: async () => true,
+  const store = { loadCandidate: async () => null, freezeCandidate: async () => {}, claim: async () => ({ id: 'job', attempt: 1 }), heartbeat: async () => true,
     rendering: async () => { calls.push('rendering') }, publish: async () => { calls.push('publish'); await committed; calls.push('committed') },
     fail: async () => { calls.push('failed') } }
   const worker = new ReportWorker(store as any, async () => { calls.push('generate'); return {} as any }, async () => {

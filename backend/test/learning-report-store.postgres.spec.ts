@@ -50,6 +50,7 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     const forged = content(request.scope); forged.sections[0].items[0].evidenceRefs = [`chat-message:${message.id + 99999}`]
     await assert.rejects(store.publish(reclaimed, forged, { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
     await assert.rejects(store.publish({ ...reclaimed, sourceMessageIds: [] }, content(request.scope), { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
+    await store.freezeCandidate(reclaimed, content(request.scope))
     await store.publish(reclaimed, content(request.scope), { fileKey: 'private/one.docx', contentHash: 'a'.repeat(64) })
     assert.equal((await service.job(request.actor, one.id)).status, 'completed')
     assert.equal((await store.published(learner.id, one.reportId, null)).fileKey, 'private/one.docx')
@@ -87,6 +88,7 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     const rangedLease = await store.claim(); assert.ok(rangedLease)
     assert.equal(rangedLease.id, ranged.id)
     // The actual accepted scope must be publishable, not merely syntactically accepted at request time.
+    await store.freezeCandidate(rangedLease, content(rangedLease.input.scope))
     await store.publish(rangedLease, content(rangedLease.input.scope), { fileKey: 'private/range.docx', contentHash: 'c'.repeat(64) })
     const canonicalScope = { ...request.scope, cutoffSequence: 3, from: '2026-09-28T16:00:00.000Z', to: '2026-09-29T15:59:59.999Z' }
     assert.deepEqual(rangedLease.input.scope, canonicalScope)

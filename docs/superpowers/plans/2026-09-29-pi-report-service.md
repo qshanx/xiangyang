@@ -12,7 +12,7 @@
 
 ## Global Constraints
 - 先读spec及review；参考报告提交 `3ba3c17a956c1dd81e4aae6a9bf5fd062bac6d72`，执行时重新核对后续增量。
-- 本计划不是实现完成或生产放行。阿磊本轮要求评审和执行方案，不在本轮执行。
+- 本计划不是生产放行。阿磊随后已授权独立本地分支实施、Docker 本地验证后推送；生产部署不在当前执行范围。
 - 复用ReportContent schemaVersion=1，不固定八章；旧contentHash继续表示DOCX哈希。
 - 并发1；每阶段180秒、1GiB、CPU1、PID64、输入8MiB、DOCX20MiB、展开100MiB、工具40次、输出token合计32000；超限明确失败。
 - 本地完整联调唯一入口 scripts/local-staging.sh；正式CI唯一入口 scripts/local-ci.sh，业务CI串行。原有次数限制未解除；CI不足时先报告，不复用旧证明。
@@ -91,7 +91,7 @@ CREATE TABLE execution_jobs (
 - [ ] 固定Pi和依赖版本/lock，读取本地已安装Pi的SDK文档核对实际API，制作仅固定工具的agent；内容工具与布局工具分阶段，生成环境不给shell/write通用工具。
 - [ ] 先写代理工具调用透传、401、未知model、超量、重定向拒绝测试；运行 `node --test services/pi-report/model-proxy.spec.mjs`。
 - [ ] 实现固定launcher的Unix协议，验证peer身份及job目录无symlink；容器配置完全服务端生成，HTTP服务无Docker socket。
-- [ ] 镜像非root/read_only/cap_drop/no-new-privileges及资源上限；每任务内部网络和宿主封禁规则。测试失败不降低限制。
+- [ ] 镜像非root/read_only/cap_drop/no-new-privileges及资源上限；每任务关闭网络，通过专用 Unix socket 调用固定模型代理。测试失败不降低限制。
 - [ ] 通过本地staging钩子集成受控启动。使用合成秘密标记测试读取其他任务/宿主标记、访问宿主gateway/DB/Redis/公网非代理端点均失败；容器自身/etc/passwd不算宿主越界。
 - [ ] 只读核实公共DeepSeek路由后跑真实两阶段工具循环，记录resolvedModel、digest、次数/耗时；不输出凭据。若路由未配置，只完成离线部分并标阻断。
 - [ ] 提交 `feat: isolate Pi report execution and model access`。
@@ -120,3 +120,7 @@ CREATE TABLE execution_jobs (
 - spec来源/哈希/候选冻结→Task1；自由布局及篡改校验→Task2；执行幂等恢复→Task3；隔离/模型→Task4；业务同源发布→Task5；正式入口与服务器→Task6。
 - 设计中每个新增能力都列为未勾选步骤；本轮未跑测试、未安装依赖、未改产品代码。
 - 执行前先确认选定v1的受控布局范围；按当前会话串行执行建议，每项完成检查后继续。若阿磊选择子Agent方式再启用，不提前派发。
+
+## 实施状态补充
+
+实际进展与未完成项以 `docs/verification/2026-09-29-pi-report-progress.md` 为准；未完成整项的步骤继续保留未勾选，不把局部检查标为整体完成。

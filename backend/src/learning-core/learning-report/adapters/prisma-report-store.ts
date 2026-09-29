@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient, LearningReportJob as JobRow } from '@prisma/client'
 import type { GenerateRequest, ReportContent, ReportJob, ReportVersion } from '../public/v1/learning-report.interface'
 import { parseReportContent } from '../implementation/report-content'
 import { reportSourceFingerprint, reportSourceSelect } from '../implementation/report-source-reader'
+import { canonicalJson, canonicalReportHash } from '../implementation/report-candidate'
 import { canPublish } from '../implementation/report-worker'
 
 type Transaction = Prisma.TransactionClient
+export type ReportAssetSnapshot = { assetId: string; originalHash: string; exportHash: string; fileKey: string }
 export type ReportFile = { fileKey: string; contentHash: string }
 export type ClaimedReportJob = JobRow & { input: GenerateRequest; sourceFingerprint?: string; sourceMessageIds: number[] }
 const active = ['collecting', 'rendering']
@@ -49,7 +52,9 @@ export class PrismaReportStore {
       const messages = await tx.chatMessage.findMany({ where: { sessionId: input.scope.sessionId, sequence: { lte: input.scope.cutoffSequence },
         role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
         createdAt: { ...(input.scope.from ? { gte: new Date(input.scope.from) } : {}), ...(input.scope.to ? { lte: new Date(input.scope.to) } : {}) } }, orderBy: { sequence: 'asc' }, select: reportSourceSelect })
-      await tx.learningReportVersion.create({ data: { reportId: report.id, version, scope: input.scope as Prisma.InputJsonValue, sourceMessageIds: messages.map(row => row.id) } })
+      const sourceSnapshot = messages.map(row => ({ ...row, createdAt: row.createdAt.toISOString() }))
+      const sourceSnapshotHash = createHash('sha256').update(canonicalJson(sourceSnapshot)).digest('hex')
+      await tx.learningReportVersion.create({ data: { reportId: report.id, version, sourceSnapshot: sourceSnapshot as Prisma.InputJsonValue, sourceSnapshotHash, scope: input.scope as Prisma.InputJsonValue, sourceMessageIds: messages.map(row => row.id) } })
       return dto(await tx.learningReportJob.create({ data: { reportId: report.id, learnerId, requestKey: input.requestKey, fingerprint,
         request: { ...input, sourceFingerprint: reportSourceFingerprint(messages) } as unknown as Prisma.InputJsonValue, baseVersion: report.publishedVersion, requestedVersion: version } }))
     })
@@ -110,6 +115,59 @@ export class PrismaReportStore {
       WHERE id = ${job.id}::uuid AND attempt = ${job.attempt} AND status IN ('collecting', 'rendering') AND lease_until > clock_timestamp()`
   }
 
+  async loadCandidate(job: ClaimedReportJob): Promise<ReportContent | null> {
+    const row = await this.db.learningReportVersion.findUniqueOrThrow({ where: { reportId_version: { reportId: job.reportId, version: job.requestedVersion } } })
+    if (!row.canonicalContentHash) return null
+    const content = parseReportContent(row.content)
+    if (canonicalReportHash(content) !== row.canonicalContentHash) throw new Error('report_candidate_conflict')
+    return content
+  }
+
+  async freezeCandidate(job: ClaimedReportJob, rawContent: ReportContent): Promise<void> {
+    const content = parseReportContent(rawContent), hash = canonicalReportHash(content)
+    await this.db.$transaction(async tx => {
+      await this.lockReport(tx, job.reportId)
+      const lease = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM learning_report_jobs
+        WHERE id = ${job.id}::uuid AND attempt = ${job.attempt} AND status IN ('collecting', 'rendering') AND lease_until > clock_timestamp() FOR UPDATE`
+      if (!lease.length) throw new Error('report_lease_lost')
+      const stored = await tx.learningReportJob.findUniqueOrThrow({ where: { id: job.id } })
+      if (stored.reportId !== job.reportId || stored.requestedVersion !== job.requestedVersion) throw new Error('report_candidate_conflict')
+      const where = { reportId_version: { reportId: stored.reportId, version: stored.requestedVersion } }
+      const version = await tx.learningReportVersion.findUniqueOrThrow({ where })
+      if (version.publishedAt) throw new Error('report_candidate_conflict')
+      const expectedScope = version.scope as unknown as GenerateRequest['scope']
+      if (canonicalJson(content.scope) !== canonicalJson(expectedScope)) throw new Error('report_scope_mismatch')
+      const refs = content.sections.flatMap(section => section.items.flatMap(item => item.evidenceRefs))
+      if (refs.filter(ref => ref.startsWith('chat-message:')).some(ref => !version.sourceMessageIds.includes(Number(ref.slice(13))))) throw new Error('report_source_changed')
+      if (version.canonicalContentHash) {
+        if (version.canonicalContentHash !== hash || canonicalReportHash(version.content) !== hash) throw new Error('report_candidate_conflict')
+        return
+      }
+      await tx.learningReportVersion.update({ where, data: { content: content as Prisma.InputJsonValue, canonicalContentHash: hash } })
+    })
+  }
+
+  async loadAssets(job: ClaimedReportJob): Promise<ReportAssetSnapshot[] | null> {
+    const row = await this.db.learningReportVersion.findUniqueOrThrow({ where: { reportId_version: { reportId: job.reportId, version: job.requestedVersion } } })
+    return row.assetManifest as ReportAssetSnapshot[] | null
+  }
+
+  async freezeAssets(job: ClaimedReportJob, assets: ReportAssetSnapshot[]): Promise<void> {
+    const manifest = [...assets].sort((a, b) => a.assetId.localeCompare(b.assetId))
+    if (new Set(manifest.map(a => a.assetId)).size !== manifest.length || manifest.some(a => !/^[a-f0-9]{64}$/.test(a.exportHash) || !/^[a-f0-9]{64}$/.test(a.originalHash) || !a.fileKey.endsWith('.asset'))) throw new Error('report_asset_invalid')
+    await this.db.$transaction(async tx => {
+      await this.lockReport(tx, job.reportId)
+      const lease = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM learning_report_jobs WHERE id = ${job.id}::uuid AND attempt = ${job.attempt} AND status IN ('collecting', 'rendering') AND lease_until > clock_timestamp() FOR UPDATE`
+      if (!lease.length) throw new Error('report_lease_lost')
+      const version = await tx.learningReportVersion.findUniqueOrThrow({ where: { reportId_version: { reportId: job.reportId, version: job.requestedVersion } } })
+      if (version.assetManifest !== null) {
+        if (canonicalJson(version.assetManifest) !== canonicalJson(manifest)) throw new Error('report_asset_changed')
+        return
+      }
+      await tx.learningReportVersion.update({ where: { reportId_version: { reportId: job.reportId, version: job.requestedVersion } }, data: { assetManifest: manifest } })
+    })
+  }
+
   async publish(job: ClaimedReportJob, rawContent: ReportContent, file: ReportFile): Promise<void> {
     const content = parseReportContent(rawContent)
     if (!file.fileKey || !/^[a-f0-9]{64}$/.test(file.contentHash)) throw new Error('report_file_invalid')
@@ -128,6 +186,8 @@ export class PrismaReportStore {
       const scope = version.scope as unknown as GenerateRequest['scope']
       if (content.scope.sessionId !== scope.sessionId || content.scope.cutoffSequence !== scope.cutoffSequence ||
         content.scope.from !== scope.from || content.scope.to !== scope.to || JSON.stringify(content.scope.subjects) !== JSON.stringify(scope.subjects)) throw new Error('report_scope_mismatch')
+      if (version.sourceSnapshot && !version.canonicalContentHash) throw new Error('report_candidate_missing')
+      if (version.canonicalContentHash && canonicalReportHash(content) !== version.canonicalContentHash) throw new Error('report_candidate_conflict')
       const moved = await tx.learningReport.updateMany({ where: { id: stored.reportId, publishedVersion: stored.baseVersion }, data: { publishedVersion: stored.requestedVersion } })
       if (moved.count !== 1) throw new Error('report_version_conflict')
       await tx.learningReportVersion.update({ where: { reportId_version: { reportId: stored.reportId, version: stored.requestedVersion } },

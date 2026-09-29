@@ -38,6 +38,7 @@
     "@nestjs/platform-express": "^10.4.0",
     "@nestjs/swagger": "^8.1.0",
     "@prisma/client": "^5.22.0",
+    "@xmldom/xmldom": "0.9.12",
     "adm-zip": "^0.5.17",
     "bcryptjs": "^2.4.3",
     "class-transformer": "^0.5.1",

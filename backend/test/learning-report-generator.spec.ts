@@ -131,3 +131,17 @@ test('accepts complete multi-subject chapters and ignores source subjects outsid
   const scoped = await generator([outside, result(), solver, check()]).generateReport(source, '整理英语和数学', null)
   assert.ok(scoped.sections.every(s => s.subject !== '物理'))
 })
+
+test('Pi candidate still requires source coverage and independent answer verification', async () => {
+  const calls: any[] = [], outputs = [chunk, solver, check()]
+  const g = new ReportGenerator(async messages => { calls.push(messages); return JSON.stringify(outputs.shift()) }, { scope, learnerName: '学习者' }, async () => result())
+  const report = await g.generateReport(source, '整理报告', null)
+  assert.equal(report.title, fixture().title)
+  assert.equal(calls.length, 3)
+  const independent = JSON.parse(calls[1][1].content)
+  assert.equal(independent.materials.proposedAnswers, undefined)
+  assert.equal(independent.previous, undefined)
+  await assert.rejects(new ReportGenerator(async () => JSON.stringify(chunk), { scope, learnerName: '学习者' }, async () => ({ ...result(), coveredMessageIds: [1] })).generateReport(source, '整理', null), /source_coverage_incomplete/)
+  const badOutputs = [chunk, solver, check(false)]
+  await assert.rejects(new ReportGenerator(async () => JSON.stringify(badOutputs.shift()), { scope, learnerName: '学习者' }, async () => result()).generateReport(source, '整理', null), /report_answer_verification_failed/)
+})

@@ -5658,6 +5658,11 @@ model LearningReportVersion {
   content Json?
   scope Json
   sourceMessageIds Int[] @map("source_message_ids")
+  sourceSnapshot Json? @map("source_snapshot")
+  sourceSnapshotHash String? @map("source_snapshot_hash") @db.Char(64)
+  assetManifest Json? @map("asset_manifest")
+  artifactManifest Json? @map("artifact_manifest")
+  canonicalContentHash String? @map("canonical_content_hash") @db.Char(64)
   contentHash String? @map("content_hash") @db.Char(64)
   fileKey String? @map("file_key")
   publishedAt DateTime? @map("published_at")

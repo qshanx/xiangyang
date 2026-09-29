@@ -8,7 +8,7 @@ export function canPublish(baseVersion: number, publishedVersion: number): boole
 /** Each run takes a DB lease. Process restarts recover by claiming expired leases. */
 export class ReportWorker {
   constructor(
-    private readonly store: Pick<PrismaReportStore, 'claim' | 'heartbeat' | 'rendering' | 'publish' | 'fail'>,
+    private readonly store: Pick<PrismaReportStore, 'claim' | 'heartbeat' | 'rendering' | 'publish' | 'fail' | 'loadCandidate' | 'freezeCandidate'>,
     private readonly generate: (job: ClaimedReportJob) => Promise<ReportContent>,
     private readonly makeFile: (content: ReportContent, job: ClaimedReportJob) => Promise<ReportFile>,
   ) {}
@@ -25,7 +25,9 @@ export class ReportWorker {
     }, 20000)
     timer.unref()
     try {
-      const content = await this.generate(job)
+      const candidate = await this.store.loadCandidate(job)
+      const content = candidate ?? await this.generate(job)
+      if (!candidate) await this.store.freezeCandidate(job, content)
       if (lostLease) throw new Error('report_lease_lost')
       await this.store.rendering(job)
       // makeFile resolves only after the private artifact has been stored and verified.

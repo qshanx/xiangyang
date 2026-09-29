@@ -18,11 +18,12 @@ createdb -h 127.0.0.1 -p "$report_port" -U codex learning_report_test
 git show 06641f7b:backend/prisma/schema.prisma > "$report_root/baseline.prisma"
 DATABASE_URL="$report_url" ./node_modules/.bin/prisma db push --schema "$report_root/baseline.prisma" --skip-generate >/dev/null
 psql "$report_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260929000100_learning_reports/migration.sql >/dev/null
+psql "$report_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260929101500_report_candidate_snapshot/migration.sql >/dev/null
 export LEARNING_REPORT_TEST_DATABASE_URL="$report_url"
 if [[ "$#" -gt 0 ]]; then
   node --test --test-concurrency=1 --require ts-node/register "$@"
 else
   node --test --test-concurrency=1 --require ts-node/register \
-    test/learning-report-store.postgres.spec.ts test/student-report-tool.spec.ts \
+    test/report-candidate.postgres.spec.ts test/learning-report-store.postgres.spec.ts test/student-report-tool.spec.ts \
     test/parent-learning-report.http.spec.ts test/learning-report-e2e.postgres.spec.ts
 fi
