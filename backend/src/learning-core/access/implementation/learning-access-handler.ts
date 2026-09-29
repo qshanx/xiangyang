@@ -312,6 +312,7 @@ export class LearningAccessHandler implements LearningAccess {
   private assertValidQuery(query: AuthorizationQuery): void {
     if (
       ![
+        'learning_report.read',
         'learner_insight.read',
         'learner_tasks.read',
         'learner_attention.read',
@@ -521,6 +522,7 @@ export class LearningAccessHandler implements LearningAccess {
       && relation.guardianAccessMode
       && (
         query.capability === 'learner_insight.read'
+        || query.capability === 'learning_report.read'
         || query.capability === 'parent_support.send'
         || query.capability === 'guardian_wrong_question_summary.read'
         || query.capability === 'parent_task_summary.read'

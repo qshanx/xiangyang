@@ -32,3 +32,6 @@ deliverables/
 vite.config.d.ts
 # OCR 训练数据（大文件，单独管理）
 *.traineddata
+
+# Private generated learning reports
+private-data/

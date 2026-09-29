@@ -1,6 +1,7 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 
 export type LearningAccessCapability =
+  | 'learning_report.read'
   | 'learner_insight.read'
   | 'learner_tasks.read'
   | 'learner_attention.read'

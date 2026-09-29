@@ -761,6 +761,7 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
           ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),

@@ -8,6 +8,7 @@ export type ChatTurnResult = {
   id?: unknown
   createdAt?: unknown
   sources?: unknown
+  attachments?: unknown
   answerRef?: unknown
   goalSuggestion?: unknown
   debug?: unknown

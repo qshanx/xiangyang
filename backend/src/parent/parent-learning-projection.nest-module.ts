@@ -1,3 +1,6 @@
+import { LearningReportNestModule } from '../learning-core/learning-report/learning-report.nest-module'
+import { LearningAssetNestModule } from '../learning-core/learning-asset/learning-asset.nest-module'
+import { ParentReportController } from './parent-report.controller'
 import { Module } from '@nestjs/common'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
 import { ParentLearningProjectionController } from './parent-learning-projection.controller'
@@ -10,7 +13,7 @@ import { ParentCollaborationReminderController } from './parent-collaboration-re
 import { ParentNotificationFeedController } from './parent-notification-feed.controller'
 
 @Module({
-  imports: [LearningCoreNestModule, IdentitySelfAccountNestModule],
-  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController, ParentGuardianRelationManagementController, ParentTeacherTaskHistoryController, ParentCollaborationReminderController, ParentNotificationFeedController],
+  imports: [LearningReportNestModule, LearningAssetNestModule, LearningCoreNestModule, IdentitySelfAccountNestModule],
+  controllers: [ParentReportController, ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController, ParentGuardianRelationManagementController, ParentTeacherTaskHistoryController, ParentCollaborationReminderController, ParentNotificationFeedController],
 })
 export class ParentLearningProjectionNestModule {}
