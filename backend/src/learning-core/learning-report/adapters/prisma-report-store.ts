@@ -139,4 +139,38 @@ export class PrismaReportStore {
     return { reportId, version: row.version, content: parseReportContent(row.content), fileKey: row.fileKey,
       contentHash: row.contentHash, publishedAt: row.publishedAt.toISOString(), sourceMessageIds: row.sourceMessageIds }
   }
+  /** Only call after authorizing this learner. Returns metadata, never private chat. */
+  async listPublished(learnerId: number, parentUserId: number, from: Date, to: Date, cursor: { at: string; id: string } | null) {
+    const rows = await this.db.$queryRaw<Array<{ reportId: string; title: string; latestVersion: number; readVersion: number; publishedAt: Date }>>`
+      SELECT r.id AS "reportId", v.content->>'title' AS title, v.version AS "latestVersion",
+        COALESCE(rd.version, 0) AS "readVersion", v.published_at AS "publishedAt"
+      FROM learning_reports r JOIN learning_report_versions v ON v.report_id = r.id AND v.version = r.published_version
+      LEFT JOIN learning_report_reads rd ON rd.report_id = r.id AND rd.parent_user_id = ${parentUserId}
+      WHERE r.learner_id = ${learnerId} AND v.published_at >= ${from} AND v.published_at <= ${to}
+        AND (${cursor?.at ?? null}::timestamptz IS NULL OR (v.published_at, r.id) < (${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid))
+      ORDER BY v.published_at DESC, r.id DESC LIMIT 21`
+    const items = rows.slice(0, 20).map(row => ({ ...row, publishedAt: row.publishedAt.toISOString() }))
+    const last = items[items.length - 1]
+    return { items, nextCursor: rows.length > 20 ? Buffer.from(JSON.stringify({ at: last.publishedAt, id: last.reportId })).toString('base64url') : null }
+  }
+
+  async versions(learnerId: number, reportId: string) {
+    await this.requireReport(learnerId, reportId)
+    const rows = await this.db.learningReportVersion.findMany({ where: { reportId, publishedAt: { not: null } }, select: { version: true, publishedAt: true }, orderBy: { version: 'desc' } })
+    return rows.map(row => ({ version: row.version, publishedAt: row.publishedAt!.toISOString() }))
+  }
+
+  async markRead(learnerId: number, parentUserId: number, reportId: string, version: number) {
+    await this.requireReport(learnerId, reportId)
+    const published = await this.db.learningReportVersion.findFirst({ where: { reportId, version, publishedAt: { not: null } }, select: { version: true } })
+    if (!published) throw new Error('report_not_found')
+    await this.db.$executeRaw`INSERT INTO learning_report_reads (parent_user_id, report_id, version)
+      VALUES (${parentUserId}, ${reportId}::uuid, ${version}) ON CONFLICT (parent_user_id, report_id)
+      DO UPDATE SET version = GREATEST(learning_report_reads.version, EXCLUDED.version)`
+  }
+
+  private async requireReport(learnerId: number, reportId: string) {
+    if (!await this.db.learningReport.findFirst({ where: { id: reportId, learnerId }, select: { id: true } })) throw new Error('report_not_found')
+  }
+
 }
