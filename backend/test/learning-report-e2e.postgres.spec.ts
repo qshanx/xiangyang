@@ -17,6 +17,8 @@ import { ReportLifecycle } from '../src/learning-core/learning-report/implementa
 import { PrismaReportStore } from '../src/learning-core/learning-report/adapters/prisma-report-store'
 import { PrivateReportFiles } from '../src/learning-core/learning-report/adapters/private-report-files'
 import { LEARNING_ACCESS } from '../src/learning-core/public/v1'
+import { REPORT_COMMANDS, REPORT_VERSION_READER, REPORT_FILE_READER } from '../src/learning-core/learning-report/public/v1/report-ports'
+import { LearningReportNestModule } from '../src/learning-core/learning-report/learning-report.nest-module'
 import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
 import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-relations'
 import { LearningAssetOwner } from '../src/learning-core/learning-asset/learning-asset-owner'
@@ -122,7 +124,9 @@ test('report vertical slice: 32 messages → StudentService → recovered worker
     for (const pattern of [/w:pageBreakBefore/, /m:oMath>/, /w:tbl>/]) assert.match(xml, pattern)
     assert.ok(zip.getEntries().some((e: any) => e.entryName.startsWith('word/media/') && e.getData().equals(png)))
     const access = new LearningAccessHandler(new PrismaLearningAccessRelations(db as any), { record: async () => 'test-audit' } as any, {} as any)
-    @Module({ controllers: [ParentReportController, StudentReportController], providers: [{ provide: LEARNING_ACCESS, useValue: access }, { provide: PrismaReportStore, useValue: store }, { provide: ReportService, useValue: reports }, { provide: PrivateReportFiles, useValue: files }, { provide: LearningAssetOwner, useValue: assets }] })
+    const publicBindings = Reflect.getMetadata('providers', LearningReportNestModule).filter((provider: any) => [REPORT_COMMANDS, REPORT_VERSION_READER, REPORT_FILE_READER].includes(provider.provide))
+    assert.equal(publicBindings.length, 3, 'use the production composition root public-token bindings')
+    @Module({ controllers: [ParentReportController, StudentReportController], providers: [...publicBindings, { provide: LEARNING_ACCESS, useValue: access }, { provide: PrismaReportStore, useValue: store }, { provide: ReportService, useValue: reports }, { provide: PrivateReportFiles, useValue: files }, { provide: LearningAssetOwner, useValue: assets }] })
     class TestModule {}
     app = await NestFactory.create(TestModule, { logger: false })
     app.use((req: any, _res: any, next: any) => { req.user = { id: Number(req.headers['x-test-user']), activeRole: req.headers['x-test-role'] || 'parent' }; next() })

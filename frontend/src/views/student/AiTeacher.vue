@@ -2513,10 +2513,10 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
           body: JSON.stringify(body),
         },
       ),
-      fallback: async ({ headers, signal }) => {
+      fallback: learningMode ? async ({ headers, signal }) => {
         const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
         return (response as any).data
-      },
+      } : undefined,
       onText: text => {
         if (!isCurrentOperation()) return
         fullContent = text

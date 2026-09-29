@@ -3,8 +3,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { LlmService } from '../rag/llm.service'
-import { ReportService } from '../learning-core/learning-report/implementation/report-service'
-import type { ReportCompletion } from '../learning-core/learning-report/implementation/report-generator'
+import { REPORT_COMMANDS, type ReportCommands, type ReportCompletion } from '../learning-core/learning-report/public/v1/report-ports'
 import type { Scope, ReportJob } from '../learning-core/learning-report/public/v1/learning-report.interface'
 
 const text = z.string().trim().min(1).max(20000)
@@ -38,7 +37,7 @@ export const reportStatusText = (status: string) => status === 'completed' ? 'хн
 
 @Injectable()
 export class StudentReportTool {
-  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly reports: ReportService, private readonly llm: LlmService) {}
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, @Inject(REPORT_COMMANDS) private readonly reports: ReportCommands, private readonly llm: LlmService) {}
   async route(sessionId: number, learnerId: number, requestMessageId: number, signal?: AbortSignal): Promise<{ content: string; job?: ReportJob } | null> {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId: learnerId, status: 1 } })
     const message = await this.prisma.chatMessage.findFirst({ where: { id: requestMessageId, sessionId, role: 'user' } })

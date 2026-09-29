@@ -37,6 +37,7 @@ import { join } from 'node:path'
 import { Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LEARNING_ACCESS } from '../src/learning-core/public/v1'
+import { REPORT_VERSION_READER, REPORT_FILE_READER } from '../src/learning-core/learning-report/public/v1/report-ports'
 import { PrivateReportFiles } from '../src/learning-core/learning-report/adapters/private-report-files'
 import { renderReportDocx } from '../src/learning-core/learning-report/adapters/report-docx-writer'
 import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-relations'
@@ -79,7 +80,7 @@ test('isolated PostgreSQL + real HTTP: published dates, bound/self, version/read
     const originalFile = files.readReportFile.bind(files); files.readReportFile = async key => { fileReads++; return originalFile(key) }
     const originalAsset = blobs.read.bind(blobs); blobs.read = async key => { assetReads++; return originalAsset(key) }
     const access = new LearningAccessHandler(new PrismaLearningAccessRelations(db as any), { record: async () => 'audit' } as any, {} as any)
-    @Module({ controllers: [ParentReportController], providers: [{ provide: LEARNING_ACCESS, useValue: access }, { provide: PrismaReportStore, useValue: store }, { provide: PrivateReportFiles, useValue: files }, { provide: LearningAssetOwner, useValue: assets }] })
+    @Module({ controllers: [ParentReportController], providers: [{ provide: LEARNING_ACCESS, useValue: access }, { provide: REPORT_VERSION_READER, useValue: store }, { provide: REPORT_FILE_READER, useValue: files }, { provide: LearningAssetOwner, useValue: assets }] })
     class TestModule {}
     app = await NestFactory.create(TestModule, { logger: false })
     app.use((request: any, _res: any, next: any) => { request.user = { id: Number(request.headers['x-test-user']), activeRole: 'parent' }; next() })

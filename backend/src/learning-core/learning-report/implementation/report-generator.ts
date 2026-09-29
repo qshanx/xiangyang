@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import type { ChatCompletionMessage } from '../../ports/chat-completion.port'
+import type { ReportCompletion } from '../public/v1/report-ports'
 import type { ReportContent, ReportItem, Scope } from '../public/v1/learning-report.interface'
 import type { ReportSource } from './report-source-reader'
 import { assertCovered, parseReportContent } from './report-content'
 
-export type ReportCompletion = (messages: ChatCompletionMessage[]) => Promise<string>
+export type { ReportCompletion } from '../public/v1/report-ports'
 export type ReportGenerationContext = { scope: Scope; learnerName: string }
 export const REPORT_GENERATOR_FACTORY = Symbol('REPORT_GENERATOR_FACTORY')
 const ids = z.array(z.number().int().positive().safe())

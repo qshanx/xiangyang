@@ -1,10 +1,8 @@
-import { Body, Controller, Get, HttpException, Param, ParseIntPipe, Post, Req, Res, Headers } from '@nestjs/common'
+import { Body, Controller, Get, HttpException, Inject, Param, ParseIntPipe, Post, Req, Res, Headers } from '@nestjs/common'
 import type { Response } from 'express'
 import { randomUUID, createHash } from 'node:crypto'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
-import { ReportService } from '../learning-core/learning-report/implementation/report-service'
-import { PrismaReportStore } from '../learning-core/learning-report/adapters/prisma-report-store'
-import { PrivateReportFiles } from '../learning-core/learning-report/adapters/private-report-files'
+import { REPORT_COMMANDS, REPORT_VERSION_READER, REPORT_FILE_READER, type ReportCommands, type ReportVersionReader, type ReportFileReader } from '../learning-core/learning-report/public/v1/report-ports'
 
 export function reportHttpError(error: unknown): never {
   const message = error instanceof Error ? error.message : ''
@@ -17,7 +15,9 @@ export function reportHttpError(error: unknown): never {
 @ActiveRole('student')
 @Controller('student')
 export class StudentReportController {
-  constructor(private readonly reports: ReportService, private readonly store: PrismaReportStore, private readonly files: PrivateReportFiles) {}
+  constructor(@Inject(REPORT_COMMANDS) private readonly reports: ReportCommands,
+    @Inject(REPORT_VERSION_READER) private readonly store: ReportVersionReader,
+    @Inject(REPORT_FILE_READER) private readonly files: ReportFileReader) {}
   @Get('learning-report-jobs/:jobId')
   async job(@Param('jobId') jobId: string, @Req() req: any, @Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'private, no-store')

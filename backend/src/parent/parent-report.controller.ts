@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1'
 import { learningCoreHttpContext } from '../common/learning-core-http'
-import { PrismaReportStore } from '../learning-core/learning-report/adapters/prisma-report-store'
-import { PrivateReportFiles } from '../learning-core/learning-report/adapters/private-report-files'
+import { REPORT_VERSION_READER, REPORT_FILE_READER, type ReportVersionReader, type ReportFileReader } from '../learning-core/learning-report/public/v1/report-ports'
 import { LearningAssetOwner } from '../learning-core/learning-asset/learning-asset-owner'
 import { reportHttpError } from '../student/student-report.controller'
 
@@ -13,8 +12,9 @@ const uuid = (value: unknown): value is string => typeof value === 'string' && /
 @ActiveRole('parent')
 @Controller('parent/children/:childId/learning-reports')
 export class ParentReportController {
-  constructor(@Inject(LEARNING_ACCESS) private readonly access: LearningAccess, private readonly store: PrismaReportStore,
-    private readonly files: PrivateReportFiles, private readonly assets: LearningAssetOwner) {}
+  constructor(@Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
+    @Inject(REPORT_VERSION_READER) private readonly store: ReportVersionReader,
+    @Inject(REPORT_FILE_READER) private readonly files: ReportFileReader, private readonly assets: LearningAssetOwner) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
