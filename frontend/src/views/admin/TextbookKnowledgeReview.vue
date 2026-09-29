@@ -180,7 +180,8 @@ async function loadBooks() {
   let hasMore = true
   try {
     while (hasMore) {
-      const result = await request.get('/courses-admin/textbook-reviews', { params: { page, pageSize: 20 } }) as BookPage
+      const response = await request.get('/courses-admin/textbook-reviews', { params: { page, pageSize: 20 } }) as { data: BookPage }
+      const result = response.data
       if (requestId !== listRequestId) return
       all.push(...result.items)
       hasMore = result.hasMore
@@ -241,9 +242,9 @@ async function loadDetail(pointId: number) {
   loadingDetail.value = true
   detailError.value = ''
   try {
-    const result = await request.get(`/courses-admin/textbook-reviews/points/${pointId}`) as Detail
+    const response = await request.get(`/courses-admin/textbook-reviews/points/${pointId}`) as { data: Detail }
     if (requestId !== detailRequestId || selectedPointId.value !== pointId) return
-    detail.value = result
+    detail.value = response.data
   } catch {
     if (requestId === detailRequestId) detailError.value = '知识点详情读取失败，请重试。'
   } finally {

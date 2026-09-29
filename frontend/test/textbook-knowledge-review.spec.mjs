@@ -100,7 +100,7 @@ test('browser reads every book page and full body, then confirms the current sou
         }
         body = { status: posts.at(-1).decision, revision: 5 }
       } else return request.respond({ status: 404, body: 'missing mock' })
-      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+      await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data: body, timestamp: '2026-09-29T00:00:00.000Z' }) })
     })
     await page.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
     await page.waitForFunction(() => document.querySelector('.rich-body')?.textContent.includes('最后一段必须完整显示。'))
