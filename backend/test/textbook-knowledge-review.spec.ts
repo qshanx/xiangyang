@@ -8,12 +8,17 @@ import { CoursesAdminController } from '../src/courses-admin/courses-admin.contr
 import { CoursesAdminModule } from '../src/courses-admin/courses-admin.module'
 import { DOCUMENT_VERSION_SOURCE_STORAGE } from '../src/knowledge-admin/document-versioning.ports'
 import { PassThrough, Readable } from 'node:stream'
+import { createHash } from 'node:crypto'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-document-version-source-storage'
 
 const scope = { gradeId: 7, subjectId: 2, textbookId: 4 }
 function fixture() {
   const point = { id: 31, name: '知识点', chapterId: 21, description: '教材知识点正文', chapter: { id: 21, parentId: 20, type: 'lesson', course: { id: 12, ...scope, defaultKnowledgeBaseId: 55 } } }
   const binding = { id: 41, lessonId: 21, status: 'active', sectionVersionId: 81, documentVersionId: 71,
-    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', source: { storageObjectRef: 'immutable/91/1.pdf', fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf' }, document: {
+    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', source: { storageObjectRef: 'immutable/91/1.pdf', fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4 }, document: {
       id: 91, knowledgeBaseId: 55, currentReadyVersionId: 71, knowledgeBase: scope,
     } }, sectionVersion: { id: 81, sectionRef: 'document-section-version:document-outline-version:document-version:91:1:1:1.1', pageNumber: 17 } }
   const state: { row: any; events: any[]; bindings: any[]; permissions: any[]; roles: any[] } = {
@@ -38,7 +43,8 @@ function fixture() {
     knowledgePointTextbookReviewEvent: { create: async ({ data }: any) => { state.events.push(data) } },
   }
   const db: any = { $transaction: async (work: any) => work(tx) }
-  return { point, binding, state, tx, service: new TextbookKnowledgeReviewService(db) }
+  const storage = { resolveImmutablePath: async () => ({ trustedPath: '/private/source.pdf', sizeBytes: 4 }) }
+  return { point, binding, state, tx, db, storage, service: new TextbookKnowledgeReviewService(db, storage as any) }
 }
 const command = { actorId: 1, knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
 
@@ -226,6 +232,51 @@ test('detail explains missing, stale, unrelated, unsectioned and unavailable sou
     assert.equal(detail.canPass, false, kind)
     await assert.rejects(service.getSourceFile(31, 1), { status: 404 }, kind)
   }
+})
+
+test('pass and detail verify the actual immutable PDF object before trusting source metadata', async () => {
+  for (const kind of ['missingObject', 'wrongSize', 'nonPdf'] as const) {
+    const { service, binding, state, storage } = fixture()
+    if (kind === 'missingObject') storage.resolveImmutablePath = async () => { throw new Error('ENOENT') }
+    if (kind === 'wrongSize') storage.resolveImmutablePath = async () => ({ trustedPath: '/private/source.pdf', sizeBytes: 3 })
+    if (kind === 'nonPdf') binding.documentVersion.source.mediaType = 'text/plain'
+    const detail = await service.getPointDetail(31, 1)
+    assert.equal(detail.sourceReason, 'source_file_missing', kind)
+    assert.equal(detail.canPass, false, kind)
+    await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 }, kind)
+    assert.equal(state.row, null, kind)
+    assert.equal(state.events.length, 0, kind)
+  }
+  const { service, state } = fixture()
+  assert.equal((await service.getPointDetail(31, 1)).canPass, true)
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  assert.equal(state.events.length, 1)
+})
+
+test('real immutable storage accepts complete PDF bytes and rejects deleted or corrupted objects', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'textbook-review-source-'))
+  try {
+    const bytes = Buffer.from('%PDF-1.7\nreview source\n')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    const ref = `sha256/${sha.slice(0, 2)}/${sha}`
+    const path = join(root, ref)
+    await mkdir(join(root, 'sha256', sha.slice(0, 2)), { recursive: true })
+    await writeFile(path, bytes)
+    const { db, binding, state } = fixture()
+    binding.documentVersion.source.storageObjectRef = ref
+    binding.documentVersion.source.sizeBytes = bytes.length
+    const service = new TextbookKnowledgeReviewService(db, new LocalDocumentVersionSourceStorage({ sourceRoot: root }))
+    assert.equal((await service.getPointDetail(31, 1)).canPass, true)
+    assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+    await writeFile(path, Buffer.from('%PDF-1.7\ncorrupt source\n'))
+    const detail = await service.getPointDetail(31, 1)
+    assert.equal(detail.sourceReason, 'source_file_missing')
+    assert.equal(detail.review.status, 'needs_re_review')
+    await assert.rejects(service.reviewKnowledgePoint({ ...command, expectedRevision: 1 }), { status: 400 })
+    assert.equal(state.events.length, 1)
+    await rm(path)
+    assert.equal((await service.getPointDetail(31, 1)).sourceReason, 'source_file_missing')
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('existing textbook course appears with zero knowledge points', async () => {

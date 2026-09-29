@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
+import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
 export type ReviewDecision = 'pass' | 'problem' | 'pending'
 export type ReviewResult = {
@@ -22,7 +23,8 @@ type ReviewInput = { actorId: number; knowledgePointId: number; expectedRevision
 
 @Injectable()
 export class TextbookKnowledgeReviewService {
-  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient,
+    @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly sourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'>) {}
 
   async reviewKnowledgePoint(input: ReviewInput): Promise<ReviewResult> {
     this.positive(input.actorId, 'actorId')
@@ -47,6 +49,7 @@ export class TextbookKnowledgeReviewService {
         if (input.decision === 'pass') {
           if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
           if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
+          if (!await this.sourceAvailable(source)) throw new BadRequestException('原书源文件不可用，不能通过')
         }
         const contentHash = this.hash(point.description ?? '')
         const reviewedAt = new Date()
@@ -86,7 +89,8 @@ export class TextbookKnowledgeReviewService {
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
-      const source = this.validSource(point, bindings)
+      let source = this.validSource(point, bindings)
+      if (source && !await this.sourceAvailable(source)) source = null
       return this.effectiveReview(point, current, source)
     }, { isolationLevel: 'RepeatableRead' })
   }
@@ -98,8 +102,9 @@ export class TextbookKnowledgeReviewService {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
-      const { source, reason } = this.sourceStatus(point, bindings)
+      let { source, reason } = this.sourceStatus(point, bindings)
       if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
+      if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
       const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
@@ -130,6 +135,7 @@ export class TextbookKnowledgeReviewService {
       const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
       if (!source) throw new NotFoundException('当前知识点没有唯一有效的原书来源')
       await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
+      if (!await this.sourceAvailable(source)) throw new NotFoundException('当前原书源文件不可用')
       return { versionRef: source.documentVersion.versionRef, storageObjectRef: source.documentVersion.source.storageObjectRef,
         fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType }
     }, { isolationLevel: 'RepeatableRead' })
@@ -233,7 +239,7 @@ export class TextbookKnowledgeReviewService {
     return {
       id: true, lessonId: true, status: true, sectionVersionId: true, documentVersionId: true,
       sectionVersion: { select: { id: true, sectionRef: true, pageNumber: true } },
-      documentVersion: { select: { id: true, versionRef: true, status: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true } }, document: { select: {
+      documentVersion: { select: { id: true, versionRef: true, status: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true, sizeBytes: true } }, document: { select: {
         id: true, knowledgeBaseId: true, currentReadyVersionId: true,
         knowledgeBase: { select: { gradeId: true, subjectId: true, textbookId: true } },
       } } } },
@@ -257,8 +263,17 @@ export class TextbookKnowledgeReviewService {
     if (version?.status !== 'ready' || version.id !== binding.documentVersionId || version.id !== document?.currentReadyVersionId) return { source: null, reason: 'stale_version' }
     if (!course.textbookId || !course.defaultKnowledgeBaseId || document.knowledgeBaseId !== course.defaultKnowledgeBaseId
       || base?.gradeId !== course.gradeId || base?.subjectId !== course.subjectId || base?.textbookId !== course.textbookId) return { source: null, reason: 'wrong_knowledge_base' }
-    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !version.source?.mediaType) return { source: null, reason: 'source_file_missing' }
+    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !['pdf', 'application/pdf'].includes(version.source?.mediaType?.toLowerCase())
+      || !Number.isSafeInteger(version.source?.sizeBytes) || version.source.sizeBytes < 1) return { source: null, reason: 'source_file_missing' }
     return { source: binding, reason: null }
+  }
+
+  private async sourceAvailable(binding: any): Promise<boolean> {
+    const source = binding.documentVersion.source
+    try {
+      const opened = await this.sourceStorage.resolveImmutablePath(source.storageObjectRef)
+      return opened.sizeBytes === source.sizeBytes
+    } catch { return false }
   }
 
   private async authorize(tx: any, actorId: number, knowledgeBaseId: number | null, write: boolean): Promise<void> {
