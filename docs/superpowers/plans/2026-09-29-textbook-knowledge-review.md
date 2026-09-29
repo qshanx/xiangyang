@@ -27,7 +27,7 @@
 - `backend/src/courses-admin/textbook-knowledge-review.controller.ts`: small authenticated HTTP surface.
 - `backend/src/courses-admin/courses-admin.module.ts`: register the service and controller.
 - `frontend/src/views/admin/TextbookKnowledgeReview.vue`: tree, complete body, optional source panel, and review controls.
-- `frontend/src/router/index.ts` and `frontend/src/layout/TeacherLayout.vue`: management route and menu entry.
+- `frontend/src/router/index.ts`, `frontend/src/router/guard.ts`, and `frontend/src/layout/TeacherLayout.vue`: management route, nested-role enforcement, and menu entry.
 - `backend/test/textbook-knowledge-review.spec.ts` and `frontend/test/textbook-knowledge-review.spec.mjs`: behavior regressions.
 
 ### Task 1: Prove which real content can be reviewed
@@ -68,11 +68,11 @@
 
 ### Task 4: Build the approved management page
 
-**Files:** Create `frontend/src/views/admin/TextbookKnowledgeReview.vue`; modify `frontend/src/router/index.ts` and `frontend/src/layout/TeacherLayout.vue`; create `frontend/test/textbook-knowledge-review.spec.mjs`.
+**Files:** Create `frontend/src/views/admin/TextbookKnowledgeReview.vue`; modify `frontend/src/router/index.ts`, `frontend/src/router/guard.ts`, and `frontend/src/layout/TeacherLayout.vue`; create `frontend/test/textbook-knowledge-review.spec.mjs`.
 
 **Interfaces:** The page consumes Task 3's list/detail/review DTOs and a review-specific, per-knowledge-base authorized source-file endpoint. It sends `expectedRevision` from the displayed detail and `confirmedBindingId` only after the reviewer explicitly confirms the candidate source for the selected point.
 
-- [ ] **Step 1: Write a failing frontend behavior test.** Verify the route/menu entry, full body display (including the final paragraph), missing-source reason, disabled pass until the reviewer confirms a valid candidate, required reason for `problem`, and stale response protection after switching points.
+- [ ] **Step 1: Write a failing frontend behavior test.** Verify the route/menu entry and parent/child role intersection, full body display (including the final paragraph), missing-source reason, disabled pass until the reviewer confirms a valid candidate, required reason for `problem`, and stale response protection after switching points.
 - [ ] **Step 2: Run `cd frontend && node --test test/textbook-knowledge-review.spec.mjs`; verify failure.**
 - [ ] **Step 3: Implement the page from the accepted Demo hierarchy.** Render `description` with existing `frontend/src/utils/richMarkdown.ts` in safe mode; preserve whitespace and horizontal formula overflow. Keep source panel closed until requested. Add an explicit per-point source confirmation control, scoped to the currently selected point and current candidate ID; switching points resets that confirmation. Fetch PDF as a Blob through the authenticated request client, revoke object URLs on close, and cancel or discard stale point/source requests. After save, refresh detail and counts; keep the note on error.
 - [ ] **Step 4: Run the focused frontend test and `cd frontend && npm run build`.** Check mobile reading width and a long body manually in the browser.
