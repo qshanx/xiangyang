@@ -26,6 +26,8 @@ runner 从报告持久化前的 `06641f7b` schema 建立基线，再应用实际
 
 专项命令：**27 passed，0 failed，0 skipped**。新贯通用例独立复现：**1 passed，0 failed，0 skipped**。`bash -n` 与 `git diff --check` 通过。
 
+正式 CI 首次在规划阶段因五个已知路径未分类退出 2。逐项审查实际差异后，补充准确路径映射：`.gitignore` 属 config；两个命名的 PostgreSQL runner 属 backend；`backend/.env.example` 与 `docker-compose.yml` 涉及私有存储/运行时配置，保守按 critical/full。未知相邻脚本、环境文件及 compose override 仍保持未知阻断。规划器回归 **18/18 通过**；重新规划为自动 `full`，`unknownFiles=[]`，可信本地基线 `d9ca3094`。没有使用强制全量参数或部分 CI 例外。
+
 | 路径 | 实际验证 |
 | --- | --- |
 | 长对话与取材 | 在真实测试 DB 保存 32 条英语/数学消息，最早数学分数错题在第 1 条、英语 avoid 错题在第 3 条。正式 StudentService 接收自然语言请求，固定 cutoff=32；worker 分两段读取全部来源。之后插入第 35/36 条，未进入报告。来源 ID 与 32 条原始消息完全相等。 |
