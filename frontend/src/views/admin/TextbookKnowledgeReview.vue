@@ -88,9 +88,11 @@
       <aside class="source-drawer" role="dialog" aria-modal="true" aria-label="教材原书对照">
         <div class="drawer-head"><h2>教材原书对照</h2><button ref="sourceCloseButton" class="source-close" type="button" @click="closeSource()">关闭 ×</button></div>
         <p class="notice">当前展示的是本知识点的课时级候选原书版本。无逐点精确出处时，请在原书中人工核对。</p>
+        <p class="muted">键盘阅读原书后，可按 Shift+Tab 返回关闭按钮，按 Escape 关闭对照。</p>
         <p v-if="sourceLoading" class="muted">正在读取当前教材原书…</p>
         <p v-if="sourceError" class="error" role="alert">{{ sourceError }}</p>
-        <iframe v-if="sourceUrl" :src="sourceUrl" title="教材 PDF 原书" tabindex="-1" class="source-frame" @load="markSourceViewed"></iframe>
+        <iframe v-if="sourceUrl" ref="sourceFrame" :src="sourceUrl" title="教材 PDF 原书" tabindex="0" class="source-frame" @load="markSourceViewed"></iframe>
+        <span v-if="sourceUrl" class="focus-return" tabindex="0" aria-hidden="true" @focus="focusSourceStart"></span>
       </aside>
     </div>
   </div>
@@ -133,6 +135,7 @@ const saveError = ref('')
 const saveSuccess = ref(false)
 const sourceTriggerButton = ref<HTMLButtonElement | null>(null)
 const sourceCloseButton = ref<HTMLButtonElement | null>(null)
+const sourceFrame = ref<HTMLIFrameElement | null>(null)
 let listRequestId = 0
 let detailRequestId = 0
 let sourceRequestId = 0
@@ -262,7 +265,16 @@ function closeSource(restoreFocus = true) {
 
 function trapSourceFocus(event: KeyboardEvent) {
   if (event.key !== 'Tab') return
-  event.preventDefault()
+  if (event.shiftKey && document.activeElement === sourceCloseButton.value) {
+    event.preventDefault()
+    const target = sourceFrame.value ?? sourceCloseButton.value
+    target?.focus()
+  } else if (!event.shiftKey && document.activeElement === sourceCloseButton.value && !sourceFrame.value) {
+    event.preventDefault()
+  }
+}
+
+function focusSourceStart() {
   sourceCloseButton.value?.focus()
 }
 
@@ -332,4 +344,5 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 
 <style scoped>
 .textbook-review{color:#263b33;background:#f4f6f4;min-height:100%;padding:24px;box-sizing:border-box;font-size:14px}.textbook-review *{box-sizing:border-box}.page-heading{display:flex;align-items:end;justify-content:space-between;gap:20px;max-width:1500px;margin:0 auto 16px}.page-heading h1{font-size:25px;margin:3px 0}.page-heading p{margin:0;color:#738578}.eyebrow{font-size:12px}.toolbar{max-width:1500px;margin:0 auto 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar select{min-width:240px;max-width:min(500px,100%);padding:9px;border:1px solid #d6e0d9;border-radius:6px;background:#fff;color:inherit}.progress{margin-left:auto;color:#697c6e;font-size:12px}.workspace{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;max-width:1500px;margin:auto}.tree,.paper{background:#fff;border:1px solid #e0e7e1;border-radius:9px}.tree{align-self:start;position:sticky;top:15px;max-height:calc(100vh - 30px);overflow:auto;padding:18px 13px}.tree h2{font-size:14px;margin:0 8px 14px}.book-root{font-weight:700;color:#426049;margin:16px 8px}.tree-row{min-width:0}.chapter-label{font-size:13px;font-weight:650;color:#647a6a;padding:12px 8px 7px}.point-button{display:flex;align-items:start;gap:9px;width:100%;text-align:left;border:0;background:transparent;padding:9px 8px;line-height:1.6;font-size:13px}.point-button.active{background:#e9f3ed;color:#1d6b47;font-weight:650}.dot{width:7px;height:7px;border-radius:50%;background:#c9d2ca;flex:none;margin-top:7px}.dot.pass{background:#31845c}.dot.problem{background:#c4813c}.dot.needs_re_review{background:#bb7333}.main{min-width:0}.paper{overflow:hidden}.paper-head{padding:24px 32px;border-bottom:1px solid #e8ece8;display:flex;justify-content:space-between;align-items:start;gap:15px}.head-actions{display:flex;gap:8px;flex-wrap:wrap}.paper-head h2{font-size:23px;margin:0 0 9px}.breadcrumb{color:#7b8e7f;font-size:12px;margin:0 0 12px;line-height:1.7}.muted{color:#839087;font-size:12px;line-height:1.6}.reading{max-width:840px;margin:auto;padding:28px 38px 34px;font-size:16px;line-height:1.95;overflow-x:auto}.rich-body{white-space:normal;overflow-wrap:anywhere}.rich-body :deep(pre),.rich-body :deep(.katex-display),.rich-body :deep(table){max-width:100%;overflow-x:auto}.rich-body :deep(p){margin:10px 0}.rich-body :deep(h2),.rich-body :deep(h3){line-height:1.5;color:#233e2d}.body-end{text-align:center;color:#9aa598;font-size:12px;margin:30px 0 0}.review{padding:22px 32px;background:#fafcf9;border-top:1px solid #e1e8e0}.review-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}.review-heading h3{font-size:15px;margin:0 0 12px}.source-status{border:1px solid #dce7dd;background:#f5f9f5;border-radius:6px;padding:12px 15px;line-height:1.6;margin-bottom:14px}.source-status.warning{border-color:#ead7bf;background:#fff9f1}.source-status p{margin:5px 0 0;color:#647a6a}.source-confirm{display:flex;align-items:start;gap:9px;line-height:1.6;margin-bottom:10px}.source-confirm input{margin-top:4px}.note-label{display:block;font-weight:600;margin:15px 0 7px}.review textarea{display:block;width:100%;resize:vertical;border:1px solid #dce4dc;border-radius:6px;padding:10px 12px;background:#fff;color:inherit}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.next{margin-left:auto}button{font:inherit;cursor:pointer;border:1px solid #d6e0d9;border-radius:6px;background:#fff;color:inherit;padding:9px 13px}button:hover{background:#edf4ee}button.primary{background:#28734f;border-color:#28734f;color:#fff}button.primary:hover{background:#205f42}button:disabled{opacity:.48;cursor:default}button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #9bbfa9;outline-offset:2px}.notice{padding:15px;background:#f6f8f5;line-height:1.7}.error{color:#a1512d}.feedback{margin:12px 0 0;color:#28734f}.source-mask{position:fixed;inset:0;z-index:100;background:#17291f60;display:flex;justify-content:flex-end}.source-drawer{width:min(720px,96vw);height:100%;background:#fff;padding:22px;box-shadow:-8px 0 40px #11251c20;overflow:auto;display:flex;flex-direction:column}.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:15px}.drawer-head h2{font-size:19px}.source-frame{width:100%;min-height:65vh;flex:1;border:1px solid #e1e5dd;margin-top:14px}@media(max-width:850px){.textbook-review{padding:14px}.page-heading{display:block}.toolbar select{width:100%;max-width:none}.progress{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr)}.tree{position:static;max-height:260px}.paper-head{padding:20px;flex-direction:column}.reading{padding:22px;font-size:16px}.review{padding:20px}.next{margin-left:0}.source-drawer{width:100vw}}
+.focus-return { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
 </style>
