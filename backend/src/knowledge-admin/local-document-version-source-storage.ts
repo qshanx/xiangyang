@@ -335,7 +335,8 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   private async verifyImmutableTarget(target: string, input: { sha256: string; sizeBytes: number }) {
     const stat = await fs.lstat(target)
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== input.sizeBytes || stat.size > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_MISMATCH')
-    const bytes = await fs.readFile(target)
-    if (createHash('sha256').update(bytes).digest('hex') !== input.sha256) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_MISMATCH')
+    const digest = createHash('sha256')
+    for await (const chunk of createReadStream(target)) digest.update(chunk)
+    if (digest.digest('hex') !== input.sha256) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_MISMATCH')
   }
 }

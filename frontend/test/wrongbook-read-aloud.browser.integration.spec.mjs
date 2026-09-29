@@ -122,6 +122,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     await page.click('.read-aloud-toggle')
     for (const width of [390, 1440]) {
       await page.setViewport({ width, height: 1000 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       assert.ok(await page.$eval('.inline-read-aloud', e => e.getBoundingClientRect().width >= 40))
     }

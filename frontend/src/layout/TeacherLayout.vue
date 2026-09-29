@@ -39,6 +39,7 @@
           <p class="nav-section-title"><span>资源</span><span class="nav-section-en">· CONTENT</span></p>
           <a class="nav-item" :href="router.resolve('/teacher/course-library').href" :class="{ 'router-link-active': isActive('/teacher/course-library') }" :aria-current="isActive('/teacher/course-library') ? 'page' : undefined" @click="goTo($event, '/teacher/course-library')"><span class="nav-icon" aria-hidden="true">📚</span><span class="nav-label">课程模板</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/knowledge-base').href" :class="{ 'router-link-active': isActive('/teacher/knowledge-base') }" :aria-current="isActive('/teacher/knowledge-base') ? 'page' : undefined" @click="goTo($event, '/teacher/knowledge-base')"><span class="nav-icon" aria-hidden="true">📖</span><span class="nav-label">知识库管理</span></a>
+          <a v-if="canReviewTextbookKnowledge" class="nav-item" :href="router.resolve('/teacher/textbook-knowledge-review').href" :class="{ 'router-link-active': isActive('/teacher/textbook-knowledge-review') }" :aria-current="isActive('/teacher/textbook-knowledge-review') ? 'page' : undefined" @click="goTo($event, '/teacher/textbook-knowledge-review')"><span class="nav-icon" aria-hidden="true">🔎</span><span class="nav-label">教材识别复核</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/vocabulary').href" :class="{ 'router-link-active': isActive('/teacher/vocabulary') }" :aria-current="isActive('/teacher/vocabulary') ? 'page' : undefined" @click="goTo($event, '/teacher/vocabulary')"><span class="nav-icon" aria-hidden="true">🔤</span><span class="nav-label">教材词汇</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/questions').href" :class="{ 'router-link-active': isActive('/teacher/questions') }" :aria-current="isActive('/teacher/questions') ? 'page' : undefined" @click="goTo($event, '/teacher/questions')"><span class="nav-icon" aria-hidden="true">❓</span><span class="nav-label">题库管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/lesson-question-banks').href" :class="{ 'router-link-active': isActive('/teacher/lesson-question-banks') }" :aria-current="isActive('/teacher/lesson-question-banks') ? 'page' : undefined" @click="goTo($event, '/teacher/lesson-question-banks')"><span class="nav-icon" aria-hidden="true">🧩</span><span class="nav-label">课时固定题库</span></a>
@@ -114,6 +115,7 @@ const { navigateTo } = useNavigationReset()
 const isTeachingWorkspace = computed(() => authStore.activeRole === 'teacher')
 const isQualityReviewer = computed(() => authStore.activeRole === 'admin_quality_reviewer')
 const isManagementWorkspace = computed(() => managementRoles.has(authStore.activeRole))
+const canReviewTextbookKnowledge = computed(() => authStore.activeRole === 'admin_super' || authStore.activeRole === 'admin_authorized')
 const workspaceTheme = computed<'teacher' | 'admin'>(() => isTeachingWorkspace.value ? 'teacher' : 'admin')
 const teachingNavigationItems = [
   { path: '/teacher/dashboard', label: '看板' },
