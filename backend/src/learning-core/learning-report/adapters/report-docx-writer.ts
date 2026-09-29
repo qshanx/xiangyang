@@ -98,7 +98,10 @@ export async function renderReportDocx(raw: ReportContent, assets: Map<string, B
   for (const section of content.sections) {
     children.push(new Paragraph({ text: section.title, heading: HeadingLevel.HEADING_1, pageBreakBefore: section.kind === 'answers', keepNext: true }))
     for (const item of section.items) {
-      children.push(new Paragraph({ children: [new TextRun(item.title), new TextRun({ text: `　${({ observed: '学习记录', inferred: '学习归纳', suggested: '建议内容' })[item.basis]}`, size: 18, bold: false })], heading: HeadingLevel.HEADING_2, keepNext: true }))
+      const basisLabel = ({ observed: '学习记录', inferred: '学习归纳', suggested: '建议内容' })[item.basis]
+      children.push(item.title.trim() === section.title.trim()
+        ? new Paragraph({ children: [new TextRun({ text: basisLabel, size: 18, bold: false })], keepNext: true })
+        : new Paragraph({ children: [new TextRun(item.title), new TextRun({ text: `　${basisLabel}`, size: 18, bold: false })], heading: HeadingLevel.HEADING_2, keepNext: true }))
       for (const entry of item.blocks) children.push(await block(entry, assets, section.kind === 'practice'))
       if (section.kind === 'practice') children.push(new Paragraph({ text: '答题区', spacing: { before: 100, after: 900 } }))
     }

@@ -5,7 +5,7 @@
     <section v-for="(section, index) in content.sections" :id="`report-section-${index}`" :key="section.id" class="report-section">
       <h2>{{ section.title }}</h2>
       <section v-for="item in section.items" :key="item.id" class="report-item">
-        <h3>{{ item.title }}</h3><p class="basis">{{ basisLabels[item.basis] }}</p>
+        <h3 v-if="item.title.trim() !== section.title.trim()">{{ item.title }}</h3><p class="basis">{{ basisLabels[item.basis] }}</p>
         <template v-for="(block, bi) in item.blocks" :key="bi">
           <p v-if="block.kind === 'paragraph'"><ReportInline :content="block.content" /></p>
           <div v-else-if="block.kind === 'table'" class="table-scroll" tabindex="0" aria-label="报告表格，可横向滚动"><table><thead><tr><th v-for="(header, hi) in block.headers" :key="hi">{{ header }}</th></tr></thead><tbody><tr v-for="(row, ri) in block.rows" :key="ri"><td v-for="(cell, ci) in row" :key="ci"><ReportInline :content="cell" /></td></tr></tbody></table></div>
