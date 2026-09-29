@@ -34,7 +34,8 @@ function fixture() {
       findUnique: async ({ where }: any) => where.id === 21 ? { id: 21, parentId: 20, type: 'lesson', courseId: 12 } : { id: 20, parentId: null, type: 'unit', courseId: 12 } },
     courseContentScopeBinding: { findMany: async () => state.bindings },
     userRole: { findMany: async () => state.roles },
-    knowledgeBasePermission: { findMany: async () => state.permissions },
+    knowledgeBasePermission: { findMany: async ({ where }: any) => state.permissions.filter(permission =>
+      !permission.permissionLevel || where.permissionLevel.in.includes(permission.permissionLevel)) },
     knowledgePointTextbookReview: {
       findUnique: async () => state.row,
       create: async ({ data }: any) => { state.row = { ...data }; return state.row },
@@ -94,6 +95,57 @@ test('an authorized administrator still needs the document knowledge-base grant'
   await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
   state.permissions = [{ id: 1 }]
   assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+})
+
+test('a view-only knowledge-base grant needs course:edit before writing a course review', async () => {
+  const { service, state } = fixture()
+  const codes = ['course:view', 'knowledge_base:view']
+  state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: codes.map(code => ({ permission: { code } })) } }]
+  state.permissions = [{ id: 1, permissionLevel: 'view' }]
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  state.roles[0].role.permissions.push({ permission: { code: 'course:edit' } })
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+})
+
+test('PDF verification runs outside read and write transactions; changed snapshots cannot pass', async () => {
+  const { service, db, tx, storage, binding, point, state } = fixture()
+  let transactionActive = false
+  db.$transaction = async (work: any) => {
+    transactionActive = true
+    try { return await work(tx) } finally { transactionActive = false }
+  }
+  storage.resolveImmutablePath = async () => {
+    assert.equal(transactionActive, false, 'full PDF verification must run outside a database transaction')
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await service.getPointDetail(31, 1)
+  await service.getReviewStatus(31, 1)
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  state.row = null
+  state.events = []
+  storage.resolveImmutablePath = async () => {
+    assert.equal(transactionActive, false)
+    point.description = '验证期间修改的正文'
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 409 })
+  assert.equal(state.events.length, 0)
+  point.description = '教材知识点正文'
+  storage.resolveImmutablePath = async () => {
+    assert.equal(transactionActive, false)
+    binding.documentVersion.versionRef = 'document-version:91:2'
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 409 })
+  assert.equal(state.events.length, 0)
+  binding.documentVersion.versionRef = 'document-version:91:1'
+  storage.resolveImmutablePath = async () => {
+    assert.equal(transactionActive, false)
+    state.roles = []
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  assert.equal(state.events.length, 0)
 })
 
 test('stored pass becomes ineffective when text, binding or current ready version changes', async () => {
@@ -198,7 +250,7 @@ test('review source-file controller opens only the authorized immutable version 
     if (actorId !== 1) throw Object.assign(new Error('forbidden'), { status: 403 })
     if (!expectedVersionRef?.trim()) throw Object.assign(new Error('missing version'), { status: 400 })
     if (expectedVersionRef !== 'document-version:91:1') throw Object.assign(new Error('stale version'), { status: 409 })
-    return { versionRef: 'document-version:91:1', storageObjectRef: 'immutable/91/1.pdf', fileName: '原书.pdf', mediaType: 'application/pdf' }
+    return { versionRef: 'document-version:91:1', storageObjectRef: 'immutable/91/1.pdf', fileName: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4 }
   } }
   const storage = { openImmutableRead: async (ref: string) => {
     openedRef = ref
@@ -220,6 +272,8 @@ test('review source-file controller opens only the authorized immutable version 
   assert.equal(Buffer.concat(chunks).toString(), '%PDF')
   assert.equal(openedRef, 'immutable/91/1.pdf')
   assert.equal(headers['X-Document-Version-Ref'], 'document-version:91:1')
+  storage.openImmutableRead = async () => ({ stream: Readable.from([Buffer.from('%PDF')]), sizeBytes: 3 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
   storage.openImmutableRead = async () => { throw new Error('immutable object missing') }
   await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
 })
@@ -254,7 +308,7 @@ test('source file read requires the displayed version and rejects a stale versio
   await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 409 })
   assert.equal(inspected, 0)
   assert.equal((await service.getSourceFile(31, 1, 'document-version:91:2')).versionRef, 'document-version:91:2')
-  assert.equal(inspected, 1)
+  assert.equal(inspected, 0, 'controller opens and verifies the immutable PDF once')
 })
 
 test('pass and detail verify the actual immutable PDF object before trusting source metadata', async () => {
@@ -380,7 +434,7 @@ test('Nest routes textbook review list before the generic course id route', asyn
   const reviews = { listBooks: async () => ({ route: 'textbook-reviews' }), getSourceFile: async (_id: number, _actorId: number, expectedVersionRef: string) => {
     if (!expectedVersionRef?.trim()) throw new BadRequestException('expectedVersionRef required')
     if (expectedVersionRef !== 'document-version:91:2') throw new ConflictException('source version changed')
-    return { versionRef: 'document-version:91:2', storageObjectRef: fixtureSourceRef, fileName: '原书.pdf', mediaType: 'application/pdf' }
+    return { versionRef: 'document-version:91:2', storageObjectRef: fixtureSourceRef, fileName: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4 }
   } }
   const providers = dependencies.map(token => ({ provide: token, useValue: token === TextbookKnowledgeReviewService
     ? reviews

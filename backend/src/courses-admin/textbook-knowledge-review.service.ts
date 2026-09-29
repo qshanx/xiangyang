@@ -35,6 +35,21 @@ export class TextbookKnowledgeReviewService {
     const note = input.note.trim()
     if (input.decision === 'problem' && !note) throw new BadRequestException('有问题时必须填写原因')
     if (input.decision === 'pass') this.positive(input.confirmedBindingId, 'confirmedBindingId')
+    let verifiedSource: { contentHash: string; identity: string } | null = null
+    if (input.decision === 'pass') {
+      const candidate = await (this.prisma as any).$transaction(async (tx: any) => {
+        const point = await this.point(tx, input.knowledgePointId)
+        await this.authorize(tx, input.actorId, point.chapter.course.defaultKnowledgeBaseId, true)
+        const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
+        if ((current?.revision ?? 0) !== input.expectedRevision) throw new ConflictException('复核记录已更新，请刷新后重试')
+        const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
+        if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
+        if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
+        return { source, contentHash: this.hash(point.description), identity: this.sourceIdentity(point, source) }
+      }, { isolationLevel: 'RepeatableRead' })
+      if (!await this.sourceAvailable(candidate.source)) throw new BadRequestException('原书源文件不可用，不能通过')
+      verifiedSource = candidate
+    }
     try {
       return await (this.prisma as any).$transaction(async (tx: any) => {
         await tx.$queryRawUnsafe('SELECT id FROM public.knowledge_points WHERE id = $1 FOR UPDATE', input.knowledgePointId)
@@ -49,7 +64,8 @@ export class TextbookKnowledgeReviewService {
         if (input.decision === 'pass') {
           if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
           if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
-          if (!await this.sourceAvailable(source)) throw new BadRequestException('原书源文件不可用，不能通过')
+          if (!verifiedSource || this.hash(point.description) !== verifiedSource.contentHash
+            || this.sourceIdentity(point, source) !== verifiedSource.identity) throw new ConflictException('正文或原书来源已变化，请刷新后重试')
         }
         const contentHash = this.hash(point.description ?? '')
         const reviewedAt = new Date()
@@ -84,49 +100,53 @@ export class TextbookKnowledgeReviewService {
   async getReviewStatus(knowledgePointId: number, actorId: number): Promise<ReviewResult> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
-    return (this.prisma as any).$transaction(async (tx: any) => {
+    const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
-      let source = this.validSource(point, bindings)
-      if (source && !await this.sourceAvailable(source)) source = null
-      return this.effectiveReview(point, current, source)
+      return { point, current, source: this.validSource(point, bindings) }
     }, { isolationLevel: 'RepeatableRead' })
+    let { source } = snapshot
+    if (source && !await this.sourceAvailable(source)) source = null
+    return this.effectiveReview(snapshot.point, snapshot.current, source)
   }
 
   async getPointDetail(knowledgePointId: number, actorId: number): Promise<PointDetail> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
-    return (this.prisma as any).$transaction(async (tx: any) => {
+    const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
-      let { source, reason } = this.sourceStatus(point, bindings)
+      const { source, reason } = this.sourceStatus(point, bindings)
       if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
-      if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
-      const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
-      const path: PointDetail['path'] = []
-      const seen = new Set<number>()
-      let chapter = byId.get(point.chapterId)
-      while (chapter && !seen.has(chapter.id)) {
-        seen.add(chapter.id)
-        path.unshift({ id: chapter.id, title: chapter.title, type: chapter.type })
-        chapter = chapter.parentId ? byId.get(chapter.parentId) : undefined
-      }
-      return {
-        id: point.id, name: point.name, courseId: point.chapter.course.id, chapterId: point.chapterId, path,
-        description: point.description, bodyState: point.description?.trim() ? 'present' : 'missing',
-        sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
-        source: source ? this.publicSource(source) : null,
-        canPass: Boolean(point.description?.trim() && source), review: this.effectiveReview(point, current, source),
-      }
+      return { point, source, reason, current, chapters }
     }, { isolationLevel: 'RepeatableRead' })
+    const { point, current, chapters } = snapshot
+    let { source, reason } = snapshot
+    if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
+    const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
+    const path: PointDetail['path'] = []
+    const seen = new Set<number>()
+    let chapter = byId.get(point.chapterId)
+    while (chapter && !seen.has(chapter.id)) {
+      seen.add(chapter.id)
+      path.unshift({ id: chapter.id, title: chapter.title, type: chapter.type })
+      chapter = chapter.parentId ? byId.get(chapter.parentId) : undefined
+    }
+    return {
+      id: point.id, name: point.name, courseId: point.chapter.course.id, chapterId: point.chapterId, path,
+      description: point.description, bodyState: point.description?.trim() ? 'present' : 'missing',
+      sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
+      source: source ? this.publicSource(source) : null,
+      canPass: Boolean(point.description?.trim() && source), review: this.effectiveReview(point, current, source),
+    }
   }
 
-  async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string }> {
+  async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
     if (typeof expectedVersionRef !== 'string' || !expectedVersionRef.trim()) throw new BadRequestException('expectedVersionRef 必须是非空版本引用')
@@ -137,9 +157,9 @@ export class TextbookKnowledgeReviewService {
       if (!source) throw new NotFoundException('当前知识点没有唯一有效的原书来源')
       await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
       if (expectedVersionRef !== source.documentVersion.versionRef) throw new ConflictException('原书版本已变化，请刷新后重试')
-      if (!await this.sourceAvailable(source)) throw new NotFoundException('当前原书源文件不可用')
       return { versionRef: source.documentVersion.versionRef, storageObjectRef: source.documentVersion.source.storageObjectRef,
-        fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType }
+        fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType,
+        sizeBytes: source.documentVersion.source.sizeBytes }
     }, { isolationLevel: 'RepeatableRead' })
   }
 
@@ -150,7 +170,7 @@ export class TextbookKnowledgeReviewService {
     const pageSize = filters.pageSize ?? 10
     this.positive(page, 'page')
     if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 20) throw new BadRequestException('pageSize 必须为 1–20')
-    return (this.prisma as any).$transaction(async (tx: any) => {
+    const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
       const access = await this.readScope(tx, actorId)
       const where = {
         textbookId: filters.textbookId ?? { not: null },
@@ -170,52 +190,54 @@ export class TextbookKnowledgeReviewService {
         } })
       const lessonIds = courses.flatMap((course: any) => course.chapters.filter((chapter: any) => chapter.type === 'lesson').map((chapter: any) => chapter.id))
       const bindings = lessonIds.length ? await tx.courseContentScopeBinding.findMany({ where: { lessonId: { in: lessonIds }, status: 'active' }, select: this.bindingSelect() }) : []
-      const byLesson = new Map<number, any[]>()
-      for (const binding of bindings) byLesson.set(binding.lessonId, [...(byLesson.get(binding.lessonId) ?? []), binding])
-      const inspectedSources = new Map<string, Promise<number | null>>()
-      const items = await Promise.all(courses.map(async (course: any) => {
-        const counts = { total: 0, pass: 0, problem: 0, pending: 0, needsReReview: 0, missingBody: 0 }
-        const nodes = new Map<number, any>()
-        for (const chapter of course.chapters) nodes.set(chapter.id, { id: chapter.id, parentId: chapter.parentId, title: chapter.title, type: chapter.type, sortOrder: chapter.sortOrder, knowledgePoints: [], children: [] })
-        const lessonFor = (chapter: any): number | null => {
-          const seen = new Set<number>()
-          let cursor = chapter
-          while (cursor && !seen.has(cursor.id)) {
-            seen.add(cursor.id)
-            if (cursor.type === 'lesson') return cursor.id
-            cursor = cursor.parentId ? course.chapters.find((item: any) => item.id === cursor.parentId) : null
-          }
-          return null
-        }
-        for (const chapter of course.chapters) {
-          const node = nodes.get(chapter.id)
-          const sourceLessonId = lessonFor(chapter)
-          for (const point of chapter.knowledgePoints) {
-            let source = this.validSource({ ...point, sourceLessonId, chapter: { course } }, sourceLessonId ? byLesson.get(sourceLessonId) ?? [] : [])
-            if (source && point.textbookReview && point.textbookReview.status !== 'pending'
-              && !await this.sourceAvailable(source, inspectedSources)) source = null
-            const status = this.effectiveReview(point, point.textbookReview, source).status
-            const bodyState = point.description?.trim() ? 'present' : 'missing'
-            counts.total++
-            if (bodyState === 'missing') counts.missingBody++
-            if (status === 'needs_re_review') counts.needsReReview++
-            else counts[status as 'pass' | 'problem' | 'pending']++
-            node.knowledgePoints.push({ id: point.id, parentId: point.parentId, name: point.name, sortOrder: point.sortOrder, status, bodyState })
-          }
-        }
-        const chapters: any[] = []
-        for (const chapter of course.chapters) {
-          const node = nodes.get(chapter.id)
-          const parent = chapter.parentId ? nodes.get(chapter.parentId) : null
-          if (parent) parent.children.push(node)
-          else chapters.push(node)
-        }
-        return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
-          subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-          textbookName: course.textbook?.name ?? null, counts, chapters }
-      }))
-      return { page, pageSize, total, hasMore: page * pageSize < total, items }
+      return { total, courses, bindings }
     }, { isolationLevel: 'RepeatableRead' })
+    const { total, courses, bindings } = snapshot
+    const byLesson = new Map<number, any[]>()
+    for (const binding of bindings) byLesson.set(binding.lessonId, [...(byLesson.get(binding.lessonId) ?? []), binding])
+    const inspectedSources = new Map<string, Promise<number | null>>()
+    const items = await Promise.all(courses.map(async (course: any) => {
+      const counts = { total: 0, pass: 0, problem: 0, pending: 0, needsReReview: 0, missingBody: 0 }
+      const nodes = new Map<number, any>()
+      for (const chapter of course.chapters) nodes.set(chapter.id, { id: chapter.id, parentId: chapter.parentId, title: chapter.title, type: chapter.type, sortOrder: chapter.sortOrder, knowledgePoints: [], children: [] })
+      const lessonFor = (chapter: any): number | null => {
+        const seen = new Set<number>()
+        let cursor = chapter
+        while (cursor && !seen.has(cursor.id)) {
+          seen.add(cursor.id)
+          if (cursor.type === 'lesson') return cursor.id
+          cursor = cursor.parentId ? course.chapters.find((item: any) => item.id === cursor.parentId) : null
+        }
+        return null
+      }
+      for (const chapter of course.chapters) {
+        const node = nodes.get(chapter.id)
+        const sourceLessonId = lessonFor(chapter)
+        for (const point of chapter.knowledgePoints) {
+          let source = this.validSource({ ...point, sourceLessonId, chapter: { course } }, sourceLessonId ? byLesson.get(sourceLessonId) ?? [] : [])
+          if (source && point.textbookReview && point.textbookReview.status !== 'pending'
+            && !await this.sourceAvailable(source, inspectedSources)) source = null
+          const status = this.effectiveReview(point, point.textbookReview, source).status
+          const bodyState = point.description?.trim() ? 'present' : 'missing'
+          counts.total++
+          if (bodyState === 'missing') counts.missingBody++
+          if (status === 'needs_re_review') counts.needsReReview++
+          else counts[status as 'pass' | 'problem' | 'pending']++
+          node.knowledgePoints.push({ id: point.id, parentId: point.parentId, name: point.name, sortOrder: point.sortOrder, status, bodyState })
+        }
+      }
+      const chapters: any[] = []
+      for (const chapter of course.chapters) {
+        const node = nodes.get(chapter.id)
+        const parent = chapter.parentId ? nodes.get(chapter.parentId) : null
+        if (parent) parent.children.push(node)
+        else chapters.push(node)
+      }
+      return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
+        subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
+        textbookName: course.textbook?.name ?? null, counts, chapters }
+    }))
+    return { page, pageSize, total, hasMore: page * pageSize < total, items }
   }
 
   private async point(tx: any, id: number): Promise<any> {
@@ -284,6 +306,17 @@ export class TextbookKnowledgeReviewService {
       cache?.set(source.storageObjectRef, inspected)
     }
     return (await inspected) === source.sizeBytes
+  }
+
+  private sourceIdentity(point: any, source: any): string {
+    const course = point.chapter.course
+    const version = source.documentVersion
+    return JSON.stringify([point.chapterId, point.sourceLessonId, course.id, course.gradeId, course.subjectId,
+      course.textbookId, course.defaultKnowledgeBaseId, source.id, source.lessonId, source.sectionVersionId,
+      source.sectionVersion.sectionRef, source.sectionVersion.pageNumber, source.documentVersionId,
+      version.versionRef, version.document.id, version.document.currentReadyVersionId, version.document.knowledgeBaseId,
+      version.sourceFileHash, version.source.storageObjectRef, version.source.sha256, version.source.sizeBytes,
+      version.source.fileNameSnapshot, version.source.mediaType])
   }
 
   private async authorize(tx: any, actorId: number, knowledgeBaseId: number | null, write: boolean): Promise<void> {

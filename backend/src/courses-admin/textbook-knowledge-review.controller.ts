@@ -41,6 +41,10 @@ export class TextbookKnowledgeReviewController {
     let opened: Awaited<ReturnType<DocumentVersionSourceStorage['openImmutableRead']>>
     try { opened = await this.sourceStorage.openImmutableRead(source.storageObjectRef) }
     catch { throw new NotFoundException('当前原书源文件不可用') }
+    if (opened.sizeBytes !== source.sizeBytes) {
+      opened.stream.destroy()
+      throw new NotFoundException('当前原书源文件不可用')
+    }
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(source.fileName)}`)
     res.setHeader('X-Document-Version-Ref', source.versionRef)
     res.setHeader('Cache-Control', 'private, no-store')

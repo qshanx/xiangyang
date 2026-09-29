@@ -52,3 +52,7 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER "textbook_review_events_immutable"
 BEFORE UPDATE OR DELETE ON "public"."knowledge_point_textbook_review_events"
 FOR EACH ROW EXECUTE FUNCTION "public"."reject_textbook_review_event_mutation"();
+
+CREATE TRIGGER "textbook_review_events_no_truncate"
+BEFORE TRUNCATE ON "public"."knowledge_point_textbook_review_events"
+FOR EACH STATEMENT EXECUTE FUNCTION "public"."reject_textbook_review_event_mutation"();
