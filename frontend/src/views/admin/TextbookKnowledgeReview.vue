@@ -7,15 +7,25 @@
 
     <div v-if="listError" class="notice error" role="alert">{{ listError }} <button type="button" @click="loadBooks">重试</button></div>
     <div class="toolbar">
+      <label for="review-grade">年级</label>
+      <select id="review-grade" v-model="selectedGradeId" :disabled="loadingBooks || !books.length" @change="chooseGrade">
+        <option :value="null">全部年级</option>
+        <option v-for="grade in gradeOptions" :key="grade.id" :value="grade.id">{{ grade.name }}</option>
+      </select>
+      <label for="review-subject">学科</label>
+      <select id="review-subject" v-model="selectedSubjectId" :disabled="loadingBooks || !books.length" @change="chooseSubject">
+        <option :value="null">全部学科</option>
+        <option v-for="subject in subjectOptions" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
+      </select>
       <label for="review-book">教材</label>
-      <select id="review-book" v-model="selectedCourseId" :disabled="loadingBooks || !books.length" @change="chooseBook">
-        <option v-for="book in books" :key="book.courseId" :value="book.courseId">{{ book.gradeName }} · {{ book.subjectName }} · {{ book.textbookName }}（{{ book.courseName }}）</option>
+      <select id="review-book" v-model="selectedCourseId" :disabled="loadingBooks || !filteredBooks.length" @change="chooseBook">
+        <option v-for="book in filteredBooks" :key="book.courseId" :value="book.courseId">{{ book.textbookName }}（{{ book.courseName }}）</option>
       </select>
       <span v-if="loadingBooks" class="muted">正在读取教材…</span>
       <span v-else-if="selectedBook" class="progress">{{ selectedBook.counts.total }} 个知识点 · {{ selectedBook.counts.pass }} 已通过 · {{ selectedBook.counts.problem }} 有问题 · {{ selectedBook.counts.needsReReview }} 需重新复核 · {{ selectedBook.counts.missingBody }} 正文缺失</span>
     </div>
 
-    <div v-if="!loadingBooks && !books.length && !listError" class="notice">当前权限范围内暂无已建课程教材。</div>
+    <div v-if="!loadingBooks && !filteredBooks.length && !listError" class="notice">{{ books.length ? '当前筛选条件下没有教材。' : '当前权限范围内暂无已建课程教材。' }}</div>
     <div v-else class="workspace">
       <aside class="tree" aria-label="教材章节与知识点">
         <h2>章节 → 知识点</h2>
@@ -38,7 +48,7 @@
           <template v-else-if="detail">
             <div class="paper-head">
               <div><p class="breadcrumb">{{ selectedBook?.textbookName }} / {{ detail.path.map(item => item.title).join(' / ') }}</p><h2>{{ detail.name }}</h2><p class="muted">知识点完整正文 · {{ statusLabel(detail.review.status) }}</p></div>
-              <div class="head-actions"><button type="button" :disabled="loadingDetail" @click="loadDetail(detail.id)">刷新详情</button><button type="button" :disabled="!detail.source" @click="openSource">对照教材原书 ↗</button></div>
+              <div class="head-actions"><button type="button" :disabled="loadingDetail" @click="loadDetail(detail.id)">刷新详情</button><button ref="sourceTriggerButton" class="source-trigger" type="button" :disabled="!detail.source" @click="openSource">对照教材原书 ↗</button></div>
             </div>
             <div class="reading" aria-label="知识点完整正文">
               <div v-if="detail.bodyState === 'missing' || !detail.description?.trim()" class="notice">正文缺失／不足以复核。可标记“有问题”并说明缺漏，暂不能通过。</div>
@@ -74,20 +84,20 @@
       </main>
     </div>
 
-    <div v-if="sourceOpen" class="source-mask" @click.self="closeSource">
+    <div v-if="sourceOpen" class="source-mask" @click.self="closeSource()" @keydown.esc.prevent="closeSource()" @keydown.tab="trapSourceFocus">
       <aside class="source-drawer" role="dialog" aria-modal="true" aria-label="教材原书对照">
-        <div class="drawer-head"><h2>教材原书对照</h2><button type="button" @click="closeSource">关闭 ×</button></div>
+        <div class="drawer-head"><h2>教材原书对照</h2><button ref="sourceCloseButton" class="source-close" type="button" @click="closeSource()">关闭 ×</button></div>
         <p class="notice">当前展示的是本知识点的课时级候选原书版本。无逐点精确出处时，请在原书中人工核对。</p>
         <p v-if="sourceLoading" class="muted">正在读取当前教材原书…</p>
         <p v-if="sourceError" class="error" role="alert">{{ sourceError }}</p>
-        <iframe v-if="sourceUrl" :src="sourceUrl" title="教材 PDF 原书" class="source-frame" @load="markSourceViewed"></iframe>
+        <iframe v-if="sourceUrl" :src="sourceUrl" title="教材 PDF 原书" tabindex="-1" class="source-frame" @load="markSourceViewed"></iframe>
       </aside>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 
@@ -102,6 +112,8 @@ type Detail = { id: number; name: string; courseId: number; chapterId: number; p
 type TreeRow = { key: string; depth: number; chapter?: Chapter; point?: Point }
 
 const books = ref<Book[]>([])
+const selectedGradeId = ref<number | null>(null)
+const selectedSubjectId = ref<number | null>(null)
 const selectedCourseId = ref<number | null>(null)
 const selectedPointId = ref<number | null>(null)
 const detail = ref<Detail | null>(null)
@@ -119,11 +131,17 @@ const listError = ref('')
 const detailError = ref('')
 const saveError = ref('')
 const saveSuccess = ref(false)
+const sourceTriggerButton = ref<HTMLButtonElement | null>(null)
+const sourceCloseButton = ref<HTMLButtonElement | null>(null)
 let listRequestId = 0
 let detailRequestId = 0
 let sourceRequestId = 0
+let selectionEpoch = 0
 
-const selectedBook = computed(() => books.value.find(book => book.courseId === selectedCourseId.value) ?? null)
+const gradeOptions = computed(() => [...new Map(books.value.map(book => [book.gradeId, { id: book.gradeId, name: book.gradeName }])).values()])
+const subjectOptions = computed(() => [...new Map(books.value.filter(book => selectedGradeId.value === null || book.gradeId === selectedGradeId.value).map(book => [book.subjectId, { id: book.subjectId, name: book.subjectName }])).values()])
+const filteredBooks = computed(() => books.value.filter(book => (selectedGradeId.value === null || book.gradeId === selectedGradeId.value) && (selectedSubjectId.value === null || book.subjectId === selectedSubjectId.value)))
+const selectedBook = computed(() => filteredBooks.value.find(book => book.courseId === selectedCourseId.value) ?? null)
 const renderedDescription = computed(() => detail.value?.description ? renderRichMarkdown(detail.value.description) : '')
 const pointOrder = computed(() => selectedBook.value?.chapters.flatMap(chapter => flattenChapter(chapter).flatMap(row => row.point ? [row.point.id] : [])) ?? [])
 const nextPointId = computed(() => {
@@ -168,7 +186,9 @@ async function loadBooks() {
       page += 1
     }
     books.value = all
-    if (!all.some(book => book.courseId === selectedCourseId.value)) selectedCourseId.value = all[0]?.courseId ?? null
+    if (selectedGradeId.value !== null && !all.some(book => book.gradeId === selectedGradeId.value)) selectedGradeId.value = null
+    if (selectedSubjectId.value !== null && !subjectOptions.value.some(subject => subject.id === selectedSubjectId.value)) selectedSubjectId.value = null
+    if (!filteredBooks.value.some(book => book.courseId === selectedCourseId.value)) selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
     if (!pointOrder.value.includes(selectedPointId.value ?? -1)) selectPoint(pointOrder.value[0] ?? null)
   } catch {
     if (requestId === listRequestId) listError.value = '教材列表读取失败，请重试。'
@@ -177,13 +197,25 @@ async function loadBooks() {
   }
 }
 
+function chooseGrade() {
+  selectedSubjectId.value = null
+  selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
+  selectPoint(pointOrder.value[0] ?? null)
+}
+
+function chooseSubject() {
+  selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
+  selectPoint(pointOrder.value[0] ?? null)
+}
+
 function chooseBook() {
   selectPoint(pointOrder.value[0] ?? null)
 }
 
 function selectPoint(pointId: number | null) {
+  ++selectionEpoch
   ++detailRequestId
-  closeSource()
+  closeSource(false)
   selectedPointId.value = pointId
   detail.value = null
   note.value = ''
@@ -197,7 +229,7 @@ function selectPoint(pointId: number | null) {
 
 async function loadDetail(pointId: number) {
   const requestId = ++detailRequestId
-  closeSource()
+  closeSource(false)
   sourceConfirmed.value = false
   sourceViewed.value = false
   loadingDetail.value = true
@@ -218,12 +250,20 @@ function releaseSourceUrl() {
   sourceUrl.value = null
 }
 
-function closeSource() {
+function closeSource(restoreFocus = true) {
+  const wasOpen = sourceOpen.value
   ++sourceRequestId
   sourceOpen.value = false
   sourceLoading.value = false
   sourceError.value = ''
   releaseSourceUrl()
+  if (wasOpen && restoreFocus) void nextTick(() => sourceTriggerButton.value?.focus())
+}
+
+function trapSourceFocus(event: KeyboardEvent) {
+  if (event.key !== 'Tab') return
+  event.preventDefault()
+  sourceCloseButton.value?.focus()
 }
 
 function markSourceViewed() {
@@ -233,12 +273,14 @@ function markSourceViewed() {
 async function openSource() {
   const current = detail.value
   if (!current?.source) return
-  closeSource()
+  closeSource(false)
   sourceOpen.value = true
   sourceLoading.value = true
+  await nextTick()
+  sourceCloseButton.value?.focus()
   const requestId = ++sourceRequestId
   try {
-    const blob = await request.get(`/courses-admin/textbook-reviews/points/${current.id}/source-file`, { responseType: 'blob' }) as Blob
+    const blob = await request.get(`/courses-admin/textbook-reviews/points/${current.id}/source-file`, { responseType: 'blob', params: { expectedVersionRef: current.source.documentVersionRef } }) as Blob
     if (requestId !== sourceRequestId || selectedPointId.value !== current.id) return
     if (blob.type && !blob.type.includes('pdf')) throw new Error('非 PDF 文件')
     sourceUrl.value = URL.createObjectURL(blob)
@@ -258,6 +300,7 @@ async function saveReview(decision: 'pass' | 'problem' | 'pending') {
   if (decision === 'pass' && !canSubmitPass.value) return
   const current = detail.value
   const pointId = current.id
+  const savedSelectionEpoch = selectionEpoch
   saveError.value = ''
   saveSuccess.value = false
   saving.value = true
@@ -268,14 +311,14 @@ async function saveReview(decision: 'pass' | 'problem' | 'pending') {
       expectedRevision: detail.value.review.revision,
       ...(decision === 'pass' && sourceConfirmed.value ? { confirmedBindingId: current.source?.bindingId } : {}),
     })
-    if (selectedPointId.value !== pointId) return
+    if (selectedPointId.value !== pointId || selectionEpoch !== savedSelectionEpoch) return
     sourceConfirmed.value = false
     sourceViewed.value = false
     note.value = ''
     saveSuccess.value = true
     await Promise.all([loadDetail(pointId), loadBooks()])
   } catch (error: unknown) {
-    if (selectedPointId.value !== pointId) return
+    if (selectedPointId.value !== pointId || selectionEpoch !== savedSelectionEpoch) return
     const status = (error as { response?: { status?: number } })?.response?.status
     saveError.value = status === 409 ? '复核版本已变化，请刷新详情后重试；备注已保留。' : '复核未保存，请重试；备注已保留。'
   } finally {
@@ -284,7 +327,7 @@ async function saveReview(decision: 'pass' | 'problem' | 'pending') {
 }
 
 onMounted(() => { void loadBooks() })
-onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource() })
+onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 </script>
 
 <style scoped>
