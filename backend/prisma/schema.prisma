@@ -141,6 +141,7 @@ model User {
   retiredCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingRetirer")
   courseContentScopeBindingIdempotencies CourseContentScopeBindingIdempotency[]
   knowledgePointLessonReassignments KnowledgePointLessonReassignment[]
+  textbookKnowledgeReviews KnowledgePointTextbookReview[]
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
@@ -848,6 +849,7 @@ model KnowledgePoint {
   learnerKnowledgePointSnapshots LearnerKnowledgePointSnapshot[]
   questionSetVersionItemRagEvidence QuestionSetVersionItemRagEvidence[]
   lessonReassignments KnowledgePointLessonReassignment[]
+  textbookReview KnowledgePointTextbookReview?
 
   @@index([chapterId])
   @@index([parentId])
@@ -1417,6 +1419,51 @@ model KnowledgePointLessonReassignment {
   @@unique([actorId, idempotencyKey])
   @@index([knowledgePointId, createdAt])
   @@map("knowledge_point_lesson_reassignments")
+  @@schema("public")
+}
+
+/// Current human verdict. It is removed with the point; immutable events below retain their scalar snapshots.
+model KnowledgePointTextbookReview {
+  knowledgePointId Int @id @map("knowledge_point_id")
+  contentHash String @map("content_hash") @db.Char(64)
+  documentVersionId Int? @map("document_version_id")
+  sectionVersionId Int? @map("section_version_id")
+  bindingId Int? @map("binding_id")
+  status String @db.VarChar(20)
+  revision Int @default(1)
+  note String @db.Text
+  reviewedById Int @map("reviewed_by_id")
+  reviewedAt DateTime @map("reviewed_at")
+
+  knowledgePoint KnowledgePoint @relation(fields: [knowledgePointId], references: [id], onDelete: Cascade)
+  reviewer User @relation(fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@map("knowledge_point_textbook_reviews")
+  @@schema("public")
+}
+
+/// Append-only audit snapshots intentionally have no FK to a deletable point or source.
+model KnowledgePointTextbookReviewEvent {
+  id BigInt @id @default(autoincrement())
+  knowledgePointId Int @map("knowledge_point_id")
+  revision Int
+  oldStatus String? @map("old_status") @db.VarChar(20)
+  newStatus String @map("new_status") @db.VarChar(20)
+  oldBindingId Int? @map("old_binding_id")
+  newBindingId Int? @map("new_binding_id")
+  oldDocumentVersionId Int? @map("old_document_version_id")
+  newDocumentVersionId Int? @map("new_document_version_id")
+  oldSectionVersionId Int? @map("old_section_version_id")
+  newSectionVersionId Int? @map("new_section_version_id")
+  contentHash String @map("content_hash") @db.Char(64)
+  note String @db.Text
+  reviewedById Int @map("reviewed_by_id")
+  reviewedAt DateTime @map("reviewed_at")
+
+  @@unique([knowledgePointId, revision], map: "knowledge_point_textbook_review_events_point_revision_key")
+  @@index([reviewedById, reviewedAt], map: "knowledge_point_textbook_review_events_reviewer_time_idx")
+  @@map("knowledge_point_textbook_review_events")
   @@schema("public")
 }
 
