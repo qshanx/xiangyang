@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { PrismaReportStore } from '../src/learning-core/learning-report/adapters/prisma-report-store'
 import { ReportService } from '../src/learning-core/learning-report/implementation/report-service'
@@ -47,6 +47,9 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     assert.equal((await service.job(request.actor, one.id)).status, 'collecting')
     await assert.rejects(store.publish(lease, content(request.scope), { fileKey: 'private/old.docx', contentHash: 'a'.repeat(64) }), /report_lease_lost/)
     await store.rendering(reclaimed)
+    const forged = content(request.scope); forged.sections[0].items[0].evidenceRefs = [`chat-message:${message.id + 99999}`]
+    await assert.rejects(store.publish(reclaimed, forged, { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
+    await assert.rejects(store.publish({ ...reclaimed, sourceMessageIds: [] }, content(request.scope), { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
     await store.publish(reclaimed, content(request.scope), { fileKey: 'private/one.docx', contentHash: 'a'.repeat(64) })
     assert.equal((await service.job(request.actor, one.id)).status, 'completed')
     assert.equal((await store.published(learner.id, one.reportId, null)).fileKey, 'private/one.docx')
@@ -94,4 +97,81 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     assert.equal(rangeRequest.scope.from, '2026-09-29T00:00:00+08:00', 'caller request remains unchanged')
 
   } finally { await db.$disconnect() }
+})
+
+import { ReportLifecycle } from '../src/learning-core/learning-report/implementation/report-lifecycle'
+import { PrivateReportFiles } from '../src/learning-core/learning-report/adapters/private-report-files'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('frozen sources: late pending completion, retry, missing/changed rows and render-time mutation fail closed', { skip: !url }, async () => {
+  const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
+  const db = new PrismaClient({ datasources: { db: { url } } }), directory = await mkdtemp(join(tmpdir(), 'frozen-report-'))
+  try {
+    const learner = await db.user.create({ data: { username: `frozen-${randomUUID()}`, password: 'test', name: '学生' } })
+    const model = await db.aiModel.create({ data: { name: '冻结来源测试', provider: 'ollama', modelCode: 'test', encryptedApiKey: '', maxTokensLimit: 16000, allowStudentSelect: 1, isActive: 1, connectionStatus: 1 } })
+    const session = await db.chatSession.create({ data: { userId: learner.id, selectedModelId: model.id } })
+    const first = await db.chatMessage.create({ data: { sessionId: session.id, sequence: 1, role: 'user', content: '只有一条已完成学习材料' } })
+    const pending = await db.chatMessage.create({ data: { sessionId: session.id, sequence: 2, role: 'assistant', content: '等待回答', contentType: 'process_pending' } })
+    const requestMessage = await db.chatMessage.create({ data: { sessionId: session.id, sequence: 3, role: 'user', content: '整理报告' } })
+    const input: GenerateRequest = { actor: { userId: learner.id, role: 'student' }, scope: { sessionId: session.id, cutoffSequence: 2, subjects: [], from: null, to: null }, requestMessageId: requestMessage.id, requestKey: 'frozen', instruction: '整理报告', reportId: null, baseVersion: null }
+    const store = new PrismaReportStore(db), service = new ReportService(store), seen: number[][] = []
+    let duringGeneration: (() => Promise<unknown>) | undefined
+    const llm = { completeWithModelMessages: async (_model: number, messages: any[]) => {
+      const payload = JSON.parse(messages[1].content)
+      if (payload.materials.messages) {
+        const ids = payload.materials.messages.map((m: any) => m.id); seen.push(ids)
+        if (duringGeneration) { const mutate = duringGeneration; duringGeneration = undefined; await mutate() }
+        return JSON.stringify({ coveredMessageIds: ids, notes: [{ messageIds: ids, summary: '材料不足', basis: 'observed', subject: null }], limitations: [] })
+      }
+      const missing = '缺少完整题目，无法生成练习与答案。'
+      const report: ReportContent = { schemaVersion: 1, title: '冻结来源报告', learnerName: '学生', scope: input.scope,
+        sections: (['goals', 'diagnosis', 'mistakes', 'explanation', 'practice', 'plan', 'answers', 'self_check'] as const).map(kind => ({ id: kind, kind, title: kind, subject: null,
+          items: [{ id: kind, title: kind, basis: 'suggested', evidenceRefs: [], questionIds: [], answerFor: [], blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: missing }] }] }] })), limitations: [missing] }
+      return JSON.stringify({ coveredMessageIds: payload.materials.notes.flatMap((n: any) => n.coveredMessageIds), content: report })
+    } }
+    const lifecycle = new ReportLifecycle(db, store, new PrivateReportFiles(directory), llm as any, {} as any)
+    const job = await service.request(input)
+    const initialLease = await store.claim(); assert.equal(initialLease!.id, job.id)
+    await store.fail(initialLease!, 'report_generation_failed')
+    await db.chatMessage.update({ where: { id: pending.id }, data: { contentType: null, content: '后来完成的答案不得进入冻结版本' } })
+    assert.equal((await service.retry(input.actor, job.id, 'pending-completed-retry')).id, job.id)
+    assert.equal((await service.retry(input.actor, job.id, 'pending-completed-retry')).id, job.id)
+    await lifecycle.tick()
+    assert.deepEqual(seen, [[first.id]], 'model receives only the IDs frozen before pending completion')
+    const published = await store.published(learner.id, job.reportId, 1)
+    assert.deepEqual(published.sourceMessageIds, seen[0])
+    assert.ok(published.content.limitations.includes('source_cutoff_excluded:2'))
+    assert.equal((await service.request(input)).id, job.id, 'replay ignores internal snapshot metadata')
+
+    for (const mode of ['content', 'attachments', 'missing', 'render', 'missing-fingerprint']) {
+      seen.length = 0
+      const next = await service.request({ ...input, requestKey: mode })
+      const restore = async () => db.chatMessage.update({ where: { id: first.id }, data: { sequence: 1, content: first.content, attachments: Prisma.DbNull } })
+      if (mode === 'content') await db.chatMessage.update({ where: { id: first.id }, data: { content: '原地更改正文' } })
+      if (mode === 'attachments') await db.chatMessage.update({ where: { id: first.id }, data: { attachments: [{ url: 'https://example.invalid/changed' }] } })
+      if (mode === 'missing') await db.chatMessage.update({ where: { id: first.id }, data: { sequence: 4 } })
+      if (mode === 'render') duringGeneration = () => db.chatMessage.update({ where: { id: first.id }, data: { content: '模型完成前材料被修改' } })
+      if (mode === 'missing-fingerprint') {
+        const row = await db.learningReportJob.findUniqueOrThrow({ where: { id: next.id } })
+        const request = { ...(row.request as any) }; delete request.sourceFingerprint
+        await db.learningReportJob.update({ where: { id: next.id }, data: { request } })
+      }
+      await lifecycle.tick()
+      const failed = await service.job(input.actor, next.id)
+      assert.equal(failed.status, 'failed', mode)
+      assert.equal(failed.errorCode, mode === 'missing-fingerprint' ? 'report_source_snapshot_missing' : 'report_source_changed', mode)
+      assert.equal(seen.length, mode === 'render' ? 1 : 0, mode)
+      await assert.rejects(store.published(learner.id, next.reportId, null), /report_not_found/)
+      await restore()
+      if (mode !== 'missing-fingerprint') {
+        assert.equal((await service.retry(input.actor, next.id, `retry-${mode}`)).id, next.id)
+        await lifecycle.tick()
+        const version = await store.published(learner.id, next.reportId, 1)
+        assert.deepEqual(version.sourceMessageIds, [first.id, pending.id])
+        assert.deepEqual(seen.at(-1), version.sourceMessageIds)
+      }
+    }
+  } finally { await db.$disconnect(); await rm(directory, { recursive: true, force: true }) }
 })

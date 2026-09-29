@@ -23,4 +23,5 @@ export interface ReportVersionReader {
 /** File reads follow an authorized, learner-scoped published-version lookup. */
 export interface ReportFileReader {
   readReportFile(fileKey: string): Promise<Buffer>
+  readReportImage(fileKey: string, contentHash: string, assetId: string): Promise<{ bytes: Buffer; mimeType: string }>
 }

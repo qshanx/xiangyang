@@ -25,7 +25,7 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
     private readonly files: PrivateReportFiles, private readonly llm: LlmService, private readonly assets: LearningAssetOwner) {
     this.worker = new ReportWorker(store, job => this.generate(job), async (content, job) => {
       // Recheck the fixed source slice and ownership at render time, including expiry/revocation.
-      const source = await new ReportSourceReader(this.prisma, this.assets).readSource(job.input.scope, job.learnerId)
+      const source = await new ReportSourceReader(this.prisma, this.assets).readSource(job.input.scope, job.learnerId, { messageIds: job.sourceMessageIds, fingerprint: job.sourceFingerprint })
       const assetIds = [...new Set(content.sections.flatMap(section => section.items.flatMap(item => item.blocks.flatMap(block => block.kind === 'image' ? [block.assetId] : []))))]
       const images = new Map<string, Buffer>()
       for (const assetRef of assetIds) {
@@ -56,7 +56,7 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
     if (!session) throw new Error('report_source_forbidden')
     const model = await selectStudentSessionModel(this.prisma, session)
     if (!model) throw new Error('report_model_unconfigured')
-    const source = await new ReportSourceReader(this.prisma, this.assets).readSource(input.scope, job.learnerId)
+    const source = await new ReportSourceReader(this.prisma, this.assets).readSource(input.scope, job.learnerId, { messageIds: job.sourceMessageIds, fingerprint: job.sourceFingerprint })
     const previous = job.baseVersion ? (await this.store.published(job.learnerId, job.reportId, job.baseVersion)).content : null
     return new ReportGenerator(messages => this.llm.completeWithModelMessages(model.id, messages, Math.min(model.maxTokensLimit || 16000, 24000), 0.2), {
       scope: input.scope, learnerName: session.user.name || session.user.username,

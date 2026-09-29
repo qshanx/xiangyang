@@ -1,3 +1,4 @@
+import { reportSourceFingerprint } from '../src/learning-core/learning-report/implementation/report-source-reader'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -175,18 +176,19 @@ test('download edge rejects missing identity before accessing storage and saniti
 for (const restriction of ['isActive', 'allowStudentSelect', 'connectionStatus']) {
   for (const phase of ['intent', 'worker']) test(`${phase} never calls an old session model with ${restriction}=0`, async () => {
     const calls: number[] = [], lookups: any[] = [], changes: any[] = []
+    const source = { id: 1, role: 'user', sequence: 1, content: '分数', contentType: null, createdAt: new Date(), attachments: null }
     const models = [{ id: 42, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, [restriction]: 0 }, { id: 43, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 }]
     const prisma: any = {
       chatSession: { findFirst: async () => ({ id: 10, userId: 7, selectedModelId: 42, subject: '数学', user: { name: '学生' } }), updateMany: async (input: any) => { changes.push(input); return { count: 1 } } },
       aiModel: { findFirst: async ({ where }: any) => { lookups.push(where); return models.find(row => Object.entries(where).every(([key, value]) => (row as any)[key] === value)) || null } },
-      chatMessage: { findFirst: async () => ({ id: 5, sequence: 2, content: 'Word 报告是什么意思？' }), findMany: async () => [{ id: 1, role: 'user', sequence: 1, content: '分数', contentType: null, createdAt: new Date(), attachments: null }] },
+      chatMessage: { findFirst: async () => ({ id: 5, sequence: 2, content: 'Word 报告是什么意思？' }), findMany: async () => [source] },
       learningReport: { findMany: async () => [] },
     }
     const llm: any = { completeWithModelMessages: async (modelId: number) => { calls.push(modelId); if (phase === 'worker') throw new Error('stop_after_model_selection'); return '{"action":"chat"}' } }
     if (phase === 'intent') assert.equal(await new StudentReportTool(prisma, {} as any, llm).route(10, 7, 5), null)
     else {
       const lifecycle = new (ReportLifecycle as any)(prisma, {}, {}, llm, {})
-      await assert.rejects(lifecycle.generate({ learnerId: 7, baseVersion: 0, input: { scope: { sessionId: 10, cutoffSequence: 1, subjects: [], from: null, to: null }, instruction: '报告' } }), /stop_after_model_selection/)
+      await assert.rejects(lifecycle.generate({ learnerId: 7, baseVersion: 0, sourceMessageIds: [source.id], sourceFingerprint: reportSourceFingerprint([source]), input: { scope: { sessionId: 10, cutoffSequence: 1, subjects: [], from: null, to: null }, instruction: '报告' } }), /stop_after_model_selection/)
     }
     assert.deepEqual(calls, [43]); assert.ok(lookups.every(where => where.isActive === 1 && where.allowStudentSelect === 1 && where.connectionStatus === 1))
     assert.equal(changes[0].data.selectedModelId, 43)

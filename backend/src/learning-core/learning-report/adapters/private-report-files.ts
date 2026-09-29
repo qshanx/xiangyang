@@ -1,3 +1,4 @@
+import { readReportDocxImage } from './report-docx-images'
 import { constants } from 'node:fs'
 import { mkdir, realpath, open, link, unlink, readdir, lstat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -39,6 +40,12 @@ export class PrivateReportFiles {
     if (!keyPattern.test(fileKey) || !fileKey.endsWith('.docx')) throw new Error('report_file_invalid')
     const file = await open(join(await this.directory(), fileKey), constants.O_RDONLY | constants.O_NOFOLLOW)
     try { if (!(await file.stat()).isFile()) throw new Error('report_file_invalid'); return await file.readFile() } finally { await file.close() }
+  }
+
+  async readReportImage(fileKey: string, contentHash: string, assetId: string): Promise<{ bytes: Buffer; mimeType: string }> {
+    const bytes = await this.readReportFile(fileKey)
+    if (createHash('sha256').update(bytes).digest('hex') !== contentHash) throw new Error('report_file_integrity_failed')
+    return readReportDocxImage(bytes, assetId)
   }
 
   /** Retention must query ALL published versions plus active jobs; errors fail closed. */

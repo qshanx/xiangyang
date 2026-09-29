@@ -1,3 +1,4 @@
+import { REPORT_IMAGE_MAX_BYTES } from './report-docx-images'
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType,
   BorderStyle, ImageRun, Math as WordMath, MathRun, MathFraction, MathSuperScript, MathRoundBrackets,
   MathSquareBrackets, type MathComponent, type ParagraphChild } from 'docx'
@@ -78,6 +79,7 @@ async function block(value: Block, assets: Map<string, Buffer>, keepNext = false
     case 'image': {
       const bytes = assets.get(value.assetId)
       if (!bytes) throw new Error('report_asset_unavailable')
+      if (bytes.length > REPORT_IMAGE_MAX_BYTES) throw new Error('report_image_unsupported')
       const meta = await sharp(bytes).metadata()
       if (!meta.width || !meta.height || !['png', 'jpeg', 'gif', 'bmp'].includes(meta.format || '')) throw new Error('report_image_unsupported')
       const ratio = Math.min(1, 520 / meta.width, 360 / meta.height)

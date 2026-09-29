@@ -5,7 +5,6 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1'
 import { learningCoreHttpContext } from '../common/learning-core-http'
 import { REPORT_VERSION_READER, REPORT_FILE_READER, type ReportVersionReader, type ReportFileReader } from '../learning-core/learning-report/public/v1/report-ports'
-import { LearningAssetOwner } from '../learning-core/learning-asset/learning-asset-owner'
 import { reportHttpError } from '../student/student-report.controller'
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
@@ -14,7 +13,7 @@ const uuid = (value: unknown): value is string => typeof value === 'string' && /
 export class ParentReportController {
   constructor(@Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(REPORT_VERSION_READER) private readonly store: ReportVersionReader,
-    @Inject(REPORT_FILE_READER) private readonly files: ReportFileReader, private readonly assets: LearningAssetOwner) {}
+    @Inject(REPORT_FILE_READER) private readonly files: ReportFileReader) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -78,8 +77,8 @@ export class ParentReportController {
       const { learnerId } = await this.authorize(childId, req); this.reportId(reportId)
       const published = await this.store.published(learnerId, reportId, this.version(version))
       if (!published.content.sections.some(section => section.items.some(item => item.blocks.some(block => block.kind === 'image' && block.assetId === assetId)))) throw new Error('report_forbidden')
-      // Only a member of this authorized report can be resolved as its learner's private asset.
-      const image = await this.assets.withOwnerTransaction(scope => this.assets.readReportImage(scope, { actor: { role: 'student', actorId: `student:${learnerId}` }, assetRef: assetId }))
+      // Read the exact same immutable image bytes as this version's Word, even after source expiry.
+      const image = await this.files.readReportImage(published.fileKey, published.contentHash, assetId)
       res.setHeader('Content-Type', image.mimeType); res.setHeader('X-Content-Type-Options', 'nosniff'); res.send(image.bytes)
     } catch (error) { reportHttpError(error) }
   }

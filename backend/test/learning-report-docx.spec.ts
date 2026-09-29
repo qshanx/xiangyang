@@ -63,3 +63,38 @@ test('cleanup protects active job files, fresh orphans and fails closed when ref
   await assert.rejects(files.cleanup(async () => { throw new Error('database_unavailable') }), /database_unavailable/)
   assert.deepEqual(new Set(await readdir(dir)), new Set([active.fileKey, fresh.fileKey]))
 })
+
+import { readReportDocxImage, REPORT_IMAGE_MAX_BYTES } from '../src/learning-core/learning-report/adapters/report-docx-images'
+import sharp = require('sharp')
+test('published image snapshot preserves PNG/JPEG and converted WebP bytes with private-file integrity', async () => {
+  const content = fixture(); content.sections[0].items[0].blocks.push({ kind: 'image', assetId, alt: '原图' }, { kind: 'image', assetId, alt: '同图再次出现' })
+  const dir = await mkdtemp(join(tmpdir(), 'report-image-')), files = new PrivateReportFiles(dir)
+  try {
+    const base = sharp({ create: { width: 16, height: 12, channels: 3, background: '#449988' } })
+    for (const [image, mimeType] of [[await base.clone().png().toBuffer(), 'image/png'], [await base.clone().jpeg().toBuffer(), 'image/jpeg'],
+      [await sharp(await base.clone().webp().toBuffer()).png().toBuffer(), 'image/png']] as const) {
+      const bytes = await renderReportDocx(content, new Map([[assetId, image]]))
+      const file = await files.writeReportFile(assetId, bytes)
+      const snapshot = await files.readReportImage(file.fileKey, file.sha256, assetId)
+      assert.deepEqual(snapshot.bytes, image); assert.equal(snapshot.mimeType, mimeType)
+      await assert.rejects(files.readReportImage(file.fileKey, '0'.repeat(64), assetId), /report_file_integrity_failed/)
+    }
+  } finally { await (await import('node:fs/promises')).rm(dir, { recursive: true, force: true }) }
+})
+test('DOCX image extraction rejects absent IDs, external/traversing or ambiguous relationships, formats and oversized media', async () => {
+  const content = fixture(); content.sections[0].items[0].blocks.push({ kind: 'image', assetId, alt: '原图' })
+  const bytes = await renderReportDocx(content, new Map([[assetId, png]]))
+  await assert.rejects(readReportDocxImage(bytes, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), /report_image_invalid/)
+  const edit = async (mutate: (zip: any) => void) => { const zip = new AdmZip(bytes); mutate(zip); await assert.rejects(readReportDocxImage(zip.toBuffer(), assetId)) }
+  const rels = 'word/_rels/document.xml.rels'
+  for (const target of ['../secret.png', '/secret.png', 'https://example.invalid/image.png', 'media/../secret.png', 'media/%2e%2e/secret.png']) {
+    await edit(zip => zip.updateFile(rels, Buffer.from(zip.readAsText(rels).replace(/Target="media\/[^"]+"/, `Target="${target}"`))))
+  }
+  await edit(zip => zip.updateFile(rels, Buffer.from(zip.readAsText(rels).replace('Target="media/', 'TargetMode="External" Target="media/'))))
+  await edit(zip => { const xml = zip.readAsText(rels); const relationship = xml.match(/<Relationship [^>]+relationships\/image[^>]+\/>/)![0]; zip.updateFile(rels, Buffer.from(xml.replace('</Relationships>', `${relationship}</Relationships>`))) })
+  await edit(zip => zip.updateFile('word/document.xml', Buffer.from(zip.readAsText('word/document.xml').replace(/r:embed="rId\d+"/, 'r:embed="rId999999"'))))
+  await edit(zip => zip.updateFile('word/document.xml', Buffer.from('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///private">]>' + zip.readAsText('word/document.xml'))))
+  await edit(zip => { const entry = zip.getEntries().find((entry: any) => entry.entryName.startsWith('word/media/') && !entry.isDirectory); zip.updateFile(entry.entryName, Buffer.from('<svg/>')) })
+  await edit(zip => { const entry = zip.getEntries().find((entry: any) => entry.entryName.startsWith('word/media/') && !entry.isDirectory); zip.updateFile(entry.entryName, Buffer.alloc(REPORT_IMAGE_MAX_BYTES + 1)) })
+  await assert.rejects(renderReportDocx(content, new Map([[assetId, Buffer.alloc(REPORT_IMAGE_MAX_BYTES + 1)]])), /report_image_unsupported/)
+})

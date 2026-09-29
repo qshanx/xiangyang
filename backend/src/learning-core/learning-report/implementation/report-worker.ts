@@ -32,8 +32,9 @@ export class ReportWorker {
       const file = await this.makeFile(content, job)
       if (lostLease) throw new Error('report_lease_lost')
       await this.store.publish(job, content, file)
-    } catch {
-      await this.store.fail(job, 'report_generation_failed')
+    } catch (error) {
+      const code = error instanceof Error && ['report_source_snapshot_missing', 'report_source_changed'].includes(error.message) ? error.message : 'report_generation_failed'
+      await this.store.fail(job, code)
     } finally {
       clearInterval(timer)
       await heartbeatPending

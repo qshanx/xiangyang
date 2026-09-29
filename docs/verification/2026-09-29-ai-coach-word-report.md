@@ -55,7 +55,7 @@ runner 从报告持久化前的 `06641f7b` schema 建立基线，再应用实际
 
 本地证据目录：`.superpowers/sdd/2026-09-29-ai-coach-word-report/task-6-evidence/`，包括真实 HTTP 下载的 `学习报告-v1.docx`、`学习报告-v2.docx`、两版 JSON、`summary.json` 与 PostgreSQL 日志。该忽略目录为本地验证材料，不属于生产交付文件。
 
-正式 CI 的精确提交、自动规划组件、结果和任何失败边界记录在同级 `task-6-report.md`，原始证明以 `.runtime/local-ci/coverage.json`、`success` 及运行日志为准。仅该记录成功且覆盖当前 HEAD 时才可进入 verified-pr 流程；专项测试不能冒充正式门禁。
+正式 CI 的精确提交、自动规划组件、结果和任何失败边界记录在本地忽略材料 `.superpowers/sdd/2026-09-29-ai-coach-word-report/task-6-report.md`（不属于远端仓库交付），原始证明以 `.runtime/local-ci/coverage.json`、`success` 及运行日志为准。仅该记录成功且覆盖当前 HEAD 时才可进入 verified-pr 流程；专项测试不能冒充正式门禁。
 
 ## 未完成的验收
 

@@ -10,7 +10,7 @@ function fixture(mode: 'shared_self' | 'guardian_binding' | null, owner = 7) {
   let contents = 0, files = 0, assets = 0
   const access = new LearningAccessHandler({ inspect: async () => ({ actorActive: true, actorRoles: ['parent'], learnerActive: true, guardianLinked: !!mode, guardianAccessMode: mode, instructorAssignments: [] }) } as any, { record: async () => 'audit' } as any, {} as any)
   const store = new PrismaReportStore({ learningReport: { findFirst: async ({ where }: any) => where.learnerId === owner ? { publishedVersion: 1 } : null }, learningReportVersion: { findFirst: async () => { contents++; return null } } } as any)
-  const controller = new ParentReportController(access, store, { readReportFile: async () => { files++; return Buffer.from('file') } } as any, { withOwnerTransaction: async () => { assets++ } } as any)
+  const controller = new ParentReportController(access, store, { readReportFile: async () => { files++; return Buffer.from('file') } } as any)
   const res = { setHeader: () => {}, send: () => {} } as any
   return { controller, res, counts: () => ({ contents, files, assets }), access }
 }
@@ -74,6 +74,12 @@ test('isolated PostgreSQL + real HTTP: published dates, bound/self, version/read
       const file = await files.writeReportFile(randomUUID(), bytes)
       await db.learningReportVersion.create({ data: { reportId, version, content: content as any, scope: content.scope, sourceMessageIds: [], fileKey: file.fileKey, contentHash: file.sha256, publishedAt: new Date(`2026-09-${version === 1 ? '27' : '29'}T02:00:00.000Z`) } })
     }
+    const foreignAssetId = randomUUID(), foreignReportId = randomUUID()
+    const foreignContent = structuredClone(content)
+    foreignContent.sections[0].items[0].blocks = [{ kind: 'image', assetId: foreignAssetId, alt: '另一报告的图' }]
+    const foreignFile = await files.writeReportFile(randomUUID(), await renderReportDocx(foreignContent, new Map([[foreignAssetId, png]])))
+    await db.learningReport.create({ data: { id: foreignReportId, learnerId: student.id, sessionId: session.id, publishedVersion: 1 } })
+    await db.learningReportVersion.create({ data: { reportId: foreignReportId, version: 1, content: foreignContent as any, scope: content.scope, sourceMessageIds: [], fileKey: foreignFile.fileKey, contentHash: foreignFile.sha256, publishedAt: new Date('2026-09-26T02:00:00.000Z') } })
     let contentReads = 0, fileReads = 0, assetReads = 0
     const originalContent = db.learningReportVersion.findFirst.bind(db.learningReportVersion)
     db.learningReportVersion.findFirst = ((...args: any[]) => { contentReads++; return originalContent(...args) }) as any
@@ -98,8 +104,13 @@ test('isolated PostgreSQL + real HTTP: published dates, bound/self, version/read
       const response = await get(`/${reportId}/versions/${version}/file`); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store'); assert.deepEqual(Buffer.from(await response.arrayBuffer()), expectedBytes.get(version))
     }
     assert.equal((await db.learningReportRead.findUniqueOrThrow({ where: { parentUserId_reportId: { parentUserId: parent.id, reportId } } })).version, 2)
+    // Published Word is the immutable image snapshot after the original asset expires and is cleaned.
+    await db.learningAsset.update({ where: { publicRef: assetId }, data: { expiresAt: new Date(0) } })
+    await rm(join(assetDir, 'image'))
     const image = await get(`/${reportId}/versions/1/images/${assetId}`); assert.equal(image.status, 200); assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
-    const beforeAsset = assetReads; assert.equal((await get(`/${reportId}/versions/1/images/${randomUUID()}`)).status, 403); assert.equal(assetReads, beforeAsset)
+    assert.equal(image.headers.get('content-type'), 'image/png'); assert.equal(image.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(assetReads, 0, 'published images do not return to expired source storage')
+    const beforeImage = { fileReads, assetReads }; assert.equal((await get(`/${reportId}/versions/1/images/${foreignAssetId}`)).status, 403); assert.deepEqual({ fileReads, assetReads }, beforeImage)
     // Unbound parent, wrong learner path, then formerly valid saved URLs after actual relation removal.
     let before = { contentReads, fileReads, assetReads }
     assert.equal((await get(`/${reportId}`, stranger.id)).status, 403)

@@ -1,11 +1,12 @@
 import { Prisma, PrismaClient, LearningReportJob as JobRow } from '@prisma/client'
 import type { GenerateRequest, ReportContent, ReportJob, ReportVersion } from '../public/v1/learning-report.interface'
 import { parseReportContent } from '../implementation/report-content'
+import { reportSourceFingerprint, reportSourceSelect } from '../implementation/report-source-reader'
 import { canPublish } from '../implementation/report-worker'
 
 type Transaction = Prisma.TransactionClient
 export type ReportFile = { fileKey: string; contentHash: string }
-export type ClaimedReportJob = JobRow & { input: GenerateRequest; sourceMessageIds: number[] }
+export type ClaimedReportJob = JobRow & { input: GenerateRequest; sourceFingerprint?: string; sourceMessageIds: number[] }
 const active = ['collecting', 'rendering']
 const dto = (row: JobRow): ReportJob => ({ id: row.id, reportId: row.reportId, requestedVersion: row.requestedVersion,
   status: row.status as ReportJob['status'], errorCode: row.errorCode })
@@ -47,10 +48,10 @@ export class PrismaReportStore {
       const version = (last._max.version ?? 0) + 1
       const messages = await tx.chatMessage.findMany({ where: { sessionId: input.scope.sessionId, sequence: { lte: input.scope.cutoffSequence },
         role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
-        createdAt: { ...(input.scope.from ? { gte: new Date(input.scope.from) } : {}), ...(input.scope.to ? { lte: new Date(input.scope.to) } : {}) } }, orderBy: { sequence: 'asc' }, select: { id: true } })
+        createdAt: { ...(input.scope.from ? { gte: new Date(input.scope.from) } : {}), ...(input.scope.to ? { lte: new Date(input.scope.to) } : {}) } }, orderBy: { sequence: 'asc' }, select: reportSourceSelect })
       await tx.learningReportVersion.create({ data: { reportId: report.id, version, scope: input.scope as Prisma.InputJsonValue, sourceMessageIds: messages.map(row => row.id) } })
       return dto(await tx.learningReportJob.create({ data: { reportId: report.id, learnerId, requestKey: input.requestKey, fingerprint,
-        request: input as unknown as Prisma.InputJsonValue, baseVersion: report.publishedVersion, requestedVersion: version } }))
+        request: { ...input, sourceFingerprint: reportSourceFingerprint(messages) } as unknown as Prisma.InputJsonValue, baseVersion: report.publishedVersion, requestedVersion: version } }))
     })
   }
 
@@ -89,7 +90,7 @@ export class PrismaReportStore {
       if (!rows.length) return null
       const job = await tx.learningReportJob.findUniqueOrThrow({ where: { id: rows[0].id } })
       const version = await tx.learningReportVersion.findUniqueOrThrow({ where: { reportId_version: { reportId: job.reportId, version: job.requestedVersion } } })
-      return { ...job, input: job.request as unknown as GenerateRequest, sourceMessageIds: version.sourceMessageIds }
+      return { ...job, input: job.request as unknown as GenerateRequest, sourceMessageIds: version.sourceMessageIds, sourceFingerprint: (job.request as Record<string, unknown>).sourceFingerprint as string | undefined }
     })
   }
 
@@ -119,6 +120,11 @@ export class PrismaReportStore {
       if (!claimed.length) throw new Error('report_lease_lost')
       const stored = await tx.learningReportJob.findUniqueOrThrow({ where: { id: job.id } })
       const version = await tx.learningReportVersion.findUniqueOrThrow({ where: { reportId_version: { reportId: stored.reportId, version: stored.requestedVersion } } })
+      const sourceFingerprint = (stored.request as Record<string, unknown>).sourceFingerprint
+      if (typeof sourceFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(sourceFingerprint)) throw new Error('report_source_snapshot_missing')
+      const evidenceIds = content.sections.flatMap(section => section.items.flatMap(item => item.evidenceRefs.filter(ref => ref.startsWith('chat-message:')).map(ref => Number(ref.slice(13)))))
+      if (sourceFingerprint !== job.sourceFingerprint || JSON.stringify(version.sourceMessageIds) !== JSON.stringify(job.sourceMessageIds) ||
+        evidenceIds.some(id => !version.sourceMessageIds.includes(id))) throw new Error('report_source_changed')
       const scope = version.scope as unknown as GenerateRequest['scope']
       if (content.scope.sessionId !== scope.sessionId || content.scope.cutoffSequence !== scope.cutoffSequence ||
         content.scope.from !== scope.from || content.scope.to !== scope.to || JSON.stringify(content.scope.subjects) !== JSON.stringify(scope.subjects)) throw new Error('report_scope_mismatch')
