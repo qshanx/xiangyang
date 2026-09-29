@@ -38,6 +38,26 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
   if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && classify([file]) === 'full')) return false
   return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
 }
+// 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
+// 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。
+const manual911Reviewed = {
+  'backend/prisma/schema.prisma': ['6dd6f1105ee44fb409e3dc0a591c729f9beba3febd381c234c71810aae73b1c7', '2786618623160f03891199da6719109cbb7cf58a15ea1148049ec5bdb2176ef7'],
+  'backend/prisma/migrations/20260927000000_manual_photo_collection/migration.sql': [null, '0747b89c20076106ec1ee626f15ec3142c2bcec3fa0e73e25d95766905fb7414'],
+  'backend/scripts/test-photo-study-postgres.sh': ['893737bd4f8d448ef9f5c57a33482e497234a42e11add3140c48c014d780ef33', '68b94f02997e26287ff57443e85d28cbb6d2f7fe83d8326a116fd63dfdd1d489'],
+  'design.md': ['cfe6ace0196943deb526c0384d9a8c7ac46a8adee7edd8bf8082c6be36f7defb', 'b8531d33a4eaf0aca95f1b87a767d553bf04dd90e33fc71ccf24a950f91c7cd4'],
+}
+const manual911Files = new Set(Object.keys(manual911Reviewed))
+function reviewedManual911Partial(files, base) {
+  if (![...manual911Files].every(file => files.includes(file))
+    || files.some(file => !manual911Files.has(file) && classify([file]) === 'full')) return false
+  try {
+    return Object.entries(manual911Reviewed).every(([file, [before, after]]) => {
+      const existed = git('ls-tree', base, '--', file) !== ''
+      const original = existed ? createHash('sha256').update(execFileSync('git', ['show', `${base}:${file}`])).digest('hex') : null
+      return original === before && createHash('sha256').update(readFileSync(file)).digest('hex') === after
+    })
+  } catch { return false } // 删除、不可读或无法确认原树时均拒绝例外。
+}
 const readAloudService = 'backend/src/student/student-read-aloud.service.ts'
 const readAloudTests = new Set([
   'backend/test/read-aloud-audio-store.spec.ts',
@@ -128,6 +148,12 @@ export function changes(base, source) {
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles)
+  if (scope === 'full' && reviewedManual911Partial(files, base)) {
+    const affected = new Set(components(files.filter(file => !manual911Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
+    for (const component of ['backend', 'config', 'frontend']) affected.add(component)
+    affected.delete('docs') // 文档通过该例外必跑的 whitespace 检查覆盖。
+    return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #905 / PR #911: approved exact-diff partial CI' }
+  }
   if (scope === 'full' && reviewedVocabulary650Partial(files)) {
     const affected = new Set(components(files.filter(file => !vocabulary650Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
     affected.add('backend') // Prisma 迁移及 schema

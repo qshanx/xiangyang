@@ -201,3 +201,46 @@ test('RBAC services, controllers and DTOs require full CI', () => {
   }
   assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
 })
+
+test('#911 exact reviewed before/after trees select partial and reject drift or extra critical files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'manual911-plan-'))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  env.GIT_CONFIG_GLOBAL = '/dev/null'
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env, encoding: 'utf8' }).trim()
+  const files = ['backend/prisma/schema.prisma', 'backend/prisma/migrations/20260927000000_manual_photo_collection/migration.sql', 'backend/scripts/test-photo-study-postgres.sh', 'design.md']
+  const before = '07e93fa492796c2c9206341f4b909b9dac4379a5'
+  const after = 'de6516fb2507da75863ef859c793622ef2ddf22b'
+  const snapshot = (ref, path) => execFileSync('git', ['show', `${ref}:${path}`], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const put = (path, data) => { mkdirSync(join(root, path, '..'), { recursive: true }); writeFileSync(join(root, path), data) }
+  const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
+  const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], { cwd: root, env, encoding: 'utf8' }))
+  try {
+    for (const path of files.filter(path => !path.includes('/migrations/'))) put(path, snapshot(before, path))
+    git('init', '-q'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'reviewed baseline')
+    for (const path of files) put(path, snapshot(after, path))
+    const result = plan()
+    assert.equal(result.scope, 'partial')
+    assert.deepEqual(result.components, ['backend', 'config', 'frontend'])
+    assert.equal(result.reviewedScopeException, 'Issue #905 / PR #911: approved exact-diff partial CI')
+    for (const path of files) {
+      put(path, Buffer.concat([snapshot(after, path), Buffer.from('\nchanged')]))
+      assert.equal(plan().scope, 'full', `content drift: ${path}`)
+      rmSync(join(root, path))
+      assert.equal(plan().scope, 'full', `missing: ${path}`)
+      put(path, snapshot(after, path))
+    }
+    for (const path of ['backend/prisma/migrations/extra/migration.sql', 'backend/src/auth/new.ts', 'scripts/unknown.sh', 'frontend/package.json']) {
+      put(path, 'unreviewed')
+      assert.equal(plan().scope, 'full', `untracked scope expansion: ${path}`)
+      rmSync(join(root, path))
+    }
+    // The same destination schema is not approval for a different migration source.
+    for (const path of files.filter(path => !path.includes('/migrations/'))) put(path, snapshot(before, path))
+    rmSync(join(root, files[1]))
+    put(files[0], Buffer.concat([snapshot(before, files[0]), Buffer.from('\nchanged baseline')]))
+    git('add', '.'); git('commit', '-qm', 'different baseline')
+    for (const path of files) put(path, snapshot(after, path))
+    assert.equal(plan().scope, 'full', 'unreviewed source tree is not exempt')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
