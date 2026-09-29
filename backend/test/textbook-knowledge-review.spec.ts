@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Module } from '@nestjs/common'
+import { BadRequestException, ConflictException, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { TextbookKnowledgeReviewService } from '../src/courses-admin/textbook-knowledge-review.service'
 import { TextbookKnowledgeReviewController } from '../src/courses-admin/textbook-knowledge-review.controller'
@@ -144,18 +144,18 @@ test('missing body and ambiguous lesson bindings cannot pass', async () => {
 test('each detail and file read rechecks the actor and selected knowledge base', async () => {
   const { service, state, binding } = fixture()
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
-  const file = await service.getSourceFile(31, 1)
+  const file = await service.getSourceFile(31, 1, 'document-version:91:1')
   assert.equal(file.versionRef, 'document-version:91:1')
   assert.equal(file.storageObjectRef, fixtureSourceRef)
   state.permissions = []
   await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
-  await assert.rejects(service.getSourceFile(31, 1), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 403 })
   state.permissions = [{ id: 1 }]
   binding.documentVersion.document.knowledgeBaseId = 56
-  await assert.rejects(service.getSourceFile(31, 1), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 })
   binding.documentVersion.document.knowledgeBaseId = 55
   binding.documentVersion.document.currentReadyVersionId = 72
-  await assert.rejects(service.getSourceFile(31, 1), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 })
   state.roles = []
   await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
 })
@@ -194,8 +194,10 @@ test('list pages real course books with complete chapter tree and counts inside 
 
 test('review source-file controller opens only the authorized immutable version source', async () => {
   let openedRef: string | null = null
-  const reviews = { getSourceFile: async (_pointId: number, actorId: number) => {
+  const reviews = { getSourceFile: async (_pointId: number, actorId: number, expectedVersionRef: string) => {
     if (actorId !== 1) throw Object.assign(new Error('forbidden'), { status: 403 })
+    if (!expectedVersionRef?.trim()) throw Object.assign(new Error('missing version'), { status: 400 })
+    if (expectedVersionRef !== 'document-version:91:1') throw Object.assign(new Error('stale version'), { status: 409 })
     return { versionRef: 'document-version:91:1', storageObjectRef: 'immutable/91/1.pdf', fileName: '原书.pdf', mediaType: 'application/pdf' }
   } }
   const storage = { openImmutableRead: async (ref: string) => {
@@ -207,16 +209,19 @@ test('review source-file controller opens only the authorized immutable version 
   const headers: Record<string, string> = {}
   response.setHeader = (key: string, value: string) => { headers[key] = value }
   response.type = () => {}
-  await assert.rejects(controller.sourceFile(31, { user: { id: 2 } }, response as any), { status: 403 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 2 } }, response as any, 'document-version:91:1'), { status: 403 })
   assert.equal(openedRef, null)
-  await controller.sourceFile(31, { user: { id: 1 } }, response as any)
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, response as any, undefined), { status: 400 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, response as any, 'document-version:old'), { status: 409 })
+  assert.equal(openedRef, null)
+  await controller.sourceFile(31, { user: { id: 1 } }, response as any, 'document-version:91:1')
   const chunks: Buffer[] = []
   for await (const chunk of response) chunks.push(chunk)
   assert.equal(Buffer.concat(chunks).toString(), '%PDF')
   assert.equal(openedRef, 'immutable/91/1.pdf')
   assert.equal(headers['X-Document-Version-Ref'], 'document-version:91:1')
   storage.openImmutableRead = async () => { throw new Error('immutable object missing') }
-  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any), { status: 404 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
 })
 
 test('detail explains missing, stale, unrelated, unsectioned and unavailable sources', async () => {
@@ -233,8 +238,23 @@ test('detail explains missing, stale, unrelated, unsectioned and unavailable sou
     const detail = await service.getPointDetail(31, 1)
     assert.equal(detail.sourceReason, reason, kind)
     assert.equal(detail.canPass, false, kind)
-    await assert.rejects(service.getSourceFile(31, 1), { status: 404 }, kind)
+    await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 }, kind)
   }
+})
+
+test('source file read requires the displayed version and rejects a stale version before storage access', async () => {
+  const { service, binding, storage } = fixture()
+  let inspected = 0
+  storage.resolveImmutablePath = async () => { inspected++; return { trustedPath: '/private/source.pdf', sizeBytes: 4 } }
+  await assert.rejects(service.getSourceFile(31, 1, undefined as any), { status: 400 })
+  await assert.rejects(service.getSourceFile(31, 1, '  '), { status: 400 })
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:old'), { status: 409 })
+  assert.equal(inspected, 0)
+  binding.documentVersion.versionRef = 'document-version:91:2'
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 409 })
+  assert.equal(inspected, 0)
+  assert.equal((await service.getSourceFile(31, 1, 'document-version:91:2')).versionRef, 'document-version:91:2')
+  assert.equal(inspected, 1)
 })
 
 test('pass and detail verify the actual immutable PDF object before trusting source metadata', async () => {
@@ -356,10 +376,17 @@ test('section knowledge points remain visible and use a proven ancestor lesson o
 test('Nest routes textbook review list before the generic course id route', async () => {
   const controllers = Reflect.getMetadata('controllers', CoursesAdminModule) as any[]
   const dependencies = [...new Set(controllers.flatMap(controller => Reflect.getMetadata('design:paramtypes', controller) ?? []))]
+  let opened = 0
+  const reviews = { listBooks: async () => ({ route: 'textbook-reviews' }), getSourceFile: async (_id: number, _actorId: number, expectedVersionRef: string) => {
+    if (!expectedVersionRef?.trim()) throw new BadRequestException('expectedVersionRef required')
+    if (expectedVersionRef !== 'document-version:91:2') throw new ConflictException('source version changed')
+    return { versionRef: 'document-version:91:2', storageObjectRef: fixtureSourceRef, fileName: '原书.pdf', mediaType: 'application/pdf' }
+  } }
   const providers = dependencies.map(token => ({ provide: token, useValue: token === TextbookKnowledgeReviewService
-    ? { listBooks: async () => ({ route: 'textbook-reviews' }) }
+    ? reviews
     : { findOne: () => { throw new Error('generic course id route matched') } } }))
-  @Module({ controllers, providers: [...providers, { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useValue: {} }] })
+  const storage = { openImmutableRead: async () => { opened++; return { stream: Readable.from([Buffer.from('%PDF')]), sizeBytes: 4 } } }
+  @Module({ controllers, providers: [...providers, { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useValue: storage }] })
   class RouteModule {}
   const app = await NestFactory.create(RouteModule, { logger: false })
   app.use((req: any, _res: any, next: any) => { req.user = { id: 1 }; next() })
@@ -369,5 +396,15 @@ test('Nest routes textbook review list before the generic course id route', asyn
     const response = await fetch(`${await app.getUrl()}/courses-admin/textbook-reviews`)
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { route: 'textbook-reviews' })
+    const fileUrl = `${await app.getUrl()}/courses-admin/textbook-reviews/points/31/source-file`
+    assert.equal((await fetch(fileUrl)).status, 400)
+    assert.equal((await fetch(`${fileUrl}?expectedVersionRef=`)).status, 400)
+    assert.equal((await fetch(`${fileUrl}?expectedVersionRef=document-version%3A91%3A1`)).status, 409)
+    assert.equal(opened, 0)
+    const file = await fetch(`${fileUrl}?expectedVersionRef=document-version%3A91%3A2`)
+    assert.equal(file.status, 200)
+    assert.equal(file.headers.get('x-document-version-ref'), 'document-version:91:2')
+    assert.equal(await file.text(), '%PDF')
+    assert.equal(opened, 1)
   } finally { await app.close() }
 })

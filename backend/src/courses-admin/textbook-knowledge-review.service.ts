@@ -126,15 +126,17 @@ export class TextbookKnowledgeReviewService {
     }, { isolationLevel: 'RepeatableRead' })
   }
 
-  async getSourceFile(knowledgePointId: number, actorId: number): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string }> {
+  async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string }> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
+    if (typeof expectedVersionRef !== 'string' || !expectedVersionRef.trim()) throw new BadRequestException('expectedVersionRef 必须是非空版本引用')
     return (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
       if (!source) throw new NotFoundException('当前知识点没有唯一有效的原书来源')
       await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
+      if (expectedVersionRef !== source.documentVersion.versionRef) throw new ConflictException('原书版本已变化，请刷新后重试')
       if (!await this.sourceAvailable(source)) throw new NotFoundException('当前原书源文件不可用')
       return { versionRef: source.documentVersion.versionRef, storageObjectRef: source.documentVersion.source.storageObjectRef,
         fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType }

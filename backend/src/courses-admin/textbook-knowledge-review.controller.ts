@@ -34,8 +34,9 @@ export class TextbookKnowledgeReviewController {
   }
 
   @Get('points/:id/source-file') @Permission('course:view', 'knowledge_base:view')
-  async sourceFile(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
-    const source = await this.reviews.getSourceFile(id, req.user.id)
+  async sourceFile(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response,
+    @Query('expectedVersionRef') expectedVersionRef?: string) {
+    const source = await this.reviews.getSourceFile(id, req.user.id, expectedVersionRef)
     if (source.mediaType.toLowerCase() !== 'pdf' && source.mediaType.toLowerCase() !== 'application/pdf') throw new BadRequestException('当前原书不是 PDF')
     let opened: Awaited<ReturnType<DocumentVersionSourceStorage['openImmutableRead']>>
     try { opened = await this.sourceStorage.openImmutableRead(source.storageObjectRef) }
