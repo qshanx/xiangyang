@@ -28,26 +28,24 @@ export class ReportSourceReader {
     const assetIds = new Set<string>()
     const limitations: string[] = []
     let after = 0
+    let cutoffUsable = false
     for (;;) {
       const page = await this.prisma.chatMessage.findMany({
         where: {
           sessionId: scope.sessionId,
-          role: { in: ['user', 'assistant'] },
-          OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
           sequence: { gt: after, lte: scope.cutoffSequence },
-          ...(scope.from || scope.to ? { createdAt: {
-            ...(scope.from ? { gte: new Date(scope.from) } : {}),
-            ...(scope.to ? { lte: new Date(scope.to) } : {}),
-          } } : {}),
         },
         orderBy: { sequence: 'asc' }, take: this.pageSize,
-        select: { id: true, sequence: true, role: true, content: true, attachments: true },
+        select: { id: true, sequence: true, role: true, content: true, contentType: true, createdAt: true, attachments: true },
       })
       if (!page.length) break
       for (const row of page) {
         if (row.sequence <= after) throw new Error('report_source_order_invalid')
-        if (!scope.from && after + 1 < row.sequence) limitations.push(`message_sequence_gap:${after + 1}-${row.sequence - 1}`)
+        if (after + 1 < row.sequence) limitations.push(`message_sequence_gap:${after + 1}-${row.sequence - 1}`)
         after = row.sequence
+        const usable = (row.role === 'user' || row.role === 'assistant') && !row.contentType?.startsWith('process_')
+        if (row.sequence === scope.cutoffSequence) cutoffUsable = usable
+        if (!usable || (scope.from && row.createdAt < new Date(scope.from)) || (scope.to && row.createdAt > new Date(scope.to))) continue
         messages.push({ id: row.id, sequence: row.sequence, role: row.role, content: row.content })
         if (row.attachments === null) continue
         if (!Array.isArray(row.attachments)) {
@@ -72,6 +70,8 @@ export class ReportSourceReader {
       }
       if (page.length < this.pageSize) break
     }
+    if (after < scope.cutoffSequence) limitations.push(`source_cutoff_missing:${after + 1}-${scope.cutoffSequence}`)
+    else if (!cutoffUsable) limitations.push(`source_cutoff_excluded:${scope.cutoffSequence}`)
     return { messages, assetIds: [...assetIds], limitations }
   }
 }
