@@ -45,6 +45,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let aiFailure = false, aiCalls = 0, variantsMode = false
   let aiLabels = ['因式分解']
+  let aiChoice = false
   let onAiRequest: (() => Promise<void>) | undefined
   let variantRequest = ''
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
@@ -54,7 +55,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     if (onAiRequest) await onAiRequest()
     if (aiFailure) return new Response('unavailable', { status: 503 })
     if (variantsMode) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ variants: Array.from({ length: 5 }, (_, index) => ({ title: `计算 ${index}+1`, type: 'short_answer', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: String(index + 1), analysis: '相加', options: [] })) }) } }] }))
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '分解 x² − 6x + 9', type: 'short_answer', subject: subjectName, knowledgePoints: aiLabels, difficulty: 2, userAnswer: '', correctAnswer: '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: [], variants: [] }) } }] }))
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '分解 x² − 6x + 9', type: aiChoice ? 'multiple_choice' : 'short_answer', subject: subjectName, knowledgePoints: aiLabels, difficulty: 2, userAnswer: '', correctAnswer: aiChoice ? 'A' : '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: aiChoice ? [{ key: 'A', text: '(x-3)²' }, { key: 'B', text: '(x+3)²' }] : [], variants: [] }) } }] }))
   })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [StudentKnowledgeTagsController, StudentWrongQuestionBookController, StudentUploadedWrongQuestionController, StudentNotebooksController, PhotoStudyController], providers: [
     JwtStrategy, StudentKnowledgeTagsService, { provide: 'PRISMA', useValue: prisma },
@@ -196,6 +197,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
       return (await response.json() as any).wrongQuestionId as number
     }
     let releaseRecognition!: () => void
+    aiChoice = true
     onAiRequest = () => new Promise<void>(resolve => { releaseRecognition = resolve })
     const uploadedId = await uploadImage('automatic-tags-upload')
     // Saving a photo must finish even while its provider response is still pending.
@@ -215,6 +217,9 @@ test('student edits private knowledge tags and refreshes without changing anothe
     const refreshed = await (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as any[]
     assert.equal(refreshed.find(item => item.id === uploadedId).title, '分解 x² − 6x + 9')
     assert.equal(refreshed.find(item => item.id === uploadedId).subject, subjectName)
+    assert.equal(refreshed.find(item => item.id === uploadedId).questionType, 'short_answer', 'private AI recognition must not replace the authoritative answer type')
+    assert.deepEqual(refreshed.find(item => item.id === uploadedId).options, [], 'private AI options must not become correction controls')
+    aiChoice = false
     assert.equal((await send(userIds[0], uploadedId, 'PATCH', { expectedRevision: 1, labels: ['用户确认标签'] })).status, 200)
     assert.equal(await uploadImage('automatic-tags-upload'), uploadedId)
     assert.deepEqual((await (await send(userIds[0], uploadedId)).json() as any).labels, ['用户确认标签'], 'upload replay cannot overwrite manual annotations')
