@@ -12,6 +12,9 @@ import { CurriculumQuestionBankImportService } from './curriculum-question-bank-
 import { LessonFixedQuestionBankService } from './lesson-fixed-question-bank.service'
 import { RagModule } from '../rag/rag.module'
 import { CourseGenPromptsModule } from '../course-gen-prompts/course-gen-prompts.module'
+import { KnowledgeAdminModule } from '../knowledge-admin/knowledge-admin.module'
+import { TextbookKnowledgeReviewController } from './textbook-knowledge-review.controller'
+import { TextbookKnowledgeReviewService } from './textbook-knowledge-review.service'
 
-@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [{ provide: PrismaQuestionAuthoringScopeGuard, useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma), inject: ['PRISMA'] }, CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService, LessonFixedQuestionBankService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, LessonFixedQuestionBankService] })
+@Module({ imports: [RagModule, CourseGenPromptsModule, KnowledgeAdminModule], controllers: [CoursesAdminController, TextbookKnowledgeReviewController], providers: [{ provide: PrismaQuestionAuthoringScopeGuard, useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma), inject: ['PRISMA'] }, CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService, LessonFixedQuestionBankService, TextbookKnowledgeReviewService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, LessonFixedQuestionBankService] })
 export class CoursesAdminModule {}
