@@ -43,7 +43,7 @@ export class TextbookKnowledgeReviewService {
         const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
         if ((current?.revision ?? 0) !== input.expectedRevision) throw new ConflictException('复核记录已更新，请刷新后重试')
         const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
-        if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
+        if (!this.hasReviewableBody(point.description)) throw new BadRequestException('正文缺失或仅有占位说明，不能通过')
         if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
         return { source, contentHash: this.hash(point.description), identity: this.sourceIdentity(point, source) }
       }, { isolationLevel: 'RepeatableRead' })
@@ -62,7 +62,7 @@ export class TextbookKnowledgeReviewService {
 
         const source = this.validSource(point, bindings)
         if (input.decision === 'pass') {
-          if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
+          if (!this.hasReviewableBody(point.description)) throw new BadRequestException('正文缺失或仅有占位说明，不能通过')
           if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
           if (!verifiedSource || this.hash(point.description) !== verifiedSource.contentHash
             || this.sourceIdentity(point, source) !== verifiedSource.identity) throw new ConflictException('正文或原书来源已变化，请刷新后重试')
@@ -139,10 +139,10 @@ export class TextbookKnowledgeReviewService {
     }
     return {
       id: point.id, name: point.name, courseId: point.chapter.course.id, chapterId: point.chapterId, path,
-      description: point.description, bodyState: point.description?.trim() ? 'present' : 'missing',
+      description: point.description, bodyState: this.hasReviewableBody(point.description) ? 'present' : 'missing',
       sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
       source: source ? this.publicSource(source) : null,
-      canPass: Boolean(point.description?.trim() && source), review: this.effectiveReview(point, current, source),
+      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source),
     }
   }
 
@@ -218,7 +218,7 @@ export class TextbookKnowledgeReviewService {
           if (source && point.textbookReview && point.textbookReview.status !== 'pending'
             && !await this.sourceAvailable(source, inspectedSources)) source = null
           const status = this.effectiveReview(point, point.textbookReview, source).status
-          const bodyState = point.description?.trim() ? 'present' : 'missing'
+          const bodyState = this.hasReviewableBody(point.description) ? 'present' : 'missing'
           counts.total++
           if (bodyState === 'missing') counts.missingBody++
           if (status === 'needs_re_review') counts.needsReReview++
@@ -357,7 +357,7 @@ export class TextbookKnowledgeReviewService {
       documentVersionRef: source?.documentVersion.versionRef ?? null, sectionVersionRef: source?.sectionVersion?.sectionRef ?? null }
     const effective = current.status !== 'pending' && (
       current.contentHash !== this.hash(point.description ?? '') ||
-      (current.status === 'pass' && (!source || source.id !== current.bindingId)) ||
+      (current.status === 'pass' && (!this.hasReviewableBody(point.description) || !source || source.id !== current.bindingId)) ||
       (source?.documentVersionId ?? null) !== current.documentVersionId || (source?.sectionVersionId ?? null) !== current.sectionVersionId
     ) ? 'needs_re_review' : current.status
     return { ...this.result(current, source), status: effective }
@@ -369,5 +369,10 @@ export class TextbookKnowledgeReviewService {
       sectionVersionRef: source && row.sectionVersionId === source.sectionVersionId ? source.sectionVersion.sectionRef : null }
   }
   private hash(value: string): string { return createHash('sha256').update(value).digest('hex') }
+  private hasReviewableBody(value: string | null | undefined): boolean {
+    // Reject the exact legacy bootstrap placeholder, not arbitrary short teaching text.
+    const text = (value ?? '').replace(/\s+/gu, '')
+    return Boolean(text && text !== '本课历史教材RAG的学习主题，用于定位学习轮次和可保存答题卡。')
+  }
   private positive(value: unknown, name: string): void { if (!Number.isSafeInteger(value) || (value as number) <= 0) throw new BadRequestException(`${name} 必须是正整数`) }
 }
