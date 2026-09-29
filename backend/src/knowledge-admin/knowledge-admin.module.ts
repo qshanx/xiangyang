@@ -51,6 +51,6 @@ import { CurriculumSourceBundleService } from './curriculum-source-bundle.servic
     },
     { provide: DOCUMENT_VERSION_CURSOR_CODEC, useFactory: () => new DocumentVersionCursorCodec() },
   ],
-  exports: [KnowledgeAdminService],
+  exports: [KnowledgeAdminService, DOCUMENT_VERSION_SOURCE_STORAGE],
 })
 export class KnowledgeAdminModule {}

@@ -12,9 +12,10 @@ export type ReviewResult = {
   sectionVersionRef: string | null
 }
 export type ReviewSource = { bindingId: number; documentId: number; documentVersionId: number; documentVersionRef: string; sectionVersionRef: string; pageNumber: number | null }
+export type SourceReason = 'no_binding' | 'multiple_bindings' | 'stale_version' | 'wrong_knowledge_base' | 'no_section' | 'source_file_missing' | null
 export type PointDetail = {
   id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]
-  description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'
+  description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason
   source: ReviewSource | null; canPass: boolean; review: ReviewResult
 }
 type ReviewInput = { actorId: number; knowledgePointId: number; expectedRevision: number; decision: ReviewDecision; note: string; confirmedBindingId?: number }
@@ -37,7 +38,7 @@ export class TextbookKnowledgeReviewService {
         await tx.$queryRawUnsafe('SELECT id FROM public.knowledge_points WHERE id = $1 FOR UPDATE', input.knowledgePointId)
         const point = await this.point(tx, input.knowledgePointId)
         await this.authorize(tx, input.actorId, point.chapter.course.defaultKnowledgeBaseId, true)
-        const bindings = await this.bindings(tx, point.chapterId)
+        const bindings = await this.bindings(tx, point.sourceLessonId)
         const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
         const revision = current?.revision ?? 0
         if (revision !== input.expectedRevision) throw new ConflictException('复核记录已更新，请刷新后重试')
@@ -83,7 +84,7 @@ export class TextbookKnowledgeReviewService {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
-      const bindings = await this.bindings(tx, point.chapterId)
+      const bindings = await this.bindings(tx, point.sourceLessonId)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const source = this.validSource(point, bindings)
       return this.effectiveReview(point, current, source)
@@ -96,8 +97,8 @@ export class TextbookKnowledgeReviewService {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
-      const bindings = await this.bindings(tx, point.chapterId)
-      const source = this.validSource(point, bindings)
+      const bindings = await this.bindings(tx, point.sourceLessonId)
+      const { source, reason } = this.sourceStatus(point, bindings)
       if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
@@ -113,23 +114,24 @@ export class TextbookKnowledgeReviewService {
       return {
         id: point.id, name: point.name, courseId: point.chapter.course.id, chapterId: point.chapterId, path,
         description: point.description, bodyState: point.description?.trim() ? 'present' : 'missing',
-        sourcePrecision: bindings.length > 1 ? 'ambiguous' : source ? 'lesson_candidate' : 'missing',
+        sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
         source: source ? this.publicSource(source) : null,
         canPass: Boolean(point.description?.trim() && source), review: this.effectiveReview(point, current, source),
       }
     }, { isolationLevel: 'RepeatableRead' })
   }
 
-  async getSourceFileDocumentId(knowledgePointId: number, actorId: number): Promise<number> {
+  async getSourceFile(knowledgePointId: number, actorId: number): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string }> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
     return (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
-      const source = this.validSource(point, await this.bindings(tx, point.chapterId))
+      const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
       if (!source) throw new NotFoundException('当前知识点没有唯一有效的原书来源')
       await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
-      return source.documentVersion.document.id
+      return { versionRef: source.documentVersion.versionRef, storageObjectRef: source.documentVersion.source.storageObjectRef,
+        fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType }
     }, { isolationLevel: 'RepeatableRead' })
   }
 
@@ -144,10 +146,9 @@ export class TextbookKnowledgeReviewService {
       const access = await this.readScope(tx, actorId)
       const where = {
         textbookId: filters.textbookId ?? { not: null },
-        defaultKnowledgeBaseId: access.superAdmin ? { not: null } : { in: access.knowledgeBaseIds },
+        ...(access.superAdmin ? {} : { defaultKnowledgeBaseId: { in: access.knowledgeBaseIds } }),
         ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
         ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
-        chapters: { some: { type: 'lesson', knowledgePoints: { some: {} } } },
       }
       const total = await tx.course.count({ where })
       const courses = await tx.course.findMany({ where, orderBy: { id: 'asc' }, skip: (page - 1) * pageSize, take: pageSize,
@@ -167,10 +168,21 @@ export class TextbookKnowledgeReviewService {
         const counts = { total: 0, pass: 0, problem: 0, pending: 0, needsReReview: 0, missingBody: 0 }
         const nodes = new Map<number, any>()
         for (const chapter of course.chapters) nodes.set(chapter.id, { id: chapter.id, parentId: chapter.parentId, title: chapter.title, type: chapter.type, sortOrder: chapter.sortOrder, knowledgePoints: [], children: [] })
+        const lessonFor = (chapter: any): number | null => {
+          const seen = new Set<number>()
+          let cursor = chapter
+          while (cursor && !seen.has(cursor.id)) {
+            seen.add(cursor.id)
+            if (cursor.type === 'lesson') return cursor.id
+            cursor = cursor.parentId ? course.chapters.find((item: any) => item.id === cursor.parentId) : null
+          }
+          return null
+        }
         for (const chapter of course.chapters) {
           const node = nodes.get(chapter.id)
-          for (const point of chapter.type === 'lesson' ? chapter.knowledgePoints : []) {
-            const source = this.validSource({ ...point, chapterId: chapter.id, chapter: { course } }, byLesson.get(chapter.id) ?? [])
+          const sourceLessonId = lessonFor(chapter)
+          for (const point of chapter.knowledgePoints) {
+            const source = this.validSource({ ...point, sourceLessonId, chapter: { course } }, sourceLessonId ? byLesson.get(sourceLessonId) ?? [] : [])
             const status = this.effectiveReview(point, point.textbookReview, source).status
             const bodyState = point.description?.trim() ? 'present' : 'missing'
             counts.total++
@@ -197,13 +209,23 @@ export class TextbookKnowledgeReviewService {
 
   private async point(tx: any, id: number): Promise<any> {
     const point = await tx.knowledgePoint.findUnique({ where: { id }, select: { id: true, name: true, chapterId: true, description: true, chapter: { select: {
-      id: true, type: true, course: { select: { id: true, gradeId: true, subjectId: true, textbookId: true, defaultKnowledgeBaseId: true } },
+      id: true, parentId: true, type: true, course: { select: { id: true, gradeId: true, subjectId: true, textbookId: true, defaultKnowledgeBaseId: true } },
     } } } })
-    if (!point || point.chapter?.type !== 'lesson') throw new NotFoundException('知识点不存在或未归属课时')
-    return point
+    if (!point?.chapter?.course) throw new NotFoundException('知识点不存在')
+    let chapter = point.chapter
+    const seen = new Set<number>()
+    while (chapter && !seen.has(chapter.id)) {
+      seen.add(chapter.id)
+      if (chapter.type === 'lesson') return { ...point, sourceLessonId: chapter.id }
+      if (!chapter.parentId) break
+      chapter = await tx.chapter.findUnique({ where: { id: chapter.parentId }, select: { id: true, parentId: true, type: true, courseId: true } })
+      if (chapter?.courseId !== point.chapter.course.id) break
+    }
+    return { ...point, sourceLessonId: null }
   }
 
-  private bindings(tx: any, lessonId: number): Promise<any[]> {
+  private bindings(tx: any, lessonId: number | null): Promise<any[]> {
+    if (!lessonId) return Promise.resolve([])
     return tx.courseContentScopeBinding.findMany({ where: { lessonId, status: 'active' }, take: 2, select: this.bindingSelect() })
   }
 
@@ -211,7 +233,7 @@ export class TextbookKnowledgeReviewService {
     return {
       id: true, lessonId: true, status: true, sectionVersionId: true, documentVersionId: true,
       sectionVersion: { select: { id: true, sectionRef: true, pageNumber: true } },
-      documentVersion: { select: { id: true, versionRef: true, status: true, document: { select: {
+      documentVersion: { select: { id: true, versionRef: true, status: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true } }, document: { select: {
         id: true, knowledgeBaseId: true, currentReadyVersionId: true,
         knowledgeBase: { select: { gradeId: true, subjectId: true, textbookId: true } },
       } } } },
@@ -219,16 +241,24 @@ export class TextbookKnowledgeReviewService {
   }
 
   private validSource(point: any, bindings: any[]): any | null {
-    if (bindings.length !== 1) return null
+    return this.sourceStatus(point, bindings).source
+  }
+
+  private sourceStatus(point: any, bindings: any[]): { source: any | null; reason: SourceReason } {
+    if (!bindings.length) return { source: null, reason: 'no_binding' }
+    if (bindings.length !== 1) return { source: null, reason: 'multiple_bindings' }
     const binding = bindings[0]
     const version = binding.documentVersion
     const document = version?.document
     const course = point.chapter.course
     const base = document?.knowledgeBase
-    return binding.status === 'active' && binding.lessonId === point.chapterId && binding.sectionVersionId && binding.sectionVersion?.id === binding.sectionVersionId
-      && version?.status === 'ready' && version.id === binding.documentVersionId && version.id === document?.currentReadyVersionId
-      && course.textbookId && course.defaultKnowledgeBaseId && document.knowledgeBaseId === course.defaultKnowledgeBaseId
-      && base?.gradeId === course.gradeId && base?.subjectId === course.subjectId && base?.textbookId === course.textbookId ? binding : null
+    if (binding.status !== 'active' || !point.sourceLessonId || binding.lessonId !== point.sourceLessonId) return { source: null, reason: 'no_binding' }
+    if (!binding.sectionVersionId || binding.sectionVersion?.id !== binding.sectionVersionId) return { source: null, reason: 'no_section' }
+    if (version?.status !== 'ready' || version.id !== binding.documentVersionId || version.id !== document?.currentReadyVersionId) return { source: null, reason: 'stale_version' }
+    if (!course.textbookId || !course.defaultKnowledgeBaseId || document.knowledgeBaseId !== course.defaultKnowledgeBaseId
+      || base?.gradeId !== course.gradeId || base?.subjectId !== course.subjectId || base?.textbookId !== course.textbookId) return { source: null, reason: 'wrong_knowledge_base' }
+    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !version.source?.mediaType) return { source: null, reason: 'source_file_missing' }
+    return { source: binding, reason: null }
   }
 
   private async authorize(tx: any, actorId: number, knowledgeBaseId: number | null, write: boolean): Promise<void> {

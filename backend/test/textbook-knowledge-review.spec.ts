@@ -1,13 +1,19 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Module } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core'
 import { TextbookKnowledgeReviewService } from '../src/courses-admin/textbook-knowledge-review.service'
 import { TextbookKnowledgeReviewController } from '../src/courses-admin/textbook-knowledge-review.controller'
+import { CoursesAdminController } from '../src/courses-admin/courses-admin.controller'
+import { CoursesAdminModule } from '../src/courses-admin/courses-admin.module'
+import { DOCUMENT_VERSION_SOURCE_STORAGE } from '../src/knowledge-admin/document-versioning.ports'
+import { PassThrough, Readable } from 'node:stream'
 
 const scope = { gradeId: 7, subjectId: 2, textbookId: 4 }
 function fixture() {
-  const point = { id: 31, name: '知识点', chapterId: 21, description: '教材知识点正文', chapter: { id: 21, type: 'lesson', course: { id: 12, ...scope, defaultKnowledgeBaseId: 55 } } }
+  const point = { id: 31, name: '知识点', chapterId: 21, description: '教材知识点正文', chapter: { id: 21, parentId: 20, type: 'lesson', course: { id: 12, ...scope, defaultKnowledgeBaseId: 55 } } }
   const binding = { id: 41, lessonId: 21, status: 'active', sectionVersionId: 81, documentVersionId: 71,
-    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', document: {
+    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', source: { storageObjectRef: 'immutable/91/1.pdf', fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf' }, document: {
       id: 91, knowledgeBaseId: 55, currentReadyVersionId: 71, knowledgeBase: scope,
     } }, sectionVersion: { id: 81, sectionRef: 'document-section-version:document-outline-version:document-version:91:1:1:1.1', pageNumber: 17 } }
   const state: { row: any; events: any[]; bindings: any[]; permissions: any[]; roles: any[] } = {
@@ -16,7 +22,8 @@ function fixture() {
   const tx: any = {
     $queryRawUnsafe: async () => [{ id: point.id }],
     knowledgePoint: { findUnique: async () => point },
-    chapter: { findMany: async () => [{ id: 20, parentId: null, title: '第一章', type: 'unit' }, { id: 21, parentId: 20, title: '第一节', type: 'lesson' }] },
+    chapter: { findMany: async () => [{ id: 20, parentId: null, title: '第一章', type: 'unit' }, { id: 21, parentId: 20, title: '第一节', type: 'lesson' }],
+      findUnique: async ({ where }: any) => where.id === 21 ? { id: 21, parentId: 20, type: 'lesson', courseId: 12 } : { id: 20, parentId: null, type: 'unit', courseId: 12 } },
     courseContentScopeBinding: { findMany: async () => state.bindings },
     userRole: { findMany: async () => state.roles },
     knowledgeBasePermission: { findMany: async () => state.permissions },
@@ -120,6 +127,7 @@ test('missing body and ambiguous lesson bindings cannot pass', async () => {
   state.bindings.push({ ...binding, id: 42 })
   const ambiguous = await service.getPointDetail(31, 1)
   assert.equal(ambiguous.sourcePrecision, 'ambiguous')
+  assert.equal(ambiguous.sourceReason, 'multiple_bindings')
   assert.equal(ambiguous.source, null)
   assert.equal(ambiguous.canPass, false)
 })
@@ -127,17 +135,18 @@ test('missing body and ambiguous lesson bindings cannot pass', async () => {
 test('each detail and file read rechecks the actor and selected knowledge base', async () => {
   const { service, state, binding } = fixture()
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
-  const file = await service.getSourceFileDocumentId(31, 1)
-  assert.equal(file, 91)
+  const file = await service.getSourceFile(31, 1)
+  assert.equal(file.versionRef, 'document-version:91:1')
+  assert.equal(file.storageObjectRef, 'immutable/91/1.pdf')
   state.permissions = []
   await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
-  await assert.rejects(service.getSourceFileDocumentId(31, 1), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1), { status: 403 })
   state.permissions = [{ id: 1 }]
   binding.documentVersion.document.knowledgeBaseId = 56
-  await assert.rejects(service.getSourceFileDocumentId(31, 1), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1), { status: 404 })
   binding.documentVersion.document.knowledgeBaseId = 55
   binding.documentVersion.document.currentReadyVersionId = 72
-  await assert.rejects(service.getSourceFileDocumentId(31, 1), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1), { status: 404 })
   state.roles = []
   await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
 })
@@ -149,9 +158,14 @@ test('list pages real course books with complete chapter tree and counts inside 
   let queriedWhere: any
   const course = { id: 12, name: '七年级数学上册', ...scope, defaultKnowledgeBaseId: 55,
     grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [
-      { id: 20, parentId: null, title: '第一章', type: 'unit', sortOrder: 1, knowledgePoints: [] },
+      { id: 20, parentId: null, title: '第一章', type: 'unit', sortOrder: 1, knowledgePoints: [
+        { id: 30, parentId: null, name: '章级知识点', sortOrder: 1, description: '正文', textbookReview: null },
+      ] },
       { id: 21, parentId: 20, title: '第一节', type: 'lesson', sortOrder: 1, knowledgePoints: [
         { id: 31, parentId: null, name: '知识点', sortOrder: 1, description: '正文', textbookReview: null },
+      ] },
+      { id: 22, parentId: 21, title: '小节', type: 'section', sortOrder: 1, knowledgePoints: [
+        { id: 32, parentId: null, name: '小节知识点', sortOrder: 1, description: '正文', textbookReview: null },
       ] },
     ] }
   tx.course = { count: async ({ where }: any) => { queriedWhere = where; return 2 }, findMany: async () => [course] }
@@ -160,27 +174,111 @@ test('list pages real course books with complete chapter tree and counts inside 
   assert.equal(queriedWhere.gradeId, 7)
   assert.equal(result.total, 2)
   assert.equal(result.hasMore, true)
-  assert.equal(result.items[0].counts.total, 1)
-  assert.equal(result.items[0].counts.pending, 1)
+  assert.equal(result.items[0].counts.total, 3)
+  assert.equal(result.items[0].counts.pending, 3)
+  assert.equal(result.items[0].chapters[0].knowledgePoints[0].id, 30)
   assert.equal(result.items[0].chapters[0].children[0].knowledgePoints[0].id, 31)
+  assert.equal(result.items[0].chapters[0].children[0].children[0].knowledgePoints[0].id, 32)
   state.roles = []
   await assert.rejects(service.listBooks(1), { status: 403 })
 })
 
-test('review source-file controller resolves the point before calling document storage', async () => {
-  let requestedDocument: number | null = null
-  const reviews = { getSourceFileDocumentId: async (_pointId: number, actorId: number) => {
+test('review source-file controller opens only the authorized immutable version source', async () => {
+  let openedRef: string | null = null
+  const reviews = { getSourceFile: async (_pointId: number, actorId: number) => {
     if (actorId !== 1) throw Object.assign(new Error('forbidden'), { status: 403 })
-    return 91
+    return { versionRef: 'document-version:91:1', storageObjectRef: 'immutable/91/1.pdf', fileName: '原书.pdf', mediaType: 'application/pdf' }
   } }
-  const documents = { getDocumentFile: async (id: number) => {
-    requestedDocument = id
-    return { fileName: '原书.pdf', fileType: 'pdf', filePath: __filename }
+  const storage = { openImmutableRead: async (ref: string) => {
+    openedRef = ref
+    return { stream: Readable.from([Buffer.from('%PDF')]), sizeBytes: 4 }
   } }
-  const controller = new TextbookKnowledgeReviewController(reviews as any, documents as any)
-  const response = { setHeader: () => {}, type: () => {}, sendFile: (path: string) => path }
+  const controller = new TextbookKnowledgeReviewController(reviews as any, storage as any)
+  const response = new PassThrough() as any
+  const headers: Record<string, string> = {}
+  response.setHeader = (key: string, value: string) => { headers[key] = value }
+  response.type = () => {}
   await assert.rejects(controller.sourceFile(31, { user: { id: 2 } }, response as any), { status: 403 })
-  assert.equal(requestedDocument, null)
-  assert.equal(await controller.sourceFile(31, { user: { id: 1 } }, response as any), __filename)
-  assert.equal(requestedDocument, 91)
+  assert.equal(openedRef, null)
+  await controller.sourceFile(31, { user: { id: 1 } }, response as any)
+  const chunks: Buffer[] = []
+  for await (const chunk of response) chunks.push(chunk)
+  assert.equal(Buffer.concat(chunks).toString(), '%PDF')
+  assert.equal(openedRef, 'immutable/91/1.pdf')
+  assert.equal(headers['X-Document-Version-Ref'], 'document-version:91:1')
+  storage.openImmutableRead = async () => { throw new Error('immutable object missing') }
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any), { status: 404 })
+})
+
+test('detail explains missing, stale, unrelated, unsectioned and unavailable sources', async () => {
+  for (const [kind, reason] of [
+    ['missing', 'no_binding'], ['stale', 'stale_version'], ['wrongBase', 'wrong_knowledge_base'],
+    ['noSection', 'no_section'], ['noFile', 'source_file_missing'],
+  ] as const) {
+    const { service, binding, state } = fixture()
+    if (kind === 'missing') state.bindings = []
+    if (kind === 'stale') binding.documentVersion.document.currentReadyVersionId = 72
+    if (kind === 'wrongBase') binding.documentVersion.document.knowledgeBaseId = 56
+    if (kind === 'noSection') binding.sectionVersionId = null as any
+    if (kind === 'noFile') binding.documentVersion.source = null as any
+    const detail = await service.getPointDetail(31, 1)
+    assert.equal(detail.sourceReason, reason, kind)
+    assert.equal(detail.canPass, false, kind)
+    await assert.rejects(service.getSourceFile(31, 1), { status: 404 }, kind)
+  }
+})
+
+test('existing textbook course appears with zero knowledge points', async () => {
+  const { service, tx } = fixture()
+  let where: any
+  tx.course = { count: async (args: any) => { where = args.where; return 1 }, findMany: async () => [{
+    id: 12, name: '空教材', ...scope, defaultKnowledgeBaseId: 55, grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [],
+  }] }
+  const result = await service.listBooks(1)
+  assert.equal(where.chapters, undefined)
+  assert.equal(result.items[0].counts.total, 0)
+  assert.deepEqual(result.items[0].chapters, [])
+})
+
+test('section knowledge points remain visible and use a proven ancestor lesson only', async () => {
+  const { service, point, state, tx } = fixture()
+  point.chapterId = 22
+  point.chapter.type = 'section'
+  point.chapter.id = 22
+  point.chapter.parentId = 21
+  tx.chapter.findUnique = async ({ where }: any) => where.id === 21 ? { id: 21, parentId: 20, type: 'lesson', courseId: 12 } : null
+  tx.chapter.findMany = async () => [
+    { id: 20, parentId: null, title: '第一章', type: 'unit' },
+    { id: 21, parentId: 20, title: '第一节', type: 'lesson' },
+    { id: 22, parentId: 21, title: '小节', type: 'section' },
+  ]
+  const detail = await service.getPointDetail(31, 1)
+  assert.equal(detail.sourcePrecision, 'lesson_candidate')
+  assert.equal(detail.path.length, 3)
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  point.chapter.parentId = 20
+  const noLesson = await service.getPointDetail(31, 1)
+  assert.equal(noLesson.sourcePrecision, 'missing')
+  assert.equal(noLesson.canPass, false)
+  assert.equal((await service.reviewKnowledgePoint({ ...command, expectedRevision: 1, decision: 'problem', note: '无法定位课时' })).status, 'problem')
+  assert.equal(state.events.length, 2)
+})
+
+test('Nest routes textbook review list before the generic course id route', async () => {
+  const controllers = Reflect.getMetadata('controllers', CoursesAdminModule) as any[]
+  const dependencies = [...new Set(controllers.flatMap(controller => Reflect.getMetadata('design:paramtypes', controller) ?? []))]
+  const providers = dependencies.map(token => ({ provide: token, useValue: token === TextbookKnowledgeReviewService
+    ? { listBooks: async () => ({ route: 'textbook-reviews' }) }
+    : { findOne: () => { throw new Error('generic course id route matched') } } }))
+  @Module({ controllers, providers: [...providers, { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useValue: {} }] })
+  class RouteModule {}
+  const app = await NestFactory.create(RouteModule, { logger: false })
+  app.use((req: any, _res: any, next: any) => { req.user = { id: 1 }; next() })
+  await app.listen(0, '127.0.0.1')
+  try {
+    assert.ok(controllers.indexOf(TextbookKnowledgeReviewController) < controllers.indexOf(CoursesAdminController))
+    const response = await fetch(`${await app.getUrl()}/courses-admin/textbook-reviews`)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { route: 'textbook-reviews' })
+  } finally { await app.close() }
 })

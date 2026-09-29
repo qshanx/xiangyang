@@ -1,13 +1,13 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, Post, Query, Req, Res } from '@nestjs/common'
-import { existsSync } from 'node:fs'
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseIntPipe, Post, Query, Req, Res } from '@nestjs/common'
 import type { Response } from 'express'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { KnowledgeAdminService } from '../knowledge-admin/knowledge-admin.service'
+import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { TextbookKnowledgeReviewService, type ReviewDecision } from './textbook-knowledge-review.service'
 
 @Controller('courses-admin/textbook-reviews')
 export class TextbookKnowledgeReviewController {
-  constructor(private readonly reviews: TextbookKnowledgeReviewService, private readonly documents: KnowledgeAdminService) {}
+  constructor(private readonly reviews: TextbookKnowledgeReviewService,
+    @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly sourceStorage: DocumentVersionSourceStorage) {}
 
   @Get() @Permission('course:view', 'knowledge_base:view')
   list(@Req() req: any, @Query() query: Record<string, string | undefined>) {
@@ -35,17 +35,17 @@ export class TextbookKnowledgeReviewController {
 
   @Get('points/:id/source-file') @Permission('course:view', 'knowledge_base:view')
   async sourceFile(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
-    const documentId = await this.reviews.getSourceFileDocumentId(id, req.user.id)
-    const file = await this.documents.getDocumentFile(documentId)
-    if (file.fileType.toLowerCase() !== 'pdf' && file.fileType.toLowerCase() !== 'application/pdf') throw new BadRequestException('当前原书不是 PDF')
-    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+    const source = await this.reviews.getSourceFile(id, req.user.id)
+    if (source.mediaType.toLowerCase() !== 'pdf' && source.mediaType.toLowerCase() !== 'application/pdf') throw new BadRequestException('当前原书不是 PDF')
+    let opened: Awaited<ReturnType<DocumentVersionSourceStorage['openImmutableRead']>>
+    try { opened = await this.sourceStorage.openImmutableRead(source.storageObjectRef) }
+    catch { throw new NotFoundException('当前原书源文件不可用') }
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(source.fileName)}`)
+    res.setHeader('X-Document-Version-Ref', source.versionRef)
+    res.setHeader('Cache-Control', 'private, no-store')
     res.type('application/pdf')
-    if ('stream' in file) {
-      file.stream.on('error', () => res.destroy())
-      return file.stream.pipe(res)
-    }
-    if (!existsSync(file.filePath)) throw new BadRequestException('文档原文件不存在')
-    return res.sendFile(file.filePath)
+    opened.stream.on('error', () => res.destroy())
+    return opened.stream.pipe(res)
   }
 
   private optionalPositive(value: string | undefined, name: string): number | undefined {
