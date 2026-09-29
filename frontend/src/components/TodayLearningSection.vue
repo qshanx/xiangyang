@@ -45,7 +45,6 @@
                 <span class="module-label">待订正</span>
                 <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ pendingWrongCount }}</span><span class="module-unit">题</span></span>
                 <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
-                <span v-if="wrongStatus === 'loaded'" class="module-hint">{{ pendingWrongCount ? (nextWrong?.coachingStarted ? '接着上次的思路继续' : '弄清思路再订正') : '暂无待处理错题' }}</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -54,7 +53,6 @@
                 <span class="module-label">已订正</span>
                 <span v-if="wrongStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ resolvedWrongCount }}</span><span class="module-unit">题</span></span>
                 <span v-else class="module-state">{{ wrongStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
-                <span class="module-hint">查看订正记录</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </router-link>
@@ -70,7 +68,6 @@
                 <span class="module-label">待复习</span>
                 <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num">{{ vocabularyDueCount }}</span><span class="module-unit">个</span></span>
                 <span v-else class="module-state">{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
-                <span v-if="vocabularyStatus === 'loaded'" class="module-hint">{{ vocabularyDueCount ? '先复习到期的单词' : '当前没有到期单词' }}</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -79,7 +76,6 @@
                 <span class="module-label">学习中</span>
                 <span v-if="vocabularyStatus === 'loaded'" class="module-numrow"><span class="module-num module-num-muted">{{ vocabularyUnfinishedCount }}</span><span class="module-unit">个</span></span>
                 <span v-else class="module-state">{{ vocabularyStatus === 'failed' ? '暂时无法读取' : '读取中…' }}</span>
-                <span class="module-hint">选择教材继续</span>
               </span>
               <svg class="module-chev" viewBox="0 0 14 14" width="14" height="14" fill="none" aria-hidden="true"><path d="M5 2.5L9.5 7L5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -305,7 +301,6 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
 .module-num-muted { color:var(--color-text-secondary); }
 .module-unit { color:var(--color-text-secondary); font-size:14px; font-weight:650; }
 .module-state { display:block; margin-top:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }
-.module-hint { display:block; margin-top:4px; color:var(--color-brand-ink); font-size:13px; font-weight:680; }
 .module-chev { flex:none; margin-right:2px; color:var(--color-text-secondary); }
 .module-retry-row { padding:0 2px 12px; }
 @media (min-width:761px) {

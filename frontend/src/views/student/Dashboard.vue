@@ -8,10 +8,6 @@
   <template v-else-if="data">
     <TodayLearningSection :plan="todayPlan" :plan-status="todayPlanState.status" :starting-item-ref="startingItemRef" :today-study-minutes="data.today?.studyMinutes ?? 0" :vocabulary-timing="vocabularyToday" @start="startPlanItem" @refresh="refreshTodayPlan" />
 
-    <section v-if="hasPracticeFacts" class="garden-dashboard-summary" aria-label="学习数据">
-      <p class="stats-line">本周学习 <b>{{ weekStudyHours }}</b> 小时 · 累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题 · 正确率 <b>{{ data.summary.accuracy }}</b>%<router-link to="/student/study-analysis" class="stats-more">查看学习分析 →</router-link></p>
-    </section>
-
     <details class="dashboard-more">
       <summary>更多学习内容<span v-if="todayPlan?.coachAction"> · 有待执行行动</span></summary>
     <section v-if="todayPlan?.coachAction" class="coach-action-card" aria-label="行动与追踪">
@@ -201,15 +197,6 @@ function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?
   throw new Error('today_plan_unknown_target')
 }
 
-// 首页统计只留一行；零练习不出数字，完整数据在学习分析页。
-const hasPracticeFacts = computed(() => {
-  const summary = data.value?.summary
-  return Number.isFinite(summary?.totalPracticeQuestions) && summary.totalPracticeQuestions > 0
-})
-
-/** 本周学习小时数 */
-const weekStudyHours = computed(() => ((data.value?.summary?.weekStudyMinutes ?? 0) / 60).toFixed(1))
-
 onMounted(() => { loadDashboard(); refreshTodayPlan() })
 </script>
 
@@ -237,13 +224,6 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .hero-btn-primary:disabled { cursor: wait; opacity: .68; transform: none; box-shadow: none; }
 .hero-btn-ghost { display: inline-flex; align-items: center; padding: 11px 22px; border-radius: 12px; border: 1.5px solid var(--color-border); color: var(--color-text-primary); font-size: 14px; font-weight: 700; text-decoration: none; background: #fff; transition: all var(--transition-normal); }
 .hero-btn-ghost:hover { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
-
-/* ═══ 一行统计：数字 + 学习分析入口 ═══ */
-.garden-dashboard-summary { margin-top: 18px; }
-.stats-line { margin: 0; color: var(--color-text-regular); font-size: 13px; }
-.stats-line b { color: var(--color-brand-ink); font-variant-numeric: tabular-nums; }
-.stats-more { margin-left: 12px; color: var(--color-secondary-dark); font-weight: 600; text-decoration: none; }
-.stats-more:hover { color: var(--color-secondary); }
 
 /* ═══ 小节标题（对齐原型 .sec-title：🌱 前缀 + 深绿标题） ═══ */
 .section-header { display: flex; align-items: baseline; gap: 12px; margin: 26px 0 16px; }
