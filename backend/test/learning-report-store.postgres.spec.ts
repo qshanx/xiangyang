@@ -74,5 +74,24 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     assert.equal(await db.learningReportVersion.count({ where: { reportId: one.reportId, publishedAt: { not: null } } }), 2)
     assert.equal((await db.chatMessage.findUniqueOrThrow({ where: { id: message.id } })).content, '整理报告')
     await assert.rejects(db.learningReportVersion.update({ where: { reportId_version: { reportId: one.reportId, version: 1 } }, data: { fileKey: 'mutated' } }), /immutable/)
+    // Accepted offset timestamps are canonicalized before fingerprinting/storage, then publish unchanged.
+    await db.chatMessage.update({ where: { id: message.id }, data: { createdAt: new Date('2026-09-29T04:00:00.000Z') } })
+    await db.chatMessage.create({ data: { sessionId: session.id, role: 'user', content: '范围之前', sequence: 2, createdAt: new Date('2026-09-28T15:59:59.999Z') } })
+    const rangeMessage = await db.chatMessage.create({ data: { sessionId: session.id, role: 'user', content: '范围之后的生成请求', sequence: 3, createdAt: new Date('2026-09-29T16:00:00.000Z') } })
+    const rangeRequest: GenerateRequest = { ...request, requestMessageId: rangeMessage.id, requestKey: 'date-range', scope: { ...request.scope, cutoffSequence: 3,
+      from: '2026-09-29T00:00:00+08:00', to: '2026-09-29T23:59:59.999+08:00' } }
+    const ranged = await service.request(rangeRequest)
+    const rangedLease = await store.claim(); assert.ok(rangedLease)
+    assert.equal(rangedLease.id, ranged.id)
+    // The actual accepted scope must be publishable, not merely syntactically accepted at request time.
+    await store.publish(rangedLease, content(rangedLease.input.scope), { fileKey: 'private/range.docx', contentHash: 'c'.repeat(64) })
+    const canonicalScope = { ...request.scope, cutoffSequence: 3, from: '2026-09-28T16:00:00.000Z', to: '2026-09-29T15:59:59.999Z' }
+    assert.deepEqual(rangedLease.input.scope, canonicalScope)
+    assert.deepEqual(rangedLease.sourceMessageIds, [message.id])
+    assert.equal((await service.job(request.actor, ranged.id)).status, 'completed')
+    assert.deepEqual((await store.published(learner.id, ranged.reportId, null)).content.scope, canonicalScope)
+    assert.equal((await service.request({ ...rangeRequest, scope: canonicalScope })).id, ranged.id)
+    assert.equal(rangeRequest.scope.from, '2026-09-29T00:00:00+08:00', 'caller request remains unchanged')
+
   } finally { await db.$disconnect() }
 })

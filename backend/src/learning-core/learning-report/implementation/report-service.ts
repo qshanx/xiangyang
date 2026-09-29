@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import type { Actor, GenerateRequest, ReportJob } from '../public/v1/learning-report.interface'
 import { PrismaReportStore } from '../adapters/prisma-report-store'
 
@@ -7,6 +8,16 @@ export function requestFingerprint(input: GenerateRequest): string {
     subjects: input.scope.subjects, from: input.scope.from, to: input.scope.to }, requestMessageId: input.requestMessageId,
     instruction: input.instruction, reportId: input.reportId, baseVersion: input.baseVersion }
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex')
+}
+
+// Persist one UTC representation shared by the content schema, fingerprint and source filter.
+// Callers resolve natural/date-only ranges to inclusive Asia/Shanghai day bounds
+// (00:00:00.000 through 23:59:59.999), then pass explicit instants for UTC canonicalization.
+const scopeInstant = z.iso.datetime({ offset: true })
+function canonicalInstant(value: string | null): string | null {
+  if (value === null) return null
+  if (!scopeInstant.safeParse(value).success || !Number.isFinite(Date.parse(value))) throw new Error('report_scope_invalid')
+  return new Date(value).toISOString()
 }
 
 /** Student commands only; the authorized reader/download facade is wired separately. */
@@ -20,10 +31,11 @@ export class ReportService {
       !Number.isSafeInteger(input.requestMessageId) || input.requestMessageId <= 0 ||
       typeof input.instruction !== 'string' || !input.instruction.trim() || input.instruction.length > 20000 ||
       !Array.isArray(input.scope.subjects) || input.scope.subjects.some(s => typeof s !== 'string' || !s.trim()) ||
-      [input.scope.from, input.scope.to].some(d => d !== null && !Number.isFinite(Date.parse(d))) ||
-      (input.scope.from && input.scope.to && Date.parse(input.scope.from) > Date.parse(input.scope.to)) ||
       (input.reportId === null ? input.baseVersion !== null : !Number.isSafeInteger(input.baseVersion) || input.baseVersion! < 0)) throw new Error('report_request_invalid')
-    return this.store.request(input, requestFingerprint(input))
+    const scope = { ...input.scope, from: canonicalInstant(input.scope.from), to: canonicalInstant(input.scope.to) }
+    if (scope.from && scope.to && Date.parse(scope.from) > Date.parse(scope.to)) throw new Error('report_scope_invalid')
+    const canonical = { ...input, scope }
+    return this.store.request(canonical, requestFingerprint(canonical))
   }
 
   async job(actor: Actor, jobId: string): Promise<ReportJob> {

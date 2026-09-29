@@ -38,3 +38,16 @@ test('worker waits for file storage and transaction completion in order', async 
   releasePublication(); await execution
   assert.equal(finished, true); assert.equal(calls.at(-1), 'committed')
 })
+
+test('request rejects ambiguous date-only and invalid dates before persisting', async () => {
+  const { ReportService } = await import('../src/learning-core/learning-report/implementation/report-service')
+  let writes = 0
+  const service = new ReportService({ request: async () => { writes++; return {} } } as any)
+  const request = { actor: { userId: 1, role: 'student' as const }, scope: { sessionId: 1, cutoffSequence: 1, subjects: [], from: null as string | null, to: null as string | null },
+    requestMessageId: 1, requestKey: 'scope-date', instruction: '整理报告', reportId: null, baseVersion: null }
+  for (const invalid of ['2026-09-29', '2026-02-30T00:00:00Z', 'September 29, 2026', '2026-09-29T08:00:00']) {
+    await assert.rejects(service.request({ ...request, scope: { ...request.scope, from: invalid } }), /report_scope_invalid/)
+  }
+  await assert.rejects(service.request({ ...request, scope: { ...request.scope, from: '2026-09-29T00:00:00Z', to: '2026-09-28T23:59:59Z' } }), /report_scope_invalid/)
+  assert.equal(writes, 0)
+})
