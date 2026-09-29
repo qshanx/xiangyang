@@ -2,12 +2,18 @@ import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { PrismaReportStore } from './adapters/prisma-report-store'
 import { ReportService } from './implementation/report-service'
+import { ReportGenerator, REPORT_GENERATOR_FACTORY, ReportCompletion, ReportGenerationContext } from './implementation/report-generator'
+import { renderReportDocx, REPORT_DOCX_WRITER } from './adapters/report-docx-writer'
+import { PrivateReportFiles } from './adapters/private-report-files'
 
 @Module({
   providers: [
+    { provide: REPORT_GENERATOR_FACTORY, useValue: (complete: ReportCompletion, context: ReportGenerationContext) => new ReportGenerator(complete, context) },
+    { provide: REPORT_DOCX_WRITER, useValue: renderReportDocx },
+    { provide: PrivateReportFiles, useFactory: () => new PrivateReportFiles(process.env.LEARNING_REPORT_PRIVATE_DIR) },
     { provide: PrismaReportStore, useFactory: (prisma: PrismaClient) => new PrismaReportStore(prisma), inject: ['PRISMA'] },
     { provide: ReportService, useFactory: (store: PrismaReportStore) => new ReportService(store), inject: [PrismaReportStore] },
   ],
-  exports: [PrismaReportStore, ReportService],
+  exports: [PrismaReportStore, ReportService, REPORT_GENERATOR_FACTORY, REPORT_DOCX_WRITER, PrivateReportFiles],
 })
 export class LearningReportNestModule {}
