@@ -21,7 +21,8 @@ test('Shanghai calendar days become inclusive UTC instants', () => {
 function fixture(decision: unknown, owned = true, version = 1) {
   const calls: any[] = []
   const prisma: any = {
-    chatSession: { findFirst: async () => owned ? { id: 10, selectedModelId: 42, subject: '数学' } : null },
+    chatSession: { findFirst: async () => owned ? { id: 10, userId: 7, selectedModelId: 42, subject: '数学' } : null },
+    aiModel: { findFirst: async () => ({ id: 42 }) },
     chatMessage: { findFirst: async () => ({ id: 5, sequence: 9, content: '生成报告' }), findMany: async () => [] },
     learningReport: { findMany: async () => [{ id: reportId, publishedVersion: version }], findFirst: async () => owned ? { id: reportId, publishedVersion: version } : null },
     learningReportVersion: { findFirst: async () => ({ scope: { sessionId: 10, cutoffSequence: 6, subjects: ['数学'], from: null, to: null } }) },
@@ -51,8 +52,8 @@ test('revision must match an owned current version and preserve original scope',
 })
 
 import { PrismaClient } from '@prisma/client'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { randomUUID, createHash } from 'node:crypto'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { StudentService } from '../src/student/student.service'
@@ -61,6 +62,10 @@ import { ReportService } from '../src/learning-core/learning-report/implementati
 import { PrismaReportStore } from '../src/learning-core/learning-report/adapters/prisma-report-store'
 import { PrivateReportFiles } from '../src/learning-core/learning-report/adapters/private-report-files'
 import { ReportLifecycle } from '../src/learning-core/learning-report/implementation/report-lifecycle'
+import { LearningAssetOwner } from '../src/learning-core/learning-asset/learning-asset-owner'
+import { PrismaLearningAssetStore } from '../src/learning-core/learning-asset/prisma-learning-asset-store'
+import { PrivateLearningAssetBlobStore } from '../src/learning-core/learning-asset/private-learning-asset-blob-store'
+import sharp = require('sharp')
 import type { ReportContent } from '../src/learning-core/learning-report/public/v1/learning-report.interface'
 
 const databaseUrl = process.env.LEARNING_REPORT_TEST_DATABASE_URL
@@ -71,21 +76,34 @@ test('isolated PostgreSQL: formal turn replay, worker recovery, real DOCX, failu
   try {
     const student = await db.user.create({ data: { username: `task4-${randomUUID()}`, name: '报告学生', password: 'test-only' } })
     const other = await db.user.create({ data: { username: `task4-${randomUUID()}`, name: '另一学生', password: 'test-only' } })
-    const model = await db.aiModel.create({ data: { name: '报告专项模型', provider: 'ollama', modelCode: 'test-only', encryptedApiKey: '', maxTokensLimit: 16000, allowStudentSelect: 1, isActive: 1 } })
+    const role = await db.role.upsert({ where: { name: 'student' }, create: { name: 'student', displayName: '学生' }, update: {} })
+    await db.userRole.createMany({ data: [student.id, other.id].map(userId => ({ userId, roleId: role.id })) })
+    const assetDirectory = join(directory, 'assets'); await mkdir(assetDirectory)
+    const png = await sharp({ create: { width: 20, height: 12, channels: 3, background: '#009966' } }).png().toBuffer()
+    const assetRef = randomUUID(), foreignRef = randomUUID()
+    for (const [ref, ownerId] of [[assetRef, student.id], [foreignRef, other.id]] as const) {
+      const privateObjectKey = `asset-${ref}`; await writeFile(join(assetDirectory, privateObjectKey), png)
+      await db.learningAsset.create({ data: { publicRef: ref, ownerId, originalName: '题图.png', detectedType: 'image', detectedMime: 'image/png', sizeBytes: png.length,
+        sha256: createHash('sha256').update(png).digest('hex'), privateObjectKey, status: 'claimed', expiresAt: new Date(Date.now() + 86400000) } })
+    }
+    const blobs = new PrivateLearningAssetBlobStore(assetDirectory)
+    const owner = new LearningAssetOwner(new PrismaLearningAssetStore(db), blobs, {} as any)
+    const model = await db.aiModel.create({ data: { name: '报告专项模型', provider: 'ollama', modelCode: 'test-only', encryptedApiKey: '', maxTokensLimit: 16000, allowStudentSelect: 1, isActive: 1, connectionStatus: 1 } })
     const session = await db.chatSession.create({ data: { userId: student.id, selectedModelId: model.id, selectedKbIds: '[]', subject: '数学' } })
-    await db.chatMessage.createMany({ data: [{ sessionId: session.id, sequence: 1, role: 'user', content: '1/2+1/2 我算成 1/4。' }, { sessionId: session.id, sequence: 2, role: 'assistant', content: '同分母相加分母不变，结果是 1。' }] })
+    await db.chatMessage.createMany({ data: [{ sessionId: session.id, sequence: 1, role: 'user', content: '1/2+1/2 我算成 1/4。', attachments: [{ assetRef }, { assetRef: foreignRef }] }, { sessionId: session.id, sequence: 2, role: 'assistant', content: '同分母相加分母不变，结果是 1。' }] })
     let decisions = 0, failGeneration = false
     const llm: any = { completeWithModelMessages: async (modelId: number, messages: any[]) => {
       assert.equal(modelId, model.id)
       const payload = JSON.parse(messages[1].content)
       if (payload.reports) { decisions++; return JSON.stringify({ action: 'generate', instruction: '整理报告', subjects: ['数学'] }) }
       if (failGeneration) throw new Error('synthetic model failure')
-      if (payload.materials.messages) return JSON.stringify({ coveredMessageIds: payload.materials.messages.map((m: any) => m.id), notes: payload.materials.messages.map((m: any) => ({ messageIds: [m.id], summary: m.content, basis: 'observed', subject: '数学' })), limitations: [] })
+      if (payload.materials.messages) { assert.deepEqual(payload.materials.assetIds, [assetRef]); assert.ok(payload.materials.limitations.some((text: string) => text.startsWith('attachment_unavailable'))); return JSON.stringify({ coveredMessageIds: payload.materials.messages.map((m: any) => m.id), notes: payload.materials.messages.map((m: any) => ({ messageIds: [m.id], summary: m.content, basis: 'observed', subject: '数学' })), limitations: [] }) }
       if ('previous' in payload) {
         const kinds = ['goals', 'diagnosis', 'mistakes', 'explanation', 'practice', 'plan', 'answers', 'self_check'] as const
         const content: ReportContent = { schemaVersion: 1, title: '分式学习报告', learnerName: payload.context.learnerName, scope: payload.context.scope,
           sections: kinds.map(kind => ({ id: kind, kind, title: kind, subject: ['diagnosis', 'mistakes', 'explanation', 'practice'].includes(kind) ? '数学' : null,
             items: [{ id: `${kind}-item`, title: kind, basis: 'suggested', evidenceRefs: [], questionIds: kind === 'practice' ? ['q1'] : [], answerFor: kind === 'answers' ? ['q1'] : [], blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: kind === 'practice' ? '1/2+1/2 = ?' : kind === 'answers' ? '1' : '同分母相加。' }] }] }] })), limitations: [] }
+        content.sections[0].items[0].blocks.push({ kind: 'image', assetId: assetRef, alt: '原始题图' })
         return JSON.stringify({ coveredMessageIds: payload.materials.notes.flatMap((n: any) => n.coveredMessageIds), content })
       }
       return JSON.stringify(payload.materials.independentAnswers ? { results: [{ questionId: 'q1', consistent: true, verified: true }] } : { answers: [{ questionId: 'q1', answer: '1' }] })
@@ -106,7 +124,7 @@ test('isolated PostgreSQL: formal turn replay, worker recovery, real DOCX, failu
     assert.equal(await db.chatMessage.count({ where: { sessionId: session.id } }), 4)
     // A crash after job creation but before card persistence is repaired against the same reserved assistant row.
     await db.chatMessage.update({ where: { id: completed.assistantMessage.id }, data: { content: '', contentType: 'process_failed', attachments: [] } })
-    const lifecycle = new ReportLifecycle(db, store, files, llm)
+    const lifecycle = new (ReportLifecycle as any)(db, store, files, llm, owner)
     await lifecycle.tick()
     const publishedJob = await reports.job({ userId: student.id, role: 'student' }, attachment.jobId)
     assert.equal(publishedJob.status, 'completed')
@@ -118,6 +136,13 @@ test('isolated PostgreSQL: formal turn replay, worker recovery, real DOCX, failu
     const headers: any = {}; let downloaded: Buffer | undefined
     const response: any = { setHeader: (key: string, value: unknown) => { headers[key] = value }, send: (bytes: Buffer) => { downloaded = bytes } }
     await controller.download(attachment.reportId, 1, { user: { id: student.id } }, response)
+    const zip = new (require('adm-zip'))(downloaded!)
+    const media = zip.getEntries().filter((entry: any) => /^word\/media\/.*\.png$/.test(entry.entryName))
+    assert.equal(media.length, 1); assert.deepEqual(media[0].getData(), png)
+    let blobReads = 0; const originalRead = blobs.read.bind(blobs)
+    blobs.read = async key => { blobReads++; return originalRead(key) }
+    await assert.rejects(owner.withOwnerTransaction(scope => (owner as any).readReportImage(scope, { actor: { role: 'student', actorId: `student:${student.id}` }, assetRef: foreignRef })), /learning_asset_not_found/)
+    assert.equal(blobReads, 0)
     assert.equal(downloaded!.subarray(0, 2).toString(), 'PK'); assert.equal(headers['Cache-Control'], 'private, no-store')
     downloaded = undefined
     await assert.rejects(controller.download(attachment.reportId, 1, { user: { id: other.id } }, response), (error: any) => error.getStatus() === 404)
@@ -145,4 +170,36 @@ test('download edge rejects missing identity before accessing storage and saniti
   await assert.rejects(controller.download(reportId, 1, { user: {} }, {} as any), (error: any) => error.getStatus() === 403)
   assert.equal(reads, 0)
   assert.throws(() => reportHttpError(new Error('ENOENT /private/sensitive.docx')), (error: any) => error.getResponse().code === 'report_unavailable')
+})
+
+for (const restriction of ['isActive', 'allowStudentSelect', 'connectionStatus']) {
+  for (const phase of ['intent', 'worker']) test(`${phase} never calls an old session model with ${restriction}=0`, async () => {
+    const calls: number[] = [], lookups: any[] = [], changes: any[] = []
+    const models = [{ id: 42, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, [restriction]: 0 }, { id: 43, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 }]
+    const prisma: any = {
+      chatSession: { findFirst: async () => ({ id: 10, userId: 7, selectedModelId: 42, subject: '数学', user: { name: '学生' } }), updateMany: async (input: any) => { changes.push(input); return { count: 1 } } },
+      aiModel: { findFirst: async ({ where }: any) => { lookups.push(where); return models.find(row => Object.entries(where).every(([key, value]) => (row as any)[key] === value)) || null } },
+      chatMessage: { findFirst: async () => ({ id: 5, sequence: 2, content: 'Word 报告是什么意思？' }), findMany: async () => [{ id: 1, role: 'user', sequence: 1, content: '分数', contentType: null, createdAt: new Date(), attachments: null }] },
+      learningReport: { findMany: async () => [] },
+    }
+    const llm: any = { completeWithModelMessages: async (modelId: number) => { calls.push(modelId); if (phase === 'worker') throw new Error('stop_after_model_selection'); return '{"action":"chat"}' } }
+    if (phase === 'intent') assert.equal(await new StudentReportTool(prisma, {} as any, llm).route(10, 7, 5), null)
+    else {
+      const lifecycle = new (ReportLifecycle as any)(prisma, {}, {}, llm, {})
+      await assert.rejects(lifecycle.generate({ learnerId: 7, baseVersion: 0, input: { scope: { sessionId: 10, cutoffSequence: 1, subjects: [], from: null, to: null }, instruction: '报告' } }), /stop_after_model_selection/)
+    }
+    assert.deepEqual(calls, [43]); assert.ok(lookups.every(where => where.isActive === 1 && where.allowStudentSelect === 1 && where.connectionStatus === 1))
+    assert.equal(changes[0].data.selectedModelId, 43)
+  })
+}
+
+test('no eligible student model means no intent completion call', async () => {
+  let calls = 0
+  const prisma: any = {
+    chatSession: { findFirst: async () => ({ id: 10, userId: 7, selectedModelId: 42 }) },
+    chatMessage: { findFirst: async () => ({ id: 5, sequence: 9 }) },
+    aiModel: { findFirst: async () => null },
+  }
+  const tool = new StudentReportTool(prisma, {} as any, { completeWithModelMessages: async () => { calls++; return '{"action":"chat"}' } } as any)
+  assert.equal(await tool.route(10, 7, 5), null); assert.equal(calls, 0)
 })

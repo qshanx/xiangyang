@@ -1,3 +1,4 @@
+import { LearningAssetNestModule } from '../learning-asset/learning-asset.nest-module'
 import { resolve } from 'node:path'
 import { RagModule } from '../../rag/rag.module'
 import { ReportLifecycle } from './implementation/report-lifecycle'
@@ -10,7 +11,7 @@ import { renderReportDocx, REPORT_DOCX_WRITER } from './adapters/report-docx-wri
 import { PrivateReportFiles } from './adapters/private-report-files'
 
 @Module({
-  imports: [RagModule],
+  imports: [RagModule, LearningAssetNestModule],
   providers: [
     ReportLifecycle,
     { provide: REPORT_GENERATOR_FACTORY, useValue: (complete: ReportCompletion, context: ReportGenerationContext) => new ReportGenerator(complete, context) },

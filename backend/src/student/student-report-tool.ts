@@ -1,3 +1,4 @@
+import { selectStudentSessionModel } from '../ai/student-model-selection'
 import { Inject, Injectable } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -42,13 +43,14 @@ export class StudentReportTool {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId: learnerId, status: 1 } })
     const message = await this.prisma.chatMessage.findFirst({ where: { id: requestMessageId, sessionId, role: 'user' } })
     if (!session || !message) throw new Error('report_source_forbidden')
-    if (!session.selectedModelId) return null
+    const model = await selectStudentSessionModel(this.prisma, session)
+    if (!model) return null
     const reports = await this.prisma.learningReport.findMany({ where: { sessionId, learnerId, publishedVersion: { gt: 0 } }, orderBy: { createdAt: 'desc' }, select: { id: true, publishedVersion: true, createdAt: true } })
     const history = await this.prisma.chatMessage.findMany({ where: { sessionId, sequence: { lt: message.sequence } }, orderBy: { sequence: 'desc' }, take: 8, select: { role: true, content: true } })
     const subjects = [...new Set(['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治', '科学', ...(session.subject ? [session.subject] : [])])]
     let intent: ReportIntent
     try {
-      intent = await decideReportIntent(messages => this.llm.completeWithModelMessages(session.selectedModelId!, messages, 1500, 0, undefined, signal), {
+      intent = await decideReportIntent(messages => this.llm.completeWithModelMessages(model.id, messages, 1500, 0, undefined, signal), {
         instruction: message.content, reports, history: history.reverse(), subjects,
         requestDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(message.createdAt || new Date()),
       })

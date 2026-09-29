@@ -1,3 +1,4 @@
+import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
@@ -261,8 +262,8 @@ export class StudentService {
   /** 获取第一个可用模型（用于会话默认） */
   private async getFirstAvailableModel(): Promise<number | null> {
     const model = await this.prisma.aiModel.findFirst({
-      where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
+      where: studentModelAvailability,
+      orderBy: [...studentModelPreference],
       select: { id: true },
     })
     return model?.id ?? null
@@ -273,9 +274,7 @@ export class StudentService {
     const model = await this.prisma.aiModel.findFirst({
       where: {
         id: modelId,
-        isActive: 1,
-        allowStudentSelect: 1,
-        connectionStatus: 1,
+        ...studentModelAvailability,
       },
     })
     return !!model

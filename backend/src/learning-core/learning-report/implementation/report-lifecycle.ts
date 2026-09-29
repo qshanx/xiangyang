@@ -1,3 +1,6 @@
+import { selectStudentSessionModel } from '../../../ai/student-model-selection'
+import { LearningAssetOwner } from '../../learning-asset/learning-asset-owner'
+import sharp = require('sharp')
 import { Injectable, Inject, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common'
 import type { PrismaClient, Prisma } from '@prisma/client'
 import { LlmService } from '../../../rag/llm.service'
@@ -19,9 +22,20 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
   private cleanupAt = 0
   private readonly worker: ReportWorker
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly store: PrismaReportStore,
-    private readonly files: PrivateReportFiles, private readonly llm: LlmService) {
+    private readonly files: PrivateReportFiles, private readonly llm: LlmService, private readonly assets: LearningAssetOwner) {
     this.worker = new ReportWorker(store, job => this.generate(job), async (content, job) => {
-      const bytes = await renderReportDocx(content, new Map())
+      // Recheck the fixed source slice and ownership at render time, including expiry/revocation.
+      const source = await new ReportSourceReader(this.prisma, this.assets).readSource(job.input.scope, job.learnerId)
+      const assetIds = [...new Set(content.sections.flatMap(section => section.items.flatMap(item => item.blocks.flatMap(block => block.kind === 'image' ? [block.assetId] : []))))]
+      const images = new Map<string, Buffer>()
+      for (const assetRef of assetIds) {
+        if (!source.assetIds.includes(assetRef)) throw new Error('report_asset_unavailable')
+        const image = await this.assets.withOwnerTransaction(scope => this.assets.readReportImage(scope, {
+          actor: { role: 'student', actorId: `student:${job.learnerId}` }, assetRef,
+        }))
+        images.set(assetRef, image.mimeType === 'image/webp' ? await sharp(image.bytes).png().toBuffer() : image.bytes)
+      }
+      const bytes = await renderReportDocx(content, images)
       const file = await files.writeReportFile(job.id, bytes)
       return { fileKey: file.fileKey, contentHash: file.sha256 }
     })
@@ -39,10 +53,10 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
   private async generate(job: ClaimedReportJob) {
     const { input } = job
     const session = await this.prisma.chatSession.findFirst({ where: { id: input.scope.sessionId, userId: job.learnerId, status: 1 }, include: { user: { select: { name: true, username: true } } } })
-    if (!session?.selectedModelId) throw new Error('report_model_unconfigured')
-    const model = await this.prisma.aiModel.findFirst({ where: { id: session.selectedModelId, isActive: 1, allowStudentSelect: 1 } })
+    if (!session) throw new Error('report_source_forbidden')
+    const model = await selectStudentSessionModel(this.prisma, session)
     if (!model) throw new Error('report_model_unconfigured')
-    const source = await new ReportSourceReader(this.prisma).readSource(input.scope, job.learnerId)
+    const source = await new ReportSourceReader(this.prisma, this.assets).readSource(input.scope, job.learnerId)
     const previous = job.baseVersion ? (await this.store.published(job.learnerId, job.reportId, job.baseVersion)).content : null
     return new ReportGenerator(messages => this.llm.completeWithModelMessages(model.id, messages, Math.min(model.maxTokensLimit || 16000, 24000), 0.2), {
       scope: input.scope, learnerName: session.user.name || session.user.username,
