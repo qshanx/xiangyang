@@ -1,6 +1,6 @@
 <template>
   <div class="page garden-course-detail">
-    <button class="back" type="button" @click="router.push({ name: 'StudentLearningCourses' })">返回课程</button>
+    <button class="back mobile-back-icon" aria-label="返回课程" type="button" @click="router.push({ name: 'StudentLearningCourses' })">返回课程</button>
     <section v-if="state === 'loading'" class="state" aria-busy="true">课程加载中…</section>
     <section v-else-if="state === 'failed'" class="state" role="status"><p>课程暂时无法加载。</p><button type="button" @click="load">重新加载</button></section>
     <template v-else-if="course">
@@ -20,7 +20,7 @@ import { decodeLearningCourse, type LearningCourseDetail } from '@/modules/learn
 const route = useRoute(); const router = useRouter(); const state = ref<'loading' | 'loaded' | 'failed'>('loading'); const course = ref<LearningCourseDetail>()
 function courseRef() { return typeof route.params.courseRef === 'string' ? route.params.courseRef : '' }
 async function load() { state.value = 'loading'; course.value = undefined; try { course.value = decodeLearningCourse(await learnerCourseJourneyApi.course(courseRef())); state.value = 'loaded' } catch { state.value = 'failed' } }
-function openLesson(lessonRef: string) { void router.push({ name: 'StudentLessonFiveStep', params: { lessonRef } }) }
+function openLesson(lessonRef: string) { void router.push({ name: 'StudentLesson', params: { id: lessonRef.split(':')[1] }, query: { returnTo: route.fullPath } }) }
 watch(courseRef, load); onMounted(load)
 </script>
 

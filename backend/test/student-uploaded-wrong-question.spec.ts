@@ -120,7 +120,7 @@ test('an interrupted preview never creates a draft or source image', async () =>
 
 test('学习地图流在展示片段后才发送已保存的最终快照', async () => {
   const writes: string[] = []; const headers = new Map<string, string>()
-  const response: any = { status: () => response, setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: () => {}, write: (value: string) => writes.push(value), end: () => {} }
+  const response: any = { on: () => response, off: () => response, status: () => response, setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: () => {}, write: (value: string) => writes.push(value), end: () => {} }
   const completed = { wrongQuestionId: 7, learningMap: { content: '## 关键知识', recordedAt: '2026-09-08T00:00:00.000Z' }, messages: [], phase: 'guide', version: 1, question: {} }
   const controller = new StudentUploadedWrongQuestionController({
     prepareLearningMapStream: async function* () { yield { type: 'answer_preview', content: 'A' }; yield { type: 'first_content' }; yield { type: 'delta', content: '## 关键知识' }; yield { type: 'completed', result: completed } },
@@ -169,6 +169,7 @@ for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} pr
     studentWrongQuestionSourceImage: { updateMany: async () => ({ count: 0 }) },
     studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: { ...card, variants: card.variants.slice(0, variantCount) } }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
     subject: { findFirst: async () => ({ id: 3 }) },
+    knowledgePoint: { findMany: async () => [] },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
     question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
     wrongQuestion: { create: async () => ({ id: 77 }) }, studentUploadedWrongQuestionTrainingSet: { create: async ({ data }: any) => trainingSets.push(data) },

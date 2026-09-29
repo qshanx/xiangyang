@@ -98,6 +98,22 @@ export class StudentUploadedWrongQuestionController {
     try { return await this.uploads.supplementSourceImage(req.user.id, id, file) } finally { try { unlinkSync(file.path) } catch {} }
   }
 
+  @Get('wrong-questions/:id/thumbnail')
+  async thumbnail(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    const image = await this.uploads.thumbnail(req.user.id, id)
+    // Store privately, but revalidate authorization before every reuse.
+    res.setHeader('Cache-Control', 'private, no-cache')
+    res.setHeader('Vary', 'Authorization')
+    res.setHeader('ETag', image.etag)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    const matches = String(req.headers['if-none-match'] || '').split(',').map(value => value.trim().replace(/^W\//, ''))
+    if (matches.includes(image.etag) || matches.includes('*')) { res.status(304).end(); return }
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader('Content-Length', image.data.length)
+    res.end(image.data)
+  }
+
   @Get('wrong-questions/:id/upload-training')
   @Header('Cache-Control', 'private, no-store')
   training(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.training(req.user.id, id) }
@@ -124,6 +140,9 @@ export class StudentUploadedWrongQuestionController {
 
   @Post('wrong-questions/:id/coaching/map/stream')
   async mapStream(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    const cancellation = new AbortController()
+    const cancel = () => cancellation.abort()
+    res.on('close', cancel)
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'private, no-store')
@@ -133,15 +152,18 @@ export class StudentUploadedWrongQuestionController {
     res.write(sseProxyFlushPadding)
     writeEvent(res, 'start', {})
     try {
-      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id)) {
+      for await (const event of this.uploads.prepareLearningMapStream(req.user.id, id, cancellation.signal)) {
+        if (cancellation.signal.aborted) break
         if (event.type === 'answer_preview') writeEvent(res, 'answer_preview', { content: event.content })
         else if (event.type === 'first_content') writeEvent(res, 'first_content', {})
         else if (event.type === 'delta') writeEvent(res, 'delta', { content: event.content })
         else writeEvent(res, 'done', event.result)
       }
     } catch (error) {
-      writeEvent(res, 'error', { message: safeLearningMapMessage(error) })
+      if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeLearningMapMessage(error) })
     } finally {
+      res.off('close', cancel)
+      cancellation.abort()
       res.end()
     }
   }

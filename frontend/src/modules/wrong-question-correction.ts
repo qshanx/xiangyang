@@ -8,6 +8,7 @@ export type CorrectionResult = Record<string, unknown> & {
 
 export type WrongQuestionOption = { label: string; content: string }
 export type WrongQuestionItem = {
+  notebookId?: number | null
   coachingStarted?: boolean
   id: number
   questionId: number
@@ -97,8 +98,36 @@ function decodeOptions(value: unknown): WrongQuestionOption[] {
   })
 }
 
-export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
-  if (!Array.isArray(value)) invalidResponse()
+export type WrongQuestionSummary = {
+  pendingCount: number
+  resolvedCount: number
+  nextWrongId: number | null
+  nextWrongCoachingStarted: boolean
+}
+
+/** Dashboard surfaces only ever need counts; the full list stays on the book page. */
+export function decodeWrongQuestionSummary(value: unknown): WrongQuestionSummary {
+  if (!isRecord(value)) invalidResponse()
+  for (const key of ['pendingCount', 'resolvedCount']) {
+    if (!Number.isSafeInteger(value[key]) || (value[key] as number) < 0) invalidResponse()
+  }
+  let nextWrongId: number | null = null
+  if (value.nextWrongRef !== null) {
+    const match = /^wrong-question:([1-9]\d*)$/.exec(String(value.nextWrongRef))
+    if (!match) invalidResponse()
+    nextWrongId = Number(match[1])
+  }
+  if (typeof value.nextWrongCoachingStarted !== 'boolean') invalidResponse()
+  if (nextWrongId === null && value.nextWrongCoachingStarted) invalidResponse()
+  return {
+    pendingCount: value.pendingCount as number,
+    resolvedCount: value.resolvedCount as number,
+    nextWrongId,
+    nextWrongCoachingStarted: value.nextWrongCoachingStarted as boolean,
+  }
+}
+
+export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  if (!Array.isArray(value)) invalidResponse()
   const ids = new Set<number>()
   return value.map(item => {
     const view = toWrongQuestionView(item)
@@ -109,6 +138,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
     if (!Array.isArray(knowledgePoints) || knowledgePoints.some(point => typeof point !== 'string')) invalidResponse()
     return {
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
       title: optionalText(view.title), questionType: optionalText(view.questionType),
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),

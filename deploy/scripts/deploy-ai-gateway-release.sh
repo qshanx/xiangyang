@@ -56,6 +56,7 @@ git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" \
   deploy/templates/ai-gateway-docker-compose.yml \
   deploy/scripts/read-ai-gateway-env.mjs \
   deploy/scripts/verify-ai-gateway-model.sh \
+  deploy/scripts/speech-probe-failure.mjs \
   | tar -x -C "$release_dir"
 
 runtime_manifest_path="$release_dir/$RUNTIME_MANIFEST"

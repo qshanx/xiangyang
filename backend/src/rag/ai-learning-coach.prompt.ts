@@ -4,12 +4,14 @@ export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `【可交互题目协议】
 单项选择题（必须恰好包含 A、B、C、D 四个选项）：
 [AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
 
+解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。
+
 填空题：
 [AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
 
 协议块内不得包含正确答案、解析或评分。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。
 
-如果本次新出的几何题需要图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
+如果本次新出的选择题或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
 
 【单选题正确性自检】
 每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解 A、B、C、D，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。此自检过程、正确答案和理由不得输出给学生。`

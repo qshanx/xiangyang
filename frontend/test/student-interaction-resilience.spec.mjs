@@ -33,13 +33,15 @@ test('首页主 CTA 必须进入当天计划，而不是绕开计划跳到旧课
 test('窄桌面按内容区宽度收拢首页和练习页，关键入口不会被固定侧栏裁切', () => {
   const shell = source('../src/layout/AppMainLayout.vue')
   const dashboard = source('../src/views/student/Dashboard.vue')
+  const today = source('../src/components/TodayLearningSection.vue')
   const practice = source('../src/views/student/Practice.vue')
   const theme = source('../src/assets/styles/student-meadow.scss')
 
   assert.match(shell, /container-type: inline-size/)
   assert.match(theme, /\.content-body \{\s*width: 100%;\s*max-width: none;/)
-  assert.match(dashboard, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/)
   assert.match(dashboard, /@container \(max-width: 980px\)/)
+  assert.match(today, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+  assert.match(today, /@media \(max-width:760px\)/)
   assert.match(practice, /@container \(max-width: 900px\)/)
 })
 

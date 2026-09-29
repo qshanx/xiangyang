@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import type { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { saveUploadedCoaching } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { cropRegions, validateRegions } from './photo-study/photo-regions'
+import type { Region } from './photo-study/photo-study.types'
 
 export type ConversationStage = 'guide' | 'explain' | 'practice' | 'review'
 export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number }
@@ -27,7 +29,18 @@ export class WrongQuestionConversationSession {
   private async owned(userId: number, id: number) {
     const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { question: { include: { options: true } } } })
     if (!row) throw new NotFoundException('错题不存在')
-    return row
+    const photo = await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: id, batch: { userId }, wrongQuestion: { userId } }, select: { status: true, session: { select: { id: true } } } })
+    if (photo && (photo.status !== 'collected' || photo.session)) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
+    return { ...row, photoStudyOrigin: !!photo }
+  }
+
+  async requireTarget(userId: number, id: number) { await this.owned(userId, id) }
+
+  private async source(userId: number, id: number, photo: boolean) {
+    if (!photo) return this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
+    const candidate = await this.prisma.photoStudyCandidate.findFirst({ where: { wrongQuestionId: id, status: 'collected', session: null, batch: { userId }, wrongQuestion: { userId } }, include: { batch: { include: { pages: true } } } })
+    if (!candidate) throw new NotFoundException('原题图片不存在')
+    return cropRegions(validateRegions(candidate.regions as Region[], candidate.batch.pages), candidate.batch.pages)
   }
 
   private initial(row: any): WrongQuestionConversation {
@@ -122,10 +135,10 @@ export class WrongQuestionConversationSession {
     }
     let sourceText = state.collection.sourceText || row.question.title
     if (!state.collection.sourceText) {
-      const image = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
+      const image = await this.source(userId, id, row.photoStudyOrigin)
       if (image) {
         signal.throwIfAborted()
-        const result = await this.coach.readCoachingImage({ mimeType: image.mimeType, data: image.data }, { kind: 'source', message: '转录原题的完整文字、选项和可辨认的图形条件；无法辨认时明确指出，不补造条件。' })
+        const result = await this.coach.readCoachingImage({ mimeType: image.mimeType, data: image.data }, { kind: 'source', message: '转录原题的完整文字、选项和可辨认的图形条件；无法辨认时明确指出，不补造条件。' }, row.photoStudyOrigin)
         sourceText = result.transcription
         await checkpoint(sourceText)
       }
@@ -136,7 +149,7 @@ export class WrongQuestionConversationSession {
         const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: message.imageId, wrongQuestionId: id } })
         if (!image) throw new Error('missing_image_evidence')
         signal.throwIfAborted()
-        const result = await this.coach.readCoachingImage({ mimeType: image.mimeType, data: image.data }, { message: '转录学生解题图片中的原始作答。无法辨认时明确说明，不替学生补全答案。' })
+        const result = await this.coach.readCoachingImage({ mimeType: image.mimeType, data: image.data }, { message: '转录学生解题图片中的原始作答。无法辨认时明确说明，不替学生补全答案。' }, row.photoStudyOrigin)
         transcripts[message.id] = result.transcription
         await checkpoint()
       }
@@ -145,7 +158,7 @@ export class WrongQuestionConversationSession {
     const sourceMessages = [{ id: `source:${id}`, role: 'assistant', content: sourceText, status: 'complete' }, ...(row.userAnswer ? [{ id: `source-answer:${id}`, role: 'user', content: row.userAnswer, status: 'complete' }] : [])]
     const coveredMessageIds = [...(from === 0 ? sourceMessages.map(m => m.id) : []), ...state.messages.slice(from, through).map(m => m.id)]
     signal.throwIfAborted()
-    const result = await this.coach.collectWrongQuestionConversation({ sessionId: state.sessionId, wrongQuestionId: id, previousSummary: state.collection.summary || '', messages: [...sourceMessages, ...selected], coveredMessageIds })
+    const result = await this.coach.collectWrongQuestionConversation({ sessionId: state.sessionId, wrongQuestionId: id, previousSummary: state.collection.summary || '', messages: [...sourceMessages, ...selected], coveredMessageIds }, row.photoStudyOrigin)
     return { ...result, sourceText, transcripts }
   }
 
@@ -207,6 +220,8 @@ export class WrongQuestionConversationSession {
     if (replay) { observation?.mark('replayedMs'); if (observation) observation.context.replayed = true }
     stream?.onAccepted?.(this.publicState(accepted))
     if (replay) return
+    const currentId = accepted.messages.find(message => message.id === assistantId)?.replyTo
+    const current = accepted.messages.find(message => message.id === currentId && message.role === 'user' && message.requestId === body.requestId)!
     const cancellation = new AbortController()
     const abort = () => cancellation.abort()
     stream?.signal.addEventListener('abort', abort, { once: true })
@@ -218,7 +233,7 @@ export class WrongQuestionConversationSession {
       const hasCompleteLearningMap = accepted.messages.some(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       if (!hasCompleteLearningMap || requestsOriginalDiagram(body.message)) {
-        const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id } })
+        const source = await this.source(userId, id, row.photoStudyOrigin)
         if (source) messages.push({ role: 'user', content: [{ type: 'text', text: '这是本次学习的原题图片。看不清时请学生补充，不猜测条件。' }, { type: 'image_url', image_url: { url: `data:${source.mimeType};base64,${Buffer.from(source.data).toString('base64')}` } }] })
       }
       // Old records are read-only context. New question/answer pairs have stable message identities.
@@ -228,12 +243,18 @@ export class WrongQuestionConversationSession {
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
       if (latestLearningMap) recentHistory.add(latestLearningMap.id)
-      const history = accepted.messages.filter(message => recentHistory.has(message.id))
+      // A retry can target an older accepted input. Keep that exact input once,
+      // last in the request, independently of the recent-history window.
+      const history = [...accepted.messages.filter(message => recentHistory.has(message.id) && message.id !== current.id), current]
       const recentImageIds = new Set(history.filter(m => m.imageId).slice(-3).map(m => m.id))
       for (const m of history) {
         if (m.id === assistantId || !m.content && !m.imageId) continue
         const maximum = m.role === 'assistant' ? 2800 : 1000
-        let parts: any = compactConversationContent(m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`, maximum)
+        const historyContent = m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`
+        // Drop oversized old protocol records whole; never send half a question
+        // or answer JSON block. The current validated input is never compacted.
+        if (m.id !== current.id && historyContent.length > maximum && /\[AI_COACH_(?:ANSWER|QUESTION)\]/.test(historyContent)) continue
+        let parts: any = m.id === current.id ? m.content : compactConversationContent(historyContent, maximum)
         if (m.imageId && !recentImageIds.has(m.id)) parts += '\n历史图片：' + (accepted.collection.transcripts?.[m.id] || '原始图片已保存，本轮未展开；不要推断其中内容。')
         if (m.imageId && recentImageIds.has(m.id)) {
           const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: m.imageId, wrongQuestionId: id } })
@@ -243,7 +264,7 @@ export class WrongQuestionConversationSession {
       }
       if (observation) { observation.context.messageCount = messages.length; observation.context.imageCount = messages.reduce((sum, m) => sum + (Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'image_url').length : 0), 0) }
       observation?.mark('contextReadyMs')
-      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal)[Symbol.asyncIterator]()
+      const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
         if (content.length === published) return

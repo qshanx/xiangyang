@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="教材版本" description="维护教材版本和课程适配关系" />
 
     <el-card class="search-bar">
       <el-form :inline="true">
@@ -8,8 +7,8 @@
         <el-form-item label="状态"><el-select v-model="search.status" clearable placeholder="全部" @change="fetchData"><el-option label="启用" value="active" /><el-option label="禁用" value="inactive" /></el-select></el-form-item>
         <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
       </el-form>
-    </el-card>
     <div class="action-bar"><el-button type="primary" @click="openDialog()">+ 新增教材</el-button></div>
+    </el-card>
     <el-card>
       <el-table :data="list" v-loading="loading" border stripe style="width:100%">
         <el-table-column prop="id" label="ID" width="60" align="center" />
@@ -24,7 +23,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
     </el-card>
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑教材' : '新增教材'" width="500px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="80px">
@@ -39,7 +38,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'

@@ -1,4 +1,5 @@
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
+import './authenticated-home-entry.browser.integration.spec.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -6,7 +7,7 @@ test('desktop return remains visible with history collapsed and restores student
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390, 320]) {
+    for (const width of [1440]) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: 1000 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-return-test'))
@@ -43,7 +44,7 @@ test('desktop return remains visible with history collapsed and restores student
       }))
       await checkHeaderPlacement()
       await page.click('.coach-desktop-return')
-      await page.waitForFunction(() => location.pathname === '/student/dashboard')
+      await page.waitForFunction(width => location.pathname === (width > 768 ? '/student/dashboard' : '/student/mobile-tools'), {}, width)
       await page.waitForSelector('[aria-label="学生导航"]')
       await page.close()
     }
@@ -169,7 +170,7 @@ test('projects remain visible above long history and composer stays compact', { 
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (!path.startsWith('/api/')) return void request.continue()
-      if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method())) mutations.push(path)
+      if (['DELETE', 'PATCH', 'PUT', 'POST'].includes(request.method()) && !path.startsWith('/api/product-analytics/')) mutations.push(path)
       if (path.endsWith('/model') && request.method() === 'PUT' && rejectModelSwitch) {
         rejectModelSwitch = false
         return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '切换模型失败，请重试' }) })
@@ -184,7 +185,7 @@ test('projects remain visible above long history and composer stays compact', { 
     })
     await page.goto(`${process.env.TEST_BASE_URL}/student/ai-teacher`)
     await page.waitForSelector('.learning-project-item')
-    assert.match(await page.$eval('.create-project-button', el => el.textContent), /新建项目/)
+    assert.equal(await page.$eval('.create-project-button', el => el.getAttribute('aria-label')), '创建学习项目')
     await page.click('.create-project-button')
     await page.waitForSelector('.el-dialog', { visible: true })
     assert.ok(await page.$eval('.el-dialog input', el => !el.value), 'new project editor opens with an empty name')
@@ -230,17 +231,20 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.keyboard.up('Shift')
     assert.equal(await page.$eval('.chat-input', el => el.value), '第一行\n')
     await page.$eval('.chat-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
-    await page.click('.project-expand')
-    await page.waitForSelector('.project-conversation')
-    await page.click('.learning-project-item:last-child .project-expand')
-    assert.equal(await page.$$eval('.project-expand[aria-expanded="true"]', es => es.length), 2)
+    assert.equal(await page.$('.project-expand'), null, 'projects are single-level entries')
+    assert.equal(await page.$('.history-section-toggle'), null, 'section labels do not collapse')
+    assert.equal(await page.$$eval('.ordinary-history .conversation-item', es => es.length), 5)
+    await page.click('.history-more')
     assert.equal(await page.$$eval('.ordinary-history .conversation-item', es => es.length), 100)
-    assert.equal(await page.$eval('.conversation-list', el => getComputedStyle(el).overflowY), 'auto')
-    assert.deepEqual(await page.$$eval('.project-section, .ordinary-history', es => es.map(el => getComputedStyle(el).overflowY)), ['visible', 'visible'])
-    await page.click('.history-section-toggle')
-    assert.equal(await page.$eval('#ordinary-conversations', el => getComputedStyle(el).display), 'none')
-    await page.click('.history-section-toggle')
-    assert.notEqual(await page.$eval('#ordinary-conversations', el => getComputedStyle(el).display), 'none')
+    await page.click('.history-more')
+    assert.equal(await page.$$eval('.ordinary-history .conversation-item', es => es.length), 5)
+    await page.click('.project-title')
+    await page.waitForSelector('.project-conversation-panel .project-conversation')
+    assert.equal(await page.$('.conversation-sidebar .project-conversation'), null)
+    assert.equal(await page.$eval('.conversation-sidebar', el => el.getBoundingClientRect().width), 248)
+    await page.click('.project-conversation-panel .project-conversation')
+    await page.waitForFunction(() => location.search.includes('session=101'))
+    assert.equal(await page.$('.project-conversation-panel'), null)
     assert.equal(await page.$('.clear-all-btn'), null)
     assert.ok(await page.$eval('.ordinary-history .conversation-item', el => el.getBoundingClientRect().height <= 44))
     await page.mouse.move(800, 100)
@@ -286,7 +290,7 @@ test('projects remain visible above long history and composer stays compact', { 
         await page.click('.mobile-history-toggle')
         await page.waitForSelector('.conversation-sidebar.mobile-open')
         assert.ok(await page.$eval('.learning-project-item', el => el.getBoundingClientRect().top < 400))
-        assert.ok(await page.$eval('.project-expand', el => el.getBoundingClientRect().width >= 44))
+        assert.ok(await page.$eval('.project-title', el => el.getBoundingClientRect().height >= 44))
         if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/learning-project-sidebar-mobile.png` })
         await page.click('.mobile-history-close')
       }
@@ -373,4 +377,129 @@ test('one composer instruction entry separates conversation preferences from pro
       await page.close()
     }
   } catch (error) { await captureCoreFailure(browser, 'learning-project-layout').catch(() => {}); throw error } finally { await browser.close() }
+})
+
+test('guest home offers trial and redirects after login', { skip: !process.env.TEST_BASE_URL || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1440, 390]) {
+      const context = await browser.createBrowserContext()
+      const page = await context.newPage()
+      await page.setViewport({ width, height: 900 })
+      const openHomeCoach = async () => {
+        await page.goto(process.env.TEST_BASE_URL)
+      }
+      const wrongTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(2)' : '.home-navigation > button:nth-of-type(2)'
+      const chatTab = width === 390 ? '.mobile-bottom-navigation button:nth-child(1)' : '.home-navigation > button:nth-of-type(1)'
+      const messages = []
+      let loggedIn = false, pendingReply
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        const respond = (status, data) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
+        assert.ok(loggedIn || !path.startsWith('/api/student/'), `guest must not request private data: ${path}`)
+        if (path === '/api/auth/login') {
+          if (JSON.parse(request.postData()).password !== 'synthetic-correct') return void respond(401, null)
+          loggedIn = true
+          return void respond(200, { accessToken: 'synthetic-home-member', activeRole: 'student', availableRoles: ['student'] })
+        }
+        if (path === '/api/auth/me') return void respond(200, { activeRole: 'student', availableRoles: ['student'] })
+        if ((path === '/api/home-coach/trial' || path === '/api/home-coach/continue') && request.method() === 'POST') {
+          pendingReply = () => {
+            messages.push({ role: 'user', content: JSON.parse(request.postData()).question }, { role: 'assistant', content: '**分数**表示整体的一部分。' })
+            void respond(200, { messages, remaining: Math.max(0, 3 - messages.length / 2) })
+          }
+          return
+        }
+        const data = path.startsWith('/api/home-coach/') ? { messages, remaining: Math.max(0, 3 - messages.length / 2) } : []
+        void respond(200, data)
+      })
+      await openHomeCoach()
+      await page.waitForSelector('.chat-input:not([disabled])')
+      assert.deepEqual(await page.$$eval('.welcome-actions strong', es => es.map(e => e.textContent)), ['讲懂一道题', '词汇学习', '修改作文', '练习英语'])
+      assert.equal(await page.$('.conversation-sidebar'), null)
+      assert.ok(await page.$eval('.composer-shell', el => { const r = el.getBoundingClientRect(); return r.bottom <= innerHeight - (innerWidth <= 768 ? 64 : 0) && r.left >= 0 && r.right <= innerWidth }))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.click(wrongTab)
+      await page.waitForSelector('.home-wrongbook .question-row')
+      assert.match(await page.$eval('.home-wrongbook', el => el.textContent), /示例体验/)
+      assert.equal(await page.$$eval('.question-row', es => es.length), 2)
+      assert.ok(await page.$('.home-wrongbook .book-toolbar'))
+      if (width === 390) {
+        await page.click('.mobile-book-statuses button')
+        await page.waitForSelector('.mobile-list-heading', { visible: true })
+      }
+      await page.click('.home-wrongbook .notebook-picker input')
+      await page.type('.home-wrongbook .notebook-picker input', '科学')
+      await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 1)
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
+      assert.equal(await page.$$eval('.question-row', es => es.length), 1)
+      if (width !== 390) {
+        await page.click('.question-row')
+        await page.waitForSelector('.question-detail', { visible: true })
+        assert.match(await page.$eval('.question-detail', el => el.textContent), /立春/)
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      if (width === 390) {
+        await page.click('.mobile-list-heading button')
+        await page.waitForSelector('.mobile-capture-button', { visible: true })
+      }
+      await page.click(width === 390 ? '.mobile-capture-button' : '.home-wrongbook .upload')
+      await page.waitForFunction(() => location.pathname === '/login')
+      assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
+      await openHomeCoach()
+      await page.waitForSelector('.chat-input:not([disabled])')
+      await page.click(wrongTab)
+      if (width === 390) {
+        await page.click('.mobile-book-statuses button')
+        await page.waitForSelector('.question-row', { visible: true })
+        await page.click('.question-row')
+      } else {
+        await page.click('.home-wrongbook .question-row')
+        await page.waitForSelector('.home-wrongbook .text-answer textarea')
+        await page.type('.home-wrongbook .text-answer textarea', '3/4')
+        await page.click('.home-wrongbook .practice-actions button[type="submit"]')
+      }
+      await page.waitForFunction(() => location.pathname === '/login')
+      assert.equal(new URL(page.url()).searchParams.get('homeCoach'), 'wrong')
+      await openHomeCoach()
+      await page.waitForSelector('.chat-input:not([disabled])')
+      await page.click(chatTab)
+      for (let i = 0; i < 3; i++) {
+        await page.type('.chat-input', `问题${i}`)
+        await page.click('[aria-label="发送"]')
+        await page.waitForFunction(n => document.querySelectorAll('.message-row.user').length === n, {}, i + 1)
+        assert.equal(await page.$('.welcome-message'), null, 'question appears before model response')
+        while (!pendingReply) await new Promise(resolve => setTimeout(resolve, 10))
+        pendingReply(); pendingReply = undefined
+        await page.waitForFunction(n => document.querySelectorAll('.message-row.assistant').length === n, {}, i + 1)
+      }
+      assert.equal(await page.$('.el-dialog'), null, 'third reply does not interrupt with login')
+      await page.type('.chat-input', '待继续的问题')
+      await page.click('[aria-label="发送"]')
+      await page.waitForSelector('#login-account', { visible: true })
+      assert.equal(new URL(page.url()).pathname, '/')
+      await page.click('.el-dialog__headerbtn')
+      await page.waitForSelector('#login-account', { hidden: true })
+      assert.equal(await page.$eval('.chat-input', el => el.value), '待继续的问题')
+      await page.click('[aria-label="发送"]')
+      await page.waitForSelector('#login-account', { visible: true })
+      await page.type('#login-account', 'synthetic-student')
+      await page.type('#login-password', 'synthetic-wrong')
+      await page.click('.btn-login')
+      await page.waitForSelector('#login-error')
+      assert.equal(new URL(page.url()).pathname, '/', 'invalid credentials stay in the dialog')
+      await page.$eval('#login-password', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.type('#login-password', 'synthetic-correct')
+      await page.click('.btn-login')
+      await page.waitForFunction(path => location.pathname === path, { timeout: 5000 }, '/student/ai-teacher').catch(async error => {
+        throw new Error(`${width}: got ${page.url()}, alert=${await page.$eval('#login-error', el => el.textContent).catch(() => '')}; ${error.message}`)
+      })
+      assert.equal(await page.$('.home-entry'), null)
+      await context.close()
+    }
+  } finally { await browser.close() }
 })

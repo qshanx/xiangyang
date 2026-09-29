@@ -12,26 +12,33 @@ sha=$(git rev-parse HEAD)
 if [[ "${1:-}" == --verify ]]; then
   clean || { echo 'CI 证明无效：请先提交或整理工作区改动。' >&2; exit 1; }
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
+  node scripts/local-ci-coverage.mjs verify
   exit 0
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
+elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
+  # Standing authorization for ordinary changes; scope and reason are recorded.
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
-if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]]; then
+if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && node scripts/local-ci-coverage.mjs verify; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
 if [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
+elif [[ "${1:-}" == --partial ]]; then
+  required=$(node scripts/local-ci-plan.mjs)
+  plan=$(printf '%s' "$required" | node scripts/local-ci-coverage.mjs select "$2" "$4")
 elif [[ "${1:-}" == --full ]]; then
   plan=$(node -e 'console.log(JSON.stringify({scope:"full",components:["full"],base:null,reason:process.argv[1]}))' "$3")
 else
@@ -51,7 +58,7 @@ mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
-  rm -f "$state/success" "$state/scope"
+  rm -f "$state/success" "$state/scope" "$state/coverage.json"
 fi
 was_clean=false
 clean && was_clean=true
@@ -107,6 +114,7 @@ backend_checks() {
   install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+  step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
   step backend-build npm --prefix backend run build || true
@@ -115,6 +123,12 @@ frontend_checks() {
   install_package frontend
   step frontend npm --prefix frontend run test:ci || true
   step frontend-build npm --prefix frontend run build
+}
+read_aloud_checks() {
+  install_package backend
+  step prisma npm --prefix backend run prisma:generate || exit 1
+  step read-aloud-tests bash -c 'cd backend && node --test --test-concurrency=1 --require ts-node/register test/read-aloud-audio-store.spec.ts test/student-read-aloud.service.spec.ts test/student-wrongbook-read-aloud.spec.ts test/student-read-aloud-http.spec.ts test/chat-completion-port.spec.ts' || true
+  step backend-build npm --prefix backend run build || true
 }
 case "$LOCAL_CI_SCOPE" in
   docs)
@@ -134,6 +148,7 @@ case "$LOCAL_CI_SCOPE" in
     step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
     step backend-build npm --prefix backend run build || true
     ;;
+  read-aloud) read_aloud_checks ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -149,6 +164,7 @@ case "$LOCAL_CI_SCOPE" in
           step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
           step backend-build npm --prefix backend run build || true
           ;;
+        read-aloud) read_aloud_checks ;;
         backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -166,6 +182,11 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   *) echo "未知检查范围，拒绝执行" >&2; exit 1 ;;
 esac
+if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).reviewedScopeException || ""))')" == 'Issue #905 / PR #911: approved exact-diff partial CI' ]]; then
+  base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
+  step whitespace git diff --check "$base" || true
+  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh || true
+fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
 if [[ "$diagnostic" == true ]]; then
@@ -173,6 +194,7 @@ if [[ "$diagnostic" == true ]]; then
   exit 0
 fi
 if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]]; then
+  node scripts/local-ci-coverage.mjs record "$report/plan.json"
   printf '%s\n' "$LOCAL_CI_SCOPE" > "$state/scope"
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"
   echo "CI 通过：${sha}。可推送后登记本地 CI 状态。"

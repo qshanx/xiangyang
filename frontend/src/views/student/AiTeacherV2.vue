@@ -382,6 +382,8 @@ const openingSourceKey = ref('')
 const selectedSource = ref<LearningSourceCitation | null>(null)
 const sourcePreviewContent = ref('')
 const sourcePreviewLoading = ref(false)
+let sourcePreviewRun = 0
+let sourcePreviewController: AbortController | undefined
 const sourcePreviewError = ref('')
 const sourceFileUrl = ref('')
 const feedbackTarget = ref<MessageV2 | null>(null)
@@ -517,6 +519,10 @@ function releaseSourceBlob() {
 }
 
 function closeSourcePreview() {
+  ++sourcePreviewRun
+  sourcePreviewController?.abort()
+  openingSourceKey.value = ''
+  sourcePreviewLoading.value = false
   selectedSource.value = null
   sourcePreviewContent.value = ''
   sourcePreviewError.value = ''
@@ -525,7 +531,10 @@ function closeSourcePreview() {
 
 async function openSource(source: LearningSourceCitation) {
   const key = sourceKey(source)
-  if (openingSourceKey.value) return
+  const current = ++sourcePreviewRun
+  sourcePreviewController?.abort()
+  const controller = new AbortController()
+  sourcePreviewController = controller
   openingSourceKey.value = key
   selectedSource.value = source
   sourcePreviewLoading.value = true
@@ -537,22 +546,29 @@ async function openSource(source: LearningSourceCitation) {
       source.documentRef,
       source.chunkRef,
       source.revisionRef,
+      controller.signal,
+      source.documentVersionId,
     )
     const filePromise = source.fileType.toLowerCase() === 'pdf'
-      ? learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef)
+      ? learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef, controller.signal, source.documentVersionId)
       : Promise.resolve(null)
     const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
+    if (current !== sourcePreviewRun) return
     sourcePreviewContent.value = preview.content || source.snippet || ''
     if (fileAccess) {
       sourceFileUrl.value = URL.createObjectURL(fileAccess)
     }
   } catch (error: any) {
+    if (current !== sourcePreviewRun) return
+    controller.abort()
     console.warn('[V2] 来源打开失败:', error)
     sourcePreviewError.value = error?.message || '未知错误'
     ElMessage.error(`教材原文加载失败：${sourcePreviewError.value}`)
   } finally {
-    openingSourceKey.value = ''
-    sourcePreviewLoading.value = false
+    if (current === sourcePreviewRun) {
+      openingSourceKey.value = ''
+      sourcePreviewLoading.value = false
+    }
   }
 }
 
@@ -859,7 +875,7 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => releaseSourceBlob())
+onBeforeUnmount(() => closeSourcePreview())
 </script>
 
 <style scoped>

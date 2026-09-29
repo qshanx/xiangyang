@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { compile, createSSRApp } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
+import { ElSelect, ElOption, ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
 
 const source = readFileSync(new URL('../src/views/student/WrongBook.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source)
@@ -16,32 +17,57 @@ function findByClass(node, className) {
   }
 }
 
-test('错题本把概览、搜索和订正动作收拢到工具栏，并保留筛选、刷新和上传', async () => {
+test('工具栏只保留一个可搜索错题本下拉，新建在下拉底部', async () => {
   const toolbar = findByClass(descriptor.template.ast, 'book-toolbar')
 
   assert.ok(toolbar)
+  const command = findByClass(toolbar, 'command-bar')
+  assert.ok(findByClass(command, 'statuses'))
+  assert.ok(findByClass(command, 'notebook-picker'))
+  assert.equal(findByClass(command, 'advanced-filters'), undefined)
+  assert.equal(findByClass(command, 'subject-filter'), undefined)
+  assert.match(findByClass(command, 'notebook-picker').loc.source, /filterable/)
+  assert.match(findByClass(command, 'notebook-picker').loc.source, /#footer/)
+  assert.equal(findByClass(toolbar, 'book-stats'), undefined)
+  assert.equal(findByClass(toolbar, 'filter-row'), undefined)
+  assert.equal(findByClass(toolbar, 'correction-summary'), undefined)
+  assert.equal(findByClass(descriptor.template.ast, 'garden-wrong-stats'), undefined)
   assert.doesNotMatch(source, /<StudentPageHeader|title="错题本"/)
   assert.doesNotMatch(source, /class="review-summary"/)
+  assert.doesNotMatch(source, /class="notebook-directory"/)
   assert.match(toolbar.loc.source, /class="command-bar"/)
-  assert.match(toolbar.loc.source, /class="filter-row"/)
-  assert.match(toolbar.loc.source, /搜索题目、知识点或来源/)
-  assert.match(toolbar.loc.source, /刷新/)
-  assert.match(toolbar.loc.source, /上传错题/)
+  assert.doesNotMatch(toolbar.loc.source, /<summary>筛选<\/summary>/)
+  assert.match(toolbar.loc.source, /新建错题本/)
+  assert.match(toolbar.loc.source, /选择或搜索错题本/)
+  assert.doesNotMatch(toolbar.loc.source, /刷新/)
+  assert.match(toolbar.loc.source, /@click="openCapture">录入错题<\/button>/)
   assert.match(toolbar.loc.source, /开始订正/)
 
   const render = compile(toolbar.loc.source)
   const output = await renderToString(createSSRApp({
     render,
+    components: { ElSelect, ElOption },
     data: () => ({
-      filterSubject: '', filterStatus: 'pending', currentStatusLabel: '待订正', filteredList: [{ id: 1 }],
-      loadState: 'ready', submitting: false, search: '', uploadOpen: false,
-      subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }],
-      statusCount: () => 89, changeSubject() {}, changeStatus() {}, loadWrongQuestions() {}, beginPractice() {},
+      filterSubject: '', filterStatus: 'pending', filteredList: [{ id: 1 }],
+      loadState: 'ready', submitting: false, notebookSelection: '', notebookOptions: [], notebookState: 'ready', isPreview: false,
+      subjects: ['', '数学'], statuses: [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }],
+      statusCount: status => ({ pending: 2, resolved: 1, all: 3 })[status], changeNotebook() {}, createFromPicker() {}, loadNotebooks() {}, changeStatus() {}, openCapture() {}, beginPractice() {},
     }),
-  }))
-  assert.match(output, /全部学科.*待订正.*1.*题/)
-  assert.match(output, /placeholder="搜索题目、知识点或来源"/)
-  assert.match(output, />刷新</)
-  assert.match(output, />上传错题</)
+  }).provide(ID_INJECTION_KEY, { prefix: 100, current: 0 }).provide(ZINDEX_INJECTION_KEY, { current: 0 }))
+  assert.match(output, /待订正 <span>2<\/span>/)
+  assert.match(output, /已订正 <span>1<\/span>/)
+  assert.match(output, /全部 <span>3<\/span>/)
+  assert.match(output, /role="combobox"/)
+  assert.doesNotMatch(output, /<summary>筛选<\/summary>|搜索错题…/)
+  assert.doesNotMatch(output, /刷新|收录总数/)
+  assert.match(output, />录入错题</)
   assert.match(output, />开始订正/)
+})
+
+test('订正详情只呈现作答所需信息，空知识点不占据操作区', () => {
+  assert.match(source, /<h2>作答这道题<\/h2>/)
+  assert.doesNotMatch(source, /<h2>再独立做一遍<\/h2>/)
+  assert.match(source, /<section v-if="selected\.knowledgePoints\.length" class="knowledge-context"/)
+  assert.doesNotMatch(source, /暂未关联知识点；不影响先完成这道题/)
+  assert.match(source, /查看原题/)
 })

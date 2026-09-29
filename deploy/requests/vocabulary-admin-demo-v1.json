@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "requestRef": "vocabulary-admin-demo-v1",
+  "issue": 650,
+  "ownerUsername": "admin",
+  "grade": "七年级",
+  "edition": "鲁教版（五四学制）",
+  "volume": "上册",
+  "expectedPublishedWords": 344,
+  "source": "demo"
+}

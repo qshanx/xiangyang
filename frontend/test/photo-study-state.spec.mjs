@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent } from '../src/modules/photo-study.ts'
+import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
+import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
+import { stopStream } from '../src/composables/usePhotoCamera.ts'
+import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
+import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
+import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
+
+test('three photo modes choose the next real step', () => {
+  assert.equal(nextPhotoStep('teacher', 2), 'select-one')
+  assert.equal(nextPhotoStep('solve', 1), 'solve')
+  assert.equal(nextPhotoStep('collect', 1), 'review-many')
+  assert.equal(nextPhotoStep('collect', 0), 'manual-region')
+  assert.equal(nextPhotoStep('teacher', 1), 'teacher')
+})
+
+test('letterboxed image rectangles round trip in natural pixels', () => {
+  const bounds = displayedImageBounds(1000, 500, 400, 400)
+  assert.deepEqual(bounds, { left: 0, top: 100, width: 400, height: 200 })
+  const natural = { x: 100, y: 50, width: 200, height: 100 }
+  assert.deepEqual(displayRectToNatural(naturalRectToDisplay(natural, bounds, 1000, 500), bounds, 1000, 500), natural)
+})
+
+test('authenticated JSON envelope is unwrapped before notebook and batch decoding', () => {
+  const response = { code: 200, message: '操作成功', data: [{ id: 1, name: '数学', count: 0 }] }
+  assert.deepEqual(decodeNotebooks(unwrapPhotoResponse(response)), [{ id: 1, name: '数学', count: 0 }])
+  assert.equal(unwrapPhotoResponse({ data: null }), null)
+})
+
+test('wrong-question notebook association accepts null and rejects foreign malformed ids', () => {
+  const item = notebookId => ({ id: 1, questionId: 2, resolved: false, wrongCount: 1, notebookId })
+  assert.equal(decodeWrongQuestionList([item(null)])[0].notebookId, null)
+  assert.equal(decodeWrongQuestionList([item(7)])[0].notebookId, 7)
+  assert.throws(() => decodeWrongQuestionList([item('7')]), /wrong_question_invalid_response/)
+})
+
+test('camera shutdown stops every acquired track', () => {
+  let stopped = 0
+  stopStream({ getTracks: () => [{ stop: () => stopped++ }, { stop: () => stopped++ }] })
+  assert.equal(stopped, 2)
+  stopStream(null)
+})
+
+const batchView = revision => ({ id: 'batch-1', revision, mode: 'collect', status: 'draft', targetNotebookId: null, pages: [], candidates: [{ id: 'candidate-1', revision, selected: true, regions: [], status: 'located', card: null, wrongQuestionId: null, error: null }] })
+
+test('partial collection retry retains the complete reviewed manifest including successful receipts', () => {
+  const first = { ...batchView(1), targetNotebookId: 7 }
+  first.candidates[0].status = 'ready'
+  first.candidates.push({ ...first.candidates[0], id: 'candidate-2' })
+  const intent = photoCollectionIntent(first, ['candidate-1', 'candidate-2'], null)
+  assert.equal(photoCollectionIntent(first, ['candidate-1', 'candidate-2'], intent), intent, 'lost response retries the same command')
+  const partial = structuredClone(first)
+  partial.revision++
+  Object.assign(partial.candidates[0], { status: 'collected', revision: 2, wrongQuestionId: 42 })
+  assert.equal(photoCollectionIntent(partial, ['candidate-2'], intent), intent, 'successful item stays in immutable replay manifest')
+  assert.deepEqual(intent.candidates, [{ id: 'candidate-1', expectedRevision: 1 }, { id: 'candidate-2', expectedRevision: 1 }])
+})
+
+test('a new confirmation after editing the same selected card binds its newly reviewed revision', () => {
+  const first = { ...batchView(1), targetNotebookId: 7 }
+  const intent = photoCollectionIntent(first, ['candidate-1'], null)
+  const revised = { ...batchView(2), targetNotebookId: 7 }
+  const next = photoCollectionIntent(revised, ['candidate-1'], intent)
+  assert.notEqual(next.requestId, intent.requestId)
+  assert.equal(next.expectedBatchRevision, 2)
+  assert.equal(next.candidates[0].expectedRevision, 2)
+  const moved = photoCollectionIntent({ ...revised, targetNotebookId: 8 }, ['candidate-1'], next)
+  assert.notEqual(moved.requestId, next.requestId)
+  assert.equal(moved.targetNotebookId, 8)
+})
+
+test('pending patch blocks leaving; a late save cannot restore a discarded batch', async () => {
+  let resolveSave
+  let shown = null
+  const queue = createPhotoSaveQueue(() => new Promise(resolve => { resolveSave = resolve }), view => { shown = view }, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  assert.equal(queue.saving, true)
+  assert.equal(queue.hasUnsaved, true)
+  assert.equal(shown.candidates[0].selected, false)
+  queue.discard()
+  resolveSave(batchView(2))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(shown, null)
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+})
+
+test('failed patch retains local edit and retry drains it before leaving', async () => {
+  let calls = 0
+  let shown = null
+  let message = ''
+  const queue = createPhotoSaveQueue(async () => { if (++calls === 1) throw new Error('network down'); return { ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] } }, view => { shown = view }, value => { message = value })
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.pending.length, 1)
+  assert.equal(queue.hasUnsaved, true)
+  assert.equal(message, 'network down')
+  assert.equal(shown.candidates[0].selected, false)
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+  assert.equal(shown.candidates[0].selected, false)
+})
+
+test('a committed patch retry reuses the original request identity and expected revision', async () => {
+  const attempts = []
+  let calls = 0
+  const queue = createPhotoSaveQueue(async (_batchId, candidate, intent) => {
+    attempts.push({ requestId: intent.requestId, revision: candidate.revision })
+    if (++calls === 1) throw new Error('response lost after commit')
+    return { ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] }
+  }, () => {}, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  await new Promise(resolve => setImmediate(resolve))
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].requestId, attempts[1].requestId)
+  assert.deepEqual(attempts.map(item => item.revision), [1, 1])
+})
+
+test('same-batch server refresh keeps queued edits and their retry state', async () => {
+  let resolveSave
+  let shown = null
+  const saves = []
+  const queue = createPhotoSaveQueue((_batchId, candidate, intent) => {
+    saves.push({ candidate, intent })
+    return new Promise(resolve => { resolveSave = resolve })
+  }, view => { shown = view }, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  queue.enqueue('candidate-1', { card: { title: '保留的第二次修改', type: 'short_answer', subject: null, options: [], userAnswer: '' } })
+  queue.reconcile(batchView(1))
+  assert.equal(queue.pending.length, 2)
+  assert.equal(shown.candidates[0].selected, false)
+  assert.equal(shown.candidates[0].card.title, '保留的第二次修改')
+  resolveSave({ ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(saves.length, 2)
+  assert.equal(queue.pending.length, 1)
+})
+
+test('enqueued save identities freeze payloads and recover receipt replay after a committed response is lost', async () => {
+  let server = batchView(1)
+  let releaseFirst
+  const firstDelivery = new Promise(resolve => { releaseFirst = resolve })
+  const receipts = new Map()
+  const attempts = []
+  let commits = 0
+  const queue = createPhotoSaveQueue(async (_batchId, candidate, intent) => {
+    const body = { expectedRevision: candidate.revision, patch: structuredClone(intent.patch) }
+    attempts.push({ requestId: intent.requestId, body })
+    const receipt = receipts.get(intent.requestId)
+    if (receipt) {
+      assert.deepEqual(body, receipt.body, 'receipt replay must have the identical fingerprint')
+      return receipt.view
+    }
+    if (!commits) await firstDelivery
+    assert.equal(candidate.revision, server.candidates[0].revision, 'stale new identities would return 409')
+    server = { ...server, revision: server.revision + 1, candidates: [{ ...server.candidates[0], ...structuredClone(intent.patch), revision: candidate.revision + 1 }] }
+    receipts.set(intent.requestId, { body, view: structuredClone(server) })
+    if (++commits === 1) throw new Error('response lost after server commit')
+    return server
+  }, () => {}, () => {})
+  queue.load(server)
+  queue.enqueue('candidate-1', { selected: false })
+  const card = { title: '用户确认的题干', type: 'short_answer', subject: null, options: [{ label: 'A', content: '甲' }], userAnswer: '' }
+  queue.enqueue('candidate-1', { card })
+  const identity = structuredClone(queue.pending[1])
+  assert.ok(identity.requestId, 'queued intents already own an identity before delivery')
+  assert.equal(identity.expectedRevision, 2)
+  card.title = '后来修改的草稿'
+  card.options[0].content = '乙'
+  assert.equal(queue.pending[1].patch.card.title, '用户确认的题干')
+  assert.equal(queue.pending[1].patch.card.options[0].content, '甲')
+  releaseFirst()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.pending.length, 2)
+  assert.equal(queue.hasUnsaved, true)
+  queue.reconcile(structuredClone(server))
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(attempts[0], attempts[1])
+  assert.equal(attempts[2].requestId, identity.requestId)
+  assert.deepEqual(attempts[2].body, { expectedRevision: 2, patch: identity.patch })
+  assert.equal(commits, 2)
+  assert.equal(receipts.size, 2)
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+})
+
+test('delayed target snapshot preserves sequential edits, errors and the newest acknowledged state', async () => {
+  const deliveries = []
+  let shown
+  const queue = createPhotoSaveQueue((_batchId, candidate, intent) => new Promise((resolve, reject) => {
+    deliveries.push({ candidate, intent, resolve, reject })
+  }), view => { shown = view }, () => {})
+  const targetSnapshot = { ...batchView(2), targetNotebookId: 7, candidates: batchView(1).candidates }
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  queue.enqueue('candidate-1', { card: { title: '第二次编辑', type: 'short_answer', subject: null, options: [], userAnswer: '' } })
+  queue.reconcile(targetSnapshot)
+  assert.equal(queue.pending.length, 2)
+  assert.equal(queue.saving, true)
+  assert.equal(queue.hasUnsaved, true)
+  deliveries[0].resolve({ ...targetSnapshot, revision: 3, candidates: [{ ...batchView(2).candidates[0], selected: false }] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(deliveries.length, 2)
+  assert.equal(deliveries[1].candidate.revision, 2)
+  queue.reconcile(targetSnapshot)
+  assert.equal(shown.revision, 3, 'late snapshot must not roll back acknowledged saves')
+  assert.equal(shown.candidates[0].card.title, '第二次编辑')
+  deliveries[1].reject(new Error('第二次保存响应丢失'))
+  await new Promise(resolve => setImmediate(resolve))
+  queue.reconcile(targetSnapshot)
+  assert.equal(queue.pending.length, 1)
+  assert.equal(queue.error, '第二次保存响应丢失')
+  assert.equal(queue.hasUnsaved, true)
+  queue.load({ ...batchView(1), id: 'batch-2' })
+  assert.equal(queue.pending.length, 0)
+  assert.equal(queue.hasUnsaved, false)
+  assert.equal(shown.id, 'batch-2')
+})
+
+test('a save receipt older than a reconciled snapshot acknowledges the intent without rolling state back', async () => {
+  let resolveSave, shown
+  const queue = createPhotoSaveQueue(() => new Promise(resolve => { resolveSave = resolve }), view => { shown = view }, () => {})
+  queue.load(batchView(1))
+  queue.enqueue('candidate-1', { selected: false })
+  const saved = { ...batchView(2), candidates: [{ ...batchView(2).candidates[0], selected: false }] }
+  queue.reconcile({ ...saved, revision: 3, targetNotebookId: 7 })
+  resolveSave(saved)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queue.hasUnsaved, false)
+  assert.equal(shown.revision, 3)
+  assert.equal(shown.targetNotebookId, 7)
+})
+
+test('private original remains non-editable until image decode; failed decode revokes URL and retry succeeds', async () => {
+  const blob = new Blob(['synthetic image'])
+  const revoked = []
+  let fail = true
+  let state = 'loading'
+  assert.equal(canEditPhotoRegion(state), false)
+  await assert.rejects(loadDecodedPhotoImage(async () => blob, async () => { if (fail) throw Error('decode failed') }, () => 'blob:one', url => revoked.push(url)), /decode failed/)
+  state = 'failed'
+  assert.equal(canEditPhotoRegion(state), false)
+  assert.deepEqual(revoked, ['blob:one'])
+  fail = false
+  const url = await loadDecodedPhotoImage(async () => blob, async () => { if (fail) throw Error('decode failed') }, () => 'blob:two', value => revoked.push(value))
+  state = 'ready'
+  assert.equal(url, 'blob:two')
+  assert.equal(canEditPhotoRegion(state), true)
+  assert.deepEqual(revoked, ['blob:one'])
+})
+
+test('same-component history navigation blocks unsaved A→B and reconciles only clean external changes', () => {
+  const a = { batch: 'batch-a', mode: 'collect' }
+  const b = { batch: 'batch-b', mode: 'collect' }
+  assert.equal(photoRouteDecision(a, b, true, false, false), 'block')
+  assert.equal(photoRouteDecision(a, b, false, true, false), 'block')
+  assert.equal(photoRouteDecision(a, b, false, false, false), 'reconcile')
+  assert.equal(photoRouteDecision(a, b, true, true, true), 'internal')
+  assert.equal(photoRouteDecision(a, a, true, false, false), 'same')
+  assert.equal(photoRouteDecision(a, { batch: null, mode: 'solve' }, true, false, false), 'block')
+})

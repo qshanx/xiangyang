@@ -46,7 +46,7 @@ test('辅导后首次生成五题仍保留已识别但尚未映射教材的知�
   const questions: any[] = [], requests: any[] = []
   const prisma: any = {
     studentWrongQuestionSourceImage: { findFirst: async () => null },
-    wrongQuestion: { findFirst: async () => structuredClone(row), update: async ({ data }: any) => Object.assign(row, data) },
+    wrongQuestion: { findFirst: async () => structuredClone(row), update: async ({ data }: any) => Object.assign(row, data), updateMany: async ({ data }: any) => { Object.assign(row, data); return { count: 1 } } },
     studentUploadedWrongQuestionTrainingSet: { findFirst: async () => set, create: async ({ data }: any) => { set = data } },
     questionBank: { findFirst: async () => ({ id: 1 }), update: async () => ({}) },
     question: { create: async ({ data }: any) => { const question = { ...data, id: questions.length + 1, options: data.options.create }; questions.push(question); return question }, findMany: async () => questions },

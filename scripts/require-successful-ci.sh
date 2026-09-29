@@ -11,9 +11,10 @@ deploy_sha="${1:?deploy SHA is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GH_TOKEN:?GH_TOKEN is required}"
 
-state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$deploy_sha/status" --jq '[.statuses[] | select(.context == "local-ci")][0].state // "missing"')" || exit 1
-if [[ "$state" != success ]]; then
-  echo "拒绝发布：$deploy_sha 没有本地 CI 成功记录（$state）。" >&2
-  exit 1
-fi
-echo "已确认本地 CI 成功：SHA $deploy_sha"
+tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$deploy_sha" --jq .tree.sha)" || exit 1
+[[ "$tree" =~ ^[0-9a-f]{40}$ ]] || { echo "GitHub 返回的代码树 SHA 无效" >&2; exit 1; }
+statuses="$(mktemp)"
+trap 'rm -f "$statuses"' EXIT
+gh api "repos/$GITHUB_REPOSITORY/commits/$deploy_sha/statuses?per_page=100" > "$statuses"
+node scripts/local-ci-attestation.mjs verify \
+  --repository "$GITHUB_REPOSITORY" --sha "$deploy_sha" --tree "$tree" --statuses "$statuses"

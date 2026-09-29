@@ -24,13 +24,14 @@ const router = useRouter()
 const route_ = useRoute()
 const authStore = useAuthStore()
 
-const selectedRole = ref<UserRole>('student')
+const selectedRole = ref<UserRole>(route_.query.role === 'parent' ? 'parent' : route_.query.role === 'teacher' ? 'teacher' : 'student')
 const submitting = ref(false)
 
 const passwordFormRef = ref<InstanceType<typeof PasswordLoginForm> | null>(null)
 
 /** 根据角色和 redirect 参数计算登录后跳转地址 */
 function getRedirectPath(role: string): string {
+  if (route_.query.homeCoach === 'wrong') return role === 'student' ? '/student/wrong-book' : role === 'parent' ? '/parent/wrong-book' : '/teacher/students'
   // 优先使用 redirect 查询参数
   const redirect = route_.query.redirect
   if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.includes('\\')) {

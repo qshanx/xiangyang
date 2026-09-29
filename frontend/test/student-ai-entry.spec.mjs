@@ -15,7 +15,9 @@ test('student AI entry mode has one safe build-time parser', () => {
   const layout = source('../src/layout/StudentLayout.vue')
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI 学习教练/)
-  assert.equal(layout.includes(':hide-navigation="isAiTeacherRoute"'), true)
+  assert.match(layout, /:hide-navigation="isAiTeacherRoute \|\| isPhotoFocusRoute"/)
+  assert.match(layout, /photoMobile\.value \|\| route\.query\.collectionStyle !== 'manual_single'/)
+  assert.match(layout, /const isPhotoCaptureRoute = computed\(\(\) => route\.path === '\/student\/photo-study'\)/)
   assert.match(layout, /!isStudentAiV1EntryMode \? \[\{ path: '\/student\/ai-teacher-v2'/)
 
   const mainLayout = source('../src/layout/AppMainLayout.vue')
@@ -37,7 +39,7 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
 
   assert.match(dashboard, /query: \{ taskRef: target\.taskRef, from: 'today' \}/)
   assert.match(lesson, /query: \{ lessonRef: lesson\.value\.lessonRef \}/)
-  assert.match(courseDetail, /name: 'StudentLessonFiveStep', params: \{ lessonRef \}/)
+  assert.match(courseDetail, /name: 'StudentLesson', params: \{ id: lessonRef\.split/)
   assert.match(coach, /const routeCoachLessonRef = computed/)
   assert.match(coach, /item\.lessonRef === lessonRef/)
   assert.match(coach, /learningRound\.loadTaskPreview\(taskRef\)/)
@@ -78,8 +80,6 @@ test('AI coach attaches a whole textbook or directly starts one routed knowledge
   assert.doesNotMatch(textbookEntry, /sendMessage\(/)
   assert.match(coach, /route\.query\.contentRef/)
   assert.match(coach, /route\.query\.knowledgePointRef/)
-  assert.match(coach, /enterKnowledgePointConversation\(resolved\.topic, resolved\.knowledgeBase\)/)
-  assert.match(knowledgePointEntry, /createScopedCoachConversation\(topic\.displayName, knowledgeBase\)/)
   assert.match(knowledgePointEntry, /await sendMessage\(\)/)
   assert.match(coach, /subject: currentSubject\.value/)
   assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)

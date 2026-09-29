@@ -1,6 +1,5 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="指令库管理" description="统一维护教学指令，AI 教练按孩子的学习需求选择使用" />
 
     <el-card class="search-bar">
       <el-form :inline="true">
@@ -12,8 +11,8 @@
         </el-form-item>
         <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
       </el-form>
-    </el-card>
     <div class="action-bar" v-if="canConfigure"><el-button type="primary" @click="openCreate">+ 新建指令</el-button></div>
+    </el-card>
     <el-card>
       <el-table :data="list" v-loading="loading" border stripe style="width:100%">
         <el-table-column prop="id" label="ID" width="60" align="center" />
@@ -45,7 +44,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑指令' : '新建指令'" width="min(680px, 94vw)" append-to-body class="coach-instruction-dialog">
@@ -97,7 +96,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -205,7 +203,7 @@ async function handleDelete(row: any) {
 .action-bar { margin-bottom: 16px; }
 .no-val { color: var(--color-text-placeholder); }
 .kb-more { font-size: 12px; color: var(--color-text-secondary); }
-.kb-occupied-hint { font-size: 11px; color: #FFB400; margin-left: 4px; }
+.kb-occupied-hint { font-size: 11px; color: var(--color-warning); margin-left: 4px; }
 </style>
 
 <style scoped>

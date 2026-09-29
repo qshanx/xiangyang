@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { loadMap, childRows, syncMaps } from './issue-map-gate.mjs'
+import { loadSignerRegistry, verifyStatuses } from './local-ci-attestation.mjs'
+
+export const marker = '<!-- xiangyang-acceptance:v1 -->'
+export const auditMarker = '<!-- xiangyang-closure-audit:v1 -->'
+export const digest = issue => createHash('sha256').update(`${issue.title}\n${issue.body || ''}`).digest('hex')
+const text = v => typeof v === 'string' && v.trim().length > 0
+const sha = v => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)
+const trusted = c => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association)
+const link = v => typeof v === 'string' && /^https:\/\/[^\s]+$/.test(v)
+
+// Parse data only. Never execute a test command or follow a URL supplied in a comment.
+export function assess(issue, comments, approvers) {
+  const candidates = comments.filter(c => trusted(c) && c.body?.startsWith(marker))
+  const comment = candidates.at(-1)
+  if (!comment) return { errors: ['缺少维护者提交的结构化验收评论。'] }
+  let record
+  try { record = JSON.parse(comment.body.slice(marker.length).trim()) }
+  catch { return { errors: ['最新验收评论不是有效 JSON。'] } }
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return { errors: ['验收记录必须是对象。'] }
+  const errors = []
+  if (record.requirementsHash !== digest(issue)) errors.push('需求标题或正文已变化，需要重新核查并生成验收记录。')
+  if (!text(record.summary)) errors.push('缺少本次交付或关闭原因。')
+  if (!Array.isArray(record.parents) || record.parents.some(n => !Number.isSafeInteger(n) || n < 1 || n === issue.number) || new Set(record.parents).size !== record.parents.length) errors.push('parents 必须是同仓库总单编号数组，不能重复或引用自己。')
+  if (!Array.isArray(record.remaining) || record.remaining.length) errors.push('仍有未完成项，不能关闭；需完成或先更新约定范围。')
+  if (!['delivered', 'not_planned'].includes(record.kind)) errors.push('kind 必须为 delivered 或 not_planned。')
+  if (record.kind === 'delivered') {
+    if (!sha(record.revision)) errors.push('缺少完整的 40 位验收提交 SHA。')
+    if (issue.state_reason === 'not_planned') errors.push('交付验收不得以 not_planned 关闭。')
+    if (!Array.isArray(record.requirements) || !record.requirements.length || record.requirements.some(r => !text(r?.name) || r.result !== 'passed' || !link(r.evidence))) errors.push('每项验收要求必须 passed 并附 HTTPS 证据链接。')
+    if (!Array.isArray(record.tests) || !record.tests.length || record.tests.some(t => !text(t?.command) || t.result !== 'passed' || !link(t.evidence) || !['unit', 'mock-browser', 'real-integration', 'live', 'document'].includes(t.kind))) errors.push('测试必须注明命令、类型、passed 结果和证据链接；未跑、失败或跳过不能算通过。')
+    if (!['functional', 'non-functional'].includes(record.scope)) errors.push('scope 必须区分 functional 与 non-functional。')
+    if (record.scope === 'functional' && !(Array.isArray(record.tests) && record.tests.some(t => ['real-integration', 'live'].includes(t.kind) && t.result === 'passed'))) errors.push('功能交付需要真实集成或线上路径证据，模拟浏览器测试不能独自代替。')
+  } else if (record.kind === 'not_planned' && issue.state === 'closed' && issue.state_reason !== 'not_planned') {
+    errors.push('取消、重复或不再处理的任务应以 not_planned 关闭。')
+  }
+  const revision = record.kind === 'not_planned' ? 'not-planned' : record.revision
+  const command = `/accept #${issue.number} ${revision} ${comment.id}`
+  // Bind approval to the exact record bytes, including late edits and its creation time.
+  const approved = comments.some(c => c.user?.type === 'User' && approvers.includes(c.user.login) && trusted(c) && c.body?.trim() === command && Date.parse(c.created_at) > Date.parse(comment.updated_at))
+  if (!approved) errors.push(`缺少指定验收人的新确认：${command}（必须晚于验收记录最后编辑）。`)
+  return { errors, record, comment, command }
+}
+
+export async function runGate({ api, repository, number, approvers, verifyCI, dryRun = false, mapChecks = false }) {
+  const root = `/repos/${repository}`
+  const issue = await api('GET', `${root}/issues/${number}`)
+  if (issue.pull_request) return { skipped: 'PR 不作为 Issue 关闭对象' }
+  let map, mapError
+  if (mapChecks) {
+    try { map = await loadMap(api, repository) }
+    catch (e) { mapError = `任务地图读取失败，不能视为全部完成：${e.message}` }
+  }
+  if (!dryRun && issue.state !== 'closed') {
+    if (mapError) throw new Error(mapError)
+    if (map) await syncMaps({ api, repository, map, number, assess, approvers })
+    return { skipped: 'Issue 当前开放，仅同步任务地图，不自动关闭' }
+  }
+  const comments = await api('LIST', `${root}/issues/${number}/comments`)
+  const result = assess(issue, comments, approvers)
+  if (mapError) result.errors.push(mapError)
+  if (map) {
+    try {
+      const discovered = await map.ancestors(number)
+      result.parents = [...new Set([...discovered, ...(Array.isArray(result.record?.parents) ? result.record.parents : [])])]
+      if (result.record?.kind !== 'not_planned') {
+        result.children = await childRows({ api, repository, map, number, assess, approvers })
+        for (const child of result.children.filter(c => !c.passed)) result.errors.push(`子任务 #${child.number}：${child.status}`)
+      }
+    } catch (e) { result.errors.push(`任务地图核验受阻：${e.message}`) }
+  }
+  if (!result.errors.length && result.record.kind === 'delivered') {
+    try { await verifyCI(result.record.revision) }
+    catch (error) { result.errors.push(`该版本可信 local-ci 校验未通过：${error.message}`) }
+  }
+  // Validate parent existence before accepting closure; no automatic parent closure.
+  if (!result.errors.length) {
+    for (const parent of result.parents || result.record.parents) {
+      try { const p = await api('GET', `${root}/issues/${parent}`); if (p.pull_request) throw new Error('编号是 PR'); }
+      catch { result.errors.push(`总单 #${parent} 不存在、不是 Issue 或不可读取。`) }
+    }
+  }
+  if (dryRun) return { ...result, requirementsHash: digest(issue) }
+  const fresh = await api('GET', `${root}/issues/${number}`)
+  if (fresh.state !== 'closed') return { skipped: '并发操作已重新打开' }
+  if (digest(fresh) !== digest(issue)) result.errors.push('校验期间需求改变，请重新核查。')
+  const latestComments = await api('LIST', `${root}/issues/${number}/comments`)
+  const latest = assess(fresh, latestComments, approvers)
+  if (!result.errors.length && (latest.errors.length || latest.comment?.id !== result.comment.id || latest.comment?.body !== result.comment.body)) result.errors.push('校验期间验收记录或确认发生变化。')
+  const ok = !result.errors.length
+  if (!ok) await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
+  const revision = result.record?.revision || result.record?.kind || 'missing'
+  const body = `${auditMarker}\n${ok ? '关闭校验通过' : '关闭校验未通过，已重新打开'}。\n\n${ok ? `验收记录：${result.comment.html_url}\n版本：${revision}\n已核对明确验收确认及所需 CI 证明。程序核对证据结构与 CI，不代替人工判断业务结果。` : result.errors.map(e => `- ${e}`).join('\n')}\n\n配置说明：docs/agents/issue-closure-gate.md`
+  if (!comments.some(c => c.user?.type === 'Bot' && c.body === body)) await api('POST', `${root}/issues/${number}/comments`, { body })
+  // Upsert a single roll-up comment per child, also correcting a stale success after reopening.
+  const parents = result.parents || (Array.isArray(result.record?.parents) ? result.record.parents : [])
+  if (!map) for (const parent of new Set(parents.filter(n => Number.isSafeInteger(n) && n > 0 && n !== number))) {
+    const parentMarker = `<!-- xiangyang-child-status:${number} -->`
+    const parentBody = `${parentMarker}\n子任务 #${number}：${ok ? '关闭校验通过' : '验收未通过，已重新打开'}。\n版本：${revision}\n详情：https://github.com/${repository}/issues/${number}\n本记录仅同步该子任务，不代表总单全部完成。`
+    const previous = (await api('LIST', `${root}/issues/${parent}/comments`)).find(c => c.user?.type === 'Bot' && c.body?.startsWith(parentMarker))
+    if (previous?.body === parentBody) continue
+    await api(previous ? 'PATCH' : 'POST', previous ? `${root}/issues/comments/${previous.id}` : `${root}/issues/${parent}/comments`, { body: parentBody })
+  }
+  if (map) {
+    try { await syncMaps({ api, repository, map, number, assess, approvers, extraParents: parents.filter(p => Number.isSafeInteger(p) && p > 0 && p !== number) }) }
+    catch (e) {
+      await api('PATCH', `${root}/issues/${number}`, { state: 'open' })
+      const reason = `任务地图同步失败，已重新打开：${e.message}`
+      result.errors.push(reason)
+      await api('POST', `${root}/issues/${number}/comments`, { body: `${auditMarker}\n${reason}` })
+    }
+  }
+  return result
+}
+
+async function main() {
+  const repository = process.env.GITHUB_REPOSITORY
+  const number = Number(process.env.ISSUE_NUMBER)
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '') || !Number.isSafeInteger(number) || number < 1) throw new Error('缺少有效 GITHUB_REPOSITORY / ISSUE_NUMBER')
+  const token = process.env.GH_TOKEN
+  if (!token) throw new Error('缺少 GH_TOKEN')
+  const api = async (method, path, body) => {
+    if (method === 'LIST') {
+      const all = []
+      for (let page = 1; ; page++) { const rows = await api('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`); all.push(...rows); if (rows.length < 100) return all; }
+    }
+    const response = await fetch(`https://api.github.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) })
+    if (!response.ok) { const error = new Error(`GitHub API ${method} ${path}: HTTP ${response.status}`); error.status = response.status; throw error }
+    return response.json()
+  }
+  const config = JSON.parse(readFileSync('.github/issue-closure-policy.json', 'utf8'))
+  const verifyCI = async revision => {
+    const commit = await api('GET', `/repos/${repository}/git/commits/${revision}`)
+    const statuses = await api('LIST', `/repos/${repository}/commits/${revision}/statuses`)
+    return verifyStatuses({ statuses, repository, sha: revision, tree: commit.tree.sha, registry: loadSignerRegistry('.github/local-ci-trusted-signers.json') })
+  }
+  const result = await runGate({ api, repository, number, approvers: config.approvers, verifyCI, dryRun: process.argv.includes('--check'), mapChecks: true })
+  console.log(JSON.stringify(result, null, 2))
+  if (result.errors?.length) process.exitCode = 1
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(error => { console.error(error.message); process.exitCode = 1 })

@@ -750,11 +750,9 @@ test('TutorConversation keeps a same empty KB scope compatible after messages ex
   let updateArgs: any = null
   const handler = new TutorConversationHandler({
     chatSession: {
-      findFirst: async () => ({ ...row('旧标题'), selectedKbIds: null, totalMessages: 2, _count: { messages: 2 } }),
-      update: async (args: any) => {
-        updateArgs = args
-        return { ...row('新标题'), selectedKbIds: '[]', totalMessages: 2 }
-      },
+      findFirst: async () => ({ ...row(updateArgs ? '新标题' : '旧标题'), selectedKbIds: updateArgs ? '[]' : null, totalMessages: 2, _count: { messages: 2 } }),
+      update: async () => assert.fail('same scope also requires compare-and-set'),
+      updateMany: async (args: any) => { updateArgs = args; return { count: 1 } },
     },
   })
 
@@ -764,7 +762,7 @@ test('TutorConversation keeps a same empty KB scope compatible after messages ex
     conversationRef: 'student-v1:41', title: '新标题', knowledgeBaseRefs: [],
   })
 
-  assert.deepEqual(updateArgs, { where: { id: 41 }, data: { title: '新标题', selectedKbIds: '[]' } })
+  assert.deepEqual(updateArgs, { where: { id: 41, userId: 8, selectedKbIds: null }, data: { title: '新标题', selectedKbIds: '[]' } })
   assert.equal(outcome.title, '新标题')
 })
 
@@ -940,3 +938,71 @@ test('the V1 PUT model adapter routes through LearningUnit and preserves the leg
   assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
   assert.deepEqual(result, { id: 41, selectedModelId: 7 })
 })
+
+test('older message pages start at the latest records, bind cursor direction and retain chronological display order', async () => {
+  const all = [messageRow(11, 1), messageRow(12, 2), messageRow(13, 2), messageRow(14, 3)]
+  const queries: any[] = []
+  const handler = new TutorConversationHandler({
+    chatSession: { findFirst: async () => row(), update: async () => assert.fail('read only') },
+    chatMessage: { findMany: async (args: any) => {
+      queries.push(args)
+      const before = args.where.OR
+      return [...all].reverse().filter(item => !before || item.sequence < before[0].sequence.lt
+        || (item.sequence === before[1].sequence && item.id < before[1].id.lt)).slice(0, args.take)
+    } },
+  }, undefined, 'x'.repeat(32))
+  const query = { view: 'tutor_conversation_messages' as const, actor: { actorId: 'student:8', role: 'student' as const },
+    context: { requestId: 'older', correlationId: 'older', occurredAt: '2026-09-21T00:00:00Z' }, conversationRef: 'student-v1:41', limit: 2, direction: 'older' as const }
+  const first = await handler.listMessages(query)
+  assert.deepEqual(first.messages.map(m => m.messageRef), ['student-v1-message:13', 'student-v1-message:14'])
+  assert.deepEqual(queries[0].orderBy, [{ sequence: 'desc' }, { id: 'desc' }])
+  const second = await handler.listMessages({ ...query, cursor: first.nextCursor! })
+  assert.deepEqual(second.messages.map(m => m.messageRef), ['student-v1-message:11', 'student-v1-message:12'])
+  assert.equal(second.nextCursor, null)
+  for (const altered of [{ direction: undefined }, { actor: { actorId: 'student:9', role: 'student' as const } }, { conversationRef: 'student-v1:42' }]) {
+    await assert.rejects(handler.listMessages({ ...query, ...altered, cursor: first.nextCursor! }), (e: any) => e.code === 'invalid_command')
+  }
+})
+
+test('V1 message adapter forwards explicit older direction and rejects unknown directions', async () => {
+  const reads: any[] = []
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, {
+    read: async (query: any) => { reads.push(query); return { messages: [], nextCursor: null } },
+  } as any, {} as any)
+  await controller.getMessages(41, { user: { id: 8 } }, { limit: '30', direction: 'older' })
+  assert.equal(reads[0].direction, 'older')
+  await assert.rejects(controller.getMessages(41, { user: { id: 8 } }, { direction: 'random' }))
+})
+
+for (const messageCount of [0, 2]) {
+  test(`TutorConversation rejects a late same-KB write after another page switches context (${messageCount} messages)`, async () => {
+    let current = { ...row('原标题'), totalMessages: 0, _count: { messages: 0 } }
+    let resume!: () => void, entered!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    const reading = new Promise<void>(resolve => { entered = resolve })
+    const handler = new TutorConversationHandler({
+      chatSession: {
+        findFirst: async () => ({ ...current }),
+        update: async ({ data }: any) => (current = { ...current, ...data }),
+        updateMany: async ({ where, data }: any) => {
+          if (where.selectedKbIds !== current.selectedKbIds) return { count: 0 }
+          current = { ...current, ...data }
+          return { count: 1 }
+        },
+      },
+    }, undefined, undefined, {
+      filterActiveAccessible: async () => { entered(); await gate; return ['knowledge-base:73'] },
+    })
+    const pending = handler.updateContext({
+      type: 'update_tutor_conversation_context', actor: command.actor, context: command.context,
+      conversationRef: 'student-v1:41', title: '迟到标题', knowledgeBaseRefs: ['knowledge-base:73'],
+    })
+    await reading
+    current = { ...current, title: '另页新标题', selectedKbIds: '[62]', totalMessages: messageCount, _count: { messages: messageCount } }
+    resume()
+    await assert.rejects(pending, (error: unknown) => error instanceof LearningCoreError
+      && error.details?.compatibilityCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION')
+    assert.equal(current.selectedKbIds, '[62]')
+    assert.equal(current.title, '另页新标题')
+  })
+}

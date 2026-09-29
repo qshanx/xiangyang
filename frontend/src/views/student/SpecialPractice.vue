@@ -1,6 +1,6 @@
 <template>
 <PageHeader title="专项突破" description="针对薄弱知识点集中训练" />
-  <button class="back-btn" @click="goBack">← 返回练习中心</button>
+  <button class="back-btn mobile-back-icon" aria-label="返回练习中心" @click="goBack">← 返回练习中心</button>
   <div class="special-page">
     <div v-if="loading" class="loading">加载中...</div>
 

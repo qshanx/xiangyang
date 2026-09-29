@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts'])
+const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud'])
+const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial', 'docs'].includes(scope)))
 const environment = () => [process.version, process.platform, process.arch, hostname(), release()].join('|')
 const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
 const location = sha => join(directory(), `${sha}.json`)
@@ -23,7 +24,13 @@ function fromStamp(root) {
     const [sha, node] = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim().split(/\s+/)
     const scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
     if (!/^[a-f0-9]{40}$/.test(sha) || node !== process.version || !scopes.has(scope)) return null
-    return { sha, tree: git('rev-parse', `${sha}^{tree}`), scope, environment: environment(), state: 'success', source: root }
+    const tree = git('rev-parse', `${sha}^{tree}`)
+    const coverage = read(join(root, '.runtime/local-ci/coverage.json'))
+    if (coverage && (coverage.sha !== sha || coverage.tree !== tree || coverage.node !== node || coverage.scope !== scope)) return null
+    // Legacy partial stamps do not establish which components were tested.
+    if (scope !== 'full' && (!coverage?.base || !Array.isArray(coverage.components))) return null
+    return { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
+      environment: environment(), state: 'success', source: root }
   } catch { return null }
 }
 export function localProofs() {
@@ -39,16 +46,38 @@ export function localProofs() {
   return readdirSync(directory()).filter(name => /^[a-f0-9]{40}\.json$/.test(name)).flatMap(name => {
     const proof = read(join(directory(), name))
     if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== environment() || !scopes.has(proof.scope)) return []
+    if (proof.scope !== 'full' && (!proof.base || !Array.isArray(proof.components))) return []
     try { return git('rev-parse', `${proof.sha}^{tree}`) === proof.tree ? [proof] : [] } catch { return [] }
   })
 }
+export function partialComponents(value) {
+  const values = Array.isArray(value) ? value : String(value || '').split(',')
+  if (!values.length || values.some(component => !componentScopes.has(component))) return []
+  return [...new Set(values)]
+}
+export function failedComponents(scope, components) {
+  if (scope === 'full') return ['full']
+  if (scope === 'docs') return []
+  if (scope === 'partial') {
+    const selected = partialComponents(components)
+    // Older tombstones did not record actual components, so their failed
+    // coverage cannot safely be narrowed during a later retry.
+    return selected.length ? selected : ['full']
+  }
+  return componentScopes.has(scope) ? [scope] : ['full']
+}
 export function revoke() {
   const sha = git('rev-parse', 'HEAD')
-  save({ sha, state: 'revoked', scope: process.env.LOCAL_CI_SCOPE || 'full', environment: environment() })
+  const scope = process.env.LOCAL_CI_SCOPE || 'full'
+  save({ sha, state: 'revoked', scope,
+    components: scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope],
+    environment: environment() })
 }
-export function revokedScope() {
+export function revokedComponents() {
   const proof = read(location(git('rev-parse', 'HEAD')))
-  return proof?.state === 'revoked' && proof.environment === environment() ? (scopes.has(proof.scope) ? proof.scope : 'full') : null
+  return proof?.state === 'revoked' && proof.environment === environment()
+    ? failedComponents(proof.scope, proof.components)
+    : null
 }
 export function record() {
   const proof = fromStamp(process.cwd())

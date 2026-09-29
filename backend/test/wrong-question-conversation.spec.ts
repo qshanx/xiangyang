@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import sharp = require('sharp')
 function fixture() {
  const row:any={id:7,userId:8,coachingState:{version:0,phase:'practice',messages:[],dialoguePending:{requestId:'old-pending'}},question:{title:'原题',type:'short_answer',options:[],knowledgePoints:[]},userAnswer:'',correctAnswer:''}
  const prisma:any={wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
@@ -10,6 +11,43 @@ function fixture() {
  const command=(action:string,extra:any={})=>service.learningAction(8,7,{action,requestId:'request-'+Math.random().toString(16).slice(2),stage:'practice',message:'我的答案是 A',...extra}) as Promise<any>
  return {row,prisma,ai,service,command,calls}
 }
+test('collected photo conversations use only their crop and official routes in every stage and collection',async()=>{
+ const f=fixture()
+ const data=await sharp({create:{width:8,height:16,channels:3,background:'white'}}).png().toBuffer()
+ const candidate={status:'collected',session:null,regions:[{pageId:'page',rect:{x:0,y:8,width:8,height:8}}],batch:{pages:[{id:'page',width:8,height:16,mimeType:'image/png',data}]}}
+ f.prisma.photoStudyCandidate={findFirst:async({where}:any)=>where.wrongQuestionId===7&&where.batch.userId===8?candidate:null}
+ const flags:boolean[]=[]
+ f.ai.discussLearningStream=async function*(input:any,_signal:any,official:boolean){flags.push(official);const parts=input.messages.flatMap((m:any)=>Array.isArray(m.content)?m.content:[]);const image=parts.find((p:any)=>p.type==='image_url');assert.ok(image);assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1],'base64')).metadata()).height,8);yield '已保存的辅导。'}
+ for(const stage of ['guide','explain','practice','review']){
+  const before=(f.row.coachingState.conversation?.stage||'practice')
+  await f.command('conversation_stage',{stage:before,targetStage:stage})
+  await f.command('conversation_send',{stage,message:'请解释条件'})
+ }
+ f.ai.readCoachingImage=async(_image:any,_input:any,official:boolean)=>{flags.push(official);return {transcription:'裁片原题'}}
+ f.ai.collectWrongQuestionConversation=async(_input:any,official:boolean)=>{flags.push(official);return {summary:'待核对',items:[]}}
+ f.prisma.wrongQuestion.findMany=async()=>[{id:7,userId:8}]
+ await f.command('conversation_end',{stage:'review'})
+ await f.service.collectConversations()
+ assert.deepEqual(flags,[true,true,true,true,true,true])
+ assert.equal(f.row.coachingState.conversation.collection.status,'complete')
+})
+test('photo collector forwards official-only policy to its existing validated model boundary',async()=>{
+ const {StudentWrongQuestionAiAnalysisService}=await import('../src/student/student-wrong-question-ai-analysis.service')
+ const ai:any=new StudentWrongQuestionAiAnalysisService({} as any,{} as any,{} as any,{} as any)
+ const flags:any[]=[]
+ ai.learningJson=async(...args:any[])=>{flags.push(args[6]);return {summary:'待核对',items:[]}}
+ const input={sessionId:'wrong-question:7',wrongQuestionId:7,previousSummary:'',messages:[],coveredMessageIds:[]}
+ await ai.collectWrongQuestionConversation(input,true)
+ await ai.collectWrongQuestionConversation(input)
+ assert.deepEqual(flags,[true,false])
+})
+test('photo session authority and uncollected candidates reject natural commands without writes',async()=>{
+ for(const photo of [{status:'collected',session:{id:'session'}},{status:'ready',session:null}]){
+  const f=fixture();f.prisma.photoStudyCandidate={findFirst:async()=>photo};const before=JSON.stringify(f.row)
+  await assert.rejects(f.command('conversation_stage',{targetStage:'explain'}),/拍题四步辅导/)
+  assert.equal(JSON.stringify(f.row),before);assert.equal(f.calls.length,0)
+ }
+})
 test('natural practice streams and saves plain speech despite legacy pending JSON',async()=>{
  const f=fixture(), chunks:string[]=[]
  const body={action:'conversation_send',stage:'practice',message:'A',requestId:'natural-answer-01'}

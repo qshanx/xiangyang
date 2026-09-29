@@ -1,6 +1,5 @@
 <template>
   <main class="page">
-    <PageHeader title="教学复盘" description="生成并查看已授权班级的不可变教学复盘。" />
     <section v-if="workspaceState.status === 'loading'" class="card"><el-skeleton :rows="4" animated /></section>
     <section v-else-if="workspaceState.status === 'failed'" class="card"><h2>班级复盘暂时无法加载</h2><p>不会展示此前班级或复盘信息。</p><el-button type="primary" @click="refreshWorkspace">重新加载</el-button></section>
     <section v-else-if="workspaceState.status === 'empty'" class="card"><h2>你目前没有可查看的班级</h2><p>请联系学校确认班级授权。</p></section>
@@ -26,7 +25,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeader from '@/components/PageHeader.vue'
 import { createTeachingReview, getLatestTeachingReview, getTeachingReviewHistory, getTeachingReviewJob, getTeachingReviewNotifications, markTeachingReviewNotificationRead, type TeachingReviewSelector } from '@/api/teaching-reviews'
 import { createTeachingReviewGenerationResource, createTeachingReviewListResource, createTeachingReviewNotificationResource } from '@/modules/teaching-reviews'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'

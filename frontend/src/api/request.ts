@@ -1,5 +1,13 @@
 import axios from 'axios'
-import { invalidateSessionEpoch, isSessionRequestAllowed } from '@/modules/auth-session'
+import { captureSessionEpoch, invalidateSessionEpoch, isSessionRequestAllowed } from '@/modules/auth-session'
+
+// Ownership stays private to the transport; callers need no extra parameters.
+const requestSessions = new WeakMap<object, { epoch: number; token: string | null }>()
+const currentToken = () => localStorage.getItem('xy-token') || localStorage.getItem('token')
+function ownsCurrentSession(config: object | undefined): boolean {
+  const session = config && requestSessions.get(config)
+  return !!session && session.epoch === captureSessionEpoch() && session.token === currentToken()
+}
 
 let redirectingToLogin = false
 let sessionInvalidationHandler: (() => void) | undefined
@@ -38,7 +46,8 @@ request.interceptors.request.use(
       return Promise.reject(new Error('身份切换中，请稍候'))
     }
 
-    const token = localStorage.getItem('xy-token') || localStorage.getItem('token')
+    const token = currentToken()
+    requestSessions.set(config, { epoch: captureSessionEpoch(), token })
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -51,7 +60,9 @@ request.interceptors.request.use(
 request.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error?.response?.status === 401) {
+    // Credential rejection belongs to the login form, including in-page login.
+    // Expired authenticated requests still invalidate the session and redirect.
+    if (error?.response?.status === 401 && error.config?.url !== '/auth/login' && ownsCurrentSession(error.config)) {
       invalidateSessionEpoch()
       clearLocalSession()
       sessionInvalidationHandler?.()

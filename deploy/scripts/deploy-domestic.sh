@@ -18,6 +18,8 @@ if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   exit 1
 fi
 
+bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
+
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
@@ -26,6 +28,7 @@ frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
 backend_env_mutated=0
+rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
 
 backup_path() {
   local source="$1"
@@ -59,6 +62,11 @@ stage_frontend_dist() {
 rollback() {
   local exit_code=$?
   trap - ERR
+  if [[ -f "$rag_maintenance_marker" ]]; then
+    echo "RAG 切换维护中：禁止回退旧应用，保持停服并向前修复。恢复点: $backup_dir" >&2
+    pm2 stop "$BACKEND_PM2_NAME" || true
+    exit "$exit_code"
+  fi
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
@@ -104,6 +112,8 @@ fi
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
 node "$PROJECT_DIR/deploy/scripts/ensure-domestic-ai-gateway-env.cjs" "$domestic_gateway_env"
+backend_env_mutated=1
+node "$PROJECT_DIR/deploy/scripts/configure-domestic-voice.cjs" "$domestic_gateway_env" "$backend_dir/.env"
 bash "$PROJECT_DIR/deploy/scripts/deploy-target.sh" domestic-ai-gateway "$DEPLOY_SHA"
 backend_env_mutated=1
 node "$PROJECT_DIR/deploy/scripts/sync-domestic-ai-gateway-backend-env.cjs" \
@@ -181,8 +191,49 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
+  node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
+    "$release_dir/backend" "$backup_dir/database.dump" \
+    "$rag_maintenance_marker" "$BACKEND_PM2_NAME"
   npx prisma migrate deploy
+  cleanup_marker=/data/xiangyang-release-test-accounts-20260920.done
+  if [[ ! -f "$cleanup_marker" ]]; then
+    node -r dotenv/config scripts/cleanup-release-test-accounts.cjs \
+      "$backup_dir/database.dump" "$backup_dir/release-test-account-cleanup.json"
+    install -m 600 /dev/null "$cleanup_marker"
+  fi
   VOCABULARY_AUDIO_TARGET_ROOT="$backend_dir/uploads/vocabulary/catalog-v1" npm run seed:vocabulary:catalog
+  vocabulary_content_request="$PROJECT_DIR/deploy/requests/vocabulary-grade7-study-content-v1.json"
+  vocabulary_content_receipt="$DEPLOY_PATH/.vocabulary-grade7-study-content-v1.applied.json"
+  if [[ -f "$vocabulary_content_request" && ! -f "$vocabulary_content_receipt" ]]; then
+    node - "$vocabulary_content_request" <<'NODE'
+const request = require(process.argv[2]);
+if (request.schemaVersion !== 1 || request.requestRef !== 'vocabulary-grade7-study-content-v1' || request.grade !== '七年级' || request.edition !== '鲁教版（五四学制）' || request.volume !== '上册' || request.expectedPublishedWords !== 344 || request.generationBatch !== 'grade7-lujiao-top-v1') throw new Error('Invalid vocabulary study-content release request');
+NODE
+    npx ts-node --project prisma/tsconfig.json prisma/publish-vocabulary-study-content.ts \
+      > "$backup_dir/vocabulary-grade7-study-content-preview.json"
+    npx ts-node --project prisma/tsconfig.json prisma/publish-vocabulary-study-content.ts --apply \
+      > "$backup_dir/vocabulary-grade7-study-content-applied.json"
+    node - "$backup_dir/vocabulary-grade7-study-content-applied.json" <<'NODE'
+const receipt = require(process.argv[2]);
+if (receipt.batch !== 'grade7-lujiao-top-v1' || receipt.total !== 344 || receipt.publishedCount + receipt.alreadyPublished !== 344) throw new Error('Vocabulary study-content publication receipt mismatch');
+NODE
+    install -m 600 "$backup_dir/vocabulary-grade7-study-content-applied.json" "$vocabulary_content_receipt"
+    echo "✅ 七年级上册 344 词四选一与逐层提示已发布；预览和批次回执保存在发布备份目录。"
+  fi
+  # #650: explicitly requested admin-only demo; never reseed real learner state.
+  vocabulary_demo_request="$PROJECT_DIR/deploy/requests/vocabulary-admin-demo-v1.json"
+  vocabulary_demo_receipt="$DEPLOY_PATH/.vocabulary-admin-demo-v1.applied.json"
+  if [[ -f "$vocabulary_demo_request" && ! -f "$vocabulary_demo_receipt" ]]; then
+    node - "$vocabulary_demo_request" <<'NODE'
+const request = require(process.argv[2]);
+if (request.schemaVersion !== 1 || request.requestRef !== 'vocabulary-admin-demo-v1' || request.ownerUsername !== 'admin' || request.grade !== '七年级' || request.edition !== '鲁教版（五四学制）' || request.volume !== '上册' || request.expectedPublishedWords !== 344 || request.source !== 'demo') throw new Error('Invalid vocabulary demonstration release request');
+NODE
+    npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --dry-run > "$backup_dir/vocabulary-admin-demo-preview.json"
+    npx ts-node --project prisma/tsconfig.json prisma/seed-vocabulary-admin-demo.ts --apply > "$backup_dir/vocabulary-admin-demo-applied.json"
+    install -m 600 "$backup_dir/vocabulary-admin-demo-applied.json" "$vocabulary_demo_receipt"
+    echo "admin 专属词汇演示已写入；预览和批次回执保存在发布备份目录。"
+  fi
 )
 
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
@@ -374,18 +425,9 @@ if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >
   false
 fi
 
-# The browser sends V1 messages through SSE first and then falls back to a
-# normal POST. Health alone cannot catch a failure in that persisted chat path.
-# Keep this after the public health check but before success is announced so a
-# failed acceptance run uses the existing application-file rollback trap.
-acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
-(
-  cd "$release_dir/backend"
-  node scripts/run-ai-coach-release-smoke.js \
-    --base-url "$acceptance_base_url" \
-    --report "$backup_dir/ai-coach-release-smoke-report.json"
-)
+# Production release checks are read-only; do not register acceptance users.
 
+rm -f "$rag_maintenance_marker"
 trap - ERR
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2

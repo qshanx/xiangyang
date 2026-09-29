@@ -1,6 +1,6 @@
 <template>
   <div class="paper-upload-page">
-    <button class="back-button" type="button" @click="router.push(`/student/lesson/${lessonId}`)">返回课时</button>
+    <button class="back-button mobile-back-icon" aria-label="返回课时" type="button" @click="router.push(`/student/lesson/${lessonId}`)">返回课时</button>
     <PageHeader title="上传试卷识别" description="支持 PDF、JPEG、PNG、WebP，最多 10MB。上传后请核对候选并选 3 题，不会自动批改整份试卷。" />
 
     <section class="upload-card">

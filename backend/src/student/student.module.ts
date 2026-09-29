@@ -1,7 +1,20 @@
+import { StudentCourseCoachController } from './student-course-coach.controller'
+import { StudentKnowledgeTagsController, StudentKnowledgeTagsService } from './student-knowledge-tags'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
 import { PromptAdminModule } from '../prompt-admin/prompt-admin.module'
 import { Module } from '@nestjs/common'
 import { StudentLearningProjectsController } from './student-learning-projects.controller'
+import { StudentNotebooksController } from './notebooks/student-notebooks.controller'
+import { StudentNotebooksService } from './notebooks/student-notebooks.service'
+import { PhotoStudyController } from './photo-study/photo-study.controller'
+import { PhotoStudyService } from './photo-study/photo-study.service'
+import { PhotoRecognitionService } from './photo-study/photo-recognition.service'
+import { PhotoCollectionService } from './photo-study/photo-collection.service'
+import { PhotoCoachingController } from './photo-study/photo-coaching.controller'
+import { QuestionCoachingService } from './question-coaching/question-coaching.service'
+import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question-coaching.store'
+import { WrongQuestionConversationSession } from './wrong-question-conversation'
+import { WRONG_QUESTION_COACHING_OWNER, type WrongQuestionCoachingOwner } from '../learning-core/correction/public/v1'
 import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
@@ -24,6 +37,8 @@ import { StudentUploadedWrongQuestionController } from './student-uploaded-wrong
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
+import { StudentVoiceInputController } from './student-voice-input.controller'
+import { StudentVoiceInputService } from './student-voice-input.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
@@ -48,8 +63,14 @@ import {
 
 @Module({
   controllers: [
+    StudentKnowledgeTagsController,
+    StudentCourseCoachController,
     StudentLearningProjectsController,
+    StudentNotebooksController,
+    PhotoStudyController,
+    PhotoCoachingController,
     StudentController,
+    StudentVoiceInputController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
     StudentWrongQuestionLifecycleController,
@@ -73,10 +94,17 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
+    StudentKnowledgeTagsService,
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
+    StudentNotebooksService,
+    PhotoStudyService,
+    PhotoRecognitionService,
+    PhotoCollectionService,
+    { provide: QuestionCoachingService, useFactory: (prisma: PrismaClient, owner: WrongQuestionCoachingOwner, coach: StudentWrongQuestionAiAnalysisService) => new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, owner, new WrongQuestionConversationSession(prisma, coach)), coach), inject: ['PRISMA', WRONG_QUESTION_COACHING_OWNER, StudentWrongQuestionAiAnalysisService] },
     StudentChatSessionService,
     StudentReadAloudService,
+    StudentVoiceInputService,
     StudentWrongQuestionAiAnalysisService,
     StudentUploadedWrongQuestionService,
     SourceFileTicketService,

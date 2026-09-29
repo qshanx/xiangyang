@@ -1,3 +1,4 @@
+import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -56,6 +57,33 @@ test('错题本的带图变式同时显示平行四边形图示和可作答题�
     assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
     assert.match(await page.$eval(card,element=>element.textContent),/四边形/)
     assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/A=point|AI_COACH_QUESTION/)
+  })
+})
+
+test('完整解答题按正文展示，可通过对话作答并刷新恢复', {skip, timeout:25000}, async () => {
+  const question={id:'proof-1',type:'short_answer',stem:'已知 $AB=AC$，求证三角形 ABC 的两个底角相等。',answer:'不应展示的参考答案',rubric:'不应展示的评分依据'}
+  const content='请完成证明。\n\n```geometry\nA=point(0,3)\nB=point(-2,0)\nC=point(2,0)\nAB=line(A,B)\nAC=line(A,C)\nBC=line(B,C)\n```\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withConversation(content, async (page, requests) => {
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('两个底角相等'))
+    assert.equal(await page.$(card),null)
+    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/题卡暂未生成完整|重新生成题卡|AI_COACH_QUESTION|参考答案|评分依据/)
+    assert.ok(await page.$('.message.assistant .katex'))
+    await page.setViewport({width:390,height:844})
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    const answer='作顶角平分线 AD，由边角边证明两个三角形全等，所以两个底角相等。'
+    await page.type('textarea[aria-label="给教练的消息"]',answer)
+    await page.click('.input-row button.primary')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    assert.equal(requests.length,1)
+    assert.equal(requests[0].message,answer)
+    await page.reload()
+    await page.waitForSelector('.conversation .geometry-diagram img')
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    const saved=await page.$eval('.conversation',e=>e.textContent)
+    assert.match(saved,/两个底角相等/)
+    assert.ok(saved.includes(answer))
+    assert.doesNotMatch(saved,/题卡暂未生成完整|AI_COACH_QUESTION|参考答案/)
   })
 })
 
@@ -133,12 +161,13 @@ test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:2
   },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
-  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
+  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1920,height:1080})
+    await setupVoice?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
     const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
     const requests=[]
@@ -148,7 +177,8 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return request.continue()
       let data=[]
-      if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      if(path==='/api/student/voice-input/availability')data={enabled:!!setupVoice}
+      else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
@@ -170,3 +200,83 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
+
+
+test('错题语音超限保留全文并禁止按钮和回车发送，缩短后恢复', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      const selector = 'textarea[aria-label="给教练的消息"]'
+      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.$eval(selector, el => { el.value = '甲'.repeat(3995); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(3995, 3995) })
+      await page.keyboard.down('Space')
+      await page.waitForFunction(() => document.querySelector('.voice-recording-feedback[role="status"]')?.textContent.includes('松开空格'))
+      await page.keyboard.up('Space')
+      await page.waitForFunction(selector => document.querySelector(selector)?.value.length === 4015 && !document.querySelector(selector)?.readOnly, {}, selector)
+      assert.equal(received.length, 1)
+      assert.equal(await page.$eval(selector, el => el.value), '甲'.repeat(3995) + '乙'.repeat(20))
+      assert.equal(await page.$eval('.composer button[type="submit"]', el => el.disabled), true)
+      await page.waitForSelector('#wrong-draft-limit', { visible: true })
+      assert.match(await page.$eval('#wrong-draft-limit', el => el.textContent), /4000.*缩短/)
+      await page.click('.composer button[type="submit"]')
+      await page.focus(selector)
+      await page.keyboard.press('Enter')
+      assert.equal(requests.length, 0)
+      assert.equal(await page.$eval(selector, el => el.value.length), 4015)
+      for (const width of [390, 320]) {
+        await page.setViewport({ width, height: 844 })
+        assert.equal(await page.$eval('#wrong-draft-limit', el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }), true)
+      }
+      await page.$eval(selector, el => { el.setSelectionRange(4000, 4015); el.focus() })
+      await page.keyboard.press('Backspace')
+      await page.waitForFunction(() => !document.querySelector('.composer button[type="submit"]').disabled)
+      assert.equal(await page.$eval(selector, el => el.value.length), 4000)
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].message, '甲'.repeat(3995) + '乙'.repeat(5))
+    }, { setupVoice })
+  }, { text: '乙'.repeat(20) })
+})
+
+test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      const hold = await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
+      assert.equal(requests.length, 0, 'voice draft is never sent automatically')
+      await page.click('.composer button[type="submit"]')
+      await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+      await page.waitForFunction(() => !document.querySelector('.thinking'))
+      await page.focus('textarea[aria-label="给教练的消息"]')
+      await hold('音频已接收')
+    }, { setupVoice })
+  })
+})
+
+test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('请说说你的思路', async (page, requests) => {
+      const selector = 'textarea[aria-label="给教练的消息"]'
+      await page.waitForSelector(selector)
+      await page.setViewport({ width: 768, height: 390, isMobile: true, hasTouch: true })
+      await page.waitForSelector(selector)
+      const textarea = await page.$(selector)
+      assert.ok(textarea)
+      const box = await textarea.boundingBox()
+      assert.ok(box)
+      await page.touchscreen.touchStart(box.x + 30, box.y + 20)
+      await page.waitForSelector('.voice-recording-feedback')
+      const feedback = await page.$eval('.voice-recording-feedback', element => {
+        const rect = element.getBoundingClientRect()
+        const composer = document.querySelector('.composer').getBoundingClientRect()
+        return { bottom: rect.bottom, composerBottom: composer.bottom, opacity: getComputedStyle(document.querySelector('.composer')).opacity }
+      })
+      assert.equal(feedback.opacity, '0', '录音时保留原输入 DOM 但隐藏其视觉内容')
+      assert.ok(feedback.bottom <= feedback.composerBottom + 1, '录音反馈不能越过错题教练输入区下缘')
+      await page.touchscreen.touchEnd()
+      await page.waitForFunction(selector => document.querySelector(selector)?.value === '音频已接收' && !document.querySelector(selector)?.readOnly, {}, selector)
+      assert.equal(received.length, 1)
+      assert.equal(requests.length, 0, '触摸录音回填草稿后不自动发送')
+    }, { setupVoice })
+  })
+})

@@ -73,7 +73,7 @@ test('开始选择课程必须进入课程—课时—知识点学习旅程', ()
   const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   assert.match(router, /path: 'learning-courses', name: 'StudentLearningCourses', component: \(\) => import\('@\/views\/student\/LearningCourses\.vue'\)/)
   const courseDetail = readFileSync(new URL('../src/views/student/LearningCourseDetail.vue', import.meta.url), 'utf8')
-  assert.match(courseDetail, /name: 'StudentLessonFiveStep', params: \{ lessonRef \}/)
+  assert.match(courseDetail, /name: 'StudentLesson', params: \{ id: lessonRef\.split/)
 })
 
 test('开始学习后先呈现苏格拉底式问题，而不是要求口令触发', () => {
@@ -528,7 +528,7 @@ test('AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口�
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   const layout = readFileSync(new URL('../src/layout/StudentLayout.vue', import.meta.url), 'utf8')
   const v2 = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
-  const legacyLesson = readFileSync(new URL('../src/views/student/LessonView.vue', import.meta.url), 'utf8')
+  const legacyLesson = readFileSync(new URL('../src/views/student/LessonReading.vue', import.meta.url), 'utf8')
   assert.match(teacher, /route\.query\.lessonRef/)
   assert.doesNotMatch(teacher, /route\.query\.lessonId/)
   assert.doesNotMatch(teacher, /route\.query\.taskId/)

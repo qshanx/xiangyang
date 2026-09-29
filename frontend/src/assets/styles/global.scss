@@ -124,32 +124,35 @@ h1, h2, h3, h4, h5 {
 
 // 主按钮：朝阳橙渐变 + 柔光阴影
 .el-button--primary {
-  background: linear-gradient(135deg, #FFB400, #FF7A00);
+  background: var(--gradient-sun);
   border-color: transparent;
-  box-shadow: 0 6px 16px rgba(255, 149, 0, 0.26);
+  box-shadow: var(--shadow-primary);
   color: var(--color-text-on-bright);
 
   &:hover, &:focus {
-    background: linear-gradient(135deg, #FFC233, #FF8A1A);
+    background: var(--gradient-sun);
     border-color: transparent;
-    box-shadow: 0 8px 20px rgba(255, 149, 0, 0.34);
+    box-shadow: var(--shadow-primary);
+    filter: brightness(1.06);
   }
 
   &:active {
-    background: linear-gradient(135deg, #F5A800, #F57300);
+    background: var(--gradient-sun);
     border-color: transparent;
+    filter: brightness(.94);
   }
 }
 
 // 成功按钮：新叶绿渐变
 .el-button--success {
-  background: linear-gradient(135deg, #8CC63F, #5E9A0E);
+  background: var(--gradient-green);
   border-color: transparent;
-  box-shadow: 0 6px 16px rgba(124, 181, 24, 0.26);
+  box-shadow: var(--shadow-secondary);
 
   &:hover, &:focus {
-    background: linear-gradient(135deg, #9BD652, #6BAA10);
+    background: var(--gradient-green);
     border-color: transparent;
+    filter: brightness(1.06);
   }
 }
 
@@ -206,7 +209,7 @@ h1, h2, h3, h4, h5 {
   --el-table-header-bg-color: var(--color-secondary-bg);
   --el-table-header-text-color: var(--color-text-regular);
   --el-table-text-color: var(--color-text-primary);
-  --el-table-row-hover-bg-color: #F7FBEE;
+  --el-table-row-hover-bg-color: color-mix(in srgb, var(--color-secondary-bg) 52%, white);
 
   th.el-table__cell {
     font-weight: var(--font-weight-semibold);
@@ -227,7 +230,7 @@ h1, h2, h3, h4, h5 {
 
   // 斑马纹：嫩芽白，而非默认灰
   &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-    background: #FAFDF4;
+    background: color-mix(in srgb, var(--color-secondary-bg) 30%, white);
   }
 }
 

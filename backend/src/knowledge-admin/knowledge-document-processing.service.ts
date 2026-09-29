@@ -48,10 +48,12 @@ export class KnowledgeDocumentProcessingService implements OnModuleInit, OnModul
     const existing = await (this.prisma as any).knowledgeDocumentProcessingJob.findUnique({ where: { requestKey } })
     if (existing) {
       if (existing.status !== 'failed') return receipt(existing)
-      const retried = await (this.prisma as any).knowledgeDocumentProcessingJob.update({
-        where: { id: existing.id },
+      await (this.prisma as any).knowledgeDocumentProcessingJob.updateMany({
+        where: { id: existing.id, status: 'failed', updatedAt: existing.updatedAt },
         data: { status: 'pending', stage: 'queued', attempts: 0, failureCode: null, completedAt: null, nextAttemptAt: new Date() },
       })
+      const retried = await (this.prisma as any).knowledgeDocumentProcessingJob.findUnique({ where: { requestKey } })
+      if (!retried) throw new NotFoundException('处理任务已不存在')
       void this.drain().catch(error => this.logger.error(`retry drain failed: ${error.message}`))
       return receipt(retried)
     }
@@ -75,7 +77,7 @@ export class KnowledgeDocumentProcessingService implements OnModuleInit, OnModul
       : null)
     let created: any
     try {
-      created = await (this.prisma as any).knowledgeDocumentProcessingJob.create({
+      created = await this.createJob({
         data: deduplicatedFrom
         ? {
             jobRef: `knowledge-document-processing:${randomUUID()}`,
@@ -103,7 +105,7 @@ export class KnowledgeDocumentProcessingService implements OnModuleInit, OnModul
       if (error?.code !== 'P2002') throw error
       const sourceOwner = await (this.prisma as any).knowledgeDocumentProcessingJob.findUnique({ where: { sourceRunKey } })
       if (!sourceOwner) throw error
-      created = await (this.prisma as any).knowledgeDocumentProcessingJob.create({
+      created = await this.createJob({
         data: {
           jobRef: `knowledge-document-processing:${randomUUID()}`,
           requestKey,
@@ -120,6 +122,20 @@ export class KnowledgeDocumentProcessingService implements OnModuleInit, OnModul
     }
     if (created.status === 'pending') void this.drain().catch(error => this.logger.error(`enqueue drain failed: ${error.message}`))
     return receipt(created)
+  }
+
+  private async createJob(input: any) {
+    try {
+      return await (this.prisma as any).knowledgeDocumentProcessingJob.create(input)
+    } catch (error: any) {
+      if (error?.code !== 'P2002') throw error
+      // The request-key winner is the same operation, including duplicate-source receipts.
+      const winner = await (this.prisma as any).knowledgeDocumentProcessingJob.findUnique({
+        where: { requestKey: input.data.requestKey },
+      })
+      if (winner) return winner
+      throw error
+    }
   }
 
   async latest(documentId: number) {
@@ -209,9 +225,6 @@ export class KnowledgeDocumentProcessingService implements OnModuleInit, OnModul
         })
         if (!validated || validated.totalChunks < 1 || validated.qualityStatus === 3) throw new PermanentProcessingError('QUALITY_GATE_REJECTED')
         await this.stage(job, 'embedding')
-        // OCR's legacy adapter already embeds after its atomic artifact swap.
-        // Reuse that verified target generation instead of billing a second run.
-        await this.ensureEmbeddings(job.documentId, validated.totalChunks)
       }
 
       const current = await this.prisma.knowledgeDocument.findUnique({

@@ -3,6 +3,7 @@
 # 在网关所在主机内执行真实最小模型请求。模型密钥只从受限 .env 读取，
 # 不传给 GitHub Actions，也不写入日志或进程参数。
 set -Eeuo pipefail
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 env_file=""
 runtime_env=""
@@ -143,7 +144,8 @@ audio_status="$(curl_with_retries --silent --show-error \
 }
 
 if [[ ! "$audio_status" =~ ^2[0-9][0-9]$ ]] || [[ ! -s "$audio_response_file" ]] || ! grep -qi '^content-type: audio/' "$audio_header_file"; then
-  echo "AI 网关英文朗读探针失败（HTTP $audio_status；响应已脱敏丢弃）" >&2
+  echo "AI 网关英文朗读探针失败（HTTP $audio_status；响应正文不输出）" >&2
+  node "$script_dir/speech-probe-failure.mjs" "$audio_response_file" >&2
   exit 1
 fi
 

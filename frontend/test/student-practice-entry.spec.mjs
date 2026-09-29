@@ -9,10 +9,11 @@ test('学生练习主入口只进入 canonical /student/learn，旧练习路由�
   const dashboard = source('../src/views/student/Dashboard.vue')
   const router = source('../src/router/index.ts')
   const lessonPractice = source('../src/views/student/LessonPractice.vue')
-  const lessonView = source('../src/views/student/LessonView.vue')
+  const lessonView = source('../src/views/student/LessonReading.vue')
 
   assert.doesNotMatch(layout, /goTo\('\/student\/practice'\)/)
-  assert.match(dashboard, /<router-link to="\/student\/learn" class="quick-card">[\s\S]*?<span class="quick-label">自主学习<\/span>/)
+  assert.match(layout, /path: '\/student\/learn', label: '我的课程'/)
+  assert.doesNotMatch(dashboard, /to="\/student\/practice"/)
   assert.match(router, /path: 'learn', name: 'StudentSelfDirectedLearning'/)
   assert.match(router, /path: 'lesson\/:id\/practice', name: 'StudentLessonPractice'/)
   assert.match(router, /path: 'practice', name: 'StudentPractice'/)

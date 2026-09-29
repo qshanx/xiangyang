@@ -13,7 +13,6 @@
     </div>
     <div v-else class="insight-surface">
       <h4>{{ state.summary.title }}</h4>
-      <p>{{ state.summary.description }}</p>
       <p v-if="state.summary.evidenceNote" class="insight-evidence-note">{{ state.summary.evidenceNote }}</p>
       <div v-if="state.summary.groups.length > 0" class="insight-groups">
         <article v-for="group in state.summary.groups" :key="group.stage" :class="'insight-' + group.stage">

@@ -21,14 +21,14 @@
 
     <div class="login-entry">
       已有账号？
-      <router-link to="/login" class="login-link">返回登录</router-link>
+      <router-link :to="loginTarget" class="login-link">返回登录</router-link>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import type { UserRole } from '@/types'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -36,7 +36,8 @@ import RegisterRoleSelector from './components/RegisterRoleSelector.vue'
 import StudentRegisterForm from './components/StudentRegisterForm.vue'
 import TeacherRegisterForm from './components/TeacherRegisterForm.vue'
 
-const router = useRouter()
+const router = useRouter(), route = useRoute()
+const loginTarget = route.query.homeCoach === 'continue' ? '/login?homeCoach=continue' : '/login'
 const authStore = useAuthStore()
 const selectedRole = ref<UserRole>('student')
 
@@ -50,7 +51,7 @@ async function handleSubmit(data: any) {
       router.push('/student/dashboard')
       return
     }
-    router.push('/login')
+    router.push(loginTarget)
   } catch (error: any) {
     const message = error?.response?.data?.message || '注册失败，请检查填写内容'
     if (data.role === 'student') {

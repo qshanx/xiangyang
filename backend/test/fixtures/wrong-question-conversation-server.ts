@@ -4,6 +4,9 @@ import 'reflect-metadata'
 import { Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { PrismaClient } from '@prisma/client'
+import { mkdtempSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { StudentUploadedWrongQuestionController } from '../../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../../src/student/student-uploaded-wrong-question.service'
 import { StudentWrongQuestionAiAnalysisService } from '../../src/student/student-wrong-question-ai-analysis.service'
@@ -61,6 +64,16 @@ async function main(){
   res.json({accessToken:'synthetic-acceptance',activeRole:'student',availableRoles:['student']})
  })
  http.get('/api/auth/me',(_:any,res:any)=>res.json({activeRole:'student',availableRoles:['student']}))
+ http.post('/api/acceptance/image-conversations',require('express').json({limit:'1mb'}),async(req:any,res:any,next:any)=>{
+  try{
+   const data=Buffer.from(String(req.body?.data||''),'base64')
+   if(!data.length||data.length>10*1024*1024)return res.status(400).json({message:'图片内容无效'})
+   const directory=mkdtempSync(join(tmpdir(),'xiangyang-acceptance-image-')),path=join(directory,'source.png')
+   writeFileSync(path,data)
+   try{res.json(await service.startImageConversation(learnerId,{path,filename:'source.png',originalname:'source.png',mimetype:'image/png',size:data.length},{requestId:req.body?.requestId,userAnswer:req.body?.userAnswer||''}))}
+   finally{try{unlinkSync(path)}catch{}}
+  }catch(error){next(error)}
+ })
  http.get('/api/student/wrong-questions',async(_:any,res:any)=>{const rows=await prisma.wrongQuestion.findMany({where:{userId:learnerId},orderBy:{createdAt:'desc'},include:{question:true}});res.json(rows.map(r=>({id:r.id,questionId:r.questionId,title:r.question.title,questionType:r.question.type,resolved:false,coachingStarted:true,sourceCourseName:'',sourceLessonTitle:'',knowledgePoints:[],options:[],userAnswer:r.userAnswer,correctAnswer:'',analysis:'',errorReason:'',createdAt:r.createdAt,wrongCount:1})))})
  http.post('/api/acceptance/collect',async(_:any,res:any)=>{await service.collectConversations();res.json({ok:true})})
  http.get('/api/acceptance/state',async(_:any,res:any)=>res.json(await prisma.wrongQuestion.findMany({where:{userId:learnerId},select:{id:true,coachingState:true}})))

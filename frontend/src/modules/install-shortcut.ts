@@ -1,8 +1,7 @@
 import { computed, ref } from 'vue'
 
 export const installReminderStorageKey = 'xy-install-shortcut-reminder'
-const minimumVisitsBeforeReminder = 3
-const reminderDelayMs = 7 * 24 * 60 * 60 * 1000
+export type InstallMethod = 'native' | 'ios-guide' | 'mac-safari-guide' | 'android-guide'
 
 type NativeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -18,7 +17,8 @@ type BrowserEnvironment = {
 }
 
 type InstallReminderPreference = {
-  visits: number
+  seen?: boolean
+  visits?: number
   nextReminderAt?: number
   disabled?: boolean
 }
@@ -41,102 +41,122 @@ function isStandaloneBrowser(browser: BrowserEnvironment): boolean {
   return browser.matchMedia('(display-mode: standalone)').matches || browser.navigator.standalone === true
 }
 
-export function createInstallShortcutController(browser: BrowserEnvironment, now = () => Date.now()) {
+export function createInstallShortcutController(browser: BrowserEnvironment) {
   const isStandalone = ref(isStandaloneBrowser(browser))
   const isIos = ref(isIosBrowser(browser))
   const isMacSafari = ref(isMacSafariBrowser(browser))
+  const isAndroid = /Android/i.test(browser.navigator.userAgent)
+  const isInstalling = ref(false)
+  const installationReported = ref(false)
+  const installAccepted = ref(false)
   const nativePrompt = ref<NativeInstallPromptEvent | null>(null)
-  const installMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => {
+  const installedListeners = new Set<() => void>()
+  const guideMethod = computed<Exclude<InstallMethod, 'native'> | null>(() => {
+    if (isStandalone.value) return null
+    if (isIos.value) return 'ios-guide'
+    if (isMacSafari.value) return 'mac-safari-guide'
+    return isAndroid ? 'android-guide' : null
+  })
+  const installMethod = computed<InstallMethod | null>(() => {
     if (isStandalone.value) return null
     if (nativePrompt.value) return 'native'
-    if (isIos.value) return 'ios-guide'
-    return isMacSafari.value ? 'mac-safari-guide' : null
+    return guideMethod.value
   })
   const canOfferManualEntry = computed(() => installMethod.value !== null)
+  const promptSeen = ref(hasSeenInstallPrompt())
+  const shouldOfferMobileReminder = computed(() => canOfferManualEntry.value
+    && !installationReported.value && !installAccepted.value && !promptSeen.value)
 
   const onBeforeInstallPrompt: EventListener = (event) => {
     const installEvent = event as NativeInstallPromptEvent
     if (typeof installEvent.prompt !== 'function') return
+    if (isStandalone.value || installationReported.value) return
     installEvent.preventDefault()
     nativePrompt.value = installEvent
   }
   const onInstalled: EventListener = () => {
     nativePrompt.value = null
-    isStandalone.value = true
+    // Android may report acceptance before a WebAPK is created or installed.
+    // This event does not establish the current window's display mode.
+    installationReported.value = true
+    installedListeners.forEach(listener => listener())
   }
 
   browser.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
   browser.addEventListener('appinstalled', onInstalled)
 
-  function readReminderPreference(): InstallReminderPreference {
+  function hasSeenInstallPrompt(): boolean {
     try {
       const stored = browser.localStorage.getItem(installReminderStorageKey)
-      if (!stored) return { visits: 0 }
+      if (!stored) return false
       const parsed = JSON.parse(stored) as Partial<InstallReminderPreference>
-      return {
-        visits: Number.isSafeInteger(parsed.visits) && parsed.visits! > 0 ? parsed.visits! : 0,
-        nextReminderAt: Number.isFinite(parsed.nextReminderAt) ? parsed.nextReminderAt : undefined,
-        disabled: parsed.disabled === true,
-      }
+      // The previous untracked reminder experiment displayed on the third
+      // profile visit. Preserve its choices so those devices are not prompted again.
+      return parsed.seen === true || parsed.disabled === true
+        || (Number.isSafeInteger(parsed.visits) && parsed.visits! >= 3)
+        || Number.isFinite(parsed.nextReminderAt)
     } catch {
-      return { visits: 0 }
+      return false
     }
   }
 
-  function saveReminderPreference(preference: InstallReminderPreference) {
+  function shouldPromptOnStudentLogout(): boolean {
+    return shouldOfferMobileReminder.value && !hasSeenInstallPrompt()
+  }
+
+  function markPromptSeen() {
+    promptSeen.value = true
     try {
-      browser.localStorage.setItem(installReminderStorageKey, JSON.stringify(preference))
+      browser.localStorage.setItem(installReminderStorageKey, JSON.stringify({ seen: true }))
     } catch {
       // 本地偏好不可写时，安装能力不能影响学习。
     }
   }
 
-  function recordStudentVisit(): boolean {
-    if (!canOfferManualEntry.value) return false
-    const preference = readReminderPreference()
-    if (preference.disabled) return false
-    const nextPreference = { ...preference, visits: preference.visits + 1 }
-    saveReminderPreference(nextPreference)
-    return nextPreference.visits >= minimumVisitsBeforeReminder
-      && (nextPreference.nextReminderAt === undefined || now() >= nextPreference.nextReminderAt)
-  }
-
-  function remindLater() {
-    const preference = readReminderPreference()
-    saveReminderPreference({ ...preference, nextReminderAt: now() + reminderDelayMs })
-  }
-
-  function stopReminding() {
-    const preference = readReminderPreference()
-    saveReminderPreference({ ...preference, disabled: true })
-  }
-
-  async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+  async function requestNativeInstall(): Promise<'accepted' | 'dismissed' | 'unavailable' | 'failed' | 'busy'> {
+    if (isInstalling.value) return 'busy'
     const prompt = nativePrompt.value
     if (!prompt) return 'unavailable'
     nativePrompt.value = null
+    isInstalling.value = true
     try {
       await prompt.prompt()
       const choice = await prompt.userChoice
-      return choice?.outcome === 'accepted' ? 'accepted' : 'dismissed'
-    } catch {
+      if (choice?.outcome === 'accepted') {
+        installAccepted.value = true
+        return 'accepted'
+      }
       return 'dismissed'
+    } catch {
+      return 'failed'
+    } finally {
+      isInstalling.value = false
     }
+  }
+
+  function subscribeInstalled(listener: () => void): () => void {
+    installedListeners.add(listener)
+    return () => installedListeners.delete(listener)
   }
 
   function dispose() {
     browser.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
     browser.removeEventListener('appinstalled', onInstalled)
+    installedListeners.clear()
   }
 
   return {
     isStandalone,
+    isInstalling,
+    installationReported,
+    shouldOfferMobileReminder,
+    guideMethod,
     installMethod,
     canOfferManualEntry,
-    recordStudentVisit,
-    remindLater,
-    stopReminding,
+    shouldPromptOnStudentLogout,
+    markPromptSeen,
     requestNativeInstall,
+    subscribeInstalled,
     dispose,
   }
 }

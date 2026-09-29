@@ -42,7 +42,7 @@
     ></div>
 
     <div class="main-area" :inert="mobileMenuOpen">
-      <header v-if="!props.hideNavigation" class="topbar">
+      <header v-if="!props.hideNavigation && !(props.hideMobileHeader && isMobile)" class="topbar">
         <button
           ref="menuButton"
           class="collapse-btn"
@@ -60,7 +60,6 @@
         </div></slot>
         <div class="topbar-right">
           <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
-            <span>当前身份</span>
             <select
               :value="authStore.activeRole"
               :disabled="switchingRole"
@@ -78,59 +77,79 @@
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
-          <button class="logout-btn" @click="completeLogout">退出</button>
+          <button class="logout-btn" @click="handleLogout">退出</button>
         </div>
       </header>
+
+      <slot name="context-navigation" />
 
       <main class="content">
         <div class="content-body">
           <slot />
         </div>
       </main>
+      <div v-if="$slots['mobile-navigation']" class="mobile-navigation-slot"><slot name="mobile-navigation" /></div>
     </div>
     <InstallShortcutPrompt
       v-if="showInstallReminder && installPromptMethod"
       :method="installPromptMethod"
       mode="reminder"
       @install="handleInstallReminder"
-      @remind-later="handleRemindLater"
-      @never-remind="handleNeverRemind"
+      @dismiss="completePendingLogout"
+    />
+    <InstallShortcutPrompt
+      v-else-if="showInstallGuide && installPromptMethod"
+      :method="installPromptMethod"
+      mode="guide"
+      @dismiss="completePendingLogout"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, useId, watch } from 'vue'
+import { accountActionsKey } from './account-actions'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import logoMark from '@/assets/brand/logo-mark.png'
 import InstallShortcutPrompt from '@/components/InstallShortcutPrompt.vue'
-import { installShortcut } from '@/modules/install-shortcut'
+import { installShortcut, type InstallMethod } from '@/modules/install-shortcut'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const props = withDefaults(defineProps<{
   userName?: string
   brandSubtitle?: string
   avatarVariant?: 'sun' | 'green' | 'blue'
+  workspaceTheme?: 'student' | 'teacher' | 'admin' | 'parent'
   focusMode?: boolean
   hideNavigation?: boolean
+  hideMobileHeader?: boolean
 }>(), {
   userName: '',
   brandSubtitle: '',
   avatarVariant: 'green',
+  workspaceTheme: 'student',
   focusMode: false,
   hideNavigation: false,
+  hideMobileHeader: false,
 })
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const switchingRole = ref(false)
+provide(accountActionsKey, { switchingRole, roleLabel, switchRole: handleRoleSwitch, logout: handleLogout })
 const focusNavigationExpanded = ref(false)
 const showInstallReminder = ref(false)
-const hasRecordedInstallVisit = ref(false)
-const installPromptMethod = computed<'native' | 'ios-guide' | 'mac-safari-guide' | null>(() => installShortcut?.installMethod.value ?? null)
+const showInstallGuide = ref(false)
+const installPromptMethod = computed<InstallMethod | null>(() => installShortcut?.installMethod.value ?? null)
+type PendingLogout = { id: number; sessionEpoch: number }
+let logoutSequence = 0
+let pendingLogout: PendingLogout | null = null
+let unsubscribeInstalled = () => {}
+let unsubscribeSessionEpoch = () => {}
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -159,6 +178,12 @@ const sidebar = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 const mobileMenuOpen = computed(() => !props.hideNavigation && isMobile.value && !isCollapsed.value)
+
+function applyWorkspaceTheme(theme: typeof props.workspaceTheme) {
+  document.documentElement.dataset.workspaceTheme = theme
+}
+
+watch(() => props.workspaceTheme, applyWorkspaceTheme, { immediate: true })
 
 watch(mobileMenuOpen, async (open) => {
   await nextTick()
@@ -206,40 +231,63 @@ watch(() => route.fullPath, () => {
 
 onMounted(() => {
   viewportQuery.addEventListener('change', handleViewportChange)
-  maybeShowInstallReminder()
+  unsubscribeInstalled = installShortcut?.subscribeInstalled(completePendingLogout) ?? (() => {})
+  unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
+    if (pendingLogout && !isSessionEpochCurrent(pendingLogout.sessionEpoch)) invalidatePendingLogout()
+  })
 })
-onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
+onBeforeUnmount(() => {
+  viewportQuery.removeEventListener('change', handleViewportChange)
+  unsubscribeInstalled()
+  unsubscribeSessionEpoch()
+  invalidatePendingLogout()
+  if (document.documentElement.dataset.workspaceTheme === props.workspaceTheme) delete document.documentElement.dataset.workspaceTheme
+})
 
-watch(installPromptMethod, maybeShowInstallReminder)
-
-function maybeShowInstallReminder() {
-  if (hasRecordedInstallVisit.value || route.path !== '/student/profile' || authStore.activeRole !== 'student' || !installShortcut?.canOfferManualEntry.value) return
-  hasRecordedInstallVisit.value = true
-  showInstallReminder.value = installShortcut.recordStudentVisit()
+function handleLogout() {
+  if (!isMobile.value && authStore.activeRole === 'student' && installShortcut?.shouldPromptOnStudentLogout()) {
+    pendingLogout = { id: ++logoutSequence, sessionEpoch: captureSessionEpoch() }
+    installShortcut.markPromptSeen()
+    showInstallReminder.value = true
+    return
+  }
+  const operation = { id: ++logoutSequence, sessionEpoch: captureSessionEpoch() }
+  pendingLogout = operation
+  completeLogout(operation)
 }
 
 async function handleInstallReminder() {
   const controller = installShortcut
+  const operation = pendingLogout
+  if (!operation) return
   if (controller?.installMethod.value === 'native') {
-    const outcome = await controller.requestNativeInstall()
-    if (outcome !== 'accepted') controller.remindLater()
+    await controller.requestNativeInstall()
+    completeLogout(operation)
+    return
   }
   showInstallReminder.value = false
+  if (controller?.installMethod.value) showInstallGuide.value = true
+  else completeLogout(operation)
 }
 
-function handleRemindLater() {
-  installShortcut?.remindLater()
+function completePendingLogout() {
+  if (pendingLogout) completeLogout(pendingLogout)
+}
+
+function completeLogout(operation: PendingLogout) {
+  if (pendingLogout !== operation || !isSessionEpochCurrent(operation.sessionEpoch)) return
+  pendingLogout = null
   showInstallReminder.value = false
-}
-
-function handleNeverRemind() {
-  installShortcut?.stopReminding()
-  showInstallReminder.value = false
-}
-
-function completeLogout() {
+  showInstallGuide.value = false
   authStore.logout()
-  router.push('/login')
+  void router.push('/login')
+}
+
+function invalidatePendingLogout() {
+  pendingLogout = null
+  logoutSequence += 1
+  showInstallReminder.value = false
+  showInstallGuide.value = false
 }
 
 function getRoleHome(role: string): string {
@@ -258,7 +306,7 @@ function roleLabel(role: string): string {
 
 async function handleRoleSwitch(event: Event) {
   const nextRole = (event.target as HTMLSelectElement).value
-  if (!nextRole || nextRole === authStore.activeRole) return
+  if (switchingRole.value || !authStore.availableRoles.includes(nextRole) || nextRole === authStore.activeRole) return
   switchingRole.value = true
   try {
     await authStore.switchActiveRole(nextRole)
@@ -318,7 +366,7 @@ async function handleRoleSwitch(event: Event) {
   object-fit: cover;
   flex-shrink: 0;
   background: #fff;
-  box-shadow: 0 4px 12px rgba(255, 149, 0, 0.25);
+  box-shadow: var(--shadow-primary);
 }
 
 .sidebar-brand-text {
@@ -446,22 +494,22 @@ async function handleRoleSwitch(event: Event) {
   gap: 12px;
 }
 
-.role-switcher {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
+.role-switcher { display: flex; align-items: center; flex-shrink: 0; }
 
 .role-switcher select {
-  height: 32px;
-  padding: 0 28px 0 10px;
+  min-width: 88px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
-  background: #fff;
+  background: var(--color-primary-bg);
   color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
+
+.role-switcher select:disabled { cursor: wait; opacity: .65; }
 
 .role-switch-status {
   position: absolute;
@@ -487,7 +535,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .avatar-sun { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); }
-.avatar-green { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
+.avatar-green { background: var(--gradient-green); }
 .avatar-blue { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); }
 
 .user-name {
@@ -595,6 +643,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .focus-mode .topbar { display: none; }
+.mobile-navigation-slot { display:none; }
 @media (max-width: 768px) {
   .focus-mode .topbar { display: flex; min-height: 48px; height: 48px; padding: 4px 12px; }
   .focus-mode .topbar-crumb, .focus-mode .topbar-right { display: none; }
@@ -634,10 +683,13 @@ async function handleRoleSwitch(event: Event) {
   }
 
   .main-area { width: 100%; }
+  .mobile-navigation-slot { display:block; flex:0 0 auto; }
+  .main-area:has(.mobile-navigation-slot) .content { min-height:0; }
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
-  .role-switcher > span:first-child { display: none; }
+  .role-switcher select { min-height: 44px; }
+  .user-avatar, .user-name { display: none; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }
   .content-body { padding: 16px; }

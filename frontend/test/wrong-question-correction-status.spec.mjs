@@ -56,11 +56,12 @@ test('错题列表只接受明确的知识点关联状态，并兼容旧接口�
   }]), /wrong_question_invalid_response/)
 })
 
-test('错题详情把知识点作为常驻学习线索，而不是藏在来源折叠区', () => {
+test('错题详情展示已有知识点，不用空占位挤占作答区', () => {
   assert.match(wrongBookSource, /class="knowledge-context"/)
   assert.match(wrongBookSource, /关联知识点/)
   assert.match(wrongBookSource, /knowledgePointStatus === 'matched'/)
-  assert.match(wrongBookSource, /暂未关联知识点；不影响先完成这道题/)
+  assert.match(wrongBookSource, /v-if="selected.knowledgePoints.length" class="knowledge-context"/)
+  assert.doesNotMatch(wrongBookSource, /暂未关联知识点；不影响先完成这道题/)
   assert.match(wrongBookSource, /<summary>题目来源<\/summary>/)
   assert.doesNotMatch(wrongBookSource, /<summary>题目来源与知识点<\/summary>/)
 })

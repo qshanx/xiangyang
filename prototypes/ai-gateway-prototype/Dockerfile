@@ -1,4 +1,5 @@
-FROM node:22-alpine
+ARG NODE_BASE_IMAGE=node:22-alpine
+FROM ${NODE_BASE_IMAGE}
 
 WORKDIR /app
 ENV NODE_ENV=production
@@ -6,7 +7,7 @@ ENV NODE_ENV=production
 COPY package.json ./
 RUN npm install --omit=dev --ignore-scripts
 
-COPY server.mjs verify.mjs ./
+COPY server.mjs verify.mjs transcription.spec.mjs ./
 RUN npm test
 
 USER node

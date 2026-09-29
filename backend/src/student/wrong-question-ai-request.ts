@@ -12,6 +12,8 @@ type Request = {
   maxTokens: number
   temperature: number
   purpose: 'recognition' | 'guidance' | 'generation'
+  /** Dispatch the supplied checked model instead of reloading it by ID in LlmService. */
+  useModelSnapshot?: boolean
   signal?: AbortSignal
 }
 
@@ -45,7 +47,7 @@ export class WrongQuestionAiRequest {
         const alias = this.gatewayRouting.resolve(model)
         const content = alias
           ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1, signal: lifetime.signal })).content
-          : request.purpose === 'guidance' && this.llm && Number.isInteger(model.id)
+          : request.purpose === 'guidance' && !request.useModelSnapshot && this.llm && Number.isInteger(model.id)
             ? await this.llm.completeWithModelMessages(model.id, messages, maxTokens, temperature, model.modelCode, lifetime.signal)
             : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature, timeout, lifetime.signal)
         return content
@@ -64,7 +66,9 @@ export class WrongQuestionAiRequest {
   async *stream(request: Request): AsyncIterable<string> {
     const { model, messages, maxTokens, temperature } = request
     const recognition = request.purpose === 'recognition'
-    const lifetime = requestLifetime(request.signal, recognition ? 45_000 : 90_000, recognition ? 15_000 : 12_000)
+    // Explanation generation may exceed 12 seconds before producing visible text.
+    // Keep it within the existing total budget instead of aborting a healthy stream early.
+    const lifetime = requestLifetime(request.signal, recognition ? 45_000 : 90_000, recognition ? 15_000 : 0)
     let iterator: AsyncIterator<string> | undefined
     let contentSeen = false
     try {

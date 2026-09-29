@@ -143,3 +143,18 @@
     .vocabulary-coach .vocabulary-header h1 { font-size:24px; }
   }
 }
+// Explicitly marked secondary-page navigation only; desktop labels remain unchanged.
+@media (max-width:768px) {
+  .mobile-back-icon.mobile-back-icon {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:44px; min-width:44px; height:44px; min-height:44px;
+    padding:0 !important; font-size:0 !important; line-height:1;
+    border:0; background:transparent; text-decoration:none; flex-shrink:0;
+  }
+  .mobile-back-icon::before {
+    content:''; display:block; width:12px; height:12px;
+    border-left:2px solid currentColor; border-bottom:2px solid currentColor;
+    transform:rotate(45deg); margin-left:6px;
+  }
+  .mobile-back-icon:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+}

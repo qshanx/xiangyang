@@ -370,3 +370,20 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ### 2026-09-13｜#597 错题本四步自然对话（本地实施）
 
 按阿磊后续确认的新方案，保留原版界面和顶部四步目录，接入连续自然流式对话；上传先存原图，进入自动生成学习地图。后台整理与聊天分离，保留消息身份、失败片段、草稿和来源覆盖。工作区 `/private/tmp/xiangyang-wrongbook-natural-conversation`，分支 `codex/wrongbook-natural-conversation`，基线 `01ca575c`。规范与实际验收见 `docs/wrongbook-conversation/`。关联 GitHub #597；新建方案票据被自动审批拒绝，当前仅完成本地关联，未更新 GitHub。未提交、推送或发布。
+
+
+## 2026-09-21 · #474 普通对话过程持久化
+
+修订失败/取消不保存半段的旧边界：复用 ChatMessage 增量保存，过程状态与成功身份/事实分离，刷新恢复及历史上下文过滤。真实隔离 PostgreSQL + 本地可控模型 HTTP + Chrome 验收通过；迁移/回滚与限制见 `docs/acceptance/2026-09-21-issue-474-process-persistence.md`。未部署或关闭 Issue。
+
+## 2026-09-22
+
+- 新增客户使用分析：采集 AI 教练和错题本的访问、操作与前台活跃时长；管理员可按任意最近 90 天区间查看总览、趋势和单个学生的匿名化使用记录。
+
+## 2026-09-24
+
+- 新增 learning-core 依赖边界棘轮测试 `backend/test/learning-core-import-boundary.spec.ts`（#474 第一刀）：角色层与共享模块不得 import learning-core 下任意深度的 implementation/adapters/compatibility 深路径（含 round/journey/content/correction/intervention/five-step/tutor-quality 等子目录）；learning-core 自身、learning-runtime 组合层与 `*.nest-module.ts` 组合根豁免。现存 34 个文件 67 处存量进入快照白名单，快照只许减不许增：新增直接失败，存量修复后须同步删条目。初版正则只匹配顶层三个目录、漏护子目录深路径（自评审发现，17 文件 27 处漏网），已修正口径并将快照一次性扩全为初始基线。本轮只立边界零产品代码改动，存量按 #474 轮次消化（student.service.ts 等待 #833 合并后推进）。基线 `36c6cd84`，独立 worktree `issue474-import-boundary`。
+
+## 2026-09-26
+
+- 修复 #538 变式判分字符串误判：新增 `answer-normalization.ts` 的 `normalizeAnswer`（先全角 ASCII 转半角保留小数点、去 LaTeX 定界符、去空白、去中文句号、忽略大小写；不做 NFKC 避免上标压平），变式判分（prisma + in-memory）与上传错题五题提交 `submitTraining`（#538 原始复现的真实入口）两处由 `trim().toUpperCase()` 裸比较改为规范化比较。数学正确但 LaTeX 包裹/空白/大小写/全角差异的答案不再误判。数值等价与代数等价明确不在范围；订正与微测判分未动。历经三轮评审修复：改入口、保留半角小数点、去 NFKC、保留全角小数点。基线 `8d0f3066`。

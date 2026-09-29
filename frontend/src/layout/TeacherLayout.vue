@@ -1,17 +1,11 @@
 <template>
-  <AppMainLayout class="teacher-layout" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue">
+  <AppMainLayout class="teacher-layout" :class="{ 'compact-teaching': isTeachingWorkspace }" :user-name="userDisplayName" :brand-subtitle="workspaceLabel" avatar-variant="blue" :workspace-theme="workspaceTheme">
     <template #sidebar>
       <template v-if="isTeachingWorkspace">
         <div class="nav-section nav-section--grouped">
-          <p class="nav-section-title"><span>教学</span><span class="nav-section-en">· TEACHING</span></p>
-          <a class="nav-item" :href="router.resolve('/teacher/dashboard').href" :class="{ 'router-link-active': isActive('/teacher/dashboard') }" :aria-current="isActive('/teacher/dashboard') ? 'page' : undefined" @click="goTo($event, '/teacher/dashboard')">
-            <span class="nav-icon" aria-hidden="true">📊</span><span class="nav-label">看板</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/tasks').href" :class="{ 'router-link-active': isActive('/teacher/tasks') }" :aria-current="isActive('/teacher/tasks') ? 'page' : undefined" @click="goTo($event, '/teacher/tasks')">
-            <span class="nav-icon" aria-hidden="true">✅</span><span class="nav-label">派发任务</span>
-          </a>
-          <a class="nav-item" :href="router.resolve('/teacher/paper-assessments').href" :class="{ 'router-link-active': isActive('/teacher/paper-assessments') }" :aria-current="isActive('/teacher/paper-assessments') ? 'page' : undefined" @click="goTo($event, '/teacher/paper-assessments')">
-            <span class="nav-icon" aria-hidden="true">📝</span><span class="nav-label">试卷代收</span>
+          <p class="nav-section-title"><span>工作区</span><span class="nav-section-en">· WORKSPACE</span></p>
+          <a class="nav-item" :href="router.resolve('/teacher/dashboard').href" :class="{ 'router-link-active': isTeachingWorkspace }" :aria-current="isTeachingWorkspace ? 'page' : undefined" @click="goTo($event, '/teacher/dashboard')">
+            <span class="nav-icon" aria-hidden="true">🎓</span><span class="nav-label">教学</span>
           </a>
         </div>
       </template>
@@ -56,6 +50,7 @@
           <a class="nav-item" :href="router.resolve('/teacher/models').href" :class="{ 'router-link-active': isActive('/teacher/models') }" :aria-current="isActive('/teacher/models') ? 'page' : undefined" @click="goTo($event, '/teacher/models')"><span class="nav-icon" aria-hidden="true">🤖</span><span class="nav-label">AI 模型管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/prompts').href" :class="{ 'router-link-active': isActive('/teacher/prompts') }" :aria-current="isActive('/teacher/prompts') ? 'page' : undefined" @click="goTo($event, '/teacher/prompts')"><span class="nav-icon" aria-hidden="true">🔧</span><span class="nav-label">指令库管理</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/tokens').href" :class="{ 'router-link-active': isActive('/teacher/tokens') }" :aria-current="isActive('/teacher/tokens') ? 'page' : undefined" @click="goTo($event, '/teacher/tokens')"><span class="nav-icon" aria-hidden="true">💰</span><span class="nav-label">Token 统计</span></a>
+          <a v-if="canViewProductAnalytics(authStore.activeRole, authStore.permissions)" class="nav-item" :href="router.resolve('/teacher/product-analytics').href" :class="{ 'router-link-active': isActive('/teacher/product-analytics') }" @click="goTo($event, '/teacher/product-analytics')"><span class="nav-icon" aria-hidden="true">📈</span><span class="nav-label">客户使用分析</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/login-logs').href" :class="{ 'router-link-active': isActive('/teacher/login-logs') }" :aria-current="isActive('/teacher/login-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/login-logs')"><span class="nav-icon" aria-hidden="true">🔑</span><span class="nav-label">登录日志</span></a>
           <a class="nav-item" :href="router.resolve('/teacher/audit-logs').href" :class="{ 'router-link-active': isActive('/teacher/audit-logs') }" :aria-current="isActive('/teacher/audit-logs') ? 'page' : undefined" @click="goTo($event, '/teacher/audit-logs')"><span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">审计日志</span></a>
         </div>
@@ -67,6 +62,19 @@
           <span class="nav-icon" aria-hidden="true">👤</span><span class="nav-label">个人中心</span>
         </a>
       </div>
+    </template>
+    <template #context-navigation>
+      <nav v-if="isTeachingWorkspace" class="teacher-context-navigation" aria-label="教学导航">
+        <a
+          v-for="item in teachingNavigationItems"
+          :key="item.path"
+          class="teacher-context-tab"
+          :class="{ active: isActive(item.path) }"
+          :href="router.resolve(item.path).href"
+          :aria-current="isActive(item.path) ? 'page' : undefined"
+          @click="goTo($event, item.path)"
+        >{{ item.label }}</a>
+      </nav>
     </template>
     <div class="teacher-content"><router-view /></div>
   </AppMainLayout>
@@ -87,6 +95,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { canViewProductAnalytics } from '@/modules/product-analytics'
+import '@/styles/management-layout.scss'
 import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import { useBatchGenerateStore } from '@/stores/batchGenerate'
@@ -104,6 +114,16 @@ const { navigateTo } = useNavigationReset()
 const isTeachingWorkspace = computed(() => authStore.activeRole === 'teacher')
 const isQualityReviewer = computed(() => authStore.activeRole === 'admin_quality_reviewer')
 const isManagementWorkspace = computed(() => managementRoles.has(authStore.activeRole))
+const workspaceTheme = computed<'teacher' | 'admin'>(() => isTeachingWorkspace.value ? 'teacher' : 'admin')
+const teachingNavigationItems = [
+  { path: '/teacher/dashboard', label: '看板' },
+  { path: '/teacher/students', label: '学生名册' },
+  { path: '/teacher/tasks', label: '班级任务' },
+  { path: '/teacher/test-center', label: '测试管理' },
+  { path: '/teacher/paper-assessments', label: '试卷代收' },
+  { path: '/teacher/analytics', label: '学情分析' },
+  { path: '/teacher/reviews', label: '教学复盘' },
+]
 const workspaceLabel = computed(() => isQualityReviewer.value ? '质量复核' : teacherWorkspaceV2Enabled && isManagementWorkspace.value ? '管理工作区' : '教师端 · 班级教学')
 const userDisplayName = computed(() => {
   if (authStore.activeRole === 'admin_super') return '超级管理员'
@@ -148,8 +168,15 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 .nav-item.router-link-active { background: var(--gradient-sun); color: var(--color-text-on-bright); font-weight: var(--font-weight-bold); }
 .nav-item.router-link-active::after { content: '›'; margin-left: auto; font-size: 20px; font-weight: var(--font-weight-regular); line-height: 1; }
 .nav-item:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.teacher-context-navigation { display: flex; flex-shrink: 0; align-items: stretch; gap: 4px; min-height: 56px; padding: 0 34px; overflow-x: auto; background: var(--color-bg-card); border-bottom: 1px solid var(--color-border-light); scrollbar-width: thin; }
+.teacher-context-tab { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 56px; padding: 0 14px; border-bottom: 3px solid transparent; color: var(--color-text-secondary); font-size: 14px; font-weight: var(--font-weight-medium); text-decoration: none; white-space: nowrap; transition: color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast); }
+.teacher-context-tab:hover { color: var(--color-brand-ink); background: var(--color-secondary-bg); }
+.teacher-context-tab.active { border-bottom-color: var(--color-primary); color: var(--color-brand-ink); font-weight: var(--font-weight-bold); }
+.teacher-context-tab:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
 @media (min-width: 769px) {
   .teacher-layout :deep(.sidebar:not(.collapsed)) { width: 260px; }
+  .teacher-layout.compact-teaching :deep(.sidebar:not(.collapsed)) { width: 200px; }
+  .teacher-layout.compact-teaching :deep(.sidebar:not(.collapsed) .sidebar-header) { padding: 0 14px; }
   .teacher-layout :deep(.sidebar.collapsed .sidebar-menu) { padding: 16px 8px; }
   .teacher-layout :deep(.sidebar.collapsed .nav-section) { padding: 0; background: transparent; }
   .teacher-layout :deep(.sidebar.collapsed .nav-section + .nav-section) { margin-top: 12px; }
@@ -158,8 +185,12 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
   .teacher-layout :deep(.sidebar.collapsed .nav-label) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
   .teacher-layout :deep(.sidebar.collapsed .nav-item) { justify-content: center; padding: 6px 0; margin-left: 0; }
 }
+@media (max-width: 768px) {
+  .teacher-context-navigation { min-height: 48px; padding: 0 12px; }
+  .teacher-context-tab { min-height: 48px; padding: 0 12px; font-size: 13px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .nav-item { transition: none; }
+  .nav-item, .teacher-context-tab { transition: none; }
 }
 .teacher-content { width: 100%; min-height: 100%; }
 .teacher-content :deep(.teacher-page) { width: 100%; margin: 0; padding: 0; box-sizing: border-box; }
@@ -172,9 +203,9 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 </style>
 
 <style>
-.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #DFEECB; }
+.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: var(--color-bg-card); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid var(--color-border); }
 .batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
-.batch-mini-done { border-left: 4px solid #5E9A0E; }
+.batch-mini-done { border-left: 4px solid var(--color-success); }
 .bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .bmc-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 .bmc-icon { font-size: 16px; }

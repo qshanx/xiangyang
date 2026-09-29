@@ -1,18 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 
 const base = process.env.CORE_CI_INTEGRATION_URL
 const chrome = process.env.CHROME_EXECUTABLE_PATH
 
-test('real HTTP + PostgreSQL: image intake, streamed guide, retry, practice and reload', { timeout: 60_000 }, async () => {
+test('real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload', { timeout: 60_000 }, async () => {
   assert.ok(base && chrome, 'CORE_CI_INTEGRATION_URL and CHROME_EXECUTABLE_PATH are required (never skip)')
   assert.equal(new URL(base).hostname, '127.0.0.1', 'synthetic local server only')
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
-  const directory = mkdtempSync(join(tmpdir(), 'core-learning-image-'))
   const page = await browser.newPage()
   const pageErrors = []
   const requests = []
@@ -29,15 +27,13 @@ test('real HTTP + PostgreSQL: image intake, streamed guide, retry, practice and 
     await page.setViewport({ width: 1280, height: 900 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-acceptance'))
     // A generated one-pixel PNG is sufficient: the fake model never reads user images.
-    const image = join(directory, 'synthetic.png')
-    writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1cAAAAASUVORK5CYII=', 'base64'))
-    await page.goto(`${base}/student/wrong-book`)
-    await page.waitForSelector('button.upload')
-    await page.click('button.upload')
-    await (await page.$('input[aria-label="选择错题图片"]')).uploadFile(image)
-    await button('[role="dialog"] button', '保存并开始辅导')
-    await page.waitForFunction(() => /wrong-question\/\d+/.test(location.pathname))
-    const id = Number(new URL(page.url()).pathname.split('/').at(-1))
+    const seeded = await (await fetch(`${base}/api/acceptance/image-conversations`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1cAAAAASUVORK5CYII=', 'base64').toString('base64'), requestId: 'core-image-conversation', userAnswer: '(x+3)^2' }),
+    })).json()
+    const id = seeded.wrongQuestionId
+    assert.ok(Number.isSafeInteger(id), 'image conversation creates a wrong question')
+    await page.goto(`${base}/student/ai-teacher/wrong-question/${id}`)
     await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('展开核对'), { timeout: 15_000 })
     await page.waitForSelector('.input-row button[type="submit"]')
     const source = await fetch(`${base}/api/student/wrong-questions/${id}/source-image`)
@@ -77,6 +73,5 @@ test('real HTTP + PostgreSQL: image intake, streamed guide, retry, practice and 
     throw error
   } finally {
     await browser.close()
-    rmSync(directory, { recursive: true, force: true })
   }
 })

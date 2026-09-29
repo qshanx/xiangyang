@@ -5,10 +5,12 @@
 
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
 }
 
 datasource db {
   provider = "postgresql"
+  schemas = ["public", "rag"]
   url      = env("DATABASE_URL")
 }
 
@@ -23,6 +25,8 @@ model VocabularyEntry {
   unitTitle           String @map("unit_title") @db.VarChar(200)
   sortOrder           Int @map("sort_order")
   version             Int @default(1)
+  wordId              String @map("word_id") @db.Uuid
+  isCurrent           Boolean @default(false) @map("is_current")
   status              String @default("draft") @db.VarChar(20)
   publishedAt         DateTime? @map("published_at")
   word                String @db.VarChar(150)
@@ -32,6 +36,9 @@ model VocabularyEntry {
   example             String @db.Text
   exampleTranslation  String? @map("example_translation") @db.Text
   contextHintZh       String? @map("context_hint_zh") @db.Text
+  studyContent Json? @map("study_content")
+  demoAttempts VocabularyDemoAttempt[]
+  contexts            Json?
   acceptedEnglish     String[] @default([]) @map("accepted_english")
   acceptedChinese     String[] @default([]) @map("accepted_chinese")
   wordAudioRef        String? @map("word_audio_ref") @db.VarChar(500)
@@ -40,14 +47,43 @@ model VocabularyEntry {
   sourceNote          String @map("source_note") @db.Text
   contentHash         String @unique @map("content_hash") @db.Char(64)
   createdAt           DateTime @default(now()) @map("created_at")
+  wordIdentity        VocabularyWord @relation("VocabularyWordVersions", fields: [wordId], references: [id], onDelete: Restrict)
+  currentForWord      VocabularyWord? @relation("VocabularyWordCurrentEntry")
   learningStates      VocabularyLearningState[]
   directionStates     VocabularyDirectionState[]
   attempts            VocabularyAttempt[]
   audioFeedbacks      VocabularyAudioFeedback[]
   roundTasks          VocabularyLearningRoundTask[]
+  roundContents       VocabularyLearningRoundContent[]
+  contentInvalidations VocabularyContentInvalidation[]
   @@index([word])
+  @@unique([wordId, version])
+  @@index([wordId, isCurrent])
   @@index([status, grade, edition, volume, version, unitCode, sortOrder], map: "vocabulary_entries_scope_idx")
   @@map("vocabulary_entries")
+  @@schema("public")
+}
+
+/// Stable textbook-word identity. Versions are immutable learning content;
+/// the current pointer is changed only by an explicit publication transaction.
+model VocabularyWord {
+  id             String @id @default(uuid()) @db.Uuid
+  identityKey    String @unique @map("identity_key") @db.Char(64)
+  grade          String @db.VarChar(50)
+  edition        String @db.VarChar(100)
+  volume         String @db.VarChar(50)
+  unitCode       String @map("unit_code") @db.VarChar(100)
+  word           String @db.VarChar(150)
+  currentEntryId String? @unique @map("current_entry_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  versions       VocabularyEntry[] @relation("VocabularyWordVersions")
+  currentEntry   VocabularyEntry? @relation("VocabularyWordCurrentEntry", fields: [currentEntryId], references: [id], onDelete: Restrict)
+  roundContents  VocabularyLearningRoundContent[]
+
+  @@index([grade, edition, volume, unitCode])
+  @@map("vocabulary_words")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -56,6 +92,17 @@ model VocabularyEntry {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  photoStudyBatches PhotoStudyBatch[]
+  photoStudySessions PhotoStudySession[]
+  photoStudyReceipts PhotoStudyReceipt[]
+  productAnalyticsEvents ProductAnalyticsEvent[]
+  readAloudAudio ReadAloudAudio[]
+  testCenterPapers TestCenterPaper[] @relation("TestCenterPaperTeacher")
+  testCenterTasks TestCenterTask[] @relation("TestCenterTaskTeacher")
+  testCenterAttempts TestCenterAttempt[] @relation("TestCenterAttemptStudent")
+  testCenterReviews TestCenterAttempt[] @relation("TestCenterAttemptReviewer")
+  testCenterAssets TestCenterAsset[] @relation("TestCenterAssetOwner")
+  testCenterAudits TestCenterAudit[] @relation("TestCenterAuditActor")
   id           Int      @id @default(autoincrement())
   username     String   @unique @db.VarChar(50)
   password     String   @db.VarChar(255)
@@ -73,6 +120,7 @@ model User {
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
   identityAccountMutationReceipts IdentityAccountMutationReceipt[]
+  vocabularyDemoDatasets VocabularyDemoDataset[]
   vocabularyDirectionStates VocabularyDirectionState[]
   vocabularyLearningRounds VocabularyLearningRound[]
 
@@ -157,6 +205,8 @@ model User {
   learningAssetCleanupIntents  LearningAssetCleanupIntent[] @relation("LearningAssetCleanupIntentOwner")
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
+  wrongQuestionNotebooks StudentWrongQuestionNotebook[]
+  wrongQuestionNotebookBootstrap StudentWrongQuestionNotebookBootstrap?
   wrongQuestionReviews WrongQuestionReview[]
   uploadedWrongQuestionDrafts StudentUploadedWrongQuestionDraft[]
   uploadedWrongQuestionTrainingSets StudentUploadedWrongQuestionTrainingSet[]
@@ -184,11 +234,13 @@ model User {
   vocabularyAttempts VocabularyAttempt[]
   vocabularyAudioFeedbacks VocabularyAudioFeedback[]
   vocabularyStudySessions VocabularyStudySession[]
+  vocabularyContentInvalidations VocabularyContentInvalidation[]
 
   @@index([status])
   @@index([phone])
   @@index([createdAt])
   @@map("users")
+  @@schema("public")
 }
 
 model VocabularyLearningState {
@@ -212,6 +264,7 @@ model VocabularyLearningState {
   @@unique([learnerId, entryId])
   @@index([learnerId, dueAt, pausedAt])
   @@map("vocabulary_learning_states")
+  @@schema("public")
 }
 
 /// One scheduling record per recall direction. The legacy per-word state stays
@@ -221,6 +274,8 @@ model VocabularyDirectionState {
   learnerId       Int      @map("learner_id")
   entryId         String   @map("entry_id") @db.Uuid
   direction       String   @db.VarChar(32)
+  lastOutcome     String?  @map("last_outcome") @db.VarChar(30)
+  lastContextId   String?  @map("last_context_id") @db.VarChar(80)
   state           String   @default("new") @db.VarChar(20)
   correctStreak   Int      @default(0) @map("correct_streak")
   intervalDays    Int      @default(0) @map("interval_days")
@@ -235,6 +290,7 @@ model VocabularyDirectionState {
   @@unique([learnerId, entryId, direction])
   @@index([learnerId, dueAt, pausedAt])
   @@map("vocabulary_direction_states")
+  @@schema("public")
 }
 
 /// A resumable, fixed vocabulary task queue. A task is advanced only by the
@@ -252,9 +308,29 @@ model VocabularyLearningRound {
   completedAt DateTime? @map("completed_at")
   learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   tasks      VocabularyLearningRoundTask[]
+  contents   VocabularyLearningRoundContent[]
   studySessions VocabularyStudySession[]
   @@index([learnerId, grade, edition, volume, unitCode, status])
   @@map("vocabulary_learning_rounds")
+  @@schema("public")
+}
+
+/// Frozen version map for all content a started round can receive. Increasing
+/// the quota must read this map rather than newly published content.
+model VocabularyLearningRoundContent {
+  id        String @id @default(uuid()) @db.Uuid
+  roundId   String @map("round_id") @db.Uuid
+  wordId    String @map("word_id") @db.Uuid
+  entryId   String @map("entry_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  round     VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  word      VocabularyWord @relation(fields: [wordId], references: [id], onDelete: Restrict)
+  entry     VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@unique([roundId, wordId])
+  @@index([roundId, entryId])
+  @@map("vocabulary_learning_round_contents")
+  @@schema("public")
 }
 
 model VocabularyLearningRoundTask {
@@ -266,6 +342,7 @@ model VocabularyLearningRoundTask {
   position    Int
   status      String   @default("pending") @db.VarChar(20)
   verdict     String?  @db.VarChar(20)
+  reviewData  Json?    @map("review_data")
   createdAt   DateTime @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
   round       VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
@@ -274,6 +351,7 @@ model VocabularyLearningRoundTask {
   @@unique([roundId, position])
   @@index([roundId, status, position])
   @@map("vocabulary_learning_round_tasks")
+  @@schema("public")
 }
 
 /// 一次连续的背词活动；只保存时间和完成量，用于个性化时段建议与家长摘要。
@@ -296,9 +374,11 @@ model VocabularyStudySession {
   @@index([learnerId, localDate], map: "vocabulary_study_sessions_learner_day_idx")
   @@index([learnerId, status, lastActivityAt], map: "vocabulary_study_sessions_learner_active_idx")
   @@map("vocabulary_study_sessions")
+  @@schema("public")
 }
 
 model VocabularyAttempt {
+  evidence Json?
   id              Int      @id @default(autoincrement())
   learnerId       Int      @map("learner_id")
   entryId         String   @map("entry_id") @db.Uuid
@@ -318,6 +398,26 @@ model VocabularyAttempt {
   @@index([entryId, createdAt])
   @@unique([learnerId, requestId])
   @@map("vocabulary_attempts")
+  @@schema("public")
+  @@index([learnerId, entryId, direction, createdAt], map: "vocabulary_attempts_learner_entry_direction_time_idx")
+}
+
+/// An append-only administrator decision that a published content version
+/// could not fairly assess one recall direction. It never overwrites answers.
+model VocabularyContentInvalidation {
+  id             String @id @default(uuid()) @db.Uuid
+  entryId        String @map("entry_id") @db.Uuid
+  direction      String? @db.VarChar(32)
+  reason         String @db.VarChar(500)
+  actorId        Int @map("actor_id")
+  idempotencyKey String @unique @map("idempotency_key") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at")
+  entry          VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  actor          User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entryId, direction, createdAt])
+  @@map("vocabulary_content_invalidations")
+  @@schema("public")
 }
 
 model VocabularyAudioFeedback {
@@ -333,6 +433,7 @@ model VocabularyAudioFeedback {
   @@unique([learnerId, entryId])
   @@index([entryId, rating, createdAt])
   @@map("vocabulary_audio_feedbacks")
+  @@schema("public")
 }
 
 /// 学生档案 — 1:1
@@ -350,6 +451,7 @@ model StudentProfile {
   grade Grade? @relation(fields: [gradeId], references: [id])
 
   @@map("student_profiles")
+  @@schema("public")
 }
 
 model IdentityAccountMutationReceipt {
@@ -368,6 +470,7 @@ model IdentityAccountMutationReceipt {
   @@unique([userId, idempotencyKey])
   @@index([expiresAt])
   @@map("identity_account_mutation_receipts")
+  @@schema("public")
 }
 
 /// 家长档案 — 1:1
@@ -381,6 +484,7 @@ model ParentProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("parent_profiles")
+  @@schema("public")
 }
 
 /// 家长-孩子 绑定（多孩）
@@ -396,6 +500,7 @@ model ParentChild {
 
   @@unique([parentId, childId])
   @@map("parent_children")
+  @@schema("public")
 }
 
 /// 教师档案 — 1:1
@@ -412,6 +517,7 @@ model TeacherProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("teacher_profiles")
+  @@schema("public")
 }
 
 /// 角色
@@ -428,6 +534,7 @@ model Role {
   permissions RolePermission[]
 
   @@map("roles")
+  @@schema("public")
 }
 
 /// 权限
@@ -445,6 +552,7 @@ model Permission {
 
   @@index([module])
   @@map("permissions")
+  @@schema("public")
 }
 
 /// 用户-角色（N:N）
@@ -459,6 +567,7 @@ model UserRole {
 
   @@unique([userId, roleId])
   @@map("user_roles")
+  @@schema("public")
 }
 
 /// 角色-权限（N:N）
@@ -473,6 +582,7 @@ model RolePermission {
 
   @@unique([roleId, permissionId])
   @@map("role_permissions")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -499,6 +609,7 @@ model Grade {
 
   @@index([sortOrder])
   @@map("grades")
+  @@schema("public")
 }
 
 model Subject {
@@ -522,6 +633,7 @@ model Subject {
 
   @@index([sortOrder])
   @@map("subjects")
+  @@schema("public")
 }
 
 model Textbook {
@@ -539,6 +651,7 @@ model Textbook {
   editions       TextbookEdition[]
 
   @@map("textbooks")
+  @@schema("rag")
 }
 
 /// 教材版本/册别是题库分类的权威目录，课程可显式绑定其中一个版本。
@@ -563,6 +676,7 @@ model TextbookEdition {
   @@unique([textbookId, gradeId, subjectId, editionLabel, volumeLabel], map: "textbook_editions_identity_key")
   @@index([gradeId, subjectId, status], map: "textbook_editions_grade_id_subject_id_status_idx")
   @@map("textbook_editions")
+  @@schema("rag")
 }
 
 model Course {
@@ -629,6 +743,7 @@ model Course {
   @@index([textbookEditionId], map: "courses_textbook_edition_id_idx")
   @@index([status])
   @@map("courses")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -663,6 +778,7 @@ model CourseGenerationPrompt {
   @@index([templateType])
   @@index([isActive])
   @@map("course_generation_prompts")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -706,6 +822,7 @@ model Chapter {
   @@index([parentId])
   @@index([gradeId, subjectId])
   @@map("chapters")
+  @@schema("public")
 }
 
 /// 知识点（最小知识单元）
@@ -735,6 +852,7 @@ model KnowledgePoint {
   @@index([chapterId])
   @@index([parentId])
   @@map("knowledge_points")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -743,6 +861,7 @@ model KnowledgePoint {
 
 /// 班级 — 教师管理学生的基本单元
 model Class {
+  testCenterTasks TestCenterTask[]
   id          Int      @id @default(autoincrement())
   name        String   @db.VarChar(100) // 三年级1班
   gradeId     Int      @map("grade_id")
@@ -760,6 +879,7 @@ model Class {
 
   @@index([gradeId])
   @@map("classes")
+  @@schema("public")
 }
 
 /// 班级-学生 关联
@@ -777,6 +897,7 @@ model ClassStudent {
   @@unique([classId, studentId])
   @@index([studentId])
   @@map("class_students")
+  @@schema("public")
 }
 
 /// 班级-教师 关联
@@ -796,6 +917,7 @@ model ClassTeacher {
   @@index([teacherId])
   @@index([subjectId])
   @@map("class_teachers")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -844,6 +966,7 @@ model KnowledgeBase {
   @@index([isActive])
   @@index([gradeId, subjectId])
   @@map("knowledge_bases")
+  @@schema("rag")
 }
 
 /// Immutable archive of a purchased curriculum package. The archive is kept
@@ -869,6 +992,7 @@ model CurriculumSourceBundle {
   @@unique([knowledgeBaseId, contentFingerprint])
   @@index([knowledgeBaseId, createdAt])
   @@map("curriculum_source_bundles")
+  @@schema("rag")
 }
 
 /// 知识库文档（上传的原始文件）
@@ -912,6 +1036,7 @@ model KnowledgeDocument {
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+  @@schema("rag")
 }
 
 /// 一次性教材重建授权。它不授予通用知识库编辑能力，只绑定到单一用户、文档和动作。
@@ -937,6 +1062,7 @@ model RagRebuildGrant {
   @@index([userId, status, expiresAt])
   @@index([documentId])
   @@map("rag_rebuild_grants")
+  @@schema("rag")
 }
 
 /// Durable control-plane receipt for textbook ingestion. The administrator
@@ -971,6 +1097,7 @@ model KnowledgeDocumentProcessingJob {
   @@index([documentId, createdAt])
   @@index([status, nextAttemptAt, id])
   @@map("knowledge_document_processing_jobs")
+  @@schema("rag")
 }
 
 /// Online write ownership for the B2 creation entrypoints. A hash reservation
@@ -991,6 +1118,7 @@ model DocumentVersionSourceReservation {
   @@unique([knowledgeBaseId, sourceSha256])
   @@unique([id, documentId])
   @@map("document_version_source_reservations")
+  @@schema("rag")
 }
 
 /// Persistent command receipt for online versioned creation. It is distinct
@@ -1025,6 +1153,7 @@ model DocumentVersionWriteReceipt {
   @@unique([entryKind, canonicalIdentity])
   @@index([knowledgeBaseId, sourceSha256])
   @@map("document_version_write_receipts")
+  @@schema("rag")
 }
 
 /// #106 immutable, version-private document root. B1 creates no ready row or pointer.
@@ -1078,6 +1207,7 @@ model KnowledgeDocumentVersion {
   @@unique([documentId, id])
   @@index([documentId, status])
   @@map("knowledge_document_versions")
+  @@schema("rag")
 }
 
 model DocumentVersionSource {
@@ -1093,6 +1223,7 @@ model DocumentVersionSource {
   documentVersion   KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
 
   @@map("document_version_sources")
+  @@schema("rag")
 }
 
 model DocumentVersionContent {
@@ -1115,6 +1246,7 @@ model DocumentVersionContent {
 
   @@unique([documentVersionId, sortOrder])
   @@map("document_version_contents")
+  @@schema("rag")
 }
 
 model DocumentVersionBlock {
@@ -1140,6 +1272,7 @@ model DocumentVersionBlock {
   @@unique([documentVersionId, blockIndex])
   @@unique([documentVersionId, id])
   @@map("document_version_blocks")
+  @@schema("rag")
 }
 
 model DocumentVersionChunk {
@@ -1159,6 +1292,7 @@ model DocumentVersionChunk {
   @@unique([documentVersionId, chunkIndex])
   @@unique([documentVersionId, id])
   @@map("document_version_chunks")
+  @@schema("rag")
 }
 
 model DocumentOutlineVersion {
@@ -1183,6 +1317,7 @@ model DocumentOutlineVersion {
   @@unique([documentVersionId, chapterNo])
   @@unique([documentVersionId, id])
   @@map("document_outline_versions")
+  @@schema("rag")
 }
 
 model DocumentSectionVersion {
@@ -1203,6 +1338,7 @@ model DocumentSectionVersion {
   @@unique([documentVersionId, id], map: "document_section_versions_document_version_id_id_key")
   @@unique([documentVersionId, outlineVersionId, id], map: "document_section_versions_dv_ov_id_key")
   @@map("document_section_versions")
+  @@schema("rag")
 }
 
 /// Courses Admin owns the explicit, audited link between a lesson and a ready immutable content range.
@@ -1239,6 +1375,7 @@ model CourseContentScopeBinding {
   @@index([lessonId, status])
   @@index([documentVersionId])
   @@map("course_content_scope_bindings")
+  @@schema("public")
 }
 
 /// Durable replay receipt for create and replacement commands. A key is scoped to its actor.
@@ -1256,6 +1393,7 @@ model CourseContentScopeBindingIdempotency {
 
   @@unique([actorId, idempotencyKey])
   @@map("course_content_scope_binding_idempotencies")
+  @@schema("public")
 }
 
 /// Immutable audit trail for an explicit knowledge-point-to-lesson reassignment.
@@ -1279,6 +1417,7 @@ model KnowledgePointLessonReassignment {
   @@unique([actorId, idempotencyKey])
   @@index([knowledgePointId, createdAt])
   @@map("knowledge_point_lesson_reassignments")
+  @@schema("public")
 }
 
 model DocumentEmbeddingGeneration {
@@ -1304,6 +1443,7 @@ model DocumentEmbeddingGeneration {
   @@unique([documentVersionId, idempotencyKey])
   @@unique([documentVersionId, id])
   @@map("document_embedding_generations")
+  @@schema("rag")
 }
 
 model DocumentEmbeddingVector {
@@ -1322,6 +1462,7 @@ model DocumentEmbeddingVector {
 
   @@unique([embeddingGenerationId, chunkId])
   @@map("document_embedding_vectors")
+  @@schema("rag")
 }
 
 model DocumentVersionRetrievalPointer {
@@ -1333,6 +1474,7 @@ model DocumentVersionRetrievalPointer {
   embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationRetrievalPointers", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
 
   @@map("document_version_retrieval_pointers")
+  @@schema("rag")
 }
 
 /// Immutable outcome of the AI Gateway semantic-quality gate for one
@@ -1353,6 +1495,7 @@ model DocumentVersionQualityReview {
 
   @@index([status, reviewedAt])
   @@map("document_version_quality_reviews")
+  @@schema("rag")
 }
 
 model DocumentVersionBackfillAuditRun {
@@ -1365,6 +1508,7 @@ model DocumentVersionBackfillAuditRun {
   items DocumentVersionBackfillAuditItem[]
 
   @@map("document_version_backfill_audit_runs")
+  @@schema("rag")
 }
 
 model DocumentVersionBackfillAuditItem {
@@ -1383,6 +1527,7 @@ model DocumentVersionBackfillAuditItem {
 
   @@unique([auditRunId, documentId])
   @@map("document_version_backfill_audit_items")
+  @@schema("rag")
 }
 
 model DocumentVersionCleanupAudit {
@@ -1400,6 +1545,7 @@ model DocumentVersionCleanupAudit {
 
   @@index([documentVersionRef, status])
   @@map("document_version_cleanup_audits")
+  @@schema("rag")
 }
 
 /// ★ 知识库切片 — 用于 RAG 检索（新增）
@@ -1421,6 +1567,7 @@ model KnowledgeChunk {
   @@unique([documentId, chunkIndex])
   @@index([documentId])
   @@map("knowledge_chunks")
+  @@schema("rag")
 }
 
 /// ★ 文档解析内容表（新增） — 存储解析后的结构化内容（page/sheet/row/paragraph级别）
@@ -1446,6 +1593,7 @@ model DocumentContent {
   @@index([documentId])
   @@index([documentId, contentType])
   @@map("document_contents")
+  @@schema("rag")
 }
 
 /// ★ DocumentBlock — 标准化文档内容块（系统主数据层）
@@ -1476,6 +1624,7 @@ model DocumentBlock {
   @@index([documentId, isPreviewVisible])
   @@index([documentId, isRagEligible])
   @@map("document_blocks")
+  @@schema("rag")
 }
 
 /// ★ 向量记录表 — 当前将语义向量与溯源元数据一起存入 PostgreSQL JSONB
@@ -1492,6 +1641,7 @@ model KnowledgeEmbedding {
 
   @@index([vectorId])
   @@map("knowledge_embeddings")
+  @@schema("rag")
 }
 
 /// ★ 文档结构化目录 — 教材PDF解析后提取的章节结构（新增）
@@ -1518,6 +1668,7 @@ model DocumentOutline {
   @@unique([documentId, chapterNo])
   @@index([documentId])
   @@map("document_outlines")
+  @@schema("rag")
 }
 
 /// ★ 文档章节小节 — 章下面的节/小节
@@ -1535,6 +1686,7 @@ model DocumentSection {
   @@unique([outlineId, sectionNo])
   @@index([outlineId])
   @@map("document_sections")
+  @@schema("rag")
 }
 
 /// ★ 知识库权限
@@ -1553,6 +1705,7 @@ model KnowledgeBasePermission {
   @@unique([knowledgeBaseId, grantType, grantId])
   @@index([knowledgeBaseId])
   @@map("knowledge_base_permissions")
+  @@schema("rag")
 }
 
 /// Phase23-A: 知识库-指令多对多绑定关系
@@ -1572,6 +1725,7 @@ model KnowledgeBaseInstruction {
   @@index([knowledgeBaseId])
   @@index([instructionId])
   @@map("knowledge_base_instructions")
+  @@schema("rag")
 }
 
 /// ★ 知识库专属指令 — 与 KnowledgeBase 1:1 强制绑定（升级版，支持版本管理）
@@ -1606,6 +1760,7 @@ model KnowledgePrompt {
   @@index([createdById])
   @@index([status])
   @@map("knowledge_prompts")
+  @@schema("rag")
 }
 
 /// ★ Prompt 版本表（新增） — 支持版本历史、回滚、审计
@@ -1631,6 +1786,7 @@ model KnowledgePromptVersion {
   @@unique([promptId, version])
   @@index([promptId])
   @@map("knowledge_prompt_versions")
+  @@schema("rag")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -1655,6 +1811,7 @@ model AiModel {
 
   // Phase24-D.2.1: 高级配置
   usageTag           String?  @map("usage_tag") @db.VarChar(50)
+  capability         String   @default("chat") @db.VarChar(32)
   temperature        Decimal? @default(0.3) @map("temperature") @db.Decimal(3, 2)
   topP               Decimal? @default(1.0) @map("top_p") @db.Decimal(3, 2)
   timeoutMs          Int      @default(15000) @map("timeout_ms")
@@ -1676,6 +1833,7 @@ model AiModel {
 
   @@index([isActive])
   @@map("ai_models")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -1728,6 +1886,7 @@ model Project {
   @@index([status])
   @@index([gradeId, subjectId])
   @@map("projects")
+  @@schema("public")
 }
 
 /// ★ 项目-课程 关联
@@ -1744,6 +1903,7 @@ model ProjectCourse {
   @@unique([projectId, courseId])
   @@index([courseId])
   @@map("project_courses")
+  @@schema("public")
 }
 
 model ProjectKnowledgeBase {
@@ -1758,6 +1918,7 @@ model ProjectKnowledgeBase {
 
   @@unique([projectId, knowledgeBaseId])
   @@map("project_knowledge_bases")
+  @@schema("public")
 }
 
 model ProjectPrompt {
@@ -1772,6 +1933,7 @@ model ProjectPrompt {
 
   @@unique([projectId, promptId])
   @@map("project_prompts")
+  @@schema("public")
 }
 
 model ProjectModel {
@@ -1787,6 +1949,7 @@ model ProjectModel {
 
   @@unique([projectId, modelId])
   @@map("project_models")
+  @@schema("public")
 }
 
 /// ★ 项目-班级 授权（新增）
@@ -1803,6 +1966,7 @@ model ProjectClass {
   @@unique([projectId, classId])
   @@index([classId])
   @@map("project_classes")
+  @@schema("public")
 }
 
 model ProjectStudent {
@@ -1820,6 +1984,7 @@ model ProjectStudent {
   @@unique([projectId, studentId])
   @@index([studentId])
   @@map("project_students")
+  @@schema("public")
 }
 
 model ProjectTeacher {
@@ -1837,6 +2002,7 @@ model ProjectTeacher {
   @@unique([projectId, teacherId])
   @@index([teacherId])
   @@map("project_teachers")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -1859,6 +2025,7 @@ model StudentLearningProject {
   @@unique([id, userId])
   @@unique([userId, requestKey])
   @@map("student_learning_projects")
+  @@schema("public")
 }
 
 model ChatSession {
@@ -1902,6 +2069,7 @@ model ChatSession {
   @@unique([id, userId])
   @@index([createdAt])
   @@map("chat_sessions")
+  @@schema("public")
 }
 
 model ChatMessage {
@@ -1918,13 +2086,18 @@ model ChatMessage {
   sequence     Int
   createdAt    DateTime @default(now()) @map("created_at")
 
+  requestKey   String?  @map("request_key") @db.VarChar(200)
+  requestHash  String?  @map("request_hash") @db.VarChar(64)
+
   session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   tutorAnswerIdentity TutorAnswerIdentity? @relation("TutorAnswerIdentityV1Message")
 
+  @@unique([sessionId, requestKey])
   @@unique([sessionId, sequence])
   @@unique([id, sessionId])
   @@index([sessionId])
   @@map("chat_messages")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -1952,6 +2125,7 @@ model ChatSessionV2 {
   @@unique([id, userId])
   @@index([createdAt])
   @@map("chat_sessions_v2")
+  @@schema("public")
 }
 
 /// 新版AI对话—消息。完全独立的消息表，不与旧版 chat_messages 共享任何数据。
@@ -1972,6 +2146,7 @@ model ChatMessageV2 {
   @@unique([id, sessionId])
   @@index([sessionId])
   @@map("chat_messages_v2")
+  @@schema("public")
 }
 
 /// 学生对新版 AI 回答的真实反馈。不满意样本默认进入待审核 benchmark 队列。
@@ -2001,6 +2176,7 @@ model ChatMessageFeedbackV2 {
   @@index([reviewStatus, createdAt])
   @@index([userId, createdAt])
   @@map("chat_message_feedback_v2")
+  @@schema("public")
 }
 
 /// Stable assistant-answer identity. LearningUnit owns all future writes; this
@@ -2031,6 +2207,7 @@ model TutorAnswerIdentity {
   @@unique([v1MessageId, v1SessionId])
   @@unique([v2MessageId, v2SessionId])
   @@map("tutor_answer_identities")
+  @@schema("public")
 }
 
 /// Canonical feedback aggregate. Legacy ChatMessageFeedbackV2 remains untouched
@@ -2063,6 +2240,7 @@ model TutorResponseFeedback {
   @@unique([id, currentRevisionVersion])
   @@unique([answerIdentityId, learnerId])
   @@map("tutor_response_feedbacks")
+  @@schema("public")
 }
 
 /// Durable result for a student feedback command. It is intentionally scoped
@@ -2092,6 +2270,7 @@ model TutorResponseFeedbackSubmitReceipt {
 
   @@unique([learnerId, idempotencyKey])
   @@map("tutor_response_feedback_submit_receipts")
+  @@schema("public")
 }
 
 /// Immutable canonical feedback revision. Snapshot columns deliberately mirror
@@ -2122,6 +2301,7 @@ model TutorResponseFeedbackRevision {
 
   @@unique([feedbackId, version])
   @@map("tutor_response_feedback_revisions")
+  @@schema("public")
 }
 
 /// One completed review command per feedback. The actor-scoped unique key makes
@@ -2144,6 +2324,7 @@ model TutorResponseFeedbackReviewReceipt {
 
   @@unique([reviewerId, idempotencyKey])
   @@map("tutor_response_feedback_review_receipts")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -2174,6 +2355,7 @@ model QuestionBank {
   @@index([subjectId, gradeId])
   @@unique([courseId])
   @@map("question_banks")
+  @@schema("public")
 }
 
 /// ★ 试题（增强版 — 完整关联 Chapter + KnowledgePoint）
@@ -2235,6 +2417,7 @@ model Question {
   @@index([reviewStatus, knowledgePointId, chapterId, difficulty, id])
   @@index([gradeId, subjectId])
   @@map("questions")
+  @@schema("public")
 }
 
 model QuestionReviewEvent {
@@ -2257,6 +2440,7 @@ model QuestionReviewEvent {
   @@unique([adminRef, idempotencyKey])
   @@index([questionId, reviewVersion])
   @@map("question_review_events")
+  @@schema("public")
 }
 
 model QuestionAuthoringDraftReceipt {
@@ -2272,6 +2456,7 @@ model QuestionAuthoringDraftReceipt {
   @@unique([teacherRef, idempotencyKey], map: "question_authoring_draft_receipts_teacher_idempotency_key")
   @@index([questionId], map: "question_authoring_draft_receipts_question_id_idx")
   @@map("question_authoring_draft_receipts")
+  @@schema("public")
 }
 
 model QuestionSelectionDecision {
@@ -2289,6 +2474,7 @@ model QuestionSelectionDecision {
   @@unique([learnerId, businessKey])
   @@index([learnerId, createdAt])
   @@map("question_selection_decisions")
+  @@schema("public")
 }
 
 /// 试题-知识点 关联
@@ -2304,6 +2490,7 @@ model QuestionKnowledgePoint {
 
   @@unique([questionId, knowledgePointId])
   @@map("question_knowledge_points")
+  @@schema("public")
 }
 
 model QuestionOption {
@@ -2320,6 +2507,7 @@ model QuestionOption {
   @@unique([questionId, label])
   @@index([questionId])
   @@map("question_options")
+  @@schema("public")
 }
 
 /// 一次上传的来源、教学范围和审核确认。它不复制题干，只记录题目进入公共题库的批次身份。
@@ -2355,6 +2543,7 @@ model QuestionImportBatch {
   @@index([courseId, lessonId, primaryKnowledgePointId, classificationStatus], map: "question_import_batches_scope_status_idx")
   @@index([createdById, createdAt])
   @@map("question_import_batches")
+  @@schema("public")
 }
 
 /// 上传批次与题目的关联，保留导入顺序和当时内容版本，供后续预览精确选择。
@@ -2374,6 +2563,7 @@ model QuestionImportBatchItem {
   @@unique([importBatchId, ordinal])
   @@index([questionId])
   @@map("question_import_batch_items")
+  @@schema("public")
 }
 
 /// 命名测试（如第一单元测试、期中、期末）是可复用题目集合的稳定身份。
@@ -2397,6 +2587,7 @@ model QuestionSet {
   @@index([courseId, kind, status, updatedAt])
   @@index([questionBankId, title])
   @@map("question_sets")
+  @@schema("public")
 }
 
 /// 命名测试的一次不可变编排版本；题目内容版本由 item 固定，题目正文不在这里复制。
@@ -2422,6 +2613,7 @@ model QuestionSetVersion {
   @@unique([questionSetId, version])
   @@index([lessonId, primaryKnowledgePointId, status], map: "question_set_versions_target_status_idx")
   @@map("question_set_versions")
+  @@schema("public")
 }
 
 /// 测试版本中的题目次序和内容快照身份。学生作答后引用此版本，而不复制公共题干。
@@ -2443,6 +2635,7 @@ model QuestionSetVersionItem {
   @@unique([questionSetVersionId, ordinal])
   @@index([questionId])
   @@map("question_set_version_items")
+  @@schema("public")
 }
 
 /// 一次已判分作答的不可变事实。题目仍只在公共题库中存一份；本表保留当时的题目版本、答案、用时和结果。
@@ -2478,6 +2671,7 @@ model LearnerQuestionAttempt {
   @@index([learnerId, submittedAt])
   @@index([questionSetVersionItemId])
   @@map("learner_question_attempts")
+  @@schema("public")
 }
 
 /// 作答时冻结题目所测知识点及权重；后续调整题目标签不改写历史画像输入。
@@ -2494,6 +2688,7 @@ model LearnerQuestionAttemptKnowledgePoint {
   @@unique([attemptId, knowledgePointId])
   @@index([knowledgePointId, attemptId])
   @@map("learner_question_attempt_knowledge_points")
+  @@schema("public")
 }
 
 /// 从不可变作答事实计算出的知识点画像快照。画像可因新作答或遗忘而变化，旧快照始终保留。
@@ -2524,6 +2719,7 @@ model LearnerKnowledgePointSnapshot {
   @@index([learnerId, knowledgePointId, calculatedAt])
   @@index([knowledgePointId, calculatedAt])
   @@map("learner_knowledge_point_snapshots")
+  @@schema("public")
 }
 
 /// 发布测试中某道题所引用的教材证据。它固定到文档版本和文本块，供后续 RAG 只读取当时的教材依据。
@@ -2547,6 +2743,7 @@ model QuestionSetVersionItemRagEvidence {
   @@unique([questionSetVersionItemId, documentVersionBlockId], map: "question_set_version_item_rag_evidence_item_block_key")
   @@index([knowledgePointId, documentVersionId])
   @@map("question_set_version_item_rag_evidence")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -2572,6 +2769,7 @@ model LearningGoal {
 
   @@index([userId, goalType])
   @@map("learning_goals")
+  @@schema("public")
 }
 
 /// 学习计划（按周期）
@@ -2593,6 +2791,7 @@ model StudyPlan {
   @@index([userId, planType])
   @@index([startDate, endDate])
   @@map("study_plans")
+  @@schema("public")
 }
 
 /// 学习任务（学→练→测→问→错 闭环中的具体任务）
@@ -2623,6 +2822,7 @@ model StudyTask {
   @@index([planId])
   @@index([projectId])
   @@map("study_tasks")
+  @@schema("public")
 }
 
 /// 每日学习任务（今日任务——轻量、每日快照）
@@ -2655,6 +2855,7 @@ model StudyTasksDaily {
   @@index([userId, taskDate, status])
   @@index([userId, learningLocalDate, learningTimezone, status], map: "study_tasks_daily_calendar_status_idx")
   @@map("study_tasks_daily")
+  @@schema("public")
 }
 
 /// 每个学习者的单调日历 revision；任务 owner 在同一事务内修改事实与 revision。
@@ -2665,6 +2866,7 @@ model LearningCalendarRevision {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
 
   @@map("learning_calendar_revisions")
+  @@schema("public")
 }
 
 /// migration 回填审计门闩；缺失/未完成时整个日历失败关闭。
@@ -2677,6 +2879,7 @@ model LearningCalendarBackfillAudit {
   completedAt DateTime @map("completed_at")
 
   @@map("learning_calendar_backfill_audits")
+  @@schema("public")
 }
 
 /// 家长围绕具体学习任务发送的轻提醒。每个每日任务最多一条，避免变成高频聊天或施压工具。
@@ -2706,6 +2909,7 @@ model LearningReminder {
   @@index([parentId, sentAt])
   @@index([childId, sentAt])
   @@map("learning_reminders")
+  @@schema("public")
 }
 
 /// 独立协作提醒事实。正文只供学生 inbox 与原发送者 outbox 使用，不能复用旧 LearningReminder。
@@ -2737,6 +2941,7 @@ model CollaborationReminder {
   @@index([senderId, learnerId, sentAt, id])
   @@index([senderKind, senderId, learnerId, sentAt, id])
   @@map("collaboration_reminders")
+  @@schema("public")
 }
 
 /// 教师向班级发布学习任务的批次真相；每名学生的可完成任务仍落在 StudyTasksDaily。
@@ -2782,6 +2987,7 @@ model TeacherTaskPublication {
   @@index([classId, scheduledFor(sort: Desc), id(sort: Desc)], map: "teacher_task_publications_class_scheduled_id_idx")
   @@index([classId, publicationStatus, scheduledFor])
   @@map("teacher_task_publications")
+  @@schema("public")
 }
 
 /// 教师确认前的固定题组预览收据。题目快照仍由 Content 保存，这里只保存授权范围和认领事实。
@@ -2807,6 +3013,7 @@ model TeacherTaskQuestionPreview {
   @@unique([teacherId, idempotencyKey])
   @@index([teacherId, classId, createdAt])
   @@map("teacher_task_question_previews")
+  @@schema("public")
 }
 
 /// 教师对已完成教学任务给学生的可见反馈；家长投影不读取该表。
@@ -2832,6 +3039,7 @@ model TeacherTaskFeedback {
   @@index([learnerId, createdAt])
   @@index([dailyTaskId, createdAt])
   @@map("teacher_task_feedbacks")
+  @@schema("public")
 }
 
 /// ContentCatalog 签发、Intervention 认领的一次性教师任务范围收据。
@@ -2856,6 +3064,7 @@ model TeacherTaskScopeResolution {
 
   @@index([teacherId, classId, status, expiresAt])
   @@map("teacher_task_scope_resolutions")
+  @@schema("public")
 }
 
 /// 一条 V2 发布与一个学习者的一个每日任务严格一一对应。
@@ -2876,6 +3085,7 @@ model TeacherTaskTarget {
   @@index([learnerId, createdAt])
   @@index([publicationId, dailyTaskId])
   @@map("teacher_task_targets")
+  @@schema("public")
 }
 
 /// 目标生成时冻结知识点与课程内容 binding；以后 binding 变化不改写历史任务。
@@ -2898,6 +3108,7 @@ model TeacherTaskKnowledgeTarget {
   @@unique([targetId, knowledgePointRef])
   @@index([lessonRef, bindingRef])
   @@map("teacher_task_knowledge_targets")
+  @@schema("public")
 }
 
 /// 追加式教师私密备注，公开任务投影绝不读取本表。
@@ -2922,6 +3133,7 @@ model TeacherTaskPrivateNote {
   @@unique([id, publicationId])
   @@index([publicationId, learnerId, createdAt])
   @@map("teacher_task_private_notes")
+  @@schema("public")
 }
 
 /// Intervention 对 LearningUnit 跟进事实的受限读投影；不复制题目、评分或答案。
@@ -2944,6 +3156,7 @@ model TeacherTaskFollowUpProjection {
   @@unique([targetId, knowledgePointRef])
   @@index([effect, updatedAt])
   @@map("teacher_task_follow_up_projections")
+  @@schema("public")
 }
 
 /// 同一 LearningUnit cycle 的读取进度，支持投影器可恢复重放。
@@ -2959,6 +3172,7 @@ model TeacherTaskFollowUpCheckpoint {
   @@unique([cycleRef, projectorVersion])
   @@index([lastEventId])
   @@map("teacher_task_follow_up_checkpoints")
+  @@schema("public")
 }
 
 /// 至少一次 LearningEvents 消费收据；事件不因重复投递再次改变投影。
@@ -2973,6 +3187,7 @@ model TeacherTaskFollowUpInbox {
   @@unique([eventId, projectorVersion])
   @@index([aggregateRef, sourceStateVersion])
   @@map("teacher_task_follow_up_inbox")
+  @@schema("public")
 }
 
 /// source version 缺口以稳定 identity 排队，租约字段只服务可恢复 reconciliation worker。
@@ -2995,6 +3210,7 @@ model TeacherTaskFollowUpReconcileJob {
   @@unique([cycleRef, projectorVersion, expectedStateVersion, observedStateVersion])
   @@index([status, availableAt, id])
   @@map("teacher_task_follow_up_reconcile_jobs")
+  @@schema("public")
 }
 
 /// LearningUnit 私有跟进循环。只保存跨模块协作需要的稳定 ref/哈希及状态机。
@@ -3027,6 +3243,7 @@ model TeacherTaskFollowUpCycle {
   @@unique([teacherTaskTargetRef, knowledgePointRef, attemptNumber])
   @@index([teacherTaskTargetRef, state])
   @@map("teacher_task_follow_up_cycles")
+  @@schema("public")
 }
 
 /// cycle transition 命令的幂等收据，保存可安全重放的结果快照。
@@ -3043,6 +3260,7 @@ model TeacherTaskFollowUpCommandReceipt {
 
   @@unique([cycleId, commandKey])
   @@map("teacher_task_follow_up_command_receipts")
+  @@schema("public")
 }
 
 /// LearningUnit 私有 worker 的稳定 job identity；不暴露给 Intervention 或角色 HTTP。
@@ -3064,6 +3282,7 @@ model TeacherTaskFollowUpJob {
   @@unique([cycleRef, attemptNumber, step])
   @@index([status, availableAt, id])
   @@map("teacher_task_follow_up_jobs")
+  @@schema("public")
 }
 
 /// 每日学习计划版本：每个学生、每个学习时区本地日期形成一条只追加的版本链。
@@ -3082,6 +3301,7 @@ model LearningPlanVersion {
   @@unique([learnerId, localDate, version])
   @@index([learnerId, localDate])
   @@map("learning_plan_versions")
+  @@schema("public")
 }
 
 /// 单个计划版本内的行动项快照；已存版本不就地改写排序，仅允许回写物化关联。
@@ -3107,6 +3327,7 @@ model LearningPlanItem {
 
   @@unique([planVersionId, candidateKey])
   @@map("learning_plan_items")
+  @@schema("public")
 }
 
 /// 家庭约定：家长从已有行动候选中提议时间，学生确认/改期/拒绝；候选失效时进入 invalidated，不自动替换。
@@ -3134,6 +3355,7 @@ model FamilyAgreement {
   @@unique([learnerId, idempotencyKey])
   @@index([learnerId, status])
   @@map("family_agreements")
+  @@schema("public")
 }
 
 /// 一个进行中约定可因丢响应被多个客户端幂等键安全重放；键与载荷指纹独立存储。
@@ -3149,6 +3371,7 @@ model FamilyAgreementIdempotency {
 
   @@unique([learnerId, idempotencyKey])
   @@map("family_agreement_idempotencies")
+  @@schema("public")
 }
 
 /// LearningPlan 私有短期分页快照：只保存家长约定的脱敏展示项，以保证跨页一致；不是业务事实或历史。
@@ -3167,6 +3390,7 @@ model GuardianFamilyAgreementPageSnapshot {
 
   @@index([expiresAt])
   @@map("guardian_family_agreement_page_snapshots")
+  @@schema("public")
 }
 
 /// 快照 item 严格只保存家长 DTO 白名单；没有候选键、关系引用、描述、action 或自由文本。
@@ -3191,6 +3415,7 @@ model GuardianFamilyAgreementPageSnapshotItem {
   @@unique([snapshotRef, ordinal], map: "guardian_family_agreement_snapshot_item_ordinal_key")
   @@unique([snapshotRef, agreementRef], map: "guardian_family_agreement_snapshot_item_agreement_key")
   @@map("guardian_family_agreement_page_snapshot_items")
+  @@schema("public")
 }
 
 /// GuardianGuidance 私有缓存：只保存严格三键建议，不持久化投影、提示词或原始学习事实。
@@ -3206,6 +3431,7 @@ model GuardianGuidanceCache {
 
   @@unique([guardianId, learnerId, inputVersion], map: "guardian_guidance_cache_input_version_key")
   @@map("guardian_guidance_cache")
+  @@schema("public")
 }
 
 /// 学生只能从当日已验证行动候选中选择；快照保留原领域 target，禁止自由文本目标。
@@ -3226,6 +3452,7 @@ model StudentPlanChoice {
   @@unique([learnerId, localDate, candidateKey])
   @@index([learnerId, localDate, consumedAt])
   @@map("student_plan_choices")
+  @@schema("public")
 }
 
 /// AI 学习教练轮次：LearningUnit 独占状态与版本；不复用聊天会话或任务状态。
@@ -3266,6 +3493,7 @@ model LearningRound {
   @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")
+  @@schema("public")
 }
 
 /// One server-owned pre-class or post-class assessment. It is deliberately
@@ -3301,6 +3529,7 @@ model LearningAssessment {
   @@index([learningRoundId, kind], map: "learning_assessments_learning_round_id_kind_idx")
   @@index([learnerId, lessonId, kind, completedAt], map: "learning_assessments_learner_lesson_kind_completed_at_idx")
   @@map("learning_assessments")
+  @@schema("public")
 }
 
 /// Durable idempotency receipts for assessment creation and answer submission.
@@ -3319,6 +3548,7 @@ model LearningAssessmentCommandReceipt {
   @@unique([learnerId, idempotencyKey], map: "learning_assessment_receipts_learner_idempotency_key")
   @@index([assessmentId], map: "learning_assessment_command_receipts_assessment_id_idx")
   @@map("learning_assessment_command_receipts")
+  @@schema("public")
 }
 
 /// 一名学生在一个课时中的一次五步学习过程。它只保存课程学习进度，
@@ -3338,11 +3568,13 @@ model LessonFiveStepLearning {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   events LessonFiveStepLearningEvent[]
+  reflectionCard ReflectionCard?
 
   @@unique([learnerId, courseId, lessonId, attempt], map: "lesson_five_step_learnings_learner_course_lesson_attempt_key")
   @@index([learnerId, state, updatedAt], map: "lesson_five_step_learnings_learner_state_updated_at_idx")
   @@index([courseId, lessonId, state], map: "lesson_five_step_learnings_course_lesson_state_idx")
   @@map("lesson_five_step_learnings")
+  @@schema("public")
 }
 
 /// 每次进入、完成或不适用某一步的追加记录。summary 仅存可授权展示的
@@ -3362,6 +3594,7 @@ model LessonFiveStepLearningEvent {
   @@unique([lessonFiveStepLearningId, revision], map: "lesson_five_step_learning_events_learning_revision_key")
   @@index([lessonFiveStepLearningId, step, occurredAt], map: "lesson_five_step_learning_events_learning_step_occurred_at_idx")
   @@map("lesson_five_step_learning_events")
+  @@schema("public")
 }
 
 /// Private safe replay journal for the round-aware V1 SSE adapter. It never stores prompts or model metadata.
@@ -3382,6 +3615,7 @@ model LearningRoundStreamJournal {
   @@unique([roundId, eventId])
   @@index([roundId, idempotencyKey, eventId])
   @@map("learning_round_stream_journal")
+  @@schema("public")
 }
 
 /// Receipt-first claim for one live round stream. One active claim per round prevents a second model invocation.
@@ -3406,6 +3640,7 @@ model LearningRoundStreamAttempt {
   @@index([roundId, state])
   @@index([chatSessionId, replayStatus])
   @@map("learning_round_stream_attempts")
+  @@schema("public")
 }
 
 /// 已提交 round 命令的不可变公开结果收据；重放仍须先走来源授权与版本复核。
@@ -3422,6 +3657,7 @@ model LearningRoundCommandReceipt {
   @@unique([learnerId, idempotencyKey])
   @@index([roundId])
   @@map("learning_round_command_receipts")
+  @@schema("public")
 }
 
 /// Private tutor attachment lifecycle. It deliberately does not reference chat or paper intake.
@@ -3452,6 +3688,7 @@ model LearningAsset {
   @@unique([id, ownerId, privateObjectKey], map: "learning_assets_id_owner_private_object_key")
   @@index([ownerId, status], map: "learning_assets_owner_status_idx")
   @@map("learning_assets")
+  @@schema("public")
 }
 
 model LearningAssetStageReceipt {
@@ -3481,6 +3718,7 @@ model LearningAssetStageReceipt {
   @@unique([id, ownerId, quarantineKey], map: "learning_asset_stage_receipts_id_owner_quarantine_key")
   @@index([phase, leaseUntil], map: "learning_asset_stage_receipts_phase_lease_idx")
   @@map("learning_asset_stage_receipts")
+  @@schema("public")
 }
 
 model LearningAssetUsage {
@@ -3500,6 +3738,7 @@ model LearningAssetUsage {
   @@unique([ownerId, usageRef], map: "learning_asset_usages_owner_usage_ref_key")
   @@index([ownerId, status], map: "learning_asset_usages_owner_status_idx")
   @@map("learning_asset_usages")
+  @@schema("public")
 }
 
 model LearningAssetCleanupIntent {
@@ -3529,6 +3768,7 @@ model LearningAssetCleanupIntent {
   @@unique([targetKind, targetKey], map: "learning_asset_cleanup_intents_target_key_unique")
   @@index([status, availableAt], map: "learning_asset_cleanup_intents_status_available_at_idx")
   @@map("learning_asset_cleanup_intents")
+  @@schema("public")
 }
 
 /// 任务反馈记录（每次学习完成后的反馈数据）
@@ -3554,6 +3794,7 @@ model TaskFeedback {
 
   @@index([userId, createdAt])
   @@map("task_feedback")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -3588,6 +3829,7 @@ model StudyRecord {
   @@index([chatSessionId])
   @@index([wrongQuestionId])
   @@map("study_records")
+  @@schema("public")
 }
 
 /// 追加式学习事实。角色端不得直接写入；只由受信任的学习核心 Module 通过 LearningEvidence Interface 记录。
@@ -3620,6 +3862,7 @@ model LearningEvidenceRecord {
   @@index([sourceRef])
   @@index([correlationId])
   @@map("learning_evidence_records")
+  @@schema("public")
 }
 
 /// Per-learner committed Evidence stream fence. It is private to LearningEvidence.
@@ -3631,6 +3874,7 @@ model LearningEvidenceStream {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
 
   @@map("learning_evidence_streams")
+  @@schema("public")
 }
 
 /// Projection-private public identity only; activity content remains in LearningEvidence.
@@ -3651,6 +3895,7 @@ model LearnerActivityIdentity {
   @@index([learnerId, kind, occurredAt(sort: Desc), publicId(sort: Desc)])
   @@index([learnerId, localDate])
   @@map("learner_activity_identities")
+  @@schema("public")
 }
 
 /// Per-learner receipt/fence for recoverable intent draining; no activity content is duplicated.
@@ -3665,6 +3910,7 @@ model LearnerActivityIndexState {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
 
   @@map("learner_activity_index_states")
+  @@schema("public")
 }
 
 /// Event intent pointer only. The indexer rehydrates canonical facts through LearningEvidenceReader.
@@ -3682,6 +3928,7 @@ model LearnerActivityInbox {
 
   @@index([learnerId, status, occurredAt])
   @@map("learner_activity_inbox")
+  @@schema("public")
 }
 
 /// Logical root for a student's immutable stage-summary revision chain.
@@ -3705,6 +3952,7 @@ model PeriodicLearningSummaryRange {
 
   @@unique([learnerId, type, localStart, localEnd, timezone])
   @@map("periodic_learning_summary_ranges")
+  @@schema("public")
 }
 
 /// Durable request/lease state. A failed row is immutable; retry has a new idempotency key.
@@ -3742,6 +3990,7 @@ model PeriodicLearningSummaryJob {
   @@index([status, availableAt, id])
   @@index([learnerId, localStart, localEnd, timezone])
   @@map("periodic_learning_summary_jobs")
+  @@schema("public")
 }
 
 /// Deployment-wide activation marker. The first observed eligible learner never
@@ -3754,6 +4003,7 @@ model PeriodicSummaryAutomationState {
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   @@map("periodic_summary_automation_state")
+  @@schema("public")
 }
 
 /// Per eligible learner and closed-period kind cursor; no personal timezone is stored.
@@ -3779,6 +4029,7 @@ model PeriodicSummaryAutomationCursor {
   @@unique([learnerId, periodType, timezone])
   @@index([status, leaseUntil, id])
   @@map("periodic_summary_automation_cursors")
+  @@schema("public")
 }
 
 /// One coalescing refresh intent per closed range. Generations make replay deterministic.
@@ -3798,6 +4049,7 @@ model PeriodicSummaryRefreshIntent {
 
   @@index([appliedGeneration, requestedGeneration, leaseUntil, id])
   @@map("periodic_summary_refresh_intents")
+  @@schema("public")
 }
 
 /// Inbox receipt: event replay never increases a refresh generation twice.
@@ -3806,6 +4058,7 @@ model PeriodicSummaryRefreshEventInbox {
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@map("periodic_summary_refresh_event_inbox")
+  @@schema("public")
 }
 
 /// Immutable generated summary. New Evidence creates a successor revision rather than an update.
@@ -3842,6 +4095,7 @@ model PeriodicLearningSummary {
   @@unique([learnerId, type, localStart, localEnd, timezone, evidenceSetHash])
   @@index([learnerId, generatedAt])
   @@map("periodic_learning_summaries")
+  @@schema("public")
 }
 
 /// Immutable role-specific copy; payload is never dynamically recropped during reads.
@@ -3859,6 +4113,7 @@ model PeriodicLearningRoleSnapshot {
 
   @@unique([summaryId, audience])
   @@map("periodic_learning_role_snapshots")
+  @@schema("public")
 }
 
 /// Class-scoped immutable teaching-review range.  It deliberately has no
@@ -3879,6 +4134,7 @@ model ClassTeachingReviewRange {
 
   @@unique([classId, localStart, localEnd, timezone])
   @@map("class_teaching_review_ranges")
+  @@schema("public")
 }
 
 model ClassTeachingReviewJob {
@@ -3916,6 +4172,7 @@ model ClassTeachingReviewJob {
   @@index([status, id])
   @@index([status, nextAttemptAt, id])
   @@map("class_teaching_review_jobs")
+  @@schema("public")
 }
 
 /// LearningAccess-private system eligibility receipt.  It intentionally has no
@@ -3935,6 +4192,7 @@ model SystemClassRosterEligibilityReceipt {
 
   @@index([classId, createdAt])
   @@map("system_class_roster_eligibility_receipts")
+  @@schema("public")
 }
 
 /// Private cursor for the one PeriodicSummary class-review automation owner.
@@ -3958,6 +4216,7 @@ model ClassTeachingReviewAutomationCursor {
   @@unique([classId, periodType, timezone])
   @@index([status, leaseUntil, id])
   @@map("class_teaching_review_automation_cursors")
+  @@schema("public")
 }
 
 /// Coalesces late input refreshes for one immutable class-review range.
@@ -3975,6 +4234,7 @@ model ClassTeachingReviewRefreshIntent {
 
   @@index([status, leaseUntil, id])
   @@map("class_teaching_review_refresh_intents")
+  @@schema("public")
 }
 
 /// Private de-duplication receipt for late Evidence delivery. It intentionally
@@ -3985,6 +4245,7 @@ model ClassTeachingReviewRefreshEventInbox {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("class_teaching_review_refresh_event_inbox")
+  @@schema("public")
 }
 
 model ClassTeachingReview {
@@ -4006,6 +4267,7 @@ model ClassTeachingReview {
   @@unique([rangeId, revision])
   @@unique([rangeId, inputSetHash])
   @@map("class_teaching_reviews")
+  @@schema("public")
 }
 
 /// PeriodicSummary-private teacher inbox metadata for an immutable class review.
@@ -4030,6 +4292,7 @@ model ClassTeachingReviewTeacherNotification {
   @@unique([teacherRef, reviewRef])
   @@index([teacherRef, status, generatedAt, notificationRef])
   @@map("class_teaching_review_teacher_notifications")
+  @@schema("public")
 }
 
 /// Student-private inbox entry for an immutable generated week/month summary.
@@ -4050,6 +4313,7 @@ model PeriodicSummaryStudentNotification {
 
   @@index([learnerId, generatedAt, notificationRef])
   @@map("periodic_summary_student_notifications")
+  @@schema("public")
 }
 
 /// OCR intake only. It is intentionally separate from append-only LearningEvidence;
@@ -4087,6 +4351,7 @@ model PaperAssessmentAttempt {
   @@index([learnerId, createdAt])
   @@index([state, createdAt])
   @@map("paper_assessment_attempts")
+  @@schema("public")
 }
 
 /// LearningAccess-owned durable authorization for one teacher batch intake.
@@ -4122,6 +4387,7 @@ model TeacherPaperBatchPermit {
   @@index([actorRef, status, expiresAt])
   @@index([status, expiresAt, id])
   @@map("teacher_paper_batch_permits")
+  @@schema("public")
 }
 
 /// Ordered permit snapshot only. It contains no learner display data, file,
@@ -4139,6 +4405,7 @@ model TeacherPaperBatchPermitLearner {
   @@unique([permitId, learnerRef])
   @@index([permitId, ordinal])
   @@map("teacher_paper_batch_permit_learners")
+  @@schema("public")
 }
 
 /// Private orchestration aggregate for bounded teacher paper intake. It keeps
@@ -4168,6 +4435,7 @@ model PaperAssessmentBatch {
   @@index([operatorRef, updatedAt])
   @@index([expiresAt, id])
   @@map("paper_assessment_batches")
+  @@schema("public")
 }
 
 /// One immutable learner mapping inside a private batch aggregate. It never
@@ -4195,6 +4463,7 @@ model PaperAssessmentBatchItem {
   @@unique([batchId, ordinal])
   @@index([batchId, orchestrationPhase, ordinal])
   @@map("paper_assessment_batch_items")
+  @@schema("public")
 }
 
 /// Private foundation for the teacher-reviewed, whole-paper aggregate. It does not
@@ -4231,6 +4500,7 @@ model ReviewedWholePaperAttempt {
   @@index([learnerRef, state, updatedAt])
   @@index([state, expiresAt, id])
   @@map("reviewed_whole_paper_attempts")
+  @@schema("public")
 }
 
 /// Private OCR page normalization boundary for whole-paper review. One source
@@ -4253,6 +4523,7 @@ model ReviewedWholePaperOcrPageBlock {
   @@unique([attemptId, ocrGeneration, blockRef], map: "reviewed_whole_paper_ocr_page_blocks_attempt_generation_ref_key")
   @@index([attemptId, ocrGeneration, pageNumber], map: "reviewed_whole_paper_ocr_page_blocks_attempt_generation_page_id")
   @@map("reviewed_whole_paper_ocr_page_blocks")
+  @@schema("public")
 }
 
 /// Append-only OCR-text review stream. It stays separate from scoring revisions:
@@ -4279,6 +4550,7 @@ model ReviewedWholePaperManualRevision {
   @@unique([attemptId, sourceAttemptVersion])
   @@index([attemptId, privacyOwnerRef, revision])
   @@map("reviewed_whole_paper_manual_revisions")
+  @@schema("public")
 }
 
 /// A stable item identity is never reused after removal. Its content and grading
@@ -4312,6 +4584,7 @@ model ReviewedWholePaperItem {
   @@index([attemptId, itemOrdinal])
   @@index([attemptId, state, itemOrdinal])
   @@map("reviewed_whole_paper_items")
+  @@schema("public")
 }
 
 /// Append-only, private teacher review snapshot. The JSON snapshot may contain
@@ -4336,6 +4609,7 @@ model ReviewedWholePaperRevision {
   @@unique([attemptId, id])
   @@unique([attemptId, id, privacyOwnerRef])
   @@map("reviewed_whole_paper_revisions")
+  @@schema("public")
 }
 
 /// The durable confirmation boundary. Future recovery may finalize this receipt,
@@ -4362,6 +4636,7 @@ model ReviewedWholePaperPublicationReceipt {
   @@unique([attemptId, idempotencyKey])
   @@index([status, updatedAt, id])
   @@map("reviewed_whole_paper_publication_receipts")
+  @@schema("public")
 }
 
 /// 事务型学习事件出口。与业务事实同事务追加，提交后由分发器至少一次交付。
@@ -4391,6 +4666,7 @@ model LearningEventOutbox {
   @@index([status, parkedAt, id])
   @@index([correlationId])
   @@map("learning_event_outbox")
+  @@schema("public")
 }
 
 /// 由追加式学习证据重建的内部学习者洞察。角色端不得直接读取，必须经过授权投影。
@@ -4407,6 +4683,7 @@ model LearnerInsightSnapshot {
 
   @@index([asOf])
   @@map("learner_insight_snapshots")
+  @@schema("public")
 }
 
 /// 学习者洞察的消费凭证。与快照同事务写入，保证至少一次事件只归约一次。
@@ -4420,13 +4697,43 @@ model LearnerInsightProcessedEvent {
 
   @@index([learnerId, processedAt])
   @@map("learner_insight_processed_events")
+  @@schema("public")
 }
 
 /// 错题本（四级权限隔离）
+model StudentWrongQuestionNotebook {
+  photoStudyBatches PhotoStudyBatch[]
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  name      String   @db.VarChar(24)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id])
+  wrongQuestions WrongQuestion[]
+
+  @@unique([userId, name])
+  @@unique([userId, id])
+  @@map("student_wrong_question_notebooks")
+  @@schema("public")
+}
+
+model StudentWrongQuestionNotebookBootstrap {
+  userId        Int      @id @map("user_id")
+  initializedAt DateTime @default(now()) @map("initialized_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("student_wrong_question_notebook_bootstraps")
+  @@schema("public")
+}
+
 model WrongQuestion {
+  photoStudyCandidate PhotoStudyCandidate?
   coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
+  notebookId        Int?      @map("notebook_id")
   questionId        Int       @map("question_id")
   projectId         Int?      @map("project_id")
   sourceType        String    @map("source_type") @db.VarChar(20)
@@ -4455,6 +4762,7 @@ model WrongQuestion {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   user     User     @relation(fields: [userId], references: [id])
+  notebook StudentWrongQuestionNotebook? @relation(fields: [userId, notebookId], references: [userId, id])
   question Question @relation(fields: [questionId], references: [id])
 
   reviews           WrongQuestionReview[]
@@ -4466,8 +4774,10 @@ model WrongQuestion {
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
   @@index([userId, correctionStatus, lastOccurredAt])
+  @@index([userId, notebookId])
   @@index([errorReason])
   @@map("wrong_questions")
+  @@schema("public")
 }
 
 model StudentUploadedWrongQuestionDraft {
@@ -4482,6 +4792,7 @@ model StudentUploadedWrongQuestionDraft {
   sourceImage StudentWrongQuestionSourceImage?
   @@index([userId, status, expiresAt])
   @@map("student_uploaded_wrong_question_drafts")
+  @@schema("public")
 }
 
 /// Private source evidence. Binary data is read separately, never in question-bank JSON.
@@ -4498,6 +4809,7 @@ model StudentWrongQuestionSourceImage {
   wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   @@index([expiresAt])
   @@map("student_wrong_question_source_images")
+  @@schema("public")
 }
 
 model StudentUploadedWrongQuestionTrainingSet {
@@ -4515,6 +4827,7 @@ model StudentUploadedWrongQuestionTrainingSet {
   @@unique([wrongQuestionId, attempt], map: "student_upload_wrong_training_wq_attempt_key")
   @@index([wrongQuestionId, status], map: "student_upload_wrong_training_wq_status_idx")
   @@map("student_uploaded_wrong_question_training_sets")
+  @@schema("public")
 }
 
 model WrongQuestionReview {
@@ -4530,6 +4843,7 @@ model WrongQuestionReview {
 
   @@index([wrongQuestionId])
   @@map("wrong_question_reviews")
+  @@schema("public")
 }
 
 /// Immutable replay receipts owned by WrongQuestion's lifecycle writer.
@@ -4549,6 +4863,7 @@ model WrongQuestionLifecycleReceipt {
 
   @@unique([wrongQuestionId, idempotencyKey])
   @@map("wrong_question_lifecycle_receipts")
+  @@schema("public")
 }
 
 model WrongQuestionBookRevision {
@@ -4559,6 +4874,7 @@ model WrongQuestionBookRevision {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("wrong_question_book_revisions")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -4582,6 +4898,7 @@ model StudentPortrait {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("student_portraits")
+  @@schema("public")
 }
 
 /// ★ 学生成长 — 成长值/向阳树/连续学习天数
@@ -4600,6 +4917,7 @@ model StudentGrowth {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("student_growths")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -4632,6 +4950,7 @@ model ActionCard {
 
   @@index([userId, status])
   @@map("action_cards")
+  @@schema("public")
 }
 
 /// 行动卡执行记录
@@ -4647,6 +4966,7 @@ model ActionCardRecord {
 
   @@unique([actionCardId, recordDate])
   @@map("action_card_records")
+  @@schema("public")
 }
 
 /// ★ 反思卡 — 学习反思模板与填写
@@ -4655,6 +4975,7 @@ model ReflectionCard {
   userId    Int      @map("user_id")
   taskId    Int?     @map("task_id")
   sourceRoundId Int? @unique @map("source_round_id")
+  lessonFiveStepLearningId Int? @unique(map: "reflection_cards_five_step_learning_key") @map("lesson_five_step_learning_id")
   title     String   @db.VarChar(200)
   questions Json // 反思问题列表
   status    Int      @default(0) // 0=待填写 1=已完成
@@ -4664,11 +4985,13 @@ model ReflectionCard {
   user User       @relation(fields: [userId], references: [id])
   task StudyTask? @relation(fields: [taskId], references: [id])
   sourceRound LearningRound? @relation("CoachReflectionSourceRound", fields: [sourceRoundId], references: [id], onDelete: SetNull)
+  lessonFiveStepLearning LessonFiveStepLearning? @relation(fields: [lessonFiveStepLearningId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   records ReflectionRecord[]
 
   @@index([userId, status])
   @@map("reflection_cards")
+  @@schema("public")
 }
 
 /// 反思卡填写记录
@@ -4683,6 +5006,7 @@ model ReflectionRecord {
 
   @@index([reflectionCardId])
   @@map("reflection_records")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -4718,6 +5042,7 @@ model StudyReport {
   @@index([userId, reportType])
   @@index([reportDate])
   @@map("study_reports")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -4745,6 +5070,29 @@ model TokenUsage {
   @@index([projectId, usageDate])
   @@index([userId, usageDate])
   @@map("token_usages")
+  @@schema("public")
+}
+
+model StudentVoiceInputDailyUsage {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  usageDate    DateTime @map("usage_date") @db.Date
+  requestCount Int      @default(0) @map("request_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, usageDate])
+  @@index([usageDate])
+  @@map("student_voice_input_daily_usages")
+  @@schema("public")
+}
+
+model StudentVoiceInputActiveTask {
+  userId    Int      @id @map("user_id")
+  startedAt DateTime @default(now()) @map("started_at")
+
+  @@map("student_voice_input_active_tasks")
+  @@schema("public")
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -4767,6 +5115,7 @@ model LoginLog {
   @@index([userId, createdAt])
   @@index([createdAt])
   @@map("login_logs")
+  @@schema("public")
 }
 
 model AuditLog {
@@ -4788,6 +5137,7 @@ model AuditLog {
   @@index([targetType, targetId])
   @@index([createdAt])
   @@map("audit_logs")
+  @@schema("public")
 }
 
 // 亲子关系状态是申请、确认、拒绝和解绑的唯一真相；ParentChild 仅保留已生效关系的兼容投影。
@@ -4808,6 +5158,7 @@ model GuardianRelationState {
   @@unique([parentId, childId])
   @@index([childId, status])
   @@map("guardian_relation_states")
+  @@schema("public")
 }
 
 // 关系变更日志与状态同事务写入，也是幂等重放的持久化根据。
@@ -4833,6 +5184,7 @@ model GuardianRelationEvent {
   @@index([parentId, childId, changedAt])
   @@index([relationStateId, changedAt])
   @@map("guardian_relation_events")
+  @@schema("public")
 }
 
 
@@ -4854,6 +5206,7 @@ model AiCallMetric {
   @@index([createdAt])
   @@index([operation, modelCode, createdAt])
   @@map("ai_call_metrics")
+  @@schema("public")
 }
 
 /// ChatGPT 私有运营数据 MCP 的 OAuth 客户端注册记录。
@@ -4867,6 +5220,7 @@ model McpOAuthClient {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("mcp_oauth_clients")
+  @@schema("public")
 }
 
 /// 一个 OAuth 授权请求从待登录到已兑换只会经过一次状态转换。
@@ -4890,6 +5244,7 @@ model McpOAuthAuthorization {
   @@index([clientId, expiresAt])
   @@index([status, expiresAt])
   @@map("mcp_oauth_authorizations")
+  @@schema("public")
 }
 
 /// Refresh token 只保存哈希值，并在每次刷新后轮换、撤销旧值。
@@ -4906,6 +5261,7 @@ model McpOAuthRefreshToken {
   @@index([userId, expiresAt])
   @@index([clientId, expiresAt])
   @@map("mcp_oauth_refresh_tokens")
+  @@schema("public")
 }
 
 /// Private message attachment; deleting the owning wrong question deletes its images.
@@ -4918,4 +5274,313 @@ model WrongQuestionCoachingImage {
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   @@index([wrongQuestionId])
   @@map("wrong_question_coaching_images")
+  @@schema("public")
+}
+
+model PhotoStudyBatch {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  mode String @db.VarChar(20)
+  collectionStyle String @default("batch") @map("collection_style") @db.VarChar(20)
+  status String @default("draft") @db.VarChar(20)
+  revision Int @default(1)
+  targetNotebookId Int? @map("target_notebook_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id])
+  targetNotebook StudentWrongQuestionNotebook? @relation(fields: [userId, targetNotebookId], references: [userId, id], onDelete: Restrict)
+  pages PhotoStudyPage[]
+  candidates PhotoStudyCandidate[]
+  @@index([userId, status, updatedAt])
+  @@map("photo_study_batches")
+  @@schema("public")
+}
+
+model PhotoStudyPage {
+  id String @id @default(uuid()) @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  uploadKey String @map("upload_key") @db.VarChar(80)
+  sha256 String @db.Char(64)
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  width Int
+  height Int
+  order Int
+  batch PhotoStudyBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  @@unique([batchId, uploadKey])
+  @@map("photo_study_pages")
+  @@schema("public")
+}
+
+model PhotoStudyCandidate {
+  id String @id @default(uuid()) @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  revision Int @default(1)
+  regions Json
+  selected Boolean @default(true)
+  status String @default("located") @db.VarChar(20)
+  card Json?
+  solution Json?
+  wrongQuestionId Int? @unique @map("wrong_question_id")
+  error String? @db.Text
+  batch PhotoStudyBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id], onDelete: Restrict)
+  session PhotoStudySession?
+  @@index([batchId])
+  @@map("photo_study_candidates")
+  @@schema("public")
+}
+
+model PhotoStudySession {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  candidateId String @unique @map("candidate_id") @db.Uuid
+  coachingState Json @map("coaching_state")
+  revision Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id])
+  candidate PhotoStudyCandidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  images PhotoStudyCoachingImage[]
+  @@index([userId])
+  @@map("photo_study_sessions")
+  @@schema("public")
+}
+
+model PhotoStudyReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  operation String @db.VarChar(100)
+  requestId String @map("request_id") @db.VarChar(80)
+  fingerprint String @db.Char(64)
+  result Json
+  user User @relation(fields: [userId], references: [id])
+  @@unique([userId, operation, requestId])
+  @@map("photo_study_receipts")
+  @@schema("public")
+}
+
+model PhotoStudyCoachingImage {
+  id Int @id @default(autoincrement())
+  sessionId String @map("session_id") @db.Uuid
+  mimeType String @map("mime_type") @db.VarChar(30)
+  data Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  session PhotoStudySession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  @@index([sessionId])
+  @@map("photo_study_coaching_images")
+  @@schema("public")
+}
+
+// Rebuildable private English speech cache; message access is checked before use.
+model ReadAloudAudio {
+  cacheKey String @id @map("cache_key") @db.Char(64)
+  ownerId Int @map("owner_id")
+  objectKey String @unique @map("object_key") @db.VarChar(100)
+  status String @default("ready") @db.VarChar(20)
+  contentType String @map("content_type") @db.VarChar(100)
+  sizeBytes Int @map("size_bytes")
+  sha256 String @db.Char(64)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+  @@index([ownerId])
+  @@map("read_aloud_audio")
+  @@schema("public")
+}
+
+// Public coach trial: server-owned history and quota; expires after seven days.
+model HomeCoachTrial {
+  id String @id
+  used Int @default(0)
+  messages Json @default("[]")
+  requestId String? @map("request_id")
+  lease String?
+  lockedUntil DateTime? @map("locked_until")
+  expiresAt DateTime @map("expires_at")
+  @@index([expiresAt])
+  @@map("home_coach_trial")
+  @@schema("public")
+}
+
+model HomeCoachBudget {
+  id String @id
+  used Int @default(0)
+  expiresAt DateTime @map("expires_at")
+  @@index([expiresAt])
+  @@map("home_coach_budget")
+  @@schema("public")
+}
+
+/// Teacher-authored tests do not require a course or knowledge point.
+model TestCenterPaper {
+  id        String   @id @default(uuid()) @db.Uuid
+  teacherId Int      @map("teacher_id")
+  title     String   @db.VarChar(200)
+  subject   String   @db.VarChar(20)
+  state     String   @default("draft") @db.VarChar(20)
+  revision  Int      @default(1)
+  draft     Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  teacher   User @relation("TestCenterPaperTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  assets    TestCenterAsset[]
+  versions  TestCenterVersion[]
+  @@index([teacherId, updatedAt])
+  @@map("test_center_papers")
+  @@schema("public")
+}
+
+model TestCenterVersion {
+  id        String @id @default(uuid()) @db.Uuid
+  paperId   String @map("paper_id") @db.Uuid
+  revision  Int
+  snapshot  Json
+  createdAt DateTime @default(now()) @map("created_at")
+  paper     TestCenterPaper @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  tasks     TestCenterTask[]
+  @@unique([paperId, revision])
+  @@map("test_center_versions")
+  @@schema("public")
+}
+
+model TestCenterTask {
+  id          String @id @default(uuid()) @db.Uuid
+  teacherId   Int @map("teacher_id")
+  classId     Int @map("class_id")
+  versionId   String @map("version_id") @db.Uuid
+  requestKey  String @map("request_key") @db.Uuid
+  deadline    DateTime?
+  withdrawnAt DateTime? @map("withdrawn_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  teacher     User @relation("TestCenterTaskTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  class       Class @relation(fields: [classId], references: [id], onDelete: Restrict)
+  version     TestCenterVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  attempts    TestCenterAttempt[]
+  @@unique([teacherId, requestKey])
+  @@index([teacherId, createdAt])
+  @@map("test_center_tasks")
+  @@schema("public")
+}
+
+model TestCenterAttempt {
+  id              String @id @default(uuid()) @db.Uuid
+  taskId          String @map("task_id") @db.Uuid
+  studentId       Int @map("student_id")
+  state           String @default("assigned") @db.VarChar(20)
+  revision        Int @default(1)
+  answers         Json
+  preliminary     Json?
+  gradingState    String @default("waiting") @map("grading_state") @db.VarChar(20)
+  gradingStartedAt DateTime? @map("grading_started_at")
+  finalGrades     Json? @map("final_grades")
+  totalCenti      Int? @map("total_centi")
+  startedAt       DateTime? @map("started_at")
+  submittedAt     DateTime? @map("submitted_at")
+  reviewedAt      DateTime? @map("reviewed_at")
+  reviewerId      Int? @map("reviewer_id")
+  student         User @relation("TestCenterAttemptStudent", fields: [studentId], references: [id], onDelete: Restrict)
+  reviewer        User? @relation("TestCenterAttemptReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  task            TestCenterTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assets          TestCenterAsset[]
+  @@unique([taskId, studentId])
+  @@index([studentId, state])
+  @@map("test_center_attempts")
+  @@schema("public")
+}
+
+/// Private bytes are served only through ownership- and recipient-checked endpoints.
+model TestCenterAsset {
+  id        String @id @default(uuid()) @db.Uuid
+  paperId   String? @map("paper_id") @db.Uuid
+  attemptId String? @map("attempt_id") @db.Uuid
+  ownerId   Int @map("owner_id")
+  kind      String @db.VarChar(20)
+  name      String @db.VarChar(200)
+  mime      String @db.VarChar(80)
+  bytes     Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  owner     User @relation("TestCenterAssetOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  paper     TestCenterPaper? @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  attempt   TestCenterAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  @@index([paperId, createdAt])
+  @@index([attemptId])
+  @@map("test_center_assets")
+  @@schema("public")
+}
+
+model TestCenterAudit {
+  id        String @id @default(uuid()) @db.Uuid
+  actorId   Int @map("actor_id")
+  entityId  String @map("entity_id") @db.Uuid
+  action    String @db.VarChar(40)
+  detail    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  actor     User @relation("TestCenterAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([entityId, createdAt])
+  @@map("test_center_audits")
+  @@schema("public")
+}
+
+/// Product telemetry is separate from authoritative learning evidence.
+model ProductAnalyticsCollection {
+  timingStartedAt DateTime? @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("timing_started_at")
+  id Int @id @default(1)
+  startedAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("started_at")
+  @@map("product_analytics_collection")
+  @@schema("public")
+}
+
+model ProductAnalyticsEvent {
+  usageId String? @map("usage_id") @db.VarChar(100)
+  activeSeconds Int @default(0) @map("active_seconds") @db.SmallInt
+  userId Int @map("user_id")
+  eventId String @map("event_id") @db.VarChar(100)
+  module String @db.VarChar(20)
+  action String @db.VarChar(30)
+  receivedAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @map("received_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, eventId])
+  @@index([receivedAt])
+  @@map("product_analytics_events")
+  @@schema("public")
+}
+
+// Demonstrations never write learner attempts or scheduler state.
+model VocabularyDemoDataset {
+  id String @id @default(uuid()) @db.Uuid
+  ownerUserId Int @map("owner_user_id")
+  batchKey String @map("batch_key") @db.VarChar(100)
+  grade String @db.VarChar(50)
+  edition String @db.VarChar(100)
+  volume String @db.VarChar(50)
+  seed String @db.VarChar(100)
+  contentHash String @map("content_hash") @db.VarChar(64)
+  status String @default("active") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  attempts VocabularyDemoAttempt[]
+  @@unique([ownerUserId, batchKey])
+  @@map("vocabulary_demo_datasets")
+  @@schema("public")
+}
+model VocabularyDemoAttempt {
+  id Int @id @default(autoincrement())
+  datasetId String @map("dataset_id") @db.Uuid
+  entryId String @map("entry_id") @db.Uuid
+  sequence Int
+  direction String @db.VarChar(32)
+  answer String @db.Text
+  verdict String @db.VarChar(20)
+  isRetry Boolean @default(false) @map("is_retry")
+  evidence Json
+  createdAt DateTime @map("created_at")
+  dataset VocabularyDemoDataset @relation(fields: [datasetId], references: [id], onDelete: Restrict)
+  entry VocabularyEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([datasetId, sequence])
+  @@index([datasetId, entryId, direction, createdAt], map: "vocab_demo_dataset_entry_direction_time_idx")
+  @@map("vocabulary_demo_attempts")
+  @@schema("public")
 }

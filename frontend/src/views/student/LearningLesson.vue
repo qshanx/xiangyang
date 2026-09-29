@@ -1,6 +1,6 @@
 <template>
   <div class="page garden-lesson-reader">
-    <button class="back" type="button" @click="router.push({ name: 'StudentLearningCourses' })">返回课程</button>
+    <button class="back mobile-back-icon" aria-label="返回课程" type="button" @click="router.push({ name: 'StudentLearningCourses' })">返回课程</button>
     <section v-if="state === 'loading'" class="state" aria-busy="true">课时加载中…</section>
     <section v-else-if="state === 'failed'" class="state" role="status"><p>课时暂时无法加载。</p><button type="button" @click="load">重新加载</button></section>
     <template v-else-if="lesson">

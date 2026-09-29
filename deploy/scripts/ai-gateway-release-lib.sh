@@ -15,12 +15,16 @@ read_chat_backend() {
 
 prepare_legacy_rollback_manifest() {
   local legacy_release="$1"
-  [[ -f "$legacy_release/runtime.env" ]] && return
-  install -d -m 700 "$legacy_release/deploy/templates" "$legacy_release/deploy/scripts"
-  install -m 600 "$release_dir/runtime.env" "$legacy_release/runtime.env"
-  install -m 644 "$release_dir/deploy/templates/ai-gateway-docker-compose.yml" "$legacy_release/deploy/templates/ai-gateway-docker-compose.yml"
-  install -m 755 "$release_dir/deploy/scripts/read-ai-gateway-env.mjs" "$legacy_release/deploy/scripts/read-ai-gateway-env.mjs"
-  install -m 755 "$release_dir/deploy/scripts/verify-ai-gateway-model.sh" "$legacy_release/deploy/scripts/verify-ai-gateway-model.sh"
+  # A new release cannot reconstruct an older release's effective configuration.
+  # Refuse before switching current rather than inventing a rollback manifest.
+  local required
+  for required in runtime.env deploy/templates/ai-gateway-docker-compose.yml \
+    deploy/scripts/read-ai-gateway-env.mjs deploy/scripts/verify-ai-gateway-model.sh; do
+    if [[ ! -r "$legacy_release/$required" ]]; then
+      echo "旧网关发布缺少可核对的回滚清单: ${legacy_release}/${required}；请先从该旧版本及实际配置恢复清单" >&2
+      return 1
+    fi
+  done
 }
 
 start_gateway() {
@@ -29,12 +33,17 @@ start_gateway() {
   local compose_file="$cwd/deploy/templates/ai-gateway-docker-compose.yml"
   local runtime_env="$cwd/runtime.env"
   local chat_backend
+  local node_base_image
   release_sha="$(basename "$cwd")"
   [[ -r "$compose_file" && -r "$runtime_env" ]] || {
     echo "发布版本缺少不可变的网关运行清单: $cwd" >&2
     return 1
   }
   chat_backend="$(read_chat_backend "$cwd" "$runtime_env")"
+  # Resolve per release, including rollback: never inherit a new release's
+  # image override from the shell or from the shared secrets file.
+  node_base_image="$(read_env_value "$cwd" "$runtime_env" AI_GATEWAY_NODE_BASE_IMAGE)"
+  node_base_image="${node_base_image:-node:22-alpine}"
   if [[ "$chat_backend" == "litellm" ]]; then
     [[ -n "$(read_env_value "$cwd" "$shared_env" LITELLM_SERVICE_KEY)" ]] || {
       echo "AI_GATEWAY_CHAT_BACKEND=litellm 时必须配置 LITELLM_SERVICE_KEY" >&2
@@ -45,6 +54,7 @@ start_gateway() {
     AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
     AI_GATEWAY_IMAGE_TAG="$release_sha" \
     AI_GATEWAY_PORT="$APP_PORT" \
+    AI_GATEWAY_NODE_BASE_IMAGE="$node_base_image" \
       docker compose \
         --profile litellm \
         --project-name "$COMPOSE_PROJECT_NAME" \
@@ -57,6 +67,7 @@ start_gateway() {
   AI_GATEWAY_RUNTIME_ENV="$runtime_env" \
   AI_GATEWAY_IMAGE_TAG="$release_sha" \
   AI_GATEWAY_PORT="$APP_PORT" \
+  AI_GATEWAY_NODE_BASE_IMAGE="$node_base_image" \
     docker compose \
       --project-name "$COMPOSE_PROJECT_NAME" \
       --file "$compose_file" \
@@ -65,16 +76,21 @@ start_gateway() {
 
 verify_gateway() {
   local cwd="$1"
-  local retry_all_errors=false
-  if curl --help all 2>/dev/null | grep -Fq -- '--retry-all-errors'; then
-    retry_all_errors=true
-  fi
-  if [[ "$retry_all_errors" == true ]]; then
-    curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
-      "http://127.0.0.1:$APP_PORT/health" >/dev/null
-  else
-    curl --fail --silent --show-error --retry 5 --retry-delay 2 \
-      "http://127.0.0.1:$APP_PORT/health" >/dev/null
+  local attempt
+  local healthy=false
+  # Older curl does not retry connection resets with --retry alone. A newly
+  # started container can reset connections before Node begins listening.
+  for attempt in {1..6}; do
+    if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+      "http://127.0.0.1:$APP_PORT/health" >/dev/null; then
+      healthy=true
+      break
+    fi
+    if (( attempt < 6 )); then sleep 2; fi
+  done
+  if [[ "$healthy" != true ]]; then
+    echo "AI 网关启动健康检查失败" >&2
+    return 1
   fi
   bash "$cwd/deploy/scripts/verify-ai-gateway-model.sh" \
     --env-file "$shared_env" \

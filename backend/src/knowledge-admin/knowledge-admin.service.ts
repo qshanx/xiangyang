@@ -1089,8 +1089,8 @@ export class KnowledgeAdminService {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
     await this.assertVersionedRootsAreNotDeleted([docId])
-    try { fs.unlinkSync(doc.filePath) } catch {}
     await this.prisma.knowledgeDocument.delete({ where: { id: docId } })
+    try { fs.unlinkSync(doc.filePath) } catch {}
     return { message: '文档已删除' }
   }
 
@@ -1102,19 +1102,19 @@ export class KnowledgeAdminService {
     if (docs.length === 0) throw new NotFoundException('未找到可删除的文档')
     await this.assertVersionedRootsAreNotDeleted(docs.map(doc => doc.id))
 
-    // Delete disk files (non-blocking)
-    for (const doc of docs) {
-      try { fs.unlinkSync(doc.filePath) } catch (e) {
-        this.logger.warn(`batchDelete: file not found on disk, skipping: ${doc.filePath}`)
-      }
-    }
-
     const deletedIds = docs.map(d => d.id)
 
     // Chunks are cascade-deleted by Prisma (onDelete: Cascade)
     await this.prisma.knowledgeDocument.deleteMany({
       where: { id: { in: deletedIds }, knowledgeBaseId: kbId },
     })
+
+    // Remove source files only after the database accepted the deletion.
+    for (const doc of docs) {
+      try { fs.unlinkSync(doc.filePath) } catch (e) {
+        this.logger.warn(`batchDelete: file not found on disk, skipping: ${doc.filePath}`)
+      }
+    }
 
     // Recalculate KB totals
     await this.syncKbAfterDelete(kbId)

@@ -55,6 +55,7 @@ export type LearningSourceReference = {
   documentRef: string
   chunkRef?: string
   revisionRef: string
+  documentVersionId?: number
 }
 
 /** A strictly decoded source card; numeric legacy identity never reaches a view. */
@@ -75,16 +76,16 @@ export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
   availability(documentRef: string, signal?: AbortSignal): Promise<LearningSourceAvailability>
-  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal): Promise<LearningSourcePreview>
-  file(documentRef: string, revisionRef: string, signal?: AbortSignal): Promise<Blob>
+  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<LearningSourcePreview>
+  file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
 }
 
 type RawLearningMaterialsHttp = {
   list(signal?: AbortSignal): Promise<unknown>
   outline(contentRef: string, signal?: AbortSignal): Promise<unknown>
   availability(documentRef: string, signal?: AbortSignal): Promise<unknown>
-  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal): Promise<unknown>
-  file(documentRef: string, revisionRef: string, signal?: AbortSignal): Promise<Blob>
+  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<unknown>
+  file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
 }
 
 export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHttp): LearningMaterialsHttpAdapter {
@@ -98,17 +99,19 @@ export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHtt
       if (!documentRefPattern.test(documentRef)) return Promise.reject(new Error('learning_materials_invalid_document_ref'))
       return http.availability(documentRef, signal).then(decodeLearningSourceAvailability)
     },
-    preview: (documentRef, chunkRef, revisionRef, signal) => {
+    preview: (documentRef, chunkRef, revisionRef, signal, documentVersionId) => {
       if (!documentRefPattern.test(documentRef) || (chunkRef !== undefined && !chunkRefPattern.test(chunkRef)) || !revisionRefPattern.test(revisionRef)) {
         return Promise.reject(new Error('learning_materials_invalid_source_ref'))
       }
-      return http.preview(documentRef, chunkRef, revisionRef, signal).then(decodeLearningSourcePreview)
+      if (documentVersionId !== undefined && (!Number.isSafeInteger(documentVersionId) || documentVersionId < 1)) return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      return http.preview(documentRef, chunkRef, revisionRef, signal, documentVersionId).then(decodeLearningSourcePreview)
     },
-    file: (documentRef, revisionRef, signal) => {
+    file: (documentRef, revisionRef, signal, documentVersionId) => {
       if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)) {
         return Promise.reject(new Error('learning_materials_invalid_source_ref'))
       }
-      return http.file(documentRef, revisionRef, signal)
+      if (documentVersionId !== undefined && (!Number.isSafeInteger(documentVersionId) || documentVersionId < 1)) return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      return http.file(documentRef, revisionRef, signal, documentVersionId)
     },
   }
 }
@@ -223,6 +226,7 @@ export function projectLearningSourceReference(value: unknown): LearningSourceRe
       documentRef: string(value.documentRef),
       ...(value.chunkRef === undefined ? {} : { chunkRef: string(value.chunkRef) }),
       revisionRef: string(value.revisionRef),
+      ...(positiveIdentifier(value.documentVersionId) ? { documentVersionId: Number(value.documentVersionId) } : {}),
     }
   }
   if (!positiveIdentifier(value.documentId) || !revisionHash(value.fileHash)
@@ -231,6 +235,7 @@ export function projectLearningSourceReference(value: unknown): LearningSourceRe
     documentRef: `document:${value.documentId}`,
     ...(value.chunkId === undefined || value.chunkId === 0 ? {} : { chunkRef: `chunk:${value.chunkId}` }),
     revisionRef: `sha256:${value.fileHash}`,
+    ...(positiveIdentifier(value.documentVersionId) ? { documentVersionId: Number(value.documentVersionId) } : {}),
   }
 }
 

@@ -49,6 +49,12 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
       update: async () => session,
     },
     chatMessage: {
+      findFirst: async ({ where, orderBy }: any) => orderBy ? messageRows.at(-1) : messageRows.find(m => m.requestKey === where.requestKey) || null,
+      findUniqueOrThrow: async ({ where }: any) => messageRows.find(m => m.id === where.id),
+      updateMany: async ({ where, data }: any) => {
+        const rows = messageRows.filter(m => m.id === where.id && m.contentType === where.contentType)
+        rows.forEach(m => Object.assign(m, data)); return { count: rows.length }
+      },
       count: async () => messageRows.length,
       create: async ({ data }: any) => {
         assert.equal(insideTransaction, true)
@@ -159,7 +165,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
     (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
   )
 
-  assert.equal(transactionCount, 3)
+  assert.equal(transactionCount, 4)
   assert.equal(messageRows.length, 4)
   assert.equal(evidenceRows.length, 2)
   assert.equal(outboxRows.length, 2)

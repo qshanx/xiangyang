@@ -6,6 +6,7 @@ import type {
   VariantPracticeAttemptRequest,
   VariantPracticeAttemptResult,
 } from '../../implementation/ports'
+import { normalizeAnswer } from '../../../common/answer-normalization'
 
 type InMemoryVariantPracticeTarget = {
   wrongQuestionRef: string
@@ -52,7 +53,7 @@ export class InMemoryVariantPracticeAttemptProcessor implements VariantPracticeA
     if (!target || target.learnerRef !== request.learnerRef || target.unitRef !== request.unitRef) {
       throw new LearningCoreError('not_found', '变式题不存在')
     }
-    const correct = request.answer === target.correctAnswer.trim().toUpperCase()
+    const correct = normalizeAnswer(request.answer) === normalizeAnswer(target.correctAnswer)
     const stateVersion = this.outcomes.size + 1
     const receipt = await this.evidence.record([{
       idempotencyKey: request.context.idempotencyKey,

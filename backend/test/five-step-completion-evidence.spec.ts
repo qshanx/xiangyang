@@ -206,7 +206,7 @@ test('post-class submission retry repairs a partial wrong-question write without
   await assert.rejects(submit, /injected wrong-question write failure/)
   assert.equal(assessmentState, 'completed')
   assert.equal(f.learning.currentStep, 4)
-  assert.deepEqual(f.corrections, [], 'failed evidence transaction must roll back every wrong-question row')
+  assert.equal(f.corrections.length, 0, 'failed evidence transaction must roll back every wrong-question row')
   assert.equal(f.getWrongQuestionBookRevision(), 0)
   await assert.rejects(f.complete, (error: any) => error.code === 'invalid_state')
 

@@ -22,11 +22,22 @@ const gatewaySecret = gateway.get('GATEWAY_SECRET')
 if (!gatewaySecret) throw new Error('国内 AI 网关缺少 GATEWAY_SECRET')
 
 const source = fs.readFileSync(backendEnvPath, 'utf8')
+const backend = readValues(backendEnvPath)
 const updates = new Map([
   ['AI_GATEWAY_URL', 'http://127.0.0.1:3107'],
   ['AI_GATEWAY_SECRET', gatewaySecret],
   ['AI_GATEWAY_TTS_MODEL_ALIAS', 'student-en-gb'],
+  ['AI_GATEWAY_TTS_REQUEST_TIMEOUT_MS', '28000'],
 ])
+// Initial rollout authorized in #877. Never reopen an operator-disabled
+// feature or overwrite an existing audience/quota during a later deployment.
+for (const [key, value] of [
+  ['STUDENT_VOICE_INPUT_TEST_ENABLED', 'true'],
+  ['STUDENT_VOICE_INPUT_TEST_USER_IDS', '*'],
+  ['STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT', '20'],
+]) {
+  if (!backend.has(key)) updates.set(key, value)
+}
 const seen = new Set()
 const lines = source.split(/\r?\n/).map(line => {
   const match = line.match(/^([A-Z][A-Z0-9_]*)=/)

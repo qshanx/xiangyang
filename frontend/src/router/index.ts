@@ -64,6 +64,7 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ═══════════════ 认证 ═══════════════
+  { path: '/prototype/test-center', name: 'TestCenterPreview', component: () => import('@/views/prototype/TestCenterPreview.vue'), meta: { title: '测试中心 · 交互预览', isPublic: true } },
   {
     path: '/login',
     component: () => import('@/layout/AuthLayout.vue'),
@@ -113,6 +114,7 @@ const routes: RouteRecordRaw[] = [
     meta: { roles: ['student'] },
     children: [
       { path: 'dashboard', name: 'StudentDashboard', component: () => import('@/views/student/Dashboard.vue'), meta: { title: '今日学习' } },
+      { path: 'mobile-tools', name: 'StudentMobileTools', component: () => import('@/views/student/MobileTools.vue'), meta: { title: '首页' } },
       { path: 'learn', name: 'StudentSelfDirectedLearning', component: () => import('@/views/student/SelfDirectedLearning.vue'), meta: { title: '自主学习' } },
       { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/LearningCourses.vue'), meta: { title: '我的课程' } },
       { path: 'learning-courses/:courseRef', name: 'StudentLearningCourseDetail', component: () => import('@/views/student/LearningCourseDetail.vue'), meta: { title: '课程详情' } },
@@ -133,7 +135,9 @@ const routes: RouteRecordRaw[] = [
       { path: 'sync-practice', name: 'StudentSyncPractice', component: () => import('@/views/student/SyncPractice.vue'), meta: { title: '同步练习' } },
       { path: 'special-practice', name: 'StudentSpecialPractice', component: () => import('@/views/student/SpecialPractice.vue'), meta: { title: '专项突破' } },
       { path: 'smart-practice', name: 'StudentSmartPractice', component: () => import('@/views/student/SmartPractice.vue'), meta: { title: '智能练习' } },
+      { path: 'test-center', name: 'StudentTestCenter', component: () => import('@/views/student/TestCenter.vue'), meta: { title: '测试中心' } },
       { path: 'wrong-book', name: 'StudentWrongBook', component: () => import('@/views/student/WrongBook.vue'), meta: { title: '错题本' } },
+      { path: 'photo-study', name: 'StudentPhotoStudy', component: () => import('@/views/student/PhotoStudyEntry.vue'), meta: { title: '拍题' } },
       { path: 'report', name: 'StudentReport', component: () => import('@/views/student/Report.vue'), meta: { title: '成长档案' } },
       { path: 'attention-center', name: 'StudentAttentionCenter', component: () => import('@/views/student/Notifications.vue'), meta: { title: '待回应' } },
       { path: 'collaboration-reminders', name: 'StudentCollaborationReminders', component: () => import('@/views/student/CollaborationReminders.vue'), meta: { title: '协作提醒' } },
@@ -145,6 +149,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'study-calendar', name: 'StudentStudyCalendar', redirect: { name: 'StudentStudyRecords', query: { tab: 'calendar' } }, meta: { title: '学习日历' } },
     ],
   },
+
+  { path: '/vocabulary-preview', name: 'AdminVocabularyDemo', component: () => import('@/views/admin/VocabularyDemo.vue'), meta: { title: '背单词 · 学生视角演示', roles: ['admin_super', 'admin_authorized', 'admin_regular'] } },
 
   // ═══════════════ 家长端 ═══════════════
   {
@@ -170,6 +176,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       // 教师工作台
       { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台', workspace: 'teaching' } },
+      { path: 'product-analytics', name: 'ProductAnalytics', component: () => import('@/views/admin/ProductAnalytics.vue'), meta: { title: '客户使用分析', workspace: 'management' } },
       { path: 'management', name: 'TeacherManagement', component: () => import('@/views/admin/ManagementDashboard.vue'), meta: { title: '管理工作区', workspace: 'management' } },
       // 系统管理
       { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理', workspace: 'management' } },
@@ -181,6 +188,7 @@ const routes: RouteRecordRaw[] = [
       // 教学资源
       { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板', workspace: 'management' } },
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
+      { path: 'vocabulary-demo', redirect: '/vocabulary-preview', meta: { workspace: 'management', roles: ['admin_super', 'admin_authorized', 'admin_regular'] } },
       { path: 'vocabulary', name: 'TeacherVocabulary', component: () => import('@/views/admin/VocabularyManage.vue'), meta: { title: '教材词汇', workspace: 'management' } },
       { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'teaching' } },
@@ -189,6 +197,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'my-classes', name: 'TeacherMyClasses', component: () => import('@/views/teacher/MyClasses.vue'), meta: { title: '我的班级', workspace: 'teaching' } },
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },
       { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), meta: { title: '班级任务', workspace: 'teaching' } },
+      { path: 'test-center', name: 'TeacherTestManagement', component: () => import('@/views/teacher/TestManagement.vue'), meta: { title: '测试管理', workspace: 'teaching' } },
       { path: 'paper-assessments', name: 'TeacherPaperAssessments', component: () => import('@/views/teacher/PaperAssessments.vue'), meta: { title: '试卷代收', workspace: 'teaching' } },
       { path: 'collaboration-reminders', name: 'TeacherCollaborationReminders', component: () => import('@/views/teacher/CollaborationReminders.vue'), meta: { title: '学习协作提醒', workspace: 'teaching' } },
       { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), meta: { title: '任务回收', workspace: 'teaching' } },

@@ -74,7 +74,9 @@ async function main() {
     where: { ...localDemoScope, status: 'published' },
     data: { status: 'draft', publishedAt: null },
   })
-  await prisma.$transaction(catalog.entries.map(entry => {
+  for (const entry of catalog.entries) {
+    const identityKey = createHash('sha256').update(JSON.stringify([entry.grade, entry.edition, entry.volume, entry.unitCode, entry.word])).digest('hex')
+    const word = await prisma.vocabularyWord.upsert({ where: { identityKey }, update: {}, create: { identityKey, grade: entry.grade, edition: entry.edition, volume: entry.volume, unitCode: entry.unitCode, word: entry.word } })
     const data = {
       grade: entry.grade,
       edition: entry.edition,
@@ -83,6 +85,8 @@ async function main() {
       unitTitle: entry.unitTitle,
       sortOrder: entry.sortOrder,
       version: 1,
+      wordId: word.id,
+      isCurrent: true,
       status: 'published',
       publishedAt,
       word: entry.word,
@@ -99,8 +103,9 @@ async function main() {
       sourceNote: '已审校词库迁移包（2026-09-14）',
       contentHash: contentHash(entry),
     }
-    return prisma.vocabularyEntry.upsert({ where: { contentHash: data.contentHash }, update: data, create: data })
-  }))
+    const saved = await prisma.vocabularyEntry.upsert({ where: { contentHash: data.contentHash }, update: {}, create: data })
+    if (!word.currentEntryId) await prisma.vocabularyWord.updateMany({ where: { id: word.id, currentEntryId: null }, data: { currentEntryId: saved.id } })
+  }
 
   console.log(`已迁移并发布 ${catalog.entries.length} 条词条，音频目录：${destinationDirectory}`)
 }

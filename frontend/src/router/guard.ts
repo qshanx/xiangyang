@@ -1,3 +1,4 @@
+import { canViewProductAnalytics } from '@/modules/product-analytics'
 import type { Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
@@ -20,13 +21,26 @@ export function setupGuards(router: Router) {
     document.title = title ? `${title} - 向阳学力` : '向阳学力'
 
     const isPublic = to.matched.some((r) => r.meta?.isPublic)
+    const authStore = useAuthStore()
+
+    if (to.path === '/' && authStore.isLoggedIn) {
+      try {
+        await authStore.restoreSession()
+      } catch {
+        next()
+        return
+      }
+      if (authStore.activeRole) {
+        next({ path: getDefaultRoute(authStore.activeRole), replace: true })
+        return
+      }
+      authStore.logout()
+    }
 
     if (isPublic) {
       next()
       return
     }
-
-    const authStore = useAuthStore()
 
     if (!authStore.isLoggedIn) {
       next({ path: '/login', query: { redirect: to.fullPath } })
@@ -43,6 +57,11 @@ export function setupGuards(router: Router) {
     if (!authStore.activeRole) {
       authStore.logout()
       next({ path: '/login', query: { redirect: to.fullPath } })
+      return
+    }
+
+    if (to.path === '/teacher/product-analytics' && !canViewProductAnalytics(authStore.activeRole, authStore.permissions)) {
+      next(getDefaultRoute(authStore.activeRole))
       return
     }
 
@@ -78,6 +97,17 @@ export function setupGuards(router: Router) {
       return
     }
 
+    if (authStore.activeRole === 'student') {
+      const mobile = window.matchMedia('(max-width: 768px)').matches
+      if (mobile && to.path === '/student/dashboard' && to.hash !== '#today-learning') {
+        next({ path: '/student/ai-teacher', query: to.query, replace: true })
+        return
+      }
+      if (!mobile && to.path === '/student/mobile-tools') {
+        next({ path: '/student/dashboard', query: to.query, replace: true })
+        return
+      }
+    }
     next()
   })
 }

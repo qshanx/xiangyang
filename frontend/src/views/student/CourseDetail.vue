@@ -1,6 +1,6 @@
 <template>
   <div class="detail-page" v-if="course">
-    <button class="back-btn" @click="$router.push('/student/courses')">← 返回课程列表</button>
+    <button class="back-btn mobile-back-icon" aria-label="返回课程列表" @click="$router.push('/student/courses')">← 返回课程列表</button>
 
     <div class="course-header" :style="{ background: subjectColor(course.subject) + '12' }">
       <div class="header-icon" :style="{ background: subjectColor(course.subject) }">{{ course.subject[0] }}</div>

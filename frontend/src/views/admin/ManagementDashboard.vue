@@ -1,8 +1,5 @@
 <template>
   <div class="management-page">
-    <span class="eyebrow">MANAGEMENT WORKSPACE</span>
-    <h1>管理工作区</h1>
-    <p>此工作区仅在当前会话的服务端 activeRole 为管理员时可访问。</p>
 
     <section class="stats" aria-label="管理概览">
       <div v-if="loading" class="stat card">正在读取管理概览…</div>
@@ -16,6 +13,7 @@
     </section>
 
     <div class="actions">
+      <RouterLink v-if="canViewProductAnalytics(auth.activeRole, auth.permissions)" to="/teacher/product-analytics">客户使用分析 →</RouterLink>
       <RouterLink to="/teacher/users">用户管理</RouterLink>
       <RouterLink to="/teacher/course-library">课程模板</RouterLink>
       <RouterLink to="/teacher/knowledge-base">知识库管理</RouterLink>
@@ -26,6 +24,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import request from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { canViewProductAnalytics } from '@/modules/product-analytics'
+const auth = useAuthStore()
 
 type ManagementStats = {
   students: number
@@ -66,5 +67,5 @@ onMounted(loadStats)
 </script>
 
 <style scoped>
-.management-page { padding: 4px 0; }.eyebrow { color: var(--color-secondary-dark); font-size: 11px; font-weight: var(--font-weight-bold); letter-spacing: .12em; }h1 { color: var(--color-brand-ink); margin: 6px 0; }p { color: var(--color-text-regular); margin: 0; }.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }.card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }.stat { color: var(--color-text-regular); display: flex; flex-direction: column; gap: 8px; padding: 18px; text-decoration: none; }.stat strong { color: var(--color-brand-ink); font-size: 20px; }.unavailable { grid-column: 1 / -1; color: var(--color-text-secondary); }.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }.actions a { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-button); color: var(--color-secondary-dark); padding: 10px 14px; text-decoration: none; }@media (max-width: 1024px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }@media (max-width: 640px) { .stats { grid-template-columns: 1fr; } }
+.management-page { padding: 4px 0; }p { color: var(--color-text-regular); margin: 0; }.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }.card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }.stat { color: var(--color-text-regular); display: flex; flex-direction: column; gap: 8px; padding: 18px; text-decoration: none; }.stat strong { color: var(--color-brand-ink); font-size: 20px; }.unavailable { grid-column: 1 / -1; color: var(--color-text-secondary); }.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }.actions a { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-button); color: var(--color-secondary-dark); padding: 10px 14px; text-decoration: none; }@media (max-width: 1024px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }@media (max-width: 640px) { .stats { grid-template-columns: 1fr; } }
 </style>

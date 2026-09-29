@@ -12,6 +12,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
         return [
         {
           id: 1,
+          notebookId: 7,
           questionId: 11,
           userAnswer: 'A',
           correctAnswer: 'B',
@@ -75,6 +76,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
+      notebookId: true,
       questionId: true,
       userAnswer: true,
       correctAnswer: true,
@@ -83,6 +85,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
+      photoStudyCandidate: { select: { regions: true, session: { select: { coachingState: true } } } },
       createdAt: true,
     },
   }])
@@ -133,5 +136,88 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
     ],
   )
   assert.equal('isMastered' in result.items[0], false)
+  assert.equal(result.items[0].notebookId, 7)
+  assert.equal(result.items[1].notebookId, null)
   assert.equal('legacyMastered' in result.items[0], false)
+})
+
+test('the Prisma correction-book summary keeps the legacy list precedence in one ranked started read', async () => {
+  // Regression from #886 review round 4: a newer self-started row must win over
+  // an older photo-session-started row, so the started read is one OR query
+  // ranked by createdAt instead of session-first sequential reads.
+  const calls: Array<{ op: string; where: any; select?: any }> = []
+  const prisma: any = {
+    wrongQuestion: {
+      countSummary: async ({ where }: any) => {
+        calls.push({ op: 'count', where })
+        return where.wrongCount && 'gt' in where.wrongCount ? 3 : 1
+      },
+      findNextSummary: async ({ where, select }: any) => {
+        calls.push({ op: 'findFirst', where, select })
+        // The database ranks by createdAt desc: the newer self-started row (5)
+        // wins over the older photo-session-started row (7) in the same read.
+        return { id: 5 }
+      },
+    },
+  }
+  const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(prisma))
+
+  const summary = await book.summaryLegacy('student:8')
+
+  assert.deepEqual(summary, {
+    pendingCount: 3,
+    resolvedCount: 1,
+    nextWrongRef: 'wrong-question:5',
+    nextWrongCoachingStarted: true,
+  })
+  const findFirstCalls = calls.filter(call => call.op === 'findFirst')
+  assert.equal(findFirstCalls.length, 1, 'started candidates are read in one ranked query')
+  assert.deepEqual(findFirstCalls[0].where, {
+    userId: 8,
+    wrongCount: { gt: 0 },
+    OR: [
+      { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+      { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+    ],
+  })
+  assert.deepEqual(findFirstCalls[0].select, { id: true }, 'summary reads never load coachingState JSON')
+  assert.deepEqual(calls.filter(call => call.op === 'count').map(call => call.where), [
+    { userId: 8, wrongCount: { gt: 0 } },
+    { userId: 8, wrongCount: { equals: 0 } },
+  ])
+})
+
+test('the Prisma correction-book summary falls back to the newest pending row when nothing started', async () => {
+  const findFirstCalls: any[] = []
+  const prisma: any = {
+    wrongQuestion: {
+      countSummary: async () => 0,
+      findNextSummary: async ({ where, select }: any) => {
+        findFirstCalls.push({ where, select })
+        return findFirstCalls.length === 2 ? { id: 4 } : null
+      },
+    },
+  }
+  const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(prisma))
+
+  const summary = await book.summaryLegacy('student:8')
+
+  assert.deepEqual(summary, {
+    pendingCount: 0,
+    resolvedCount: 0,
+    nextWrongRef: 'wrong-question:4',
+    nextWrongCoachingStarted: false,
+  })
+  assert.deepEqual(findFirstCalls.map(call => call.where), [
+    {
+      userId: 8,
+      wrongCount: { gt: 0 },
+      OR: [
+        { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
+        { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
+      ],
+    },
+    { userId: 8, wrongCount: { gt: 0 } },
+  ])
+  assert.ok(findFirstCalls.every(call => JSON.stringify(call.select) === JSON.stringify({ id: true })))
 })

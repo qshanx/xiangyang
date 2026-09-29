@@ -1,0 +1,14 @@
+<svg width="1200" height="1400" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="1400" fill="white"/>
+  <g font-family="PingFang SC, sans-serif" fill="#111">
+    <text x="300" y="130" font-size="48">五年级数学小测验</text>
+    <text x="80" y="210" font-size="26">联测合成试卷 · 共四题，每题 5 分</text>
+    <text x="80" y="370" font-size="34">1. 计算：36 × 25 =（     ）</text>
+    <text x="80" y="550" font-size="34">2. 选择：一个正方形的边长是 6 厘米，</text>
+    <text x="120" y="610" font-size="34">它的周长是（     ）厘米。</text>
+    <text x="120" y="690" font-size="32">A. 12          B. 24          C. 36</text>
+    <text x="80" y="890" font-size="34">3. 填空：3.5 米 =（     ）厘米</text>
+    <text x="80" y="1090" font-size="34">4. 解答：小明买了 3 本练习本，每本 4.5 元，</text>
+    <text x="120" y="1150" font-size="34">一共需要多少钱？请写出计算过程。</text>
+  </g>
+</svg>

@@ -9,13 +9,13 @@ type Transport = {
   rename?(id: number, title: string): Promise<unknown>
   remove?(id: number): Promise<unknown>
   clear?(): Promise<{ message?: string }>
-  list(): Promise<Session[]>
-  messages(id: number): Promise<any[]>
+  list(signal?: AbortSignal): Promise<Session[]>
+  messages(id: number, page: { limit: number; cursor?: string; direction: 'older' }): Promise<any[] | { items: any[]; nextCursor: string | null }>
   selectModel(sessionId: number, modelId: number): Promise<unknown>
 }
 
 /** Owns conversation selection and asynchronous snapshot reconciliation.
- * Route navigation and composer drafts stay with the page; learning facts stay on the server.
+ * Route navigation stays with the page; drafts belong to the composer; learning facts stay on the server.
  */
 export function createCoachSession(transport: Transport) {
   const sessions = ref<Session[]>([])
@@ -23,6 +23,29 @@ export function createCoachSession(transport: Transport) {
   const selectedModelId = ref<number | null>(null)
   const messages = ref<any[]>([])
   const sessionHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
+  const olderHistoryState = ref<'ready' | 'loading' | 'failed'>('ready')
+  const nextHistoryCursor = ref<string | null>(null)
+  const historyCursors = new Set<string>()
+  function resetHistory() {
+    nextHistoryCursor.value = null
+    olderHistoryState.value = 'ready'
+    historyCursors.clear()
+  }
+  function historyPage(result: any[] | { items: any[]; nextCursor: string | null }) {
+    if (Array.isArray(result)) return { items: result, nextCursor: null }
+    if (!result || !Array.isArray(result.items)
+      || (result.nextCursor !== null && (typeof result.nextCursor !== 'string' || !result.nextCursor))) throw new Error('历史消息分页无效')
+    return result
+  }
+  function unseen(items: any[], existing: any[] = []) {
+    const ids = new Set(existing.flatMap(item => item.id == null ? [] : [item.id]))
+    return items.filter(item => {
+      if (item.id == null) return true
+      if (ids.has(item.id)) return false
+      ids.add(item.id)
+      return true
+    })
+  }
   const modelSwitchPending = ref(false)
   let selectionVersion = 0, listRun = 0, historyRun = 0, modelVersion = 0
   const listMutationPending = ref(false)
@@ -38,6 +61,7 @@ export function createCoachSession(transport: Transport) {
   // and removal of the current conversation.
   const stopSelection = watch(currentSessionId, () => {
     ++selectionVersion; ++listRun; ++historyRun
+    resetHistory()
   }, { flush: 'sync' })
 
   function reset() {
@@ -47,6 +71,7 @@ export function createCoachSession(transport: Transport) {
     ++selectionVersion; ++listRun; ++historyRun; ++modelVersion
     currentSessionId.value = null
     messages.value = []
+    resetHistory()
     sessionHistoryState.value = 'ready'
     modelSwitchPending.value = false
   }
@@ -102,11 +127,11 @@ export function createCoachSession(transport: Transport) {
     return pendingCreation
   }
 
-  async function refresh() {
+  async function refresh(signal?: AbortSignal) {
     const epoch = captureSessionEpoch(), run = ++listRun, version = modelVersion
-    const valid = () => current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value && !listMutationPending.value
+    const valid = () => !signal?.aborted && current(epoch) && run === listRun && version === modelVersion && !modelSwitchPending.value && !creationPending.value && !listMutationPending.value
     try {
-      const result = await transport.list()
+      const result = await transport.list(signal)
       if (!valid()) return false
       sessions.value = result
       if (currentSessionId.value && !result.some(item => item.id === currentSessionId.value)) reset()
@@ -184,13 +209,15 @@ export function createCoachSession(transport: Transport) {
     ++listRun
     const modelAtStart = modelVersion
     messages.value = []
+    resetHistory()
     selectedModelId.value = sessions.value.find(item => item.id === id)?.selectedModel?.id ?? null
     sessionHistoryState.value = 'loading'
     const valid = () => current(epoch) && run === historyRun && currentSessionId.value === id
     try {
-      const result = await transport.messages(id)
+      const result = historyPage(await transport.messages(id, { limit: 30, direction: 'older' }))
       if (!valid()) return false
-      messages.value = result
+      messages.value = unseen(result.items)
+      nextHistoryCursor.value = result.nextCursor
       if (modelAtStart === modelVersion) {
         selectedModelId.value = sessions.value.find(item => item.id === id)?.selectedModel?.id ?? null
       }
@@ -199,6 +226,28 @@ export function createCoachSession(transport: Transport) {
     } catch (error) {
       if (!valid()) return false
       sessionHistoryState.value = 'failed'
+      throw error
+    }
+  }
+
+  async function loadOlder() {
+    const id = currentSessionId.value, cursor = nextHistoryCursor.value
+    if (disposed || !id || !cursor || sessionHistoryState.value !== 'ready' || olderHistoryState.value === 'loading') return false
+    const epoch = captureSessionEpoch(), run = historyRun
+    const valid = () => current(epoch) && run === historyRun && currentSessionId.value === id
+    olderHistoryState.value = 'loading'
+    try {
+      const page = historyPage(await transport.messages(id, { limit: 30, direction: 'older', cursor }))
+      if (!valid()) return false
+      if (page.nextCursor && (page.nextCursor === cursor || historyCursors.has(page.nextCursor))) throw new Error('历史消息游标未前进')
+      messages.value.unshift(...unseen(page.items, messages.value))
+      historyCursors.add(cursor)
+      nextHistoryCursor.value = page.nextCursor
+      olderHistoryState.value = 'ready'
+      return true
+    } catch (error) {
+      if (!valid()) return false
+      olderHistoryState.value = 'failed'
       throw error
     }
   }
@@ -239,5 +288,6 @@ export function createCoachSession(transport: Transport) {
     stopSelection()
   }
   return { sessions: computed(() => shallowReadonly(sessions.value)), currentSessionId: shallowReadonly(currentSessionId), selectedModelId, messages, sessionHistoryState, modelSwitchPending,
+    olderHistoryState: shallowReadonly(olderHistoryState), hasOlderHistory: computed(() => nextHistoryCursor.value !== null), loadOlder,
     creationPending, listMutationPending: shallowReadonly(listMutationPending), rename, remove, clear, create, refresh, open, selectModel, reset, dispose }
 }

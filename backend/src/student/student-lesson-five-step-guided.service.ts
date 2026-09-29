@@ -176,14 +176,38 @@ export class StudentLessonFiveStepGuidedService {
         data: { revision: context.learning.revision },
       })
       if (claimed.count !== 1) throw new LearningCoreError('source_version_changed', '学习进度已更新，请刷新后重试')
-      let card = await tx.reflectionCard.findFirst({ where: { userId: input.learnerId, title, status: 1 } })
+      let card = await tx.reflectionCard.findFirst({
+        where: { userId: input.learnerId, lessonFiveStepLearningId: context.learning.id, status: 1 },
+      })
       // Before attempts were encoded in the title, a card created during this
       // attempt can still be safely resumed. A card from an earlier attempt
       // is never used as this attempt's completion evidence.
       if (!card) {
         card = await tx.reflectionCard.findFirst({
-          where: { userId: input.learnerId, title: legacyTitle, status: 1, createdAt: { gte: context.learning.createdAt } },
+          where: {
+            userId: input.learnerId,
+            status: 1,
+            lessonFiveStepLearningId: null,
+            title,
+          },
         })
+        if (!card) {
+          card = await tx.reflectionCard.findFirst({
+            where: {
+              userId: input.learnerId,
+              status: 1,
+              lessonFiveStepLearningId: null,
+              title: legacyTitle,
+              createdAt: { gte: context.learning.createdAt },
+            },
+          })
+        }
+        if (card) {
+          card = await tx.reflectionCard.update({
+            where: { id: card.id },
+            data: { lessonFiveStepLearningId: context.learning.id },
+          })
+        }
       }
       if (card) {
         const records = await tx.reflectionRecord.findMany({ where: { reflectionCardId: card.id }, select: { answers: true } })
@@ -195,10 +219,9 @@ export class StudentLessonFiveStepGuidedService {
           return { reflectionRef: `reflection-card:${card.id}`, status: 'completed' as const }
         }
       } else {
-        const round = await tx.learningRound.findFirst({ where: { learnerId: input.learnerId, lessonId: input.lessonId, state: 'completed' }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
         card = await tx.reflectionCard.create({ data: {
           userId: input.learnerId,
-          sourceRoundId: round?.id ?? null,
+          lessonFiveStepLearningId: context.learning.id,
           title,
           questions: [
             { key: 'stuckPoints', label: '这一课我卡在哪里？' },

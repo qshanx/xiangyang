@@ -185,13 +185,13 @@ export class DocumentVersioningService {
       const result = await db.$transaction(async (tx: any) => {
         // The receipt is the online lifecycle owner.  Lock it before looking
         // at a version so an accepted command cannot leave a naked generation.
-        await tx.$executeRawUnsafe?.('SELECT "id" FROM "document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', input.commandRef)
+        await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', input.commandRef)
         const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef: input.commandRef } })
         if (!receipt || receipt.status !== 'accepted' || receipt.stateVersion !== input.expectedReceiptStateVersion || receipt.documentId !== input.documentId) {
           throw new ConflictException('receipt begin 已过期或状态已变化')
         }
         await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', input.documentId)
-        await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_documents" WHERE "id" = $1 FOR UPDATE', input.documentId)
+        await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_documents" WHERE "id" = $1 FOR UPDATE', input.documentId)
         const document = await tx.knowledgeDocument.findUnique({ where: { id: input.documentId } })
         if (!document) throw new NotFoundException('文档不存在')
         const existing = await tx.knowledgeDocumentVersion.findFirst({
@@ -253,14 +253,14 @@ export class DocumentVersioningService {
     const token = randomUUID()
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM "document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
       const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
       if (!receipt || receipt.status !== 'building' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.versionRef || !receipt.leaseExpiresAt || new Date(receipt.leaseExpiresAt).valueOf() > now.valueOf()) {
         throw new ConflictException('receipt reclaim 不可用')
       }
       const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
       if (!version || version.status !== 'building' || version.attemptTokenHash !== receipt.leaseTokenHash) throw new ConflictException('receipt/version attempt 已漂移')
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
       const receiptUpdate = await tx.documentVersionWriteReceipt.updateMany({
         where: { id: receipt.id, status: 'building', stateVersion: expectedReceiptStateVersion, leaseTokenHash: receipt.leaseTokenHash, leaseExpiresAt: { lte: now } },
         data: { leaseTokenHash: sha256(token), leaseExpiresAt: new Date(now.valueOf() + 5 * 60_000), stateVersion: { increment: 1 } },
@@ -403,7 +403,7 @@ export class DocumentVersioningService {
       const receiptGuard = (input as any).receiptGuard as ReceiptAttemptGuard | undefined
       const receipt = receiptGuard ? await this.requireReceiptAttempt(tx, receiptGuard, version) : undefined
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
       version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
       if (!version || version.status !== 'building' || version.stateVersion !== input.expectedStateVersion || version.attemptTokenHash !== sha256(input.attemptToken)) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       if (version.retrievalMode === 'vector') {
@@ -523,7 +523,7 @@ export class DocumentVersioningService {
       let generation = await tx.documentEmbeddingGeneration.findUnique({ where: { embeddingGenerationRef: input.embeddingGenerationRef } })
       if (!generation || generation.status !== 'building' || generation.stateVersion !== input.expectedStateVersion || generation.attemptTokenHash !== sha256(input.attemptToken)) throw new ConflictException('retrieval worker attempt 已过期或状态已变化')
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', generation.documentVersionId)
-      await tx.$executeRawUnsafe?.('SELECT "id" FROM "document_embedding_generations" WHERE "id" = $1 FOR UPDATE', generation.id)
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_embedding_generations" WHERE "id" = $1 FOR UPDATE', generation.id)
       generation = await tx.documentEmbeddingGeneration.findUnique({ where: { embeddingGenerationRef: input.embeddingGenerationRef } })
       if (!generation || generation.status !== 'building' || generation.stateVersion !== input.expectedStateVersion || generation.attemptTokenHash !== sha256(input.attemptToken)) throw new ConflictException('retrieval worker attempt 已过期或状态已变化')
       const [chunks, vectors] = await Promise.all([

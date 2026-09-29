@@ -1,30 +1,115 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { localProofs, revokedScope } from './local-ci-proof.mjs'
+import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
-  'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh',
-  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs',
+  'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
+  'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
+  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
+  // Authorized release probe configuration, covered by local-ci-config.sh.
+  'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
+  'deploy/scripts/deploy-ai-gateway-release.sh', 'deploy/scripts/verify-ai-gateway-model.sh',
+  'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
+  'prototypes/ai-gateway-prototype/.env.example',
+  'prototypes/ai-gateway-prototype/runtime.domestic.env',
 ])
+// 阿磊对 #650 的一次性部分 CI 授权。仅这些已审查内容可映射到受影响组件；
+// 任一文件内容变化或出现其他未知/关键文件，仍回到全量门禁。
+const vocabulary650Reviewed = {
+  'backend/prisma/migrations/20260927190000_vocabulary_evidence_demo/migration.sql': 'b6013800d5aa9c4c26ce4c2694a4597c6f2aff1e5a1a8b31f735ded03c4efe0f',
+  'backend/prisma/schema.prisma': '6dd6f1105ee44fb409e3dc0a591c729f9beba3febd381c234c71810aae73b1c7',
+  'backend/prisma/seed-vocabulary-admin-demo.ts': 'cc0a69056031f06bfad7081d3dfbba8d01c325d0654f46b23ebf0a53d0ce2084',
+  'backend/prisma/publish-vocabulary-study-content.ts': '2a7d995feb064ffcd580766e6bb41f671cb5da958403f0e03f517148ca06c2b5',
+  'deploy/requests/vocabulary-admin-demo-v1.json': '0bde219287333a074e17ffcd057708f44d7229f584ebd8e72ad759ec99843662',
+  'deploy/requests/vocabulary-grade7-study-content-v1.json': '8f33200bd8798143152fcc35efeff3d99ee3fc6b9cc6a9353fbf73f273ce7535',
+  'deploy/scripts/deploy-domestic.sh': 'b443b7ddefb506bde374d3bb54b26c4d1d7256d555f0bfc5ba91bf7a3245fa26',
+  'design.md': 'cfe6ace0196943deb526c0384d9a8c7ac46a8adee7edd8bf8082c6be36f7defb',
+}
+const vocabulary650Files = new Set(Object.keys(vocabulary650Reviewed))
+export function reviewedVocabulary650Partial(files, read = path => readFileSync(path)) {
+  const exceptional = files.filter(file => vocabulary650Files.has(file))
+  if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && classify([file]) === 'full')) return false
+  return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
+}
+// 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
+// 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。
+const manual911Reviewed = {
+  'backend/prisma/schema.prisma': ['6dd6f1105ee44fb409e3dc0a591c729f9beba3febd381c234c71810aae73b1c7', '2786618623160f03891199da6719109cbb7cf58a15ea1148049ec5bdb2176ef7'],
+  'backend/prisma/migrations/20260927000000_manual_photo_collection/migration.sql': [null, '0747b89c20076106ec1ee626f15ec3142c2bcec3fa0e73e25d95766905fb7414'],
+  'backend/scripts/test-photo-study-postgres.sh': ['893737bd4f8d448ef9f5c57a33482e497234a42e11add3140c48c014d780ef33', '68b94f02997e26287ff57443e85d28cbb6d2f7fe83d8326a116fd63dfdd1d489'],
+  'design.md': ['cfe6ace0196943deb526c0384d9a8c7ac46a8adee7edd8bf8082c6be36f7defb', 'b8531d33a4eaf0aca95f1b87a767d553bf04dd90e33fc71ccf24a950f91c7cd4'],
+}
+const manual911Files = new Set(Object.keys(manual911Reviewed))
+function reviewedManual911Partial(files, base) {
+  if (![...manual911Files].every(file => files.includes(file))
+    || files.some(file => !manual911Files.has(file) && classify([file]) === 'full')) return false
+  try {
+    return Object.entries(manual911Reviewed).every(([file, [before, after]]) => {
+      const existed = git('ls-tree', base, '--', file) !== ''
+      const original = existed ? createHash('sha256').update(execFileSync('git', ['show', `${base}:${file}`])).digest('hex') : null
+      return original === before && createHash('sha256').update(readFileSync(file)).digest('hex') === after
+    })
+  } catch { return false } // 删除、不可读或无法确认原树时均拒绝例外。
+}
+const readAloudService = 'backend/src/student/student-read-aloud.service.ts'
+const readAloudTests = new Set([
+  'backend/test/read-aloud-audio-store.spec.ts',
+  'backend/test/student-read-aloud.service.spec.ts',
+  'backend/test/student-wrongbook-read-aloud.spec.ts',
+  'backend/test/student-read-aloud-http.spec.ts',
+  'backend/test/chat-completion-port.spec.ts',
+])
+export function isReadAloudVersionOnly(before, after) {
+  const version = /^const PREPROCESSING_VERSION = '[a-zA-Z0-9:._-]{1,120}'(?= *(?:\/\/[^\r\n]*)?$)/gm
+  return [before, after].every(text => [...text.matchAll(version)].length === 1)
+    && before.replace(version, 'const PREPROCESSING_VERSION = VERSION')
+      === after.replace(version, 'const PREPROCESSING_VERSION = VERSION')
+}
+const diagramConstants = {
+  'backend/src/rag/llm.service.ts': ['MATH_DIAGRAM_OUTPUT_RULES'],
+  'backend/src/student/wrong-question-coach-instructions.ts': ['WRONG_QUESTION_CHAT_DIAGRAM_PROMPT', 'WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA'],
+}
+export function isDiagramPromptOnly(file, before, after) {
+  const names = diagramConstants[file]
+  if (!names || !before || !after) return false
+  const mask = source => {
+    for (const name of names) {
+      // Match complete non-interpolated template literals, including escaped backticks.
+      // Leave declaration, delimiters and all code outside the literal unchanged.
+      const pattern = new RegExp('(^' + '(?:export )?const ' + name + ' = `)(?:\\\\[\\s\\S]|[^\\\\`$]|\\$(?!\\{))*(`;?(?=\\r?$))', 'gm')
+      if ([...source.matchAll(pattern)].length !== 1) return null
+      source = source.replace(pattern, '$1PROMPT$2')
+    }
+    return source
+  }
+  const masked = mask(before)
+  return masked !== null && masked === mask(after)
+}
 const coachPromptFiles = new Set([
-  'backend/src/rag/llm.service.ts',
-  'backend/src/student/wrong-question-coach-instructions.ts',
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
-export function classify(files) {
+export function isCritical(file) {
+  return /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
+    || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
+}
+export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
   const scopes = new Set()
   for (const file of files) {
     if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
-    if (ciFiles.has(file) || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
-    // This is a closed allowlist for pure diagram prompt constants and their tests.
-    // Service, persistence, routing and every other student-domain change stay full CI.
-    if (coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
-    if (/^(backend\/prisma\/|backend\/src\/(common|auth|learning-core|student|ai|ai-models|vocabulary)\/|backend\/test\/vocabulary.*\.spec\.ts|frontend\/src\/(modules|router|stores|api|views\/student\/VocabularyCoach\.vue)|frontend\/test\/vocabulary-coach\.browser\.integration\.spec\.mjs)/.test(file) || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) return 'full'
+    if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
+    // The service path alone is never sufficient to narrow its tests.
+    if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
+    // Never exempt the whole student service: only a verified literal-only diff.
+    if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
+    if (isCritical(file)) return 'full'
     if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')
@@ -33,45 +118,95 @@ export function classify(files) {
   }
   return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
 }
-function components(files) {
+function components(files, readAloudVersionOnly, diagramOnlyFiles) {
   const scopes = new Set()
   for (const file of files) {
-    const scope = classify([file])
+    const scope = classify([file], readAloudVersionOnly, diagramOnlyFiles)
     if (scope !== 'docs') scopes.add(scope)
   }
   return [...scopes].sort()
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-function changes(base, source) {
+export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
   const paths = git('diff', '--name-only', '--no-renames', '-z', base).split('\0').filter(Boolean)
   paths.push(...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean))
   const files = [...new Set(paths)]
-  const scope = classify(files)
-  return { scope, components: scope === 'partial' ? components(files) : [scope], base, source, files }
+  let readAloudVersionOnly = false
+  if (files.includes(readAloudService)) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${readAloudService}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      readAloudVersionOnly = isReadAloudVersionOnly(before, readFileSync(readAloudService, 'utf8'))
+    } catch { /* Missing/deleted sources cannot narrow the gate. */ }
+  }
+  const diagramOnlyFiles = new Set()
+  for (const file of files.filter(file => Object.hasOwn(diagramConstants, file))) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      if (isDiagramPromptOnly(file, before, readFileSync(file, 'utf8'))) diagramOnlyFiles.add(file)
+    } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
+  }
+  const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles)
+  if (scope === 'full' && reviewedManual911Partial(files, base)) {
+    const affected = new Set(components(files.filter(file => !manual911Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
+    for (const component of ['backend', 'config', 'frontend']) affected.add(component)
+    affected.delete('docs') // 文档通过该例外必跑的 whitespace 检查覆盖。
+    return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #905 / PR #911: approved exact-diff partial CI' }
+  }
+  if (scope === 'full' && reviewedVocabulary650Partial(files)) {
+    const affected = new Set(components(files.filter(file => !vocabulary650Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
+    affected.add('backend') // Prisma 迁移及 schema
+    affected.add('config') // 发布脚本、请求及设计契约
+    return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #650: approved exact-file partial CI' }
+  }
+  return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
+}
+export function requireFailedComponents(candidate, failedComponents) {
+  if (candidate.scope === 'full' || !failedComponents?.length) return candidate
+  if (failedComponents.includes('full')) return { ...candidate, scope: 'full', components: ['full'] }
+  const required = new Set(candidate.components)
+  required.delete('docs')
+  for (const component of failedComponents) required.add(component)
+  const scopes = [...required].sort()
+  return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
 }
 export function plan() {
-  const requireExplicitFull = candidate => candidate.scope === 'full'
-    ? { ...candidate, blocked: true, reason: '该改动涉及共享核心、依赖、数据库或未知路径；仅在阿磊明确要求时运行 --full --reason。' }
-    : candidate
+  const requireExplicitFull = candidate => {
+    if (candidate.scope !== 'full') return candidate
+    const criticalFiles = candidate.files.filter(isCritical)
+    const unknownFiles = candidate.files.filter(file => classify([file]) === 'full' && !isCritical(file))
+    if (criticalFiles.length && !unknownFiles.length) {
+      return { ...candidate, criticalFiles, reason: '数据库、认证权限、公共接口契约或依赖/编译配置变更，执行全量 CI。' }
+    }
+    return { ...candidate, blocked: true, unknownFiles, reason: '未知变更范围或未完成的全量检查：请明确影响范围；仅在阿磊明确要求时运行 --full --reason。' }
+  }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
-  const failedScope = revokedScope()
-  const requireFailedScope = candidate => {
-    if (!failedScope || candidate.scope === failedScope || failedScope === 'docs') return candidate
-    if (failedScope === 'full') return { ...candidate, scope: 'full', components: ['full'] }
-    const required = new Set(candidate.components)
-    required.delete('docs')
-    required.add(failedScope)
-    const scopes = [...required].sort()
-    return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
+  const requireFailedScope = candidate => requireFailedComponents(candidate, revokedComponents())
+  const taskPartial = () => {
+    let reference = git('merge-base', 'HEAD', 'origin/main')
+    if (reference === git('rev-parse', 'HEAD')) reference = git('rev-parse', 'HEAD^')
+    const candidate = requireFailedScope(changes(reference, 'unverified'))
+    if (candidate.scope === 'full') return requireExplicitFull(candidate)
+    // Standing user policy: known task changes may certify only their components.
+    // This does not turn an unverified upstream tree into a successful full baseline.
+    return { ...candidate, scope: candidate.scope === 'docs' ? 'docs' : 'partial', baselineVerified: false,
+      reason: '一般修改按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
+  }
+  const select = candidate => {
+    try {
+      const partial = taskPartial()
+      if (partial.scope !== 'full' && (candidate.scope === 'full'
+        || candidate.files.some(file => !partial.files.includes(file)))) return partial
+    } catch { /* An unknown task diff cannot narrow full CI. */ }
+    return requireExplicitFull(candidate)
   }
   let local
   try {
     const candidates = localProofs().map(proof => requireFailedScope(changes(proof.sha, 'local')))
     candidates.sort((a, b) => Number(a.scope === 'full') - Number(b.scope === 'full') || a.files.length - b.files.length)
     local = candidates[0]
-    if (local) return requireExplicitFull(local)
+    if (local) return select(local)
   } catch { /* Unavailable local evidence must never narrow the gate. */ }
   const sha = git('rev-parse', 'HEAD')
   let base
@@ -88,17 +223,10 @@ export function plan() {
     })
     if (!base) throw Error('base has no successful local CI')
   } catch {
-    if (local) return requireExplicitFull(local)
-    // A missing status is not evidence of cross-component impact. Do not silently
-    // turn a known component-only edit into a long, unrequested full run.
-    try {
-      let reference = git('merge-base', 'HEAD', 'origin/main')
-      if (reference === sha) reference = git('rev-parse', 'HEAD^')
-      const candidate = requireFailedScope(changes(reference, 'unverified'))
-      if (candidate.scope !== 'full') return { ...candidate, blocked: true, reason: '改动属于局部范围，但缺少可信 CI 基线；先恢复成功证明，或使用 --check 诊断。建立新基线须显式 --full --reason 说明原因。' }
-    } catch { /* Unknown impact still requires a full baseline. */ }
+    if (local) return select(local)
+    try { return taskPartial() } catch { /* Unknown task impact still requires full CI. */ }
     return { scope: 'full', components: ['full'], base: null, blocked: true, reason: '无法确定变更范围；仅在阿磊明确要求时运行 --full --reason。' }
   }
-  return requireExplicitFull(requireFailedScope(changes(base, 'remote')))
+  return select(requireFailedScope(changes(base, 'remote')))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(plan()))

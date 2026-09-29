@@ -404,3 +404,37 @@
   .welcome-actions > :is(button, a) > svg { width:12px; }
   .input-area { padding-bottom:max(12px, env(safe-area-inset-bottom)); }
 }
+
+/* Compact, single-level learning navigation. */
+.conversation-sidebar { width:248px; }
+.garden-coach-brand { gap:9px; padding:10px 16px; }
+.garden-coach-brand img { width:36px; height:36px; }
+.garden-coach-brand strong { font-size:21px; }
+.conversation-sidebar .sidebar-header { padding:0 16px 16px; border-bottom:1px solid var(--workspace-line); }
+.conversation-sidebar .sidebar-header .sidebar-new-chat { min-height:44px; background:#d5e5cd; border-color:#d5e5cd; color:#314e30; }
+.conversation-sidebar .sidebar-header .sidebar-new-chat:hover:not(:disabled) { background:#c9ddbf; border-color:#c9ddbf; }
+.conversation-sidebar .conversation-list { padding:9px 12px; }
+.conversation-sidebar .project-list-heading { min-height:36px; padding:0 6px; margin:0; color:#74816e; font-size:12px; font-weight:550; }
+.project-list-heading small { margin-left:8px; font-size:11px; font-weight:400; }
+.conversation-sidebar .project-list-heading .create-project-button { width:30px; min-width:30px; padding:0; color:inherit; }
+.conversation-sidebar .project-row { min-height:42px; padding:0 6px; }
+.conversation-sidebar .learning-project-item .project-row .project-title { font-size:13px; font-weight:500; }
+.conversation-sidebar .project-row.active { background:var(--workspace-tint); }
+.conversation-sidebar .ordinary-history { margin-top:10px; padding-top:0; border-top:0; }
+.conversation-sidebar .conversation-item { min-height:42px; margin:0; }
+.conversation-sidebar .conv-title { font-size:13px; }
+.conversation-sidebar .conv-time, .conversation-sidebar .project-session-count { font-size:10px; color:#8a9584; }
+.history-more { display:block; margin-top:5px; padding:8px 12px; border:0; border-radius:8px; background:transparent; color:var(--workspace-muted); font:inherit; font-size:12px; cursor:pointer; }
+.history-more:hover { background:var(--workspace-tint); }
+.history-more:focus-visible { outline:2px solid var(--workspace-green); outline-offset:2px; }
+.project-conversation-panel { padding:20px 24px; max-height:35dvh; overflow:auto; flex:none; border-bottom:1px solid var(--workspace-line); }
+.project-conversation-panel h2 { margin:0 0 12px; font-size:20px; }
+.project-conversation-caption { color:var(--workspace-muted); font-size:12px; }
+.project-conversation-panel .project-session-row { display:flex; align-items:center; }
+.project-conversation-panel .project-conversation { display:flex; align-items:center; justify-content:space-between; gap:12px; flex:1; min-width:0; min-height:44px; padding:8px; border:0; background:transparent; color:var(--workspace-ink); text-align:left; cursor:pointer; }
+.project-conversation-panel .row-menu { opacity:1; }
+@media(max-width:768px) { .conversation-sidebar { width:100%; }.conversation-sidebar.mobile-open { width:min(320px,100%); }.project-conversation-panel { padding:16px; } }
+@media(prefers-color-scheme:dark) { .conversation-sidebar .project-list-heading, .conversation-sidebar .conv-time, .conversation-sidebar .project-session-count { color:#aebcad; } }
+
+.conversation-sidebar .ordinary-scope-button { color:inherit; font-size:inherit; font-weight:inherit; padding:0; }
+@media(max-width:768px) { .learning-project-item .project-row .project-title { min-height:44px; } }

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsInt, MinLength, MaxLength, IsNumber, Min, Max, IsArray, ValidateNested, ArrayNotEmpty } from 'class-validator'
+import { IsString, IsOptional, IsInt, MinLength, MaxLength, IsNumber, Min, Max, IsArray, ValidateNested, ArrayNotEmpty, IsIn } from 'class-validator'
 import { Type } from 'class-transformer'
 
 // ─── 创建/更新 DTO ───
@@ -33,6 +33,9 @@ export class CreateAiModelDto {
 
   @IsOptional() @IsString() @MaxLength(50)
   usageTag?: string
+
+  @IsOptional() @IsIn(['chat', 'transcription'])
+  capability?: 'chat' | 'transcription'
 
   @IsOptional() @IsNumber() @Min(0) @Max(2)
   temperature?: number
@@ -86,6 +89,9 @@ export class UpdateAiModelDto {
 
   @IsOptional() @IsString() @MaxLength(50)
   usageTag?: string
+
+  @IsOptional() @IsIn(['chat', 'transcription'])
+  capability?: 'chat' | 'transcription'
 
   @IsOptional() @IsNumber() @Min(0) @Max(2)
   temperature?: number
