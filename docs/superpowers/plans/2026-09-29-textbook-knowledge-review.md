@@ -60,9 +60,9 @@
 
 **Interfaces:** `GET /courses-admin/textbook-reviews?gradeId=&subjectId=&textbookId=` returns only actual books and aggregate counts; `GET /courses-admin/textbook-reviews/points/:id` returns exact `description`, tree labels, source precision, current effective status and revision; `POST /courses-admin/textbook-reviews/points/:id/review` accepts `{ decision, note, expectedRevision, confirmedBindingId? }`.
 
-- [ ] **Step 1: Write failing controller/service tests.** Assert unauthorized users cannot read, an unrelated knowledge base is not exposed, missing body is `null` with `bodyState: 'missing'`, a unique active current-ready section returns a candidate version and page with `sourcePrecision: 'lesson_candidate'`, and ambiguous bindings return `sourcePrecision: 'ambiguous'` with `canPass: false`.
+- [ ] **Step 1: Write failing controller/service tests.** Assert unauthorized users cannot read, an unrelated knowledge base and its source file are not exposed, missing body is `null` with `bodyState: 'missing'`, a unique active current-ready section returns a candidate version and page with `sourcePrecision: 'lesson_candidate'`, and ambiguous bindings return `sourcePrecision: 'ambiguous'` with `canPass: false`.
 - [ ] **Step 2: Run the focused backend test and confirm failure.**
-- [ ] **Step 3: Implement cursor/paged list and detail reads using IDs, not names, for joins.** Reuse existing `course:view` and `knowledge_base:view` permissions plus Knowledge Admin's document access rule; recheck actor permissions in service on every read and write. Return full `description` with no length truncation. Return the document ID and version only for an authorized source; use existing `/knowledge-admin/documents/:docId/file` for the PDF.
+- [ ] **Step 3: Implement cursor/paged list and detail reads using IDs, not names, for joins.** Reuse existing `course:view` and `knowledge_base:view` permissions plus Knowledge Admin's document access rule; recheck actor permissions in service on every read and write. Return full `description` with no length truncation. Return the document ID and version only for an authorized source. Add `GET /courses-admin/textbook-reviews/points/:id/source-file`, recheck this actor's access to the selected knowledge base, then stream the current PDF via `KnowledgeAdminService.getDocumentFile`. The existing generic file endpoint checks only global permission and must not be treated as the review page's authorization boundary.
 - [ ] **Step 4: Re-run focused backend tests and build.** Confirm no endpoint returns private source data to a user who has course access but lacks that knowledge base permission.
 - [ ] **Step 5: Commit the HTTP surface and tests.**
 
@@ -70,7 +70,7 @@
 
 **Files:** Create `frontend/src/views/admin/TextbookKnowledgeReview.vue`; modify `frontend/src/router/index.ts` and `frontend/src/layout/TeacherLayout.vue`; create `frontend/test/textbook-knowledge-review.spec.mjs`.
 
-**Interfaces:** The page consumes Task 3's list/detail/review DTOs and the existing authorized file endpoint. It sends `expectedRevision` from the displayed detail and `confirmedBindingId` only after the reviewer explicitly confirms the candidate source for the selected point.
+**Interfaces:** The page consumes Task 3's list/detail/review DTOs and a review-specific, per-knowledge-base authorized source-file endpoint. It sends `expectedRevision` from the displayed detail and `confirmedBindingId` only after the reviewer explicitly confirms the candidate source for the selected point.
 
 - [ ] **Step 1: Write a failing frontend behavior test.** Verify the route/menu entry, full body display (including the final paragraph), missing-source reason, disabled pass until the reviewer confirms a valid candidate, required reason for `problem`, and stale response protection after switching points.
 - [ ] **Step 2: Run `cd frontend && node --test test/textbook-knowledge-review.spec.mjs`; verify failure.**
