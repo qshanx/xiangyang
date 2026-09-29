@@ -189,6 +189,7 @@ const routes: RouteRecordRaw[] = [
       // 教学资源
       { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板', workspace: 'management' } },
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
+      { path: 'textbook-knowledge-review', name: 'TextbookKnowledgeReview', component: () => import('@/views/admin/TextbookKnowledgeReview.vue'), meta: { title: '教材识别复核', workspace: 'management', roles: ['admin_super', 'admin_authorized'] } },
       { path: 'vocabulary-demo', redirect: '/vocabulary-preview', meta: { workspace: 'management', roles: ['admin_super', 'admin_authorized', 'admin_regular'] } },
       { path: 'vocabulary', name: 'TeacherVocabulary', component: () => import('@/views/admin/VocabularyManage.vue'), meta: { title: '教材词汇', workspace: 'management' } },
       { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },

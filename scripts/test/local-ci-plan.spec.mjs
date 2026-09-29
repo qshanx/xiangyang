@@ -69,7 +69,7 @@ test('report storage runtime config is critical; named database runners execute 
   }
 })
 test('isolated component changes select the component gate', () => {
-  for (const [file, scope] of [['frontend/src/views/admin/Tokens.vue', 'frontend'], ['backend/src/tokens/tokens.service.ts', 'backend'], ['ocr-service/server.js', 'ocr'], ['prototypes/ai-gateway-prototype/server.mjs', 'gateway']]) assert.equal(classify([file]), scope)
+  for (const [file, scope] of [['frontend/src/views/admin/Tokens.vue', 'frontend'], ['backend/src/tokens/tokens.service.ts', 'backend'], ['backend/scripts/audit-textbook-review-coverage.ts', 'backend'], ['ocr-service/server.js', 'ocr'], ['prototypes/ai-gateway-prototype/server.mjs', 'gateway']]) assert.equal(classify([file]), scope)
 })
 test('diagram prompt-only changes select the constrained prompt gate', () => {
   assert.equal(classify([

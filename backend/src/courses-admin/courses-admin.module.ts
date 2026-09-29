@@ -12,6 +12,10 @@ import { CurriculumQuestionBankImportService } from './curriculum-question-bank-
 import { LessonFixedQuestionBankService } from './lesson-fixed-question-bank.service'
 import { RagModule } from '../rag/rag.module'
 import { CourseGenPromptsModule } from '../course-gen-prompts/course-gen-prompts.module'
+import { DOCUMENT_VERSION_SOURCE_STORAGE } from '../knowledge-admin/document-versioning.ports'
+import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
+import { TextbookKnowledgeReviewController } from './textbook-knowledge-review.controller'
+import { TextbookKnowledgeReviewService } from './textbook-knowledge-review.service'
 
-@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [{ provide: PrismaQuestionAuthoringScopeGuard, useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma), inject: ['PRISMA'] }, CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService, LessonFixedQuestionBankService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, LessonFixedQuestionBankService] })
+@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [TextbookKnowledgeReviewController, CoursesAdminController], providers: [{ provide: DOCUMENT_VERSION_SOURCE_STORAGE, useFactory: () => new LocalDocumentVersionSourceStorage() }, { provide: PrismaQuestionAuthoringScopeGuard, useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma), inject: ['PRISMA'] }, CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, Grade8MathCourseBootstrapService, StudentTextbookCourseBootstrapService, VerifiedTextbookCourseBootstrapService, Grade3MathCourseBootstrapService, CurriculumQuestionBankImportService, LessonFixedQuestionBankService, TextbookKnowledgeReviewService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService, LessonFixedQuestionBankService] })
 export class CoursesAdminModule {}

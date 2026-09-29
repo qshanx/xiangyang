@@ -120,7 +120,7 @@ export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles =
     if (isCritical(file)) return 'full'
     if (backendTestRunners.has(file)) scopes.add('backend')
     else if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
-    else if (/^backend\/(src\/|test\/)/.test(file)) scopes.add('backend')
+    else if (/^backend\/(src\/|test\/)/.test(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts') scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')
     else if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) scopes.add('gateway')
     else return 'full'
