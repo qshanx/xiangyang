@@ -84,15 +84,11 @@ export function setupGuards(router: Router) {
       }
     }
 
-    const routeRoles = new Set<string>()
-    for (const record of to.matched) {
+    // Every matched route may narrow its parent's roles; a child cannot widen them.
+    if (!to.matched.every((record) => {
       const roles = record.meta?.roles as string[] | undefined
-      if (roles && roles.length > 0) {
-        roles.forEach(r => routeRoles.add(r))
-      }
-    }
-
-    if (routeRoles.size > 0 && !routeRoles.has(authStore.activeRole)) {
+      return !roles?.length || roles.includes(authStore.activeRole)
+    })) {
       next(getDefaultRoute(authStore.activeRole))
       return
     }
