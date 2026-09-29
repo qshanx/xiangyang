@@ -111,9 +111,9 @@ export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
 install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
 backend_checks() {
+  install_package backend
   install_package services/pi-report
   step pi-report npm --prefix services/pi-report test || true
-  install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
