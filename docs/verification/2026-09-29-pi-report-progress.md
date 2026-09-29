@@ -31,3 +31,9 @@
 部署与本地配置见 `pi-report-local-runbook.md`。本记录不能充当生产发布或Issue关闭证明。
 
 最终 Word 经 LibreOffice 转为3页PDF并逐页渲染目视检查：中文、分数公式、表格可读，无明显裁切，参考答案另起页。第2页练习后留有书写空间。本地字体配置已修正；此项为转换及视觉检查，未执行物理打印。
+
+## 生产发布接线与OfficeCLI（待正式发布）
+
+新增生产Docker发布/恢复入口，仅由国内正式入口调用；已有公共DeepSeek在服务器本地转换为专用代理配置，不复制生产.env到模型容器。升级清理失败和备份失败后恢复旧服务的回归2/2。OfficeCLI1.0.152固定官方二进制哈希；首次实际Word读取发现libssl缺失，补齐后版本和离线Word读取均通过。针对宿主root写入0600产物，验证容器以无capabilities的root只读挂载单个合成文档。
+
+新增发布验收脚本在本地Docker实际执行：合成材料→公共DeepSeek正文→排版→容器外Word独立校验全部通过，产物位于忽略目录release-acceptance.docx/json。服务器尚未执行，正式SHA及run待Issue登记。

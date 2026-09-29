@@ -1,18 +1,19 @@
-name: xiangyang-pi-local
+name: ${PI_REPORT_PROJECT:-xiangyang-pi-local}
 services:
   launcher:
     image: ${PI_REPORT_IMAGE:?fixed image ID required}
     entrypoint: [node, launcher.mjs]
     user: '1000:1000'
-    group_add: ['0']
+    group_add: ['${PI_REPORT_DOCKER_GID:-0}']
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     network_mode: none
     environment:
       PI_REPORT_IMAGE: ${PI_REPORT_IMAGE}
-      PI_REPORT_JOBS_VOLUME: xiangyang_pi_local_jobs
-      PI_REPORT_MODEL_VOLUME: xiangyang_pi_local_model
+      PI_REPORT_DEPLOYMENT: ${PI_REPORT_DEPLOYMENT:-pi-report-local}
+      PI_REPORT_JOBS_VOLUME: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_jobs
+      PI_REPORT_MODEL_VOLUME: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_model
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - jobs:/jobs
@@ -44,13 +45,13 @@ networks:
 volumes:
   jobs:
     external: true
-    name: xiangyang_pi_local_jobs
+    name: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_jobs
   state:
     external: true
-    name: xiangyang_pi_local_state
+    name: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_state
   callers:
     external: true
-    name: xiangyang_pi_local_callers
+    name: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_callers
   launcher:
     external: true
-    name: xiangyang_pi_local_launcher
+    name: ${PI_REPORT_VOLUME_PREFIX:-xiangyang_pi_local}_launcher

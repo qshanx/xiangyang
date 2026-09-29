@@ -5,6 +5,8 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 const image = process.env.PI_REPORT_IMAGE;
 const volume = process.env.PI_REPORT_JOBS_VOLUME;
 const configVolume = process.env.PI_REPORT_MODEL_VOLUME;
+const deployment = process.env.PI_REPORT_DEPLOYMENT || 'pi-report-local';
+if (!/^[a-z0-9-]{1,50}$/.test(deployment)) throw new Error('deployment_invalid');
 if (!/^sha256:[a-f0-9]{64}$/.test(image || '') || !/^[a-z0-9_-]+$/.test(volume || '') || !/^[a-z0-9_-]+$/.test(configVolume || '')) throw new Error('launcher_config_invalid');
 const name = (id, proxy = false) => `xiangyang-pi-${proxy ? 'proxy' : 'task'}-${id}`;
 async function inspect(id, proxy = false) {
@@ -23,7 +25,7 @@ async function start(id) {
     if (await inspect(id, proxy)) continue;
     const created = await dockerApi('POST', `/containers/create?name=${name(id, proxy)}`, {
       Image: image, User: '1000:1000', Entrypoint: ['node', proxy ? 'proxy-runner.mjs' : 'task-runner.mjs'],
-      Labels: { 'xiangyang.pi.job': id, 'xiangyang.pi.managed': 'true', 'xiangyang.pi.deployment': 'pi-report-local' },
+      Labels: { 'xiangyang.pi.job': id, 'xiangyang.pi.managed': 'true', 'xiangyang.pi.deployment': deployment },
       HostConfig: { NetworkMode: proxy ? 'bridge' : 'none', ReadonlyRootfs: true, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges:true'],
         Memory: 1073741824, NanoCpus: 1000000000, PidsLimit: 64, Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=16777216' },
         Mounts: proxy ? [mount(id, 'run', '/run/model', false), { Type: 'volume', Source: configVolume, Target: '/config', ReadOnly: true }] : [mount(id, 'input', '/input', true), mount(id, 'output', '/output', false), mount(id, 'run', '/run/model', true)] },
