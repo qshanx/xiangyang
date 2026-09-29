@@ -71,3 +71,30 @@ test('订正详情只呈现作答所需信息，空知识点不占据操作区',
   assert.doesNotMatch(source, /暂未关联知识点；不影响先完成这道题/)
   assert.match(source, /查看原题/)
 })
+
+test('题卡使用真实题干与选项，标签在底部，旧题占位标题让位给缩略图', async () => {
+  const card = findByClass(descriptor.template.ast, 'question-row')
+  const renderCard = async question => renderToString(createSSRApp({
+    render: compile(card.loc.source),
+    components: { WrongQuestionThumbnail: { template: '<span class="thumbnail-fixture">私有缩略图</span>' } },
+    data: () => ({
+      filteredList: [{ id: 1, subject: '数学', createdAt: '2026-09-29', options: [], ...question }],
+      selectedId: null, submitting: false,
+      renderRichMarkdown: text => text, formatDate: () => '09/29', selectQuestion() {},
+      knowledgePointLabel: item => item.knowledgePoints.join(' · '),
+    }),
+  }))
+  const recognized = await renderCard({ title: '分解因式：x²-6x+9', hasSourceImage: true, options: [{ label: 'A', content: '(x-3)²' }], knowledgePoints: ['完全平方公式'], knowledgePointStatus: 'pending' })
+  assert.match(recognized, /分解因式：x²-6x\+9/)
+  assert.match(recognized, /私有缩略图/, '保留真实图形，不用合成示意图替代')
+  assert.match(recognized, /class="card-knowledge-tags"/)
+  assert.match(recognized, /完全平方公式/)
+  assert.match(recognized, /待确认/)
+  const textOnly = await renderCard({ title: '分解因式：x²-6x+9', hasSourceImage: false, options: [{ label: 'A', content: '(x-3)²' }], knowledgePoints: ['完全平方公式'], knowledgePointStatus: 'matched' })
+  assert.match(textOnly, /\(x-3\)²/)
+  assert.doesNotMatch(textOnly, /私有缩略图/)
+  const legacy = await renderCard({ title: '上传的原题（请查看图片）', hasSourceImage: true, knowledgePoints: [], knowledgePointStatus: 'missing' })
+  assert.match(legacy, /私有缩略图/)
+  assert.doesNotMatch(legacy, /上传的原题|知识点待补充|完全平方公式/)
+  assert.doesNotMatch(recognized + legacy, /<input|<textarea|data-mark|识别知识点/, '不新增卡片操作或作答入口')
+})

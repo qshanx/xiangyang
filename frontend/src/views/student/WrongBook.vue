@@ -38,12 +38,17 @@
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
       <aside v-show="!selected" class="question-list" aria-label="错题目录">
         <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
-        <button v-for="(question, index) in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
-          <div class="row-meta"><span class="mobile-question-meta">{{ [question.subject, ...question.knowledgePoints].filter(Boolean).join(' · ') }}</span><span class="state-dot" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span><span class="mobile-question-meta" aria-hidden="true">›</span></div>
-          <WrongQuestionThumbnail v-if="question.hasSourceImage" :wrong-question-id="question.id" />
-          <div v-else class="row-title"><span class="row-number">{{ String(index + 1).padStart(2, '0') }}</span><span class="rich-copy" v-html="renderRichMarkdown(question.title || '题目内容暂缺')" /></div>
-          <div class="row-foot"><span>{{ [question.subject, question.knowledgePoints.length ? knowledgePointLabel(question) : ''].filter(Boolean).join(' · ') }}</span><time>{{ formatDate(question.createdAt) }}</time></div>
-          <div v-if="question.knowledgePoints.length" class="mobile-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePointStatus === 'pending'">待确认</small></div>
+        <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
+          <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
+          <div class="card-preview" :class="{ 'with-image': question.hasSourceImage }">
+            <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(question.title)" />
+            <WrongQuestionThumbnail v-if="question.hasSourceImage" :wrong-question-id="question.id" />
+            <template v-else>
+              <div v-for="option in question.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
+              <span v-if="!question.title.trim()" class="card-missing">题目内容暂缺</span>
+            </template>
+          </div>
+          <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
         </button>
       </aside>
 
@@ -679,9 +684,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .command-bar { flex-wrap:wrap; }
 .header-actions { flex-wrap:wrap; }
 @media (min-width:769px) {
-  .browsing .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; border:0; background:transparent; overflow:visible; }
+  .browsing .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:18px; border:0; background:transparent; overflow:visible; }
   .browsing .list-empty { grid-column:1 / -1; }
-  .browsing .question-row { position:relative; display:flex; flex-direction:column; gap:12px; min-width:0; padding:40px 16px 14px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-bg-card); }
+  .browsing .question-row { position:relative; display:flex; flex-direction:column; gap:18px; min-width:0; padding:20px; border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-bg-card); }
   .browsing .question-row:hover { border-color:var(--color-secondary); }
   .browsing .row-meta { position:absolute; top:10px; right:12px; }
   .browsing .state-dot { padding:2px 7px; border-radius:var(--radius-md); background:var(--color-primary-bg); color:var(--color-warning); font-size:12px; line-height:1.5; }
@@ -693,6 +698,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .browsing .row-foot { margin-top:auto; }
 }
 @media (min-width:769px) and (max-width:1023px) { .browsing .question-list { grid-template-columns:minmax(0,1fr); } }
+@media (min-width:1440px) { .browsing .question-list { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @container wrongbook (max-width: 840px) {
   .notebook-mobile{display:flex;align-items:end;gap:8px;min-width:0;flex-wrap:wrap}.notebook-mobile label{display:grid;gap:4px;flex:1;min-width:0}.notebook-mobile select{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary)}.notebook-mobile button{min-height:44px;white-space:nowrap}.notebook-mobile p[role=alert]{flex-basis:100%;margin:0;color:var(--el-color-danger)}
@@ -757,7 +763,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .header-actions .upload,.header-actions .start-correction { display:none; }
   .notebook-picker { width:100%; }
   .notebook-picker :deep(.el-select__input), .notebook-picker :deep(.el-select__placeholder) { font-size:16px; }
-  .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px; border:0; background:transparent; border-radius:0; overflow:visible; }
+  .question-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:12px; border:0; background:transparent; border-radius:0; overflow:visible; }
   .list-empty { grid-column:1 / -1; }
   .row-meta .state-dot,.row-number,.row-foot { display:none; }
   .row-meta .mobile-question-meta { display:none; }
@@ -768,9 +774,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .row-title { display:-webkit-box; -webkit-line-clamp:7; -webkit-box-orient:vertical; overflow:hidden; height:196px; font-size:15px; line-height:28px; overflow-wrap:anywhere; }
   .question-row :deep(.question-thumbnail) { height:196px; overflow:hidden; }
   .question-row :deep(.question-thumbnail img) { height:196px; object-fit:contain; }
-  .mobile-knowledge-tags { display:flex; flex-wrap:wrap; gap:4px; min-width:0; text-align:left; }
-  .mobile-knowledge-tags span { max-width:100%; padding:3px 6px; border-radius:6px; background:#f3f6f3; color:#5f7166; font-size:11px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .mobile-knowledge-tags small { color:#946018; font-size:11px; line-height:24px; }
   .question-row:focus-visible { outline:3px solid #3d806a; outline-offset:3px; }
   :global([data-student-garden][data-student-style] .wrongbook-page .book-toolbar),
   :global([data-student-garden][data-student-style] .wrongbook-page .question-list) { background:transparent; border:0; box-shadow:none; padding:0; }
@@ -779,5 +782,29 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   :global([data-student-garden][data-student-style] .wrongbook-page .statuses button.active) { background:transparent; border:0; color:#253630; }
   :global([data-student-garden][data-student-style] .wrongbook-page .page-message .primary) { background:#326f5c; color:#fff; border-color:#326f5c; }
   .mobile-capture-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
+}
+.question-row .card-meta { display:flex; width:100%; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; color:var(--color-text-secondary); font-size:12px; }
+.question-row .card-status { padding:3px 8px; border-radius:20px; background:var(--color-primary-bg); color:var(--color-warning); white-space:nowrap; }
+.question-row .card-status.resolved { background:var(--color-secondary-bg); color:var(--color-success); }
+.question-row .card-preview { position:relative; width:100%; height:248px; min-width:0; overflow:hidden; font-size:17px; line-height:1.85; overflow-wrap:anywhere; }
+.question-row .card-preview:not(.with-image)::after { content:''; position:absolute; bottom:0; left:0; right:0; height:24px; background:linear-gradient(transparent,var(--color-bg-card)); pointer-events:none; }
+.question-row .card-stem { margin-bottom:12px; }
+.question-row .card-stem :deep(p), .question-row .card-option :deep(p) { margin:0; }
+.question-row .card-option { display:flex; align-items:baseline; gap:8px; margin-top:8px; }
+.question-row .card-option .rich-copy { min-width:0; }
+.question-row .card-preview.with-image { display:flex; flex-direction:column; gap:10px; }
+.question-row .card-preview.with-image .card-stem { flex:0 0 auto; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin:0; }
+.question-row .card-preview :deep(.question-thumbnail) { flex:1; min-height:0; height:100%; overflow:hidden; }
+.question-row .card-preview :deep(.question-thumbnail img) { width:100%; height:100%; max-height:248px; object-fit:contain; }
+.question-row .card-knowledge-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; width:100%; min-height:28px; margin-top:auto; text-align:left; }
+.question-row .card-knowledge-tags > span { max-width:100%; padding:4px 8px; border-radius:6px; background:var(--color-secondary-bg); color:var(--color-secondary-dark); font-size:12px; line-height:20px; overflow-wrap:anywhere; }
+.question-row .card-knowledge-tags small { font-size:11px; color:var(--color-warning); }
+.question-row .card-missing { color:var(--color-text-secondary); }
+@media(max-width:768px) {
+  .question-row .card-meta { font-size:11px; }
+  .question-row .card-status { padding:2px 6px; font-size:11px; }
+  .question-row .card-preview { height:196px; font-size:15px; line-height:1.8; }
+  .question-row .card-knowledge-tags { gap:4px; min-height:24px; }
+  .question-row .card-knowledge-tags > span { padding:3px 6px; font-size:11px; line-height:18px; }
 }
 </style>
