@@ -394,9 +394,10 @@
               @close="closeInlineAssessmentCard(msg)"
               @continue="continueAfterInlineAssessment(msg)"
             />
+            <LearningReportAttachment v-for="report in (msg.attachments || []).filter((att: any) => decodeReportAttachment(att))" :key="`${currentSessionId}-${report.jobId}`" :value="report" />
             <!-- Phase26-A: 消息附件渲染 -->
-            <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
-              <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
+            <div v-if="msg.attachments?.some((att: any) => att.type !== 'learning_report')" class="msg-attachments">
+              <div v-for="(att, j) in msg.attachments.filter((att: any) => att.type !== 'learning_report')" :key="j" class="msg-att-item" :class="'att-' + att.type">
                 <div v-if="att.type === 'image'" class="msg-att-img-wrap">
                   <img :src="att.url" class="msg-att-img" @click="openFilePreview(att)" />
                 </div>
@@ -680,6 +681,8 @@ import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import LearningReportAttachment from '@/components/learning-report/LearningReportAttachment.vue'
+import { decodeReportAttachment } from '@/modules/learning-report'
 import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
 import CoachConversationHelp from './components/CoachConversationHelp.vue'
 const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
@@ -2510,10 +2513,10 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
           body: JSON.stringify(body),
         },
       ),
-      fallback: learningMode ? async ({ headers, signal }) => {
+      fallback: async ({ headers, signal }) => {
         const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
         return (response as any).data
-      } : undefined,
+      },
       onText: text => {
         if (!isCurrentOperation()) return
         fullContent = text
@@ -2526,6 +2529,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     })
     if (!isCurrentOperation()) return
     assistantMessage.content = msg.content
+    if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
     if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
     assistantMessage.debug = msg.debug || null

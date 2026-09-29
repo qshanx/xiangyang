@@ -1,3 +1,6 @@
+import { resolve } from 'node:path'
+import { RagModule } from '../../rag/rag.module'
+import { ReportLifecycle } from './implementation/report-lifecycle'
 import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { PrismaReportStore } from './adapters/prisma-report-store'
@@ -7,10 +10,12 @@ import { renderReportDocx, REPORT_DOCX_WRITER } from './adapters/report-docx-wri
 import { PrivateReportFiles } from './adapters/private-report-files'
 
 @Module({
+  imports: [RagModule],
   providers: [
+    ReportLifecycle,
     { provide: REPORT_GENERATOR_FACTORY, useValue: (complete: ReportCompletion, context: ReportGenerationContext) => new ReportGenerator(complete, context) },
     { provide: REPORT_DOCX_WRITER, useValue: renderReportDocx },
-    { provide: PrivateReportFiles, useFactory: () => new PrivateReportFiles(process.env.LEARNING_REPORT_PRIVATE_DIR) },
+    { provide: PrivateReportFiles, useFactory: () => new PrivateReportFiles(process.env.LEARNING_REPORT_PRIVATE_DIR || resolve(process.cwd(), 'private-data/learning-reports')) },
     { provide: PrismaReportStore, useFactory: (prisma: PrismaClient) => new PrismaReportStore(prisma), inject: ['PRISMA'] },
     { provide: ReportService, useFactory: (store: PrismaReportStore) => new ReportService(store), inject: [PrismaReportStore] },
   ],

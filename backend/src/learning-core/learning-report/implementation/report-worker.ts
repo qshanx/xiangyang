@@ -10,7 +10,7 @@ export class ReportWorker {
   constructor(
     private readonly store: Pick<PrismaReportStore, 'claim' | 'heartbeat' | 'rendering' | 'publish' | 'fail'>,
     private readonly generate: (job: ClaimedReportJob) => Promise<ReportContent>,
-    private readonly makeFile: (content: ReportContent) => Promise<ReportFile>,
+    private readonly makeFile: (content: ReportContent, job: ClaimedReportJob) => Promise<ReportFile>,
   ) {}
 
   async runOnce(): Promise<boolean> {
@@ -29,7 +29,7 @@ export class ReportWorker {
       if (lostLease) throw new Error('report_lease_lost')
       await this.store.rendering(job)
       // makeFile resolves only after the private artifact has been stored and verified.
-      const file = await this.makeFile(content)
+      const file = await this.makeFile(content, job)
       if (lostLease) throw new Error('report_lease_lost')
       await this.store.publish(job, content, file)
     } catch {

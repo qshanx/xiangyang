@@ -1,3 +1,4 @@
+import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
@@ -38,8 +39,10 @@ import {
 class LearningEvidenceReplayRequired extends Error {}
 
 const processTurn = Symbol('persisted conversation process')
+const nonStreamingTurn = Symbol('non-streaming conversation transport')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
+  [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number }
 }
 
@@ -51,6 +54,7 @@ type StudentV1LearningUnitMessage = {
   sequence: number
   createdAt: Date | string
   answerRef?: string
+  attachments?: unknown
 }
 
 type StudentV1SendMessageResponse = {
@@ -58,6 +62,7 @@ type StudentV1SendMessageResponse = {
   content: string
   sources: SourceCitation[]
   modelName: string
+  attachments?: unknown
   evidenceRefs?: string[]
   evidenceCorrelationId?: string
   stateVersion?: number
@@ -79,6 +84,7 @@ type StudentMessageStreamEvent =
   | { type: 'text_delta'; text: string }
   | {
       type: 'completed'
+      modelName?: string
       content: string
       sources: SourceCitation[]
       stateVersion: number
@@ -124,6 +130,7 @@ export class StudentService {
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
     @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE)
     private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
+    @Optional() private readonly reportTool?: StudentReportTool,
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -492,6 +499,15 @@ export class StudentService {
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<StudentV1SendMessageResponse> {
+    if (this.reportTool && !dto[processTurn] && !dto.taskRef && !dto.contentScope) {
+      for await (const event of this.streamMessage(sessionId, userId, studentName, { ...dto, [nonStreamingTurn]: true }, evidenceContext)) {
+        if (event.type === 'completed') return { role: 'assistant', content: event.content, sources: event.sources,
+          modelName: event.modelName || 'Seven老师', stateVersion: event.stateVersion, userMessage: event.userMessage,
+          assistantMessage: event.assistantMessage, attachments: event.assistantMessage?.attachments,
+          evidenceRefs: event.evidenceRefs, evidenceCorrelationId: event.evidenceCorrelationId }
+      }
+      throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '这次回答没有完成，请重试。')
+    }
     const session = await this.prisma.chatSession.findFirst({
       where: { id: sessionId, userId },
       include: { selectedModel: { select: { id: true, displayName: true, usageTag: true } } },
@@ -2096,7 +2112,7 @@ async *streamMessage(
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
     if (!session) throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
-    if (dto.learningMode || dto.taskRef || dto.contentScope) {
+    if ((dto.learningMode && !this.reportTool) || dto.taskRef || dto.contentScope) {
       yield* this.streamMessageCore(sessionId, userId, studentName, dto, evidenceContext, signal)
       return
     }
@@ -2115,9 +2131,12 @@ async *streamMessage(
       })
       if (claimed.count !== 1) throw new ConflictException('对话状态已变化，请刷新后重试')
       const existing = await tx.chatMessage.findFirst({ where: { sessionId, requestKey: key } })
-      if (existing) throw new ConflictException(existing.requestHash === hash
-        ? '本次操作已保存，请刷新查看；重新提问会创建新的尝试'
-        : '同一操作标识不能用于不同问题')
+      if (existing) {
+        if (existing.requestHash !== hash) throw new ConflictException('同一操作标识不能用于不同问题')
+        const assistant = await tx.chatMessage.findFirst({ where: { sessionId, sequence: existing.sequence + 1, role: 'assistant' } })
+        if (assistant && !assistant.contentType?.startsWith('process_')) return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, replay: { user: existing, assistant } }
+        throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
+      }
       const last = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
       const sequence = (last?.sequence || 0) + 1
       const user = await tx.chatMessage.create({ data: {
@@ -2130,9 +2149,41 @@ async *streamMessage(
       await tx.chatSession.update({ where: { id: sessionId }, data: { totalMessages: sequence + 1 } })
       return { userMessageId: user.id, assistantMessageId: assistant.id, sequence }
     })
+    if ('replay' in process && process.replay) {
+      const { user, assistant } = process.replay
+      yield { type: 'text_delta', text: assistant.content }
+      yield { type: 'completed', content: assistant.content, sources: (assistant.sources || []) as unknown as SourceCitation[],
+        stateVersion: assistant.sequence, userMessage: user, assistantMessage: { ...assistant, sources: (assistant.sources || []) as unknown as SourceCitation[] } }
+      return
+    }
     let content = ''
     let completed = false
     try {
+      if (this.reportTool) {
+        const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
+        if (result) {
+          const attachments = result.job ? [reportAttachment(result.job)] : undefined
+          const assistant = await this.prisma.chatMessage.update({ where: { id: process.assistantMessageId }, data: {
+            content: result.content, contentType: result.job ? 'learning_report' : null,
+            ...(attachments ? { attachments } : {}),
+          } })
+          const user = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.userMessageId } })
+          completed = true
+          yield { type: 'text_delta', text: assistant.content }
+          yield { type: 'completed', content: assistant.content, sources: [], stateVersion: assistant.sequence,
+            userMessage: user, assistantMessage: { ...assistant, sources: [] } }
+          return
+        }
+      }
+      if (dto[nonStreamingTurn]) {
+        const response = await this.sendMessage(sessionId, userId, { ...dto, [processTurn]: process }, studentName, evidenceContext)
+        completed = true
+        yield { type: 'completed', content: response.content, modelName: response.modelName, sources: response.sources,
+          stateVersion: response.stateVersion || response.assistantMessage?.sequence || 0,
+          userMessage: response.userMessage, assistantMessage: response.assistantMessage,
+          evidenceRefs: response.evidenceRefs, evidenceCorrelationId: response.evidenceCorrelationId }
+        return
+      }
       for await (const event of this.streamMessageCore(sessionId, userId, studentName, { ...dto, [processTurn]: process }, evidenceContext, signal)) {
         if (event.type === 'text_delta') {
           content += event.text
