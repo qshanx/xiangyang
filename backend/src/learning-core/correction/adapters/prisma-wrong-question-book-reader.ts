@@ -131,8 +131,10 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
       const uploaded = uploadedQuestion(item.uploadCoachCard)
+      const recognized = (item.uploadCoachCard as any)?.knowledgeTags?.recognizedQuestion
+      const recognizedQuestion = uploadedQuestion(recognized)
       const subject = question?.subjectId === null || question?.subjectId === undefined
-        ? undefined
+        ? typeof recognized?.subject === 'string' ? recognized.subject : undefined
         : subjectById.get(question.subjectId)
       const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
       const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
@@ -144,8 +146,8 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
-        title: uploaded.title || question?.title || '',
-        ...(uploaded.type || question?.type ? { questionType: uploaded.type || question?.type } : {}),
+        title: uploaded.title || recognizedQuestion.title || question?.title || '',
+        ...(uploaded.type || recognizedQuestion.type || question?.type ? { questionType: uploaded.type || recognizedQuestion.type || question?.type } : {}),
         ...(question?.chapter?.course?.name
           ? { sourceCourseName: question.chapter.course.name }
           : {}),
@@ -156,7 +158,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         knowledgePointStatus: hasPrivateTags ? !knowledgePoints.length ? 'missing' : privateTags.status === 'matched' ? 'matched' : 'pending' : matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
         coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
         hasSourceImage: !!item.sourceImage || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
-        options: uploaded.options.length ? uploaded.options : question?.options.map(option => ({ ...option })) ?? [],
+        options: uploaded.options.length ? uploaded.options : recognizedQuestion.options.length ? recognizedQuestion.options : question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,
         ...(item.photoStudyCandidate && typeof (item.uploadCoachCard as any)?.analysis === 'string' && (item.uploadCoachCard as any).analysis ? { analysis: (item.uploadCoachCard as any).analysis } : question?.analysis ? { analysis: question.analysis } : {}),

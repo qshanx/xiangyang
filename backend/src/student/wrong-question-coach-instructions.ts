@@ -147,7 +147,7 @@ export const FIXED_WRONG_QUESTION_RECOGNITION = Object.freeze({
 直接阅读原题图及学生作答，不使用 OCR 转写稿。保留题干与选项，学生作答不可读或未提供时写“未填写”，不能把标准答案当成原作答。
 选择题必须将原图中的每一个选项按原顺序写入 options，格式为 [{"label":"A","content":"选项原文"},{"label":"B","content":"选项原文"}]。label 与 content 分开，公式保留 LaTeX；只有 A、B 就返回两项，有 C、D 也必须完整返回，不补造选项。下面 Schema 中的 options:[] 仅表示数组类型，选择题正常识别不得照抄空数组。确实无法辨认的选项不要补造，只保留可读项（必要时返回 []），标准答案无法确定时 correctAnswer 填空字符串，让学生在核对卡补齐；非选择题无选项时返回 []。
 几何题不生成示意图坐标或点线结构；原图会随错题保存，学生可在核对和辅导时直接查看。diagram 固定为 null，diagramDescription 固定为空字符串。
-无法确认的学科填null、知识点填["待确认"]；错因有证据才下结论，否则标注待确认。
+直接根据题目生成 1 至 3 个具体知识点名称，不要求匹配知识库。无法确认的学科填null、知识点填[]，不要用“待确认”充当知识点；错因有证据才下结论，否则标注待确认。
 本阶段只生成学生可核对的精简识别卡，不生成完整解析、易错点长文、补救计划或变式题；这些内容在学生进入 AI 教练、说出自己的思路后再按需生成。stepHints 只保留 1 至 3 条极短的解题起点，每条不超过 24 个汉字。
 只输出合法 JSON，不附带 Markdown 或解释：
 {"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","stepHints":["解题起点"],"diagramDescription":"图形说明或空字符串","diagram":null,"options":[],"variants":[]}。

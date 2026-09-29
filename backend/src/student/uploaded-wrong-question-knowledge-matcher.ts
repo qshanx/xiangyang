@@ -5,15 +5,10 @@ export type UploadedQuestionKnowledgePoint = {
   subjectId: number
 }
 
-/** Only published, subject-scoped catalog points may confirm a private tag. */
-export async function privateKnowledgeTags(store: Pick<import('@prisma/client').Prisma.TransactionClient, 'knowledgePoint'>, subjectId: number | null, labels: string[], revision = 1) {
-  const clean = [...new Set(labels.filter(label => typeof label === 'string').map(label => label.trim()).filter(Boolean))].slice(0, 5).map(label => label.slice(0, 80))
-  const points = subjectId && clean.length ? await store.knowledgePoint.findMany({
-    where: { chapter: { subjectId, course: { status: 1 } } },
-    select: { id: true, name: true, chapterId: true },
-  }) : []
-  const match = matchUploadedQuestionKnowledgePoints({ subjectId, labels: clean, knowledgePoints: points.map(point => ({ ...point, subjectId: subjectId! })) })
-  return { revision, labels: clean, subjectId, matchedIds: match.matched.map(point => point.id), status: !clean.length ? 'missing' : match.matched.length && !match.unmatchedLabels.length && !match.ambiguousLabels.length ? 'matched' : 'pending' }
+/** Private annotations are not catalog bindings; matching is a separate, later phase. */
+export async function privateKnowledgeTags(_store: Pick<import('@prisma/client').Prisma.TransactionClient, 'knowledgePoint'>, subjectId: number | null, labels: string[], revision = 1, source: 'ai' | 'manual' = 'ai') {
+  const clean = [...new Set(labels.filter(label => typeof label === 'string').map(label => label.trim().slice(0, 80)).filter(label => !!label && (source === 'manual' || !['待确认', '待识别', '未知', '未分类', '知识点待补充'].includes(label))))].slice(0, source === 'ai' ? 3 : 5)
+  return { revision, labels: clean, subjectId, source, matchedIds: [] as number[], status: clean.length ? 'pending' : 'missing' }
 }
 
 export type UploadedQuestionKnowledgeMatch = {
