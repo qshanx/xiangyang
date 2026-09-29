@@ -86,7 +86,7 @@ test('coach sidebar preserves leave guards, but re-entering a history URL create
   const calls = []
   const route = { path: '/student/ai-teacher', query: { session: '841' } }
   const go = handler('goTo', {
-    isAiTeacherRoute: { value: true }, route,
+    isAiTeacherRoute: { value: true }, isPhotoCaptureRoute: { value: false }, route,
     router: { push: async path => { calls.push(path); route.query = {} } }, navigateTo: () => calls.push('reset'),
   }, source)
   const event = { button: 0, preventDefault() {} }

@@ -62,6 +62,14 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     const first = await send(studentToken, '/batches', json({ mode: 'collect', requestId: 'batch-1' }))
     assert.equal(first.status, 201)
     const batch = await first.json() as any
+    assert.equal(batch.collectionStyle, 'batch')
+    const manualStyleResponse = await send(studentToken, '/batches', json({ mode: 'collect', collectionStyle: 'manual_single', requestId: 'manual-style' }))
+    assert.equal(manualStyleResponse.status, 201, await manualStyleResponse.clone().text())
+    const manualBatch = await manualStyleResponse.json() as any
+    assert.equal(manualBatch.collectionStyle, 'manual_single')
+    assert.equal((await send(studentToken, '/batches', json({ mode: 'solve', collectionStyle: 'manual_single', requestId: 'manual-invalid-mode' }))).status, 400)
+    assert.equal((await send(studentToken, '/batches', json({ mode: 'collect', collectionStyle: 'unknown', requestId: 'manual-invalid-style' }))).status, 400)
+    assert.equal((await send(studentToken, `/batches/${manualBatch.id}/abandon`, json({ expectedRevision: manualBatch.revision, requestId: 'manual-cleanup' }))).status, 200)
     assert.equal((await send(otherStudentToken, `/batches/${batch.id}`)).status, 404)
     assert.equal((await (await send(studentToken, '/draft')).json() as any).id, batch.id)
     const foreignDraft = await send(otherStudentToken, '/batches', json({ mode: 'collect', requestId: 'foreign-draft' }))

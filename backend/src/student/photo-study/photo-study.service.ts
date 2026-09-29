@@ -4,7 +4,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import sharp = require('sharp')
 import { sourceImageData } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
-import type { BatchView, CandidatePatch, EditableCard, PhotoMode, Region } from './photo-study.types'
+import type { BatchView, CandidatePatch, CollectionStyle, EditableCard, PhotoMode, Region } from './photo-study.types'
 import { validateRegions } from './photo-regions'
 import { newCoaching, uploadedQuestionContext } from '../question-coaching/question-coaching.service'
 
@@ -42,7 +42,7 @@ export class PhotoStudyService {
 
   private view(row: any): BatchView {
     return {
-      id: row.id, revision: row.revision, mode: row.mode, targetNotebookId: row.targetNotebookId, status: row.status,
+      id: row.id, revision: row.revision, mode: row.mode, collectionStyle: row.collectionStyle, targetNotebookId: row.targetNotebookId, status: row.status,
       pages: row.pages.map((page: any) => ({ id: page.id, order: page.order, width: page.width, height: page.height })),
       candidates: row.candidates.map((candidate: any) => ({
         id: candidate.id, revision: candidate.revision, regions: candidate.regions as Region[], selected: candidate.selected,
@@ -85,14 +85,15 @@ export class PhotoStudyService {
     }
   }
 
-  async createBatch(userId: number, mode: PhotoMode, requestId: string, targetNotebookId: number | null = null): Promise<BatchView> {
+  async createBatch(userId: number, mode: PhotoMode, requestId: string, targetNotebookId: number | null = null, collectionStyle: CollectionStyle = 'batch'): Promise<BatchView> {
     if (!modes.has(mode)) throw new BadRequestException('拍题模式无效')
+    if (!['batch', 'manual_single'].includes(collectionStyle) || (collectionStyle === 'manual_single' && mode !== 'collect')) throw new BadRequestException('收录方式无效')
     if (targetNotebookId !== null) {
       if (!Number.isSafeInteger(targetNotebookId) || targetNotebookId < 1) throw new BadRequestException('错题本编号无效')
       await this.notebooks.requireOwned(userId, targetNotebookId)
     }
-    return this.receipt(userId, 'batch:create', requestId, digest({ mode, targetNotebookId }), async tx => {
-      const row = await tx.photoStudyBatch.create({ data: { userId, mode, targetNotebookId }, include: batchInclude })
+    return this.receipt(userId, 'batch:create', requestId, digest({ mode, targetNotebookId, ...(collectionStyle === 'manual_single' ? { collectionStyle } : {}) }), async tx => {
+      const row = await tx.photoStudyBatch.create({ data: { userId, mode, targetNotebookId, collectionStyle }, include: batchInclude })
       return this.view(row)
     })
   }
@@ -206,6 +207,24 @@ export class PhotoStudyService {
     return this.receipt(userId, `batch:abandon:${validId(id)}`, requestId, digest({ expectedRevision }), async tx => {
       await this.owned(userId, id, tx)
       const changed = await tx.photoStudyBatch.updateMany({ where: { id, userId, status: 'draft', revision: expectedRevision }, data: { status: 'abandoned', revision: { increment: 1 } } })
+      if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
+      return this.view(await this.owned(userId, id, tx))
+    })
+  }
+
+  async complete(userId: number, id: string, expectedRevision: number, requestId: string): Promise<BatchView> {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
+    return this.receipt(userId, `batch:complete:${validId(id)}`, requestId, digest({ expectedRevision }), async tx => {
+      await this.owned(userId, id, tx)
+      // Collection takes candidate locks before updating the batch; keep the same order.
+      await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE batch_id = ${id}::uuid ORDER BY id FOR UPDATE`
+      const batch = await this.owned(userId, id, tx)
+      if (batch.collectionStyle !== 'manual_single' || batch.mode !== 'collect') throw new ConflictException('此批次不能手动完成')
+      if (batch.status !== 'draft') throw new ConflictException('批次已结束')
+      if (batch.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
+      if (!batch.candidates.some(candidate => candidate.status === 'collected')) throw new ConflictException('请先收录至少一道题')
+      if (batch.candidates.some(candidate => candidate.status === 'recognizing' || (candidate.selected && candidate.status !== 'collected'))) throw new ConflictException('请先处理当前题目')
+      const changed = await tx.photoStudyBatch.updateMany({ where: { id, userId, revision: expectedRevision, status: 'draft', collectionStyle: 'manual_single' }, data: { status: 'completed', revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       return this.view(await this.owned(userId, id, tx))
     })

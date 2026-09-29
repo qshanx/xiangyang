@@ -5,7 +5,7 @@ import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
-import type { CandidatePatch, CollectionCommand, PhotoMode, Region } from './photo-study.types'
+import type { CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, Region } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
@@ -20,9 +20,9 @@ export class PhotoStudyController {
 
   @Post('batches')
   @Header('Cache-Control', 'private, no-store')
-  create(@Req() req: any, @Body() body: { mode: PhotoMode; requestId: string; targetNotebookId?: number | null }) {
+  create(@Req() req: any, @Body() body: { mode: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle }) {
     if (body?.targetNotebookId !== undefined && body.targetNotebookId !== null && (!Number.isSafeInteger(body.targetNotebookId) || body.targetNotebookId < 1)) throw new BadRequestException('错题本编号无效')
-    return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null)
+    return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null, body?.collectionStyle === undefined ? 'batch' : body.collectionStyle)
   }
 
   @Get('draft')
@@ -101,6 +101,14 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
     return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/complete')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  complete(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('完成请求无效')
+    return this.photos.complete(this.studentId(req), id, body.expectedRevision, body.requestId)
   }
 
   @Post('candidates/:id/solve')

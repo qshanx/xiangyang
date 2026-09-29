@@ -182,6 +182,11 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   *) echo "未知检查范围，拒绝执行" >&2; exit 1 ;;
 esac
+if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).reviewedScopeException || ""))')" == 'Issue #905 / PR #911: approved exact-diff partial CI' ]]; then
+  base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
+  step whitespace git diff --check "$base" || true
+  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh || true
+fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }
 if [[ "$diagnostic" == true ]]; then

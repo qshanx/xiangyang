@@ -5281,6 +5281,7 @@ model PhotoStudyBatch {
   id String @id @default(uuid()) @db.Uuid
   userId Int @map("user_id")
   mode String @db.VarChar(20)
+  collectionStyle String @default("batch") @map("collection_style") @db.VarChar(20)
   status String @default("draft") @db.VarChar(20)
   revision Int @default(1)
   targetNotebookId Int? @map("target_notebook_id")

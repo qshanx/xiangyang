@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoCaptureRoute" :hide-navigation="isAiTeacherRoute || isPhotoCaptureRoute" :class="{ 'learning-from-today': route.query.from === 'today', 'photo-capture': isPhotoCaptureRoute, 'student-home-page': route.path === '/student/dashboard' }">
+  <AppMainLayout data-student-meadow data-student-garden :data-student-style="studentStyleTheme" user-name="同学" brand-subtitle="让每一次学习，都向阳而生" avatar-variant="sun" hide-mobile-header :focus-mode="isAiTeacherRoute || isPhotoFocusRoute" :hide-navigation="isAiTeacherRoute || isPhotoFocusRoute" :class="{ 'learning-from-today': route.query.from === 'today', 'photo-capture': isPhotoCaptureRoute, 'student-home-page': route.path === '/student/dashboard' }">
     <template #topbar-leading>
       <h2 class="mobile-page-title">{{ route.path === '/student/mobile-tools' ? '工具' : route.meta.title }}</h2>
       <form class="student-global-search" role="search" @submit.prevent="searchCourses"><Search aria-hidden="true" /><input v-model="courseQuery" aria-label="搜索课程" placeholder="搜索课程、学科或教材…" type="search" /></form>
@@ -63,6 +63,12 @@ const { studentStyleTheme } = useStudentStyleTheme()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const isPhotoCaptureRoute = computed(() => route.path === '/student/photo-study')
+const photoViewport = window.matchMedia('(max-width: 768px)')
+const photoMobile = ref(photoViewport.matches)
+const updatePhotoViewport = () => { photoMobile.value = photoViewport.matches }
+photoViewport.addEventListener('change', updatePhotoViewport)
+onUnmounted(() => photoViewport.removeEventListener('change', updatePhotoViewport))
+const isPhotoFocusRoute = computed(() => isPhotoCaptureRoute.value && (photoMobile.value || route.query.collectionStyle !== 'manual_single'))
 watch(() => route.path, path => {
   if (path === '/student/ai-teacher' || path === '/student/ai-teacher-v2') trackProductEvent('ai_coach', 'module_viewed')
   if (path === '/student/wrong-book') trackProductEvent('wrong_book', 'module_viewed')
@@ -93,6 +99,11 @@ async function goTo(event: MouseEvent, path: string) {
   // 保留链接的新标签页/复制地址行为；普通点击仍支持当前入口重置。
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   event.preventDefault()
+  if (isPhotoCaptureRoute.value) {
+    // Let the capture page's leave guard run before any navigation reset/remount.
+    await router.push(path)
+    return
+  }
   if (isAiTeacherRoute.value) {
     if (path !== route.path) {
       await router.push(path)
@@ -116,6 +127,7 @@ onMounted(() => {
 })
 
 function isActive(basePath: string): boolean {
+  if (basePath === '/student/wrong-book' && isPhotoCaptureRoute.value && route.query.collectionStyle === 'manual_single') return true
   // 精确匹配或子路由匹配，避免 ai-teacher 误匹配 ai-teacher-v2。
   return route.path === basePath || route.path.startsWith(basePath + '/')
 }
