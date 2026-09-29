@@ -66,7 +66,9 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
   assert.ok(await page.$eval('.today-learning',el=>el.scrollWidth<=el.clientWidth+1),'fits mobile')
   if (process.env.TODAY_SCREENSHOT_DIR) { await mkdir(process.env.TODAY_SCREENSHOT_DIR,{recursive:true}); await page.$eval('.today-learning',el=>el.scrollIntoView({behavior:'instant',block:'start'})); const box = await (await page.$('.today-learning')).boundingBox(); await page.screenshot({captureBeyondViewport:false,clip:box,path:`${process.env.TODAY_SCREENSHOT_DIR}/today-learning-${width}.png`}) }
   await page.locator('.course-actions .button-secondary').click()
-  assert.equal(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),'课程学习')
+  assert.match(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),/^错题本/,'entering learning lands on the wrong-book tab')
+  await openTab(page,'课程学习')
+  assert.match(await page.$eval('.learning-tabs button[aria-current="page"]',el=>el.textContent.trim()),/^课程学习/)
   await openTab(page,'错题本')
   assert.match(await page.$eval('.hub-panel a',el=>el.getAttribute('href')), /\/2.*from=today/)
   await openTab(page,'单词复习')

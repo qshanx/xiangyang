@@ -92,10 +92,7 @@
 
     <template v-else>
       <button type="button" class="back-link" @click="learningHubOpen = false">← 返回今日学习</button>
-      <header class="hub-head">
-        <p class="eyebrow">进入学习</p>
-        <h2 id="today-learning-title" tabindex="-1">从课程开始</h2>
-      </header>
+      <p class="eyebrow hub-eyebrow">进入学习</p>
 
       <nav class="learning-tabs" aria-label="学习内容">
         <button type="button" :aria-current="activeTab === 'course' ? 'page' : undefined" @click="activeTab = 'course'">课程学习</button>
@@ -231,7 +228,7 @@ function refresh() {
 }
 
 function openLearningHub() {
-  activeTab.value = 'course'
+  activeTab.value = 'wrong'
   learningHubOpen.value = true
 }
 
@@ -278,7 +275,7 @@ button,select { font:inherit; } button { cursor:pointer; } button:disabled { cur
 button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 .eyebrow { margin:0 0 8px; color:var(--color-brand-ink); font-size:13px; font-weight:760; letter-spacing:.06em; }
 .overview-head { display:flex; align-items:end; justify-content:space-between; gap:32px; }
-.overview-head h2,.hub-head h2 { margin:0; color:var(--color-brand-ink); font-size:clamp(32px,4.3vw,48px); letter-spacing:-.055em; line-height:1.12; }
+.overview-head h2,.hub-head h2 { margin:0; color:var(--color-brand-ink); font-size:clamp(22px,2.4vw,28px); letter-spacing:-.055em; line-height:1.12; }
 .today-time { min-width:210px; margin:0; padding:4px 0 4px 24px; border-left:1px solid var(--color-border); }
 .today-time span { display:block; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.today-time strong { display:block; margin-top:2px; color:var(--color-brand-ink); font-size:34px; font-weight:780; letter-spacing:-.065em; line-height:1.05; font-variant-numeric:tabular-nums; }.today-time small { margin-left:4px; color:var(--color-text-secondary); font-size:14px; font-weight:650; letter-spacing:0; }
 .overview-layout { display:grid; grid-template-columns:minmax(0,1fr); margin-top:44px; }
@@ -315,12 +312,12 @@ button:focus-visible,a:focus-visible,select:focus-visible { outline:3px solid va
   .module-cell { padding-top:11px; padding-bottom:12px; }
 }
 .state { margin-top:32px; padding:24px; border-radius:14px; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:14px; }.text-button { min-height:40px; margin-left:8px; border:0; background:transparent; color:var(--color-brand-ink); font-weight:700; }
-.back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:var(--color-brand-ink); font-size:14px; font-weight:720; }.hub-head { margin:22px 0 30px; }.hub-head > p:not(.eyebrow) { max-width:600px; margin:10px 0 0; color:var(--color-text-secondary); }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:var(--color-secondary-bg); color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"] { color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:var(--color-brand-ink); content:""; }.learning-tabs span { margin-left:5px; color:var(--color-focus-ring); font-size:12px; font-variant-numeric:tabular-nums; }
+.back-link { display:inline-flex; min-height:44px; align-items:center; border:0; background:transparent; color:var(--color-brand-ink); font-size:14px; font-weight:720; }.hub-eyebrow { display:block; margin:18px 0 2px; }.learning-tabs { display:flex; gap:8px; margin-bottom:28px; border-bottom:1px solid var(--color-border); }.learning-tabs button { position:relative; min-height:46px; border:0; border-radius:10px 10px 0 0; padding:0 16px; background:transparent; color:var(--color-text-secondary); font-size:15px; font-weight:720; }.learning-tabs button:hover { background:var(--color-secondary-bg); color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"] { color:var(--color-brand-ink); }.learning-tabs button[aria-current="page"]::after { position:absolute; right:14px; bottom:-1px; left:14px; height:3px; border-radius:3px 3px 0 0; background:var(--color-brand-ink); content:""; }.learning-tabs span { margin-left:5px; color:var(--color-focus-ring); font-size:12px; font-variant-numeric:tabular-nums; }
 .hub-panel { padding:clamp(28px,5vw,48px); border:1px solid var(--color-border); border-radius:22px; background:var(--color-bg-card); }.hub-panel > p:not(.eyebrow) { margin-bottom:28px; }.status-line { display:inline-block; margin:0 0 20px; padding:6px 10px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-brand-ink); font-size:13px; font-weight:700; }.scope-picker { display:grid; gap:8px; max-width:440px; margin:0 0 20px; color:var(--color-text-secondary); font-size:14px; font-weight:650; }.scope-picker select { min-height:42px; border:1px solid var(--color-border); border-radius:8px; padding:0 10px; color:var(--color-text-primary); background:var(--color-bg-card); }
-@media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border); border-left:0; }.overview-layout { margin-top:32px; }.module-cards { grid-template-columns:1fr; gap:14px; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-head { margin-bottom:22px; } }
+@media (max-width:760px) { .overview-head { align-items:start; flex-direction:column; gap:22px; }.today-time { width:100%; min-width:0; padding:16px 0 0; border-top:1px solid var(--color-border); border-left:0; }.overview-layout { margin-top:32px; }.module-cards { grid-template-columns:1fr; gap:14px; }.learning-tabs { gap:0; overflow-x:auto; scrollbar-width:none; }.learning-tabs::-webkit-scrollbar { display:none; }.learning-tabs button { flex:0 0 auto; padding:0 12px; font-size:14px; }.hub-eyebrow { margin-bottom:10px; } }
 @media (max-width: 760px) {
   .overview-head { gap: 12px; }
-  .overview-head h2, .hub-head h2 { font-size: 24px; letter-spacing: normal; }
+  .overview-head h2, .hub-head h2 { font-size: 20px; letter-spacing: normal; }
   .today-time { padding-top: 10px; }
   .overview-layout { margin-top: 16px; }
   .course-panel { min-height: 0; padding: 20px; }
