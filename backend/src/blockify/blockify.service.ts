@@ -109,7 +109,14 @@ export class BlockifyService {
     // ★ Carry metadata through pipeline: store in source
     for (const seg of classified) {
       if (seg.metadata && Object.keys(seg.metadata).length > 0) {
-        seg.source = { ...seg.source, ...(seg.metadata.level ? { headingLevel: seg.metadata.level } : {}), ...(seg.metadata.type ? { contentType: seg.metadata.type } : {}) };
+        seg.source = {
+          ...seg.source,
+          ...(seg.metadata.level ? { headingLevel: seg.metadata.level } : {}),
+          ...(seg.metadata.type ? { contentType: seg.metadata.type } : {}),
+          ...(typeof seg.metadata.chapterPath === 'string' ? { chapterPath: seg.metadata.chapterPath } : {}),
+          ...(typeof seg.metadata.sectionPath === 'string' ? { sectionPath: seg.metadata.sectionPath } : {}),
+          ...(typeof seg.metadata.sectionCode === 'string' ? { sectionCode: seg.metadata.sectionCode } : {}),
+        };
       }
     }
     // ★ Pre-merge split: split segments at chapter/section markers (handles short mixed-content)
@@ -197,6 +204,7 @@ export class BlockifyService {
     let rawChunks: Array<{ content: string; blockIndices: number[] }> = []
     let currentContent = ''
     let currentIndices: number[] = []
+    let currentSectionCode: string | undefined
     const overlapTail = (content: string) => content.slice(-Math.min(180, Math.max(24, Math.floor(MAX * 0.2))))
 
     for (const block of eligible) {
@@ -204,10 +212,15 @@ export class BlockifyService {
       if (!text) continue
 
       const isHeading = [BlockType.CHAPTER, BlockType.SECTION, BlockType.SUBSECTION].includes(block.blockType)
-      if (isHeading && currentContent.length >= MIN && currentIndices.length > 0) {
+      const sectionCode = typeof block.source.sectionCode === 'string' && block.source.sectionCode.trim()
+        ? block.source.sectionCode.trim()
+        : undefined
+      const sectionChanged = currentIndices.length > 0 && Boolean(sectionCode && currentSectionCode && sectionCode !== currentSectionCode)
+      if (sectionChanged || (isHeading && currentContent.length >= MIN && currentIndices.length > 0)) {
         rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
         currentContent = text + '\n'
         currentIndices = [block.blockIndex]
+        currentSectionCode = sectionCode
       } else if (currentContent.length + text.length > MAX && currentContent.length >= MIN) {
         rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
         const overlap = overlapTail(currentContent)
@@ -216,9 +229,11 @@ export class BlockifyService {
           currentIndices.at(-1),
           block.blockIndex,
         ].filter((index): index is number => Number.isInteger(index)))]
+        currentSectionCode = sectionCode
       } else {
         currentContent += (currentContent ? '\n\n' : '') + text
         currentIndices.push(block.blockIndex)
+        currentSectionCode = sectionCode || currentSectionCode
       }
     }
     if (currentContent.trim().length > 0) {
@@ -666,8 +681,9 @@ export class BlockifyService {
         BlockType.EXERCISE, BlockType.TABLE_TEXT, BlockType.NOISE,
         BlockType.FIGURE_CAPTION].includes(current.blockType)
       const sameSourcePage = current.source.pageNumber === next.source.pageNumber
+      const sameSection = current.source.sectionCode === next.source.sectionCode
 
-      if (current.blockType === next.blockType && !isBoundary && sameSourcePage) {
+      if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection) {
         current.content += '\n\n' + next.content
         current.source.rawEndOffset = next.source.rawEndOffset
       } else {

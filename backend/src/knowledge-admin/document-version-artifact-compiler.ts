@@ -90,7 +90,7 @@ type BlockCandidate = {
 type ChunkCandidate = { content: string; metadata: Record<string, unknown>; blockIdRange: { blockIndices: number[] } }
 type OutlineCandidate = {
   chapterNo: number; chapterLabel: string; chapterTitle: string; pageStart?: number; pageEnd?: number; sourceText?: string; confidence: 'high' | 'medium' | 'low'
-  sections: Array<{ sectionNo: string; sectionTitle: string; pageNumber?: number }>
+  sections: Array<{ sectionNo: string; sectionCode?: string; sectionTitle: string; pageNumber?: number }>
 }
 type ParseOutcome = { ok: true; candidate: ParsedDocumentCandidate } | { ok: false; failureCode: DocumentVersionArtifactCompilerFailureCode }
 
@@ -262,6 +262,11 @@ export class DocumentVersionArtifactCompiler {
       if (pages.length === 0) return chunk
       const pageStart = Math.min(...pages)
       const pageEnd = Math.max(...pages)
+      const sectionSources = chunk.blockIdRange.blockIndices
+        .map(index => blocksByIndex.get(index)?.source)
+        .filter((source): source is Record<string, unknown> => Boolean(source && typeof source.sectionCode === 'string' && source.sectionCode.trim()))
+      const sectionCodes = [...new Set(sectionSources.map(source => String(source.sectionCode).trim()))]
+      const sectionSource = sectionCodes.length === 1 ? sectionSources[0] : undefined
       const outline = outlines.find(item => item.pageStart !== undefined && item.pageEnd !== undefined
         && pageStart <= item.pageEnd && pageEnd >= item.pageStart)
       const section = outline?.sections
@@ -273,8 +278,10 @@ export class DocumentVersionArtifactCompiler {
           ...chunk.metadata,
           pageStart,
           pageEnd,
-          ...(outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
-          ...(section ? { sectionPath: section.sectionTitle, sectionCode: section.sectionNo } : {}),
+          ...(sectionSource && typeof sectionSource.chapterPath === 'string' ? { chapterPath: sectionSource.chapterPath } : outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
+          ...(sectionSource && typeof sectionSource.sectionPath === 'string'
+            ? { sectionPath: sectionSource.sectionPath, sectionCode: sectionCodes[0] }
+            : section ? { sectionPath: section.sectionTitle, sectionCode: section.sectionCode || section.sectionNo } : {}),
         },
       }
     })

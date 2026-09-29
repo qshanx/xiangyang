@@ -172,3 +172,32 @@ test('parser and OCR expose production-assemblable read-only candidate seams', a
     rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('reviewed same-page section metadata wins over page-level outline fallback', async () => {
+  const reviewedOutline = [{
+    chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 46, pageEnd: 46, sourceText: '第一章 三角形', confidence: 'high' as const,
+    sections: [
+      { sectionNo: '回顾', sectionCode: '1-6', sectionTitle: '回顾与思考', pageNumber: 46 },
+      { sectionNo: '复习题', sectionCode: '1-7', sectionTitle: '复习题', pageNumber: 46 },
+    ],
+  }]
+  const result = await compiler({
+    parser: { parse: async () => ({ kind: 'parsed', candidate: { ...parsed(), reviewedOutline } }) },
+    blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'body', content: '回顾与思考', normalizedContent: '回顾与思考', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 46, sectionCode: '1-6', chapterPath: '第一章 三角形', sectionPath: '第一章 三角形 / 回顾与思考' } },
+        { blockIndex: 1, blockType: 'body', content: '复习题', normalizedContent: '复习题', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 46, sectionCode: '1-7', chapterPath: '第一章 三角形', sectionPath: '第一章 三角形 / 复习题' } },
+      ],
+      buildChunksFromBlocks: () => [
+        { content: '回顾与思考', metadata: {}, blockIdRange: { blockIndices: [0] } },
+        { content: '复习题', metadata: {}, blockIdRange: { blockIndices: [1] } },
+      ],
+    },
+  }).compile(input)
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual(result.candidate.chunks.map(chunk => ({ sectionCode: chunk.metadata.sectionCode, sectionPath: chunk.metadata.sectionPath, pageStart: chunk.metadata.pageStart })), [
+    { sectionCode: '1-6', sectionPath: '第一章 三角形 / 回顾与思考', pageStart: 46 },
+    { sectionCode: '1-7', sectionPath: '第一章 三角形 / 复习题', pageStart: 46 },
+  ])
+})
