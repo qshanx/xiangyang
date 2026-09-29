@@ -42,6 +42,47 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
+/** 连字符章节码形态：3-1 / 3-1-2 */
+const SECTION_CODE_DASH_PATTERN = /\b\d+(?:-\d+){1,3}\b/
+/** 点分隔章节码形态：3.1 / 3.1.2（与普通小数十进制同形，须经 outline 对照确认） */
+const SECTION_CODE_DOT_PATTERN = /\b\d+(?:\.\d+){1,3}\b/
+
+type ExplicitSectionCode = {
+  /** 问题原文中的形态（3-1 或 3.1） */
+  raw: string
+  /** 归一为连字符形态（3.1 → 3-1），与 chunk 元数据 sectionCode 对齐 */
+  normalized: string
+  /** 是否点分隔形态；点形态必须先经 outline 的 sectionNo/sectionCode 对照确认 */
+  dotted: boolean
+}
+
+/** 提取问题中的显式章节码候选；连字符优先，其次点分隔形态 */
+function extractExplicitSectionCode(question: string): ExplicitSectionCode | null {
+  const text = String(question || '')
+  const dashMatch = text.match(SECTION_CODE_DASH_PATTERN)
+  if (dashMatch) return { raw: dashMatch[0], normalized: dashMatch[0], dotted: false }
+  const dotMatch = text.match(SECTION_CODE_DOT_PATTERN)
+  if (!dotMatch) return null
+  return { raw: dotMatch[0], normalized: dotMatch[0].replace(/\./g, '-'), dotted: true }
+}
+
+/** buildSectionLocationResult 唯一命中的节候选（含章 chunk 区间与下一节信息） */
+type SectionLocationCandidate = {
+  document: { id: number; fileName: string; knowledgeBaseId: number }
+  chapterLabel: string
+  chapterTitle: string
+  sectionNo: string
+  sectionTitle: string
+  sectionCode: string
+  pageStart: number
+  pageEnd?: number
+  matchRank: number
+  chapterChunkStart?: number
+  chapterChunkEnd?: number
+  nextSectionPageStart?: number
+  nextSectionTitle?: string
+}
+
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
   const digits: Record<string, number> = {
@@ -74,7 +115,9 @@ function detectIntent(question: string): IntentType[] {
     : q
   const intentQuestion = latestQuestion
   const intents: IntentType[] = []
-  const explicitSectionCode = q.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+  // 显式章节码同时认连字符（3-1）与点分隔（3.1）形态；点形态是否真是节号
+  // 由后续 outline 对照确认，这里只负责提取候选。
+  const explicitSectionCode = extractExplicitSectionCode(q)
   const requestsContentAnswer = /(?:讲了什么|表达了什么|说明了什么|如何说明|怎样说明|请概括|概括(?:原文|要点|内容|主旨)?|主要人物|主要经过|主题|主旨)/.test(latestQuestion)
   // “第四章有哪些直属目录项，按 4-1、4-2 列出”里的编号是输出格式，
   // 不是要求定位第 4-1 节。目录请求必须优先走确定性大纲。
@@ -148,6 +191,8 @@ function detectIntent(question: string): IntentType[] {
 export class RetrievalService {
   private readonly logger = new Logger(RetrievalService.name)
   private readonly maxOutlineChars = 10000
+  /** section_location 命中后返回的节正文总字符上限（沿用 perDocument 预算风格） */
+  private readonly maxSectionBodyChars = 4000
 
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
@@ -156,11 +201,17 @@ export class RetrievalService {
   ) {}
 
   /** Caller supplies student-authorized IDs; every selected library receives a bounded share. */
-  async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot): Promise<string> {
+  async readConversationBackground(kbIds: number[], snapshot?: RetrievalSnapshot, question?: string): Promise<string> {
     snapshot ??= await this.captureSnapshot(kbIds)
     const ids = [...new Set(kbIds)]
     if (!ids.length) return ''
     const perLibrary = Math.floor(24000 / ids.length)
+    // 章节归属提取：与 retrieve() 的 requestedChapter 同一正则思路，
+    // 让背景窗口对准书中间的章，而不是永远停在书头。
+    const requestedChapter = String(question || '')
+      .split(/\nEnglish search terms:/i)[0]
+      .match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\bunit\s*\d+\b/iu)?.[0]
+      ?.replace(/\s+/g, '')
     const sections: string[] = []
     for (const id of ids) {
       try {
@@ -178,28 +229,29 @@ export class RetrievalService {
         for (const document of visible) {
           if (snapshot && !snapshot.has(document.id)) continue
           const versionId = snapshot?.get(document.id)?.versionId
-          const [outline, chunks] = await Promise.all([
-            versionId ? this.prisma.documentOutlineVersion.findMany({
-              where: { documentVersionId: versionId }, orderBy: { sortOrder: 'asc' }, take: 40,
-              select: { chapterLabel: true, chapterTitle: true },
-            }) : this.prisma.documentOutline.findMany({
-              where: { documentId: document.id }, orderBy: { sortOrder: 'asc' }, take: 40,
-              select: { chapterLabel: true, chapterTitle: true },
-            }),
-            versionId ? this.prisma.documentVersionChunk.findMany({
-              where: { documentVersionId: versionId }, orderBy: { chunkIndex: 'asc' }, take: 8,
-              select: { content: true },
-            }) : this.prisma.knowledgeChunk.findMany({
-              where: { documentId: document.id }, orderBy: { chunkIndex: 'asc' }, take: 8,
-              select: { content: true },
-            }),
-          ])
+          const outline = versionId ? await this.prisma.documentOutlineVersion.findMany({
+            where: { documentVersionId: versionId }, orderBy: { sortOrder: 'asc' }, take: 40,
+            select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
+          }) : await this.prisma.documentOutline.findMany({
+            where: { documentId: document.id }, orderBy: { sortOrder: 'asc' }, take: 40,
+            select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
+          })
+          const chapterScope = this.resolveBackgroundChapterScope(outline, requestedChapter)
+          const chunks = await this.readBackgroundDocumentChunks(document.id, versionId, chapterScope)
           const content = chunks.map(chunk => chunk.content).join('\n')
           const headings = outline.map(row => `${row.chapterLabel} ${row.chapterTitle}`).join('；')
           const header = `文档：${snapshot?.get(document.id)?.fileName || document.fileName}\n已解析目录（最多40项）：${headings || '暂无'}\n`
           const available = Math.max(0, perDocument - header.length - 60)
-          const complete = chunks.length > 0 && chunks.length === (snapshot?.get(document.id)?.chunkCount ?? document._count.chunks) && content.length <= available
-          parts.push((header + (complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n') + content.slice(0, available)).slice(0, perDocument))
+          const chunkCount = snapshot?.get(document.id)?.chunkCount ?? document._count.chunks
+          // 章节化取数只在区间覆盖整本书时才可能“全部片段”，否则一律标注节选。
+          const coversWholeDocument = !chapterScope
+            || (chapterScope.chunkStartIndex === 0 && (chapterScope.chunkEndIndex ?? -1) >= chunkCount - 1)
+          const complete = chunks.length > 0 && coversWholeDocument
+            && chunks.length === chunkCount && content.length <= available
+          const bodyHeader = chapterScope
+            ? `正文节选（${chapterScope.chapterLabel} ${chapterScope.chapterTitle} 章内区间，非全文）：\n`
+            : complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n'
+          parts.push((header + bodyHeader + content.slice(0, available)).slice(0, perDocument))
         }
         sections.push(parts.join('\n').slice(0, perLibrary))
       } catch {
@@ -217,7 +269,10 @@ export class RetrievalService {
     } catch {
       return { background: '本轮教材背景读取失败，无法确认教材版本；请说明资料暂不可用。', chunks: [] as ChunkResult[] }
     }
-    let background = await this.readConversationBackground(kbIds, snapshot)
+    const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
+    const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
+      ? `${previous}\n追问：${question}` : question
+    let background = await this.readConversationBackground(kbIds, snapshot, query)
     let chunks: ChunkResult[] = []
     try {
       if (await this.embedder.areKnowledgeBasesReady(kbIds, snapshot)) {
@@ -228,9 +283,6 @@ export class RetrievalService {
           .map(document => document.id)
           .filter(documentId => !snapshot || snapshot.has(documentId))
         if (snapshotDocumentIds.length) {
-          const previous = history.filter(message => message.role === 'user').slice(-2).map(message => message.content.slice(0, 600)).join('\n')
-          const query = previous && /这|那|刚才|上[一句步题]|继续|为什么|怎么/.test(question)
-            ? `${previous}\n追问：${question}` : question
           chunks = await this.retrieve(query, kbIds, 5, snapshotDocumentIds, undefined, snapshot)
         }
       } else {
@@ -248,6 +300,61 @@ export class RetrievalService {
     return !intents.includes('toc')
       && !intents.includes('full_read')
       && !intents.includes('section_location')
+  }
+
+  /** 背景窗口的章节归属：命中 outline 某章时携带其 chunk 区间（可能为空） */
+  private resolveBackgroundChapterScope(
+    outlineRows: Array<{ chapterLabel: string; chapterTitle: string; chunkStartIndex?: number | null; chunkEndIndex?: number | null }>,
+    requestedChapter: string | undefined,
+  ): { chapterLabel: string; chapterTitle: string; chunkStartIndex?: number; chunkEndIndex?: number } | undefined {
+    if (!requestedChapter) return undefined
+    const matched = outlineRows.find(row => this.structureLabelMatches(row.chapterLabel, requestedChapter))
+    if (!matched) return undefined
+    return {
+      chapterLabel: matched.chapterLabel,
+      chapterTitle: matched.chapterTitle,
+      chunkStartIndex: matched.chunkStartIndex ?? undefined,
+      chunkEndIndex: matched.chunkEndIndex ?? undefined,
+    }
+  }
+
+  /** 背景窗口取数：章区间可用取区间，否则按章标题定位，取不到维持书头前 8 块 */
+  private async readBackgroundDocumentChunks(
+    documentId: number,
+    versionId: number | null | undefined,
+    chapterScope: { chapterLabel: string; chapterTitle: string; chunkStartIndex?: number; chunkEndIndex?: number } | undefined,
+  ): Promise<Array<{ chunkIndex: number; content: string }>> {
+    const queryChunks = versionId
+      ? (where: Record<string, unknown>, take: number) => this.prisma.documentVersionChunk.findMany({
+          where: { documentVersionId: versionId, ...where }, orderBy: { chunkIndex: 'asc' }, take,
+          select: { chunkIndex: true, content: true },
+        })
+      : (where: Record<string, unknown>, take: number) => this.prisma.knowledgeChunk.findMany({
+          where: { documentId, ...where }, orderBy: { chunkIndex: 'asc' }, take,
+          select: { chunkIndex: true, content: true },
+        })
+    if (chapterScope && Number.isInteger(chapterScope.chunkStartIndex) && Number.isInteger(chapterScope.chunkEndIndex)) {
+      return queryChunks({
+        chunkIndex: { gte: chapterScope.chunkStartIndex!, lte: chapterScope.chunkEndIndex! },
+      }, 8)
+    }
+    if (chapterScope) {
+      // outline 未绑定 chunk 区间时，按章标题在正文首次出现的 chunk 序号向后取
+      const candidates = await queryChunks({}, 500)
+      const located = candidates.findIndex(chunk => this.backgroundChunkMatchesChapter(chunk.content, chapterScope))
+      return located >= 0 ? candidates.slice(located, located + 8) : candidates.slice(0, 8)
+    }
+    return queryChunks({}, 8)
+  }
+
+  /** 判定背景 chunk 是否属于目标章：目录页（点线引导符）先排除，再按标题连写/章标签匹配 */
+  private backgroundChunkMatchesChapter(
+    content: string,
+    chapterScope: { chapterLabel: string; chapterTitle: string },
+  ): boolean {
+    if (/[.…]{4,}/.test(content)) return false
+    if (this.normalizedIncludes(content, `${chapterScope.chapterLabel}${chapterScope.chapterTitle}`)) return true
+    return this.normalizedIncludes(content, chapterScope.chapterLabel)
   }
 
   isDeterministicOutlineRequest(question: string): boolean {
@@ -302,6 +409,24 @@ export class RetrievalService {
       this.logger.log(`[RAG_INTENT_DETECT] intentCount=${userIntents.length}`)
     }
 
+    // 点分隔章节码（3.1）与普通小数（3.5 米）书写同形，必须先经 outline 的
+    // sectionNo/sectionCode 对照确认；确认失败视为普通数字，不参与结构路由。
+    const explicitSection = extractExplicitSectionCode(structureQuestion)
+    let sectionFocusCode: string | null = explicitSection && !explicitSection.dotted
+      ? explicitSection.normalized
+      : null
+    if (explicitSection?.dotted) {
+      const dottedConfirmed = await this.confirmSectionCodeAgainstOutlines(
+        explicitSection, knowledgeBaseIds, documentIds || [], snapshot,
+      )
+      if (dottedConfirmed) sectionFocusCode = explicitSection.normalized
+    }
+    // 结构打分用的问题文本：确认后的点分隔章节码改写为连字符形态，
+    // 让 structureMatchScore 的既有连字符匹配无需感知点分隔。
+    const sectionScoredQuestion = explicitSection && sectionFocusCode && explicitSection.raw !== sectionFocusCode
+      ? question.replace(explicitSection.raw, sectionFocusCode)
+      : question
+
     const missingDocumentResult = !scope && await this.buildMissingExplicitDocumentResult(
       structureQuestion,
       knowledgeBaseIds,
@@ -319,7 +444,7 @@ export class RetrievalService {
         ?.replace(/\s+/g, '')
     // 具体 sectionCode 的正文提问（如“第五单元 5-2 爬天都峰”）必须先走正文定位；
     // 不能因为它同时提到父单元而被误当作“查询不存在的单元”。
-    const hasExplicitSectionCode = /\b\d+(?:-\d+){1,3}\b/.test(structureQuestion)
+    const hasExplicitSectionCode = sectionFocusCode !== null
     if (requestedChapter && !scope && !hasExplicitSectionCode) {
       const chapterDocumentIds = await this.selectDocumentsForContentReference(
         documentIds || [],
@@ -337,27 +462,32 @@ export class RetrievalService {
 
     // 明确 sectionCode 的追问要先于上一轮目录意图，否则“1-3 是什么”会又返回整本目录。
     if (userIntents.includes('section_location') && !scope) {
-      const sectionResult = await this.buildSectionLocationResult(
+      const sectionResults = await this.buildSectionLocationResult(
         structureQuestion,
         knowledgeBaseIds,
         documentIds || [],
         snapshot,
       )
-      if (sectionResult) {
+      if (sectionResults) {
         this.logger.log(
-          `[RAG_SECTION_LOCATION] doc=${sectionResult.documentId} section=${sectionResult.sectionCode} page=${sectionResult.pageStart}`,
+          `[RAG_SECTION_LOCATION] doc=${sectionResults[0].documentId} section=${sectionResults[0].sectionCode} page=${sectionResults[0].pageStart} bodyChunks=${sectionResults.length}`,
         )
-        return [sectionResult]
+        return sectionResults
       }
-      this.logger.warn('[RAG_SECTION_LOCATION] exact_outline_match=false; fallback=refusal')
-      return [{
-        chunkId: -98,
-        documentId: (documentIds || [])[0] || -1,
-        fileName: '',
-        content: '当前教材目录中没有找到唯一可核验的章节定位。请补充所属父节点或完整标题；我不会让模型猜测章节。',
-        score: 999996,
-        knowledgeBaseId: knowledgeBaseIds[0],
-      }]
+      // 点分隔候选未获任何 outline 对照确认时，它只是普通小数（如“3.5 米”），
+      // 应回退语义检索，不能把学生的问题误报成“章节定位失败”。
+      if (sectionFocusCode !== null || !explicitSection?.dotted) {
+        this.logger.warn('[RAG_SECTION_LOCATION] exact_outline_match=false; fallback=refusal')
+        return [{
+          chunkId: -98,
+          documentId: (documentIds || [])[0] || -1,
+          fileName: '',
+          content: '当前教材目录中没有找到唯一可核验的章节定位。请补充所属父节点或完整标题；我不会让模型猜测章节。',
+          score: 999996,
+          knowledgeBaseId: knowledgeBaseIds[0],
+        }]
+      }
+      this.logger.warn('[RAG_SECTION_LOCATION] dotted candidate unconfirmed; fallback=semantic')
     }
 
     // TOC / full_read: early return with outline
@@ -470,7 +600,7 @@ export class RetrievalService {
       })
       for (const chunk of chunks) {
         const score = this.keywordMatchScore(chunk.content, keywords)
-          + this.structureMatchScore(chunk.metadata, keywords, question)
+          + this.structureMatchScore(chunk.metadata, keywords, sectionScoredQuestion)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({
           result: {
@@ -487,7 +617,7 @@ export class RetrievalService {
       }
       for (const chunk of await this.readyVersionChunks(docFilter, snapshot)) {
         const score = this.keywordMatchScore(chunk.content, keywords)
-          + this.structureMatchScore(chunk.metadata, keywords, question)
+          + this.structureMatchScore(chunk.metadata, keywords, sectionScoredQuestion)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({ result: {
           chunkId: chunk.id, documentId: chunk.documentId, documentVersionId: chunk.documentVersionId, fileName: chunk.fileName, content: chunk.content,
@@ -524,7 +654,7 @@ export class RetrievalService {
             if (!vec || vec.length === 0) continue
             const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
             const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
-              + this.structureMatchScore(emb.chunk.metadata, keywords, question)
+              + this.structureMatchScore(emb.chunk.metadata, keywords, sectionScoredQuestion)
             if (!this.isChunkInScope(emb.chunk, scope)) continue
             scored.push({
               result: {
@@ -547,7 +677,7 @@ export class RetrievalService {
       for (const vector of versionVectors) {
         const cosScore = this.embedder.cosineSimilarity(queryVec, vector.vector)
         const kwScore = this.keywordMatchScore(vector.content, keywords)
-          + this.structureMatchScore(vector.metadata, keywords, question)
+          + this.structureMatchScore(vector.metadata, keywords, sectionScoredQuestion)
         if (!this.isChunkInScope(vector, scope)) continue
         scored.push({ result: {
           chunkId: vector.id, documentId: vector.documentId, documentVersionId: vector.documentVersionId, fileName: vector.fileName, content: vector.content,
@@ -564,9 +694,9 @@ export class RetrievalService {
     let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scored
     ranked.sort((a, b) => b.score - a.score)
 
-    // 用户明确给出 5-2 / 8-3 等章节码时，只保留已绑定到该章节的正文。
+    // 用户明确给出 5-2 / 8-3 / 3.1 等章节码时，只保留已绑定到该章节的正文。
     // 这能抵抗 OCR 把课文标题识别错、而通用词反而把其他页面抬到 TopK 的情况。
-    const requestedSectionCode = structureQuestion.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    const requestedSectionCode = sectionFocusCode
     if (requestedSectionCode) {
       const exactSectionResults = ranked.filter(
         item => item.result.sectionCode === requestedSectionCode,
@@ -1037,18 +1167,49 @@ export class RetrievalService {
       .includes(normalizedRequested)
   }
 
+  /**
+   * 点分隔章节码候选必须与任一候选文档 outline 的 sectionNo/sectionCode
+   * 对上才承认，防止正文里的普通小数（“3.5 米”）被误当节号。
+   */
+  private async confirmSectionCodeAgainstOutlines(
+    candidate: ExplicitSectionCode,
+    knowledgeBaseIds: number[],
+    documentIds: number[],
+    snapshot?: RetrievalSnapshot,
+  ): Promise<boolean> {
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: {
+        knowledgeBaseId: { in: knowledgeBaseIds },
+        qualityStatus: { not: 3 },
+        ...(documentIds.length > 0 ? { id: { in: documentIds } } : {}),
+      },
+      select: { id: true },
+    })
+    for (const document of documents) {
+      const outline = await this.outlineService.getOutline(document.id, snapshot?.get(document.id)?.versionId)
+      const confirmed = outline.some(chapter => (chapter.sections || []).some(section =>
+        String(section.sectionCode || '').trim() === candidate.normalized
+        || String(section.sectionNo || '').trim() === candidate.raw))
+      if (confirmed) return true
+    }
+    return false
+  }
+
   private async buildSectionLocationResult(
     question: string,
     knowledgeBaseIds: number[],
     documentIds: number[],
     snapshot?: RetrievalSnapshot,
-  ): Promise<ChunkResult | null> {
+  ): Promise<ChunkResult[] | null> {
     const quotedSections = [...question.matchAll(/(?:「([^」\n]{2,160})」|[“"]([^”"\n]{2,120})[”"])/g)]
       .map(match => (match[1] || match[2]).trim())
       .filter(Boolean)
     const requestedSection = quotedSections.at(-1)
     const requestedParent = quotedSections.length >= 2 ? quotedSections.at(-2) : undefined
-    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    // 章节码同时认连字符（3-1）与点分隔（3.1）形态；点形态在下面对照
+    // outline 的 sectionNo/sectionCode，对照不上自然落入既有 null 语义。
+    const requestedSectionCodeCandidate = extractExplicitSectionCode(question)
+    const requestedSectionCode = requestedSectionCodeCandidate?.normalized
     if (!requestedSection && !requestedSectionCode) return null
 
     const fileReference = question.match(/《([^\n》]{2,200})》/)?.[1]?.trim()
@@ -1080,17 +1241,7 @@ export class RetrievalService {
           || normalizedFileReference.includes(normalizedFileName)
       })
       : volumeDocuments
-    const candidates: Array<{
-      document: typeof documents[number]
-      chapterLabel: string
-      chapterTitle: string
-      sectionNo: string
-      sectionTitle: string
-      sectionCode: string
-      pageStart: number
-      pageEnd?: number
-      matchRank: number
-    }> = []
+    const candidates: SectionLocationCandidate[] = []
 
     for (const document of preferredDocuments) {
       const outline = await this.outlineService.getOutline(document.id, snapshot?.get(document.id)?.versionId)
@@ -1106,8 +1257,9 @@ export class RetrievalService {
           const normalizedTitle = normalize(title)
           const normalizedSectionTitle = normalize(section.sectionTitle || '')
           if (!normalizedTitle || !Number.isInteger(section.pageNumber)) continue
-          const sectionCodeMatches = requestedSectionCode
-            && String(section.sectionCode || '').trim() === requestedSectionCode
+          const sectionCodeMatches = requestedSectionCodeCandidate
+            && (String(section.sectionCode || '').trim() === requestedSectionCodeCandidate.normalized
+              || String(section.sectionNo || '').trim() === requestedSectionCodeCandidate.raw)
           const matchRank = sectionCodeMatches
             ? 4
             : normalizedRequestedSection === normalizedTitle
@@ -1123,20 +1275,26 @@ export class RetrievalService {
                   ? 1
                   : 0
           if (matchRank > 0) {
+            const nextSection = sections[sectionIndex + 1]
             candidates.push({
               document,
               chapterLabel: chapter.chapterLabel || '',
               chapterTitle: chapter.chapterTitle || '',
               sectionNo: section.sectionNo || '',
               sectionTitle: section.sectionTitle || '',
-              sectionCode: section.sectionCode || '',
+              sectionCode: section.sectionCode
+                || (sectionCodeMatches ? requestedSectionCodeCandidate!.normalized : ''),
               pageStart: section.pageNumber!,
-              pageEnd: Number.isInteger(sections[sectionIndex + 1]?.pageNumber)
-                ? Math.max(section.pageNumber!, sections[sectionIndex + 1].pageNumber! - 1)
+              pageEnd: Number.isInteger(nextSection?.pageNumber)
+                ? Math.max(section.pageNumber!, nextSection.pageNumber! - 1)
                 : Number.isInteger(chapter.pageEnd) && chapter.pageEnd! >= section.pageNumber!
                   ? chapter.pageEnd
                   : undefined,
               matchRank,
+              chapterChunkStart: chapter.chunkStartIndex,
+              chapterChunkEnd: chapter.chunkEndIndex,
+              nextSectionPageStart: Number.isInteger(nextSection?.pageNumber) ? nextSection.pageNumber : undefined,
+              nextSectionTitle: nextSection?.sectionTitle || undefined,
             })
           }
         }
@@ -1147,6 +1305,8 @@ export class RetrievalService {
     if (strongestCandidates.length !== 1) return null
 
     const candidate = strongestCandidates[0]
+    const chapterPath = `${candidate.chapterLabel} ${candidate.chapterTitle}`.trim()
+    const sectionPath = `${chapterPath} / ${candidate.sectionNo} ${candidate.sectionTitle}`.trim()
     const chunks = snapshot?.get(candidate.document.id)?.versionId
       ? await this.readyVersionChunks({ id: candidate.document.id }, snapshot)
       : await this.prisma.knowledgeChunk.findMany({
@@ -1165,43 +1325,133 @@ export class RetrievalService {
         && metadata.sectionCode === candidate.sectionCode
         && this.normalizedIncludes(metadata.sectionPath || '', candidate.sectionTitle)
     })
-    const chapterPath = `${candidate.chapterLabel} ${candidate.chapterTitle}`.trim()
-    const sectionPath = `${chapterPath} / ${candidate.sectionNo} ${candidate.sectionTitle}`.trim()
-    if (!exactChunk) {
-      return {
-        chunkId: -candidate.document.id,
-        documentId: candidate.document.id,
-        ...(snapshot?.get(candidate.document.id)?.versionId ? { documentVersionId: snapshot.get(candidate.document.id)!.versionId! } : {}),
+    // 命中节后返回该节正文 chunk 列表（多条），定位元数据逐条保留
+    const bodyChunks = this.selectSectionBodyChunks(chunks, candidate, exactChunk)
+    if (bodyChunks.length > 0) {
+      return bodyChunks.map(chunk => ({
+        chunkId: chunk.id,
+        documentId: chunk.documentId,
+        ...(chunk.documentVersionId ? { documentVersionId: chunk.documentVersionId } : {}),
         fileName: snapshot?.get(candidate.document.id)?.fileName || candidate.document.fileName,
-        content: `【教材章节定位】${sectionPath} (${candidate.sectionCode})，PDF 第 ${candidate.pageStart} 页`,
+        content: chunk.content,
         score: 999997,
         knowledgeBaseId: candidate.document.knowledgeBaseId,
+        ...this.readChunkStructureMetadata(chunk.metadata),
         chapterPath,
         sectionPath,
-        sectionCode: candidate.sectionCode,
+        // 与旧 exactChunk 分支一致：候选 sectionCode 缺失时回填 chunk 元数据
+        sectionCode: candidate.sectionCode || this.readChunkStructureMetadata(chunk.metadata).sectionCode,
         pageStart: candidate.pageStart,
-        pageEnd: candidate.pageEnd || candidate.pageStart,
-        retrievalKind: 'section_location',
-      }
+        // 与旧 exactChunk 分支一致：节末页缺失时用 chunk 元数据页码兜底
+        pageEnd: candidate.pageEnd
+          || Math.max(candidate.pageStart, this.readChunkStructureMetadata(chunk.metadata).pageEnd || candidate.pageStart),
+        retrievalKind: 'section_location' as const,
+      }))
     }
-    const metadata = this.readChunkStructureMetadata(exactChunk.metadata)
-    return {
-      chunkId: exactChunk.id,
-      documentId: exactChunk.documentId,
-      ...(exactChunk.documentVersionId ? { documentVersionId: exactChunk.documentVersionId } : {}),
-      fileName: candidate.document.fileName,
-      content: exactChunk.content,
+    // 正文 chunk 无法界定时仍返回确定性定位（不带正文），保持既有语义
+    return [{
+      chunkId: -candidate.document.id,
+      documentId: candidate.document.id,
+      ...(snapshot?.get(candidate.document.id)?.versionId ? { documentVersionId: snapshot.get(candidate.document.id)!.versionId! } : {}),
+      fileName: snapshot?.get(candidate.document.id)?.fileName || candidate.document.fileName,
+      content: `【教材章节定位】${sectionPath} (${candidate.sectionCode})，PDF 第 ${candidate.pageStart} 页`,
       score: 999997,
       knowledgeBaseId: candidate.document.knowledgeBaseId,
-      ...metadata,
       chapterPath,
       sectionPath,
-      sectionCode: candidate.sectionCode || metadata.sectionCode,
+      sectionCode: candidate.sectionCode,
       pageStart: candidate.pageStart,
-      pageEnd: candidate.pageEnd
-        || Math.max(candidate.pageStart, metadata.pageEnd || candidate.pageStart),
+      pageEnd: candidate.pageEnd || candidate.pageStart,
       retrievalKind: 'section_location',
+    }]
+  }
+
+  /**
+   * 选出节正文 chunk（按 chunkIndex 升序，总字符量不超过 maxSectionBodyChars）。
+   * 优先级：a) 章区间 + chunk 页码元数据；b) 章区间 + 正文页标记；
+   * c) 节标题邻近匹配；全部失败返回空数组（调用方回退定位标记）。
+   */
+  private selectSectionBodyChunks(
+    chunks: Array<{ id: number; documentId: number; documentVersionId?: number; chunkIndex: number; content: string; metadata: unknown }>,
+    candidate: SectionLocationCandidate,
+    anchor: { id: number; documentId: number; documentVersionId?: number; chunkIndex: number; content: string; metadata: unknown } | undefined,
+  ) {
+    const chapterScoped = Number.isInteger(candidate.chapterChunkStart) && Number.isInteger(candidate.chapterChunkEnd)
+      ? chunks.filter(chunk => chunk.chunkIndex >= candidate.chapterChunkStart!
+        && chunk.chunkIndex <= candidate.chapterChunkEnd!)
+      : chunks
+    const pageWindow = this.sectionPageWindow(candidate)
+    const byMetadata = chapterScoped.filter(chunk => {
+      const metadata = this.readChunkStructureMetadata(chunk.metadata)
+      if (metadata.pageStart === undefined) return false
+      const chunkEnd = metadata.pageEnd ?? metadata.pageStart
+      return chunkEnd >= pageWindow.start
+        && (pageWindow.end === undefined || metadata.pageStart <= pageWindow.end)
+    })
+    if (byMetadata.length > 0) return this.capSectionChunks(byMetadata)
+    const byMarkers = chapterScoped.filter(chunk => {
+      const pages = this.readContentPageMarkers(chunk.content)
+      if (pages.length === 0) return false
+      return Math.max(...pages) >= pageWindow.start
+        && (pageWindow.end === undefined || Math.min(...pages) <= pageWindow.end)
+    })
+    if (byMarkers.length > 0) return this.capSectionChunks(byMarkers)
+    return this.capSectionChunks(this.sectionProximityChunks(chapterScoped, candidate, anchor))
+  }
+
+  /** 节的物理页窗口：起点是节首页，终点优先节末页，其次下一节前一页 */
+  private sectionPageWindow(candidate: SectionLocationCandidate): { start: number; end: number | undefined } {
+    return {
+      start: candidate.pageStart,
+      end: candidate.pageEnd
+        ?? (Number.isInteger(candidate.nextSectionPageStart)
+          ? Math.max(candidate.pageStart, candidate.nextSectionPageStart! - 1)
+          : undefined),
     }
+  }
+
+  /** 从 chunk 正文提取页标记（<!-- page N --> 注释）；解析管线通常已转元数据，这里是兜底 */
+  private readContentPageMarkers(content: string): number[] {
+    return [...String(content || '').matchAll(/<!--\s*page\s+(\d+)\s*-->/gi)]
+      .map(match => Number(match[1]))
+      .filter(page => Number.isInteger(page) && page > 0)
+  }
+
+  /** 节标题邻近兜底：从标题（或锚点）首次出现的 chunk 起连续取，遇到下一节标题停 */
+  private sectionProximityChunks(
+    pool: Array<{ id: number; documentId: number; documentVersionId?: number; chunkIndex: number; content: string; metadata: unknown }>,
+    candidate: SectionLocationCandidate,
+    anchor: { id: number } | undefined,
+  ) {
+    const startIndex = anchor
+      ? pool.findIndex(chunk => chunk.id === anchor.id)
+      : pool.findIndex(chunk => this.normalizedIncludes(chunk.content, candidate.sectionTitle))
+    if (startIndex < 0) return []
+    const selected: typeof pool = []
+    for (let index = startIndex; index < pool.length; index++) {
+      if (index > startIndex
+        && candidate.nextSectionTitle
+        && this.normalizedIncludes(pool[index].content, candidate.nextSectionTitle)) break
+      selected.push(pool[index])
+    }
+    return selected
+  }
+
+  /** 按总字符上限截断节正文：整块累加，最后一块超出时截尾（不可变复制） */
+  private capSectionChunks(
+    selected: Array<{ id: number; documentId: number; documentVersionId?: number; chunkIndex: number; content: string; metadata: unknown }>,
+  ) {
+    const capped: typeof selected = []
+    let total = 0
+    for (const chunk of selected) {
+      if (total >= this.maxSectionBodyChars) break
+      const remaining = this.maxSectionBodyChars - total
+      capped.push(chunk.content.length > remaining
+        ? { ...chunk, content: chunk.content.slice(0, remaining) }
+        : chunk)
+      total += Math.min(chunk.content.length, remaining)
+    }
+    return capped
   }
 
   private async buildOutlineResult(

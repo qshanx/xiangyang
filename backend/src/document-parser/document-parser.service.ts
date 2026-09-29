@@ -43,6 +43,7 @@ import { OutlineService } from '../outline/outline.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { splitOcrPages } from '../ocr/ocr-pages.util'
+import { cleanOcrConfidenceLine } from './ocr-confidence-cleaner'
 
 const mammoth = require('mammoth')
 const pdfParse = require('pdf-parse')
@@ -704,7 +705,9 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     }
 
     for (const rawLine of lines) {
-      const line = rawLine.trimRight()
+      // OCR 置信度标记（如 "0.500 平均数"）混在正文里会污染标题识别与
+      // 关键词召回；在进入标题/段落分支前先按行清洗（纯函数，防误删小数）。
+      const line = cleanOcrConfidenceLine(rawLine.trimRight())
 
       // ── 过滤行 ──
       // MinerU 图片URL: ![](https://cdn-mineru...)
