@@ -92,6 +92,14 @@ export async function saveUploadedCoachCard(store: Store, question: OwnedQuestio
 }
 
 /** Private annotations use the correction owner's existing JSON persistence boundary. */
+export function finishUploadedKnowledgeTagRecognition(store: Store, question: OwnedQuestion, change: { expectedCard: Prisma.JsonValue; expectedUpdatedAt: Date; status: string }) {
+  const card = change.expectedCard && typeof change.expectedCard === 'object' && !Array.isArray(change.expectedCard) ? change.expectedCard : {}
+  return store.wrongQuestion.updateMany({
+    where: { ...question, updatedAt: change.expectedUpdatedAt, uploadCoachCard: { equals: change.expectedCard ?? Prisma.DbNull } },
+    data: { uploadCoachCard: { ...card, knowledgeTagRecognition: change.status } },
+  })
+}
+
 export function saveUploadedKnowledgeTags(store: Store, question: OwnedQuestion, change: {
   expectedCard: Prisma.JsonValue | null; expectedUpdatedAt: Date
   tags: Prisma.InputJsonObject & { labels: string[] }

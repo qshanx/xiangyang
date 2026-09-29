@@ -3,7 +3,7 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
 import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream } from './wrong-question-conversation'
-import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
@@ -107,7 +107,7 @@ export class StudentUploadedWrongQuestionService {
         catch { this.logger.warn('原图已保存，知识点识别未完成，可稍后重试') }
         // Mark this attempt finished only if no other writer changed the snapshot.
         // A crash before here leaves a durable pending record for the next scan.
-        await this.prisma.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, updatedAt: row.updatedAt, uploadCoachCard: { equals: row.uploadCoachCard! } }, data: { uploadCoachCard: { ...(row.uploadCoachCard as Prisma.JsonObject), knowledgeTagRecognition: status } } })
+        await finishUploadedKnowledgeTagRecognition(this.prisma, { id: row.id, userId: row.userId }, { expectedCard: row.uploadCoachCard!, expectedUpdatedAt: row.updatedAt, status })
       }
     } catch { this.logger.warn('知识点后台任务暂未完成，将在下次扫描重试') }
   }

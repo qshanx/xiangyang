@@ -2,9 +2,9 @@ import 'reflect-metadata'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../../ai-models/adapters/adapter-registry'
 import { ChatGatewayRouting } from '../../learning-core/adapters/ai-gateway/chat-gateway-routing'
-import { StudentWrongQuestionAiAnalysisService } from '../student-wrong-question-ai-analysis.service'
-import { StudentUploadedWrongQuestionService } from '../student-uploaded-wrong-question.service'
-import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
+import { StudentWrongQuestionAiAnalysisService } from '../../student/student-wrong-question-ai-analysis.service'
+import { StudentUploadedWrongQuestionService } from '../../student/student-uploaded-wrong-question.service'
+import { privateKnowledgeTags } from '../../student/uploaded-wrong-question-knowledge-matcher'
 
 /** Bounded local operator command. The explicit connection and actual database name are checked. */
 export async function backfillWrongQuestionAiTags(prisma: PrismaClient, uploads: StudentUploadedWrongQuestionService, userId: number, ids: number[], apply = false) {
@@ -29,7 +29,7 @@ export async function backfillWrongQuestionAiTags(prisma: PrismaClient, uploads:
 
 async function main() {
   // Never load backend/.env or infer a database. Example (dry run):
-  // BACKFILL_DATABASE_URL=... node -r ts-node/register src/student/tools/backfill-wrong-question-ai-tags.ts --user-id 1 --ids 2,3
+  // BACKFILL_DATABASE_URL=... node -r ts-node/register src/learning-runtime/tools/backfill-wrong-question-ai-tags.ts --user-id 1 --ids 2,3
   const url = new URL(process.env.BACKFILL_DATABASE_URL || '')
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hostname !== '127.0.0.1' || !['/wrongbook_tags_test', '/xiangyang_regression', '/xiangyang_staging'].includes(url.pathname) || url.search) throw new Error('Explicit loopback test database required; connection overrides are forbidden')
   if ([process.env.STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED, process.env.STUDENT_V1_SSE_AI_GATEWAY_ENABLED].includes('true')) throw new Error('This local tool supports official direct recognition only; gateway configurations are not overridden')

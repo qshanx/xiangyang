@@ -11,7 +11,7 @@
 在 backend 目录运行（连接串通过环境注入，不提交到 Git）：
 
 ```sh
-node -r ts-node/register src/student/tools/backfill-wrong-question-ai-tags.ts --user-id 123 --ids 456,457
+node -r ts-node/register src/learning-runtime/tools/backfill-wrong-question-ai-tags.ts --user-id 123 --ids 456,457
 ```
 
 默认仅预览；确认测试记录范围后加 `--apply`。每次明确指定一个学生和最多 10 题，串行执行；失败停止，已保存结果保留，再次执行不会覆盖已有标签。调用模型需要本地测试配置中的可用官方识别模型及对应解密环境；此工具不覆盖启用的网关配置。

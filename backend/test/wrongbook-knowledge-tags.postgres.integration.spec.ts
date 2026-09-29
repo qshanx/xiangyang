@@ -31,7 +31,7 @@ import { StudentNotebooksController } from '../src/student/notebooks/student-not
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { resolve } from 'node:path'
-import { backfillWrongQuestionAiTags } from '../src/student/tools/backfill-wrong-question-ai-tags'
+import { backfillWrongQuestionAiTags } from '../src/learning-runtime/tools/backfill-wrong-question-ai-tags'
 
 const url = process.env.NOTEBOOK_TEST_DATABASE_URL
 test('student edits private knowledge tags and refreshes without changing another owner of the same question', { skip: !url }, async () => {
