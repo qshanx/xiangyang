@@ -97,3 +97,37 @@ test('RAG-only import derives a reviewed outline from page section paths when on
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('reviewed manifest splits same-page sections before RAG compilation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-same-page-sections-'))
+  const path = join(directory, 'manifest.json')
+  const manifest = {
+    schemaVersion: 1,
+    source: { ...source, pageCount: 1 },
+    review: { status: 'approved', checkedPageNumbers: [1], failedPageNumbers: [] },
+    pages: [{ pageNumber: 1, text: '回顾与思考\n回顾内容。\n复习题\n复习内容。' }],
+    outline: [{
+      chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 1, confidence: 'high' as const,
+      sections: [
+        { sectionNo: '回顾', sectionCode: '1-6', sectionTitle: '回顾与思考', pageNumber: 1 },
+        { sectionNo: '复习题', sectionCode: '1-7', sectionTitle: '复习题', pageNumber: 1 },
+      ],
+    }],
+  }
+  await writeFile(path, JSON.stringify(manifest))
+  try {
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    assert.equal(parsed.candidate.contents.length, 2)
+    assert.deepEqual(parsed.candidate.contents.map((content: any) => ({
+      pageNumber: content.pageNumber,
+      sectionIndex: content.sectionIndex,
+      sectionCode: content.metadata.sectionCode,
+      sectionPath: content.metadata.sectionPath,
+    })), [
+      { pageNumber: 1, sectionIndex: 1, sectionCode: '1-6', sectionPath: '第一章 三角形 / 回顾 回顾与思考' },
+      { pageNumber: 1, sectionIndex: 2, sectionCode: '1-7', sectionPath: '第一章 三角形 / 复习题 复习题' },
+    ])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

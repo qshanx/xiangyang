@@ -32,6 +32,9 @@ export interface BlockSource {
   parser: string;
   parseVersion: string;
   pageNumber?: number;
+  chapterPath?: string;
+  sectionPath?: string;
+  sectionCode?: string;
   rawStartOffset: number;
   rawEndOffset: number;
   /** 从大段切分而来 */
