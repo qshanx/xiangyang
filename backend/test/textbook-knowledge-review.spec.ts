@@ -15,10 +15,13 @@ import { join } from 'node:path'
 import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-document-version-source-storage'
 
 const scope = { gradeId: 7, subjectId: 2, textbookId: 4 }
+const fixtureSourceHash = createHash('sha256').update('%PDF').digest('hex')
+const fixtureSourceRef = `sha256/${fixtureSourceHash.slice(0, 2)}/${fixtureSourceHash}`
 function fixture() {
   const point = { id: 31, name: '知识点', chapterId: 21, description: '教材知识点正文', chapter: { id: 21, parentId: 20, type: 'lesson', course: { id: 12, ...scope, defaultKnowledgeBaseId: 55 } } }
   const binding = { id: 41, lessonId: 21, status: 'active', sectionVersionId: 81, documentVersionId: 71,
-    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', source: { storageObjectRef: 'immutable/91/1.pdf', fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4 }, document: {
+    documentVersion: { id: 71, versionRef: 'document-version:91:1', status: 'ready', sourceFileHash: fixtureSourceHash,
+      source: { storageObjectRef: fixtureSourceRef, fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4, sha256: fixtureSourceHash }, document: {
       id: 91, knowledgeBaseId: 55, currentReadyVersionId: 71, knowledgeBase: scope,
     } }, sectionVersion: { id: 81, sectionRef: 'document-section-version:document-outline-version:document-version:91:1:1:1.1', pageNumber: 17 } }
   const state: { row: any; events: any[]; bindings: any[]; permissions: any[]; roles: any[] } = {
@@ -143,7 +146,7 @@ test('each detail and file read rechecks the actor and selected knowledge base',
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
   const file = await service.getSourceFile(31, 1)
   assert.equal(file.versionRef, 'document-version:91:1')
-  assert.equal(file.storageObjectRef, 'immutable/91/1.pdf')
+  assert.equal(file.storageObjectRef, fixtureSourceRef)
   state.permissions = []
   await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
   await assert.rejects(service.getSourceFile(31, 1), { status: 403 })
@@ -253,6 +256,19 @@ test('pass and detail verify the actual immutable PDF object before trusting sou
   assert.equal(state.events.length, 1)
 })
 
+test('source and version database digests must both match the immutable object reference', async () => {
+  for (const kind of ['sourceDigest', 'versionDigest', 'bothDigests'] as const) {
+    const { service, binding, state } = fixture()
+    if (kind === 'sourceDigest' || kind === 'bothDigests') binding.documentVersion.source.sha256 = '0'.repeat(64)
+    if (kind === 'versionDigest' || kind === 'bothDigests') binding.documentVersion.sourceFileHash = '0'.repeat(64)
+    const detail = await service.getPointDetail(31, 1)
+    assert.equal(detail.sourceReason, 'source_file_missing', kind)
+    assert.equal(detail.canPass, false, kind)
+    await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 }, kind)
+    assert.equal(state.events.length, 0, kind)
+  }
+})
+
 test('real immutable storage accepts complete PDF bytes and rejects deleted or corrupted objects', async () => {
   const root = await mkdtemp(join(tmpdir(), 'textbook-review-source-'))
   try {
@@ -262,20 +278,42 @@ test('real immutable storage accepts complete PDF bytes and rejects deleted or c
     const path = join(root, ref)
     await mkdir(join(root, 'sha256', sha.slice(0, 2)), { recursive: true })
     await writeFile(path, bytes)
-    const { db, binding, state } = fixture()
+    const { db, binding, state, tx } = fixture()
     binding.documentVersion.source.storageObjectRef = ref
     binding.documentVersion.source.sizeBytes = bytes.length
-    const service = new TextbookKnowledgeReviewService(db, new LocalDocumentVersionSourceStorage({ sourceRoot: root }))
+    binding.documentVersion.source.sha256 = sha
+    binding.documentVersion.sourceFileHash = sha
+    const storage = new LocalDocumentVersionSourceStorage({ sourceRoot: root })
+    let inspectedObjects = 0
+    const originalResolve = storage.resolveImmutablePath.bind(storage)
+    storage.resolveImmutablePath = async sourceRef => { inspectedObjects++; return originalResolve(sourceRef) }
+    const service = new TextbookKnowledgeReviewService(db, storage)
     assert.equal((await service.getPointDetail(31, 1)).canPass, true)
     assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+    const listPoint = (id: number) => ({ id, parentId: null, name: `知识点${id}`, sortOrder: id, description: '教材知识点正文', textbookReview: { ...state.row } })
+    tx.course = { count: async () => 1, findMany: async () => [{ id: 12, name: '教材', ...scope, defaultKnowledgeBaseId: 55,
+      grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [
+        { id: 21, parentId: null, title: '第一节', type: 'lesson', sortOrder: 1, knowledgePoints: [listPoint(31), listPoint(32)] },
+      ] }] }
+    inspectedObjects = 0
+    const healthyList = await service.listBooks(1)
+    assert.equal(healthyList.items[0].counts.pass, 2)
+    assert.equal(inspectedObjects, 1, 'same version source is verified once per list request')
     await writeFile(path, Buffer.from('%PDF-1.7\ncorrupt source\n'))
     const detail = await service.getPointDetail(31, 1)
     assert.equal(detail.sourceReason, 'source_file_missing')
     assert.equal(detail.review.status, 'needs_re_review')
+    inspectedObjects = 0
+    const corruptList = await service.listBooks(1)
+    assert.equal(corruptList.items[0].counts.pass, 0)
+    assert.equal(corruptList.items[0].counts.needsReReview, 2)
+    assert.equal(corruptList.items[0].chapters[0].knowledgePoints[0].status, detail.review.status)
+    assert.equal(inspectedObjects, 1)
     await assert.rejects(service.reviewKnowledgePoint({ ...command, expectedRevision: 1 }), { status: 400 })
     assert.equal(state.events.length, 1)
     await rm(path)
     assert.equal((await service.getPointDetail(31, 1)).sourceReason, 'source_file_missing')
+    assert.equal((await service.listBooks(1)).items[0].counts.needsReReview, 2)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

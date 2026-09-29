@@ -170,7 +170,8 @@ export class TextbookKnowledgeReviewService {
       const bindings = lessonIds.length ? await tx.courseContentScopeBinding.findMany({ where: { lessonId: { in: lessonIds }, status: 'active' }, select: this.bindingSelect() }) : []
       const byLesson = new Map<number, any[]>()
       for (const binding of bindings) byLesson.set(binding.lessonId, [...(byLesson.get(binding.lessonId) ?? []), binding])
-      const items = courses.map((course: any) => {
+      const inspectedSources = new Map<string, Promise<number | null>>()
+      const items = await Promise.all(courses.map(async (course: any) => {
         const counts = { total: 0, pass: 0, problem: 0, pending: 0, needsReReview: 0, missingBody: 0 }
         const nodes = new Map<number, any>()
         for (const chapter of course.chapters) nodes.set(chapter.id, { id: chapter.id, parentId: chapter.parentId, title: chapter.title, type: chapter.type, sortOrder: chapter.sortOrder, knowledgePoints: [], children: [] })
@@ -188,7 +189,9 @@ export class TextbookKnowledgeReviewService {
           const node = nodes.get(chapter.id)
           const sourceLessonId = lessonFor(chapter)
           for (const point of chapter.knowledgePoints) {
-            const source = this.validSource({ ...point, sourceLessonId, chapter: { course } }, sourceLessonId ? byLesson.get(sourceLessonId) ?? [] : [])
+            let source = this.validSource({ ...point, sourceLessonId, chapter: { course } }, sourceLessonId ? byLesson.get(sourceLessonId) ?? [] : [])
+            if (source && point.textbookReview && point.textbookReview.status !== 'pending'
+              && !await this.sourceAvailable(source, inspectedSources)) source = null
             const status = this.effectiveReview(point, point.textbookReview, source).status
             const bodyState = point.description?.trim() ? 'present' : 'missing'
             counts.total++
@@ -208,7 +211,7 @@ export class TextbookKnowledgeReviewService {
         return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
           subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
           textbookName: course.textbook?.name ?? null, counts, chapters }
-      })
+      }))
       return { page, pageSize, total, hasMore: page * pageSize < total, items }
     }, { isolationLevel: 'RepeatableRead' })
   }
@@ -239,7 +242,7 @@ export class TextbookKnowledgeReviewService {
     return {
       id: true, lessonId: true, status: true, sectionVersionId: true, documentVersionId: true,
       sectionVersion: { select: { id: true, sectionRef: true, pageNumber: true } },
-      documentVersion: { select: { id: true, versionRef: true, status: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true, sizeBytes: true } }, document: { select: {
+      documentVersion: { select: { id: true, versionRef: true, status: true, sourceFileHash: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true, sizeBytes: true, sha256: true } }, document: { select: {
         id: true, knowledgeBaseId: true, currentReadyVersionId: true,
         knowledgeBase: { select: { gradeId: true, subjectId: true, textbookId: true } },
       } } } },
@@ -265,15 +268,20 @@ export class TextbookKnowledgeReviewService {
       || base?.gradeId !== course.gradeId || base?.subjectId !== course.subjectId || base?.textbookId !== course.textbookId) return { source: null, reason: 'wrong_knowledge_base' }
     if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !['pdf', 'application/pdf'].includes(version.source?.mediaType?.toLowerCase())
       || !Number.isSafeInteger(version.source?.sizeBytes) || version.source.sizeBytes < 1) return { source: null, reason: 'source_file_missing' }
+    const digest = version.source.sha256
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) || version.sourceFileHash !== digest
+      || version.source.storageObjectRef !== `sha256/${digest.slice(0, 2)}/${digest}`) return { source: null, reason: 'source_file_missing' }
     return { source: binding, reason: null }
   }
 
-  private async sourceAvailable(binding: any): Promise<boolean> {
+  private async sourceAvailable(binding: any, cache?: Map<string, Promise<number | null>>): Promise<boolean> {
     const source = binding.documentVersion.source
-    try {
-      const opened = await this.sourceStorage.resolveImmutablePath(source.storageObjectRef)
-      return opened.sizeBytes === source.sizeBytes
-    } catch { return false }
+    let inspected = cache?.get(source.storageObjectRef)
+    if (!inspected) {
+      inspected = this.sourceStorage.resolveImmutablePath(source.storageObjectRef).then(value => value.sizeBytes).catch(() => null)
+      cache?.set(source.storageObjectRef, inspected)
+    }
+    return (await inspected) === source.sizeBytes
   }
 
   private async authorize(tx: any, actorId: number, knowledgeBaseId: number | null, write: boolean): Promise<void> {
