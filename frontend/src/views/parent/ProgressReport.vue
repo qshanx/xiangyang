@@ -13,6 +13,14 @@
     <template v-else>
       <p v-if="children[0]?.accessMode === 'shared_self'" class="period-caption">{{ children[0].name }}</p>
       <label v-if="children.length > 1 || children[0]?.accessMode !== 'shared_self'" class="learner-select">查看孩子<select :value="selectedId ?? ''" @change="selectChild"><option value="">请选择孩子</option><option v-for="child in children" :key="child.id" :value="child.id">{{ child.name }}</option></select></label>
+      <section v-if="selectedId" class="content-card ai-reports" aria-label="AI 教练完整报告">
+        <header><h2>AI 教练报告</h2><span>按发布时间筛选</span></header>
+        <p v-if="reportsLoading" role="status">正在读取完整报告…</p>
+        <p v-if="reportsFailed" role="alert">完整报告加载失败。<button @click="loadLearningReports(false)">重试</button></p>
+        <p v-if="!reportsLoading && !reportsFailed && !learningReports.length" class="empty">这段时间暂无已发布报告，已有学习记录可在下方查看。</p>
+        <ul class="report-links"><li v-for="item in learningReports" :key="item.reportId"><button @click="openLearningReport(item.reportId)"><strong>{{ item.title }}</strong><span>{{ formatTime(item.publishedAt) }} · 版本 {{ item.latestVersion }} · {{ reportReadLabel(item) }}</span></button></li></ul>
+        <button v-if="reportsCursor" :disabled="reportsLoading" @click="loadLearningReports(true)">查看更多报告</button>
+      </section>
       <p v-if="loading" class="state-card" role="status">正在整理这段时间的学习记录…</p>
       <section v-else-if="failed" class="state-card" role="alert">报告加载失败，请稍后重试。<button @click="loadReport">重试</button></section>
       <template v-else-if="report">
@@ -57,7 +65,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getParentReports } from '@/api/learning-report'
+import { reportReadLabel, type ReportSummary } from '@/modules/learning-report'
 import PageHeader from '@/components/PageHeader.vue'
 import request from '@/api/request'
 import { getParentTaskSummaryChildren, getParentVocabularySummary } from '@/api/parent'
@@ -65,10 +76,47 @@ import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-s
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { dateRangeError, decodeProgressReport, previousDate, progressLabels, practiceLabels, practiceExplanation, parentNextStep, summarizePractice, summarizeLegacy, shanghaiToday, type ProgressReport } from '@/modules/parent-progress-report'
 
-const today = ref(shanghaiToday()), from = ref(today.value), to = ref(today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
+const route = useRoute(), router = useRouter()
+const initialFrom = typeof route.query.from === 'string' ? route.query.from : shanghaiToday()
+const initialTo = typeof route.query.to === 'string' ? route.query.to : shanghaiToday()
+const validInitialDates = !dateRangeError(initialFrom, initialTo, shanghaiToday())
+const today = ref(shanghaiToday()), from = ref(validInitialDates ? initialFrom : today.value), to = ref(validInitialDates ? initialTo : today.value), draftFrom = ref(from.value), draftTo = ref(to.value)
 const preset = ref<number | null>(1), dateError = ref(''), loading = ref(false), failed = ref(false), report = ref<ProgressReport | null>(null), vocabularySummary = ref<any>(null)
+if (from.value !== today.value || to.value !== today.value) preset.value = null
 const childResource = createParentTaskSummaryChildrenResource(getParentTaskSummaryChildren)
 const { children, selectedChildId: selectedId, state: childState } = childResource
+const learningReports = ref<ReportSummary[]>([]), reportsLoading = ref(false), reportsFailed = ref(false), reportsCursor = ref<string | null>(null), reportPages = ref(0)
+const restorePages = Math.min(100, Math.max(1, Number(route.query.pages) || 1))
+let reportsRun = 0, reportsController: AbortController | undefined, restoredScroll = false
+function clearLearningReports() { reportsRun++; reportsController?.abort(); learningReports.value = []; reportsCursor.value = null; reportPages.value = 0; reportsLoading.value = false; reportsFailed.value = false }
+const unsubscribeReports = subscribeSessionEpoch(clearLearningReports)
+async function loadLearningReports(append = false) {
+  if (!append) clearLearningReports()
+  const id = selectedId.value, current = ++reportsRun, epoch = captureSessionEpoch()
+  if (!id) return
+  reportsController?.abort(); reportsController = new AbortController(); reportsLoading.value = true; reportsFailed.value = false
+  try {
+    const result = await getParentReports(id, from.value, to.value, append ? reportsCursor.value : null, reportsController.signal)
+    if (current !== reportsRun || !isSessionEpochCurrent(epoch)) return
+    learningReports.value = append ? [...learningReports.value, ...result.items] : result.items; reportsCursor.value = result.nextCursor; reportPages.value++
+  } catch (e: any) { if (current === reportsRun && isSessionEpochCurrent(epoch)) { reportsFailed.value = true; if ([401, 403, 404].includes(e?.response?.status)) { learningReports.value = []; reportsCursor.value = null } } }
+  finally { if (current === reportsRun) { reportsLoading.value = false; if (!restoredScroll && !reportsFailed.value && reportPages.value < restorePages && reportsCursor.value) void loadLearningReports(true); else void restoreScroll() } }
+}
+async function restoreScroll() {
+  if (restoredScroll || loading.value || reportsLoading.value || (reportPages.value < restorePages && reportsCursor.value && !reportsFailed.value)) return
+  restoredScroll = true; await nextTick()
+  const top = Number(route.query.scroll)
+  if (Number.isFinite(top) && top > 0) { const scroller = document.querySelector('.app-main-layout .content-body'); if (scroller && scroller.scrollHeight > scroller.clientHeight) scroller.scrollTop = top; else window.scrollTo({ top }) }
+}
+async function openLearningReport(id: string) {
+  const scroller = document.querySelector('.app-main-layout .content-body'), scroll = scroller?.scrollTop || window.scrollY
+  const query = { child: selectedId.value, from: from.value, to: to.value, scroll: String(scroll), pages: String(reportPages.value) }
+  const list = route.name === 'ParentReport' ? 'report' : 'dashboard'
+  await router.replace({ path: route.path, query })
+  await router.push({ name: 'ParentLearningReportDetail', params: { reportId: id }, query: { ...query, list } })
+}
+watch(childState, state => { if (state === 'loaded' && children.value.some(c => c.id === Number(route.query.child))) childResource.select(Number(route.query.child)) })
+watch([selectedId, from, to], () => void loadLearningReports())
 const isToday = computed(() => from.value === today.value && to.value === today.value)
 const periodItems = computed(() => {
   const legacyKeys = new Set(report.value?.legacyItems.map(i => i.key))
@@ -106,13 +154,13 @@ async function loadReport() {
     report.value = decodeProgressReport(progressResult.value, start, end)
     if (vocabularyResult.status === 'fulfilled') vocabularySummary.value = vocabularyResult.value?.data ?? vocabularyResult.value
   } catch { if (current === run && isSessionEpochCurrent(epoch)) failed.value = true }
-  finally { if (current === run) loading.value = false }
+  finally { if (current === run) { loading.value = false; void restoreScroll() } }
 }
-function refresh() { if (childState.value !== 'loaded') childResource.refresh(); else if (preset.value && to.value !== shanghaiToday()) choose(preset.value); else void loadReport() }
+function refresh() { if (childState.value !== 'loaded') childResource.refresh(); else if (preset.value && to.value !== shanghaiToday()) choose(preset.value); else { void loadReport(); void loadLearningReports() } }
 function formatTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) }
 watch([selectedId, from, to], loadReport)
 onMounted(childResource.refresh)
-onUnmounted(() => { clear(); childResource.dispose(); unsubscribe() })
+onUnmounted(() => { clear(); clearLearningReports(); childResource.dispose(); unsubscribe(); unsubscribeReports() })
 </script>
 
 <style scoped>
@@ -123,6 +171,10 @@ onUnmounted(() => { clear(); childResource.dispose(); unsubscribe() })
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
 }
+.report-links { list-style: none; padding: 0; margin: 12px 0; }
+.report-links li + li { margin-top: 10px; }
+.report-links button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.report-links span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 12px; }
 .report-heading :deep(.page-header) { min-width: 0; margin-bottom: 0; }
 .topic-source, .practice-basis { color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.7; margin: 6px 0 0; }

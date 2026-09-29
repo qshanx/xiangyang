@@ -282,6 +282,18 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
     return { assetRef: asset.publicRef, displayName: asset.originalName, detectedMime: asset.detectedMime, sizeBytes: asset.sizeBytes, sha256: asset.sha256 }
   }
+  /** Narrow report-image read: owner and liveness are checked again before any private bytes leave this owner. */
+  async readReportImage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string }): Promise<{ assetRef: string; mimeType: string; bytes: Buffer }> {
+    const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor)
+    await this.store.requireStudent(scope.tx, ownerId)
+    const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, status: { in: ['staged', 'claimed'] } } })
+    if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(asset.detectedMime)) throw new Error('learning_asset_unsupported_content')
+    const bytes = await this.blobs.read(asset.privateObjectKey)
+    if (bytes.length !== asset.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error('learning_asset_integrity_failed')
+    return { assetRef: asset.publicRef, mimeType: asset.detectedMime, bytes }
+  }
+
   async claimUsage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string, usageRef: string }) {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId)
     const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, status: 'staged' } }); if (!asset || !input.usageRef) throw new Error('learning_asset_invalid_state')

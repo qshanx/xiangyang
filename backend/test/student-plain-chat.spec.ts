@@ -284,3 +284,14 @@ for (const streaming of [false, true]) {
     await assert.rejects(run(), /recognition unavailable/); assert.equal(fixture.calls.length, 1)
   })
 }
+
+// Report routing must leave the established ordinary non-streaming model path intact.
+test('报告工具判断为普通聊天后，非流式入口仍使用原普通模型路径', async () => {
+  const fixture = createFixture()
+  let routes = 0
+  ;(fixture.service as any).reportTool = { route: async () => { routes++; return null } }
+  const response = await fixture.service.sendMessage(41, 8, { content: 'Word 报告是什么意思？' }, '小满')
+  assert.equal(response.content, '这是普通对话回答。')
+  assert.equal(routes, 1); assert.equal(fixture.calls[0].kind, 'record')
+  assert.equal(fixture.messages.length, 2)
+})

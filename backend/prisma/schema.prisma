@@ -92,6 +92,7 @@ model VocabularyWord {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  learningReportReads LearningReportRead[]
   photoStudyBatches PhotoStudyBatch[]
   photoStudySessions PhotoStudySession[]
   photoStudyReceipts PhotoStudyReceipt[]
@@ -2076,6 +2077,7 @@ model StudentLearningProject {
 }
 
 model ChatSession {
+  learningReports LearningReport[]
   id              Int       @id @default(autoincrement())
   userId          Int       @map("user_id")
   projectId       Int?      @map("project_id")
@@ -5629,5 +5631,81 @@ model VocabularyDemoAttempt {
   @@unique([datasetId, sequence])
   @@index([datasetId, entryId, direction, createdAt], map: "vocab_demo_dataset_entry_direction_time_idx")
   @@map("vocabulary_demo_attempts")
+  @@schema("public")
+}
+
+
+/// Private AI coach report; only published versions are visible to readers.
+model LearningReport {
+  id String @id @default(uuid()) @db.Uuid
+  learnerId Int @map("learner_id")
+  sessionId Int @map("session_id")
+  publishedVersion Int @default(0) @map("published_version")
+  createdAt DateTime @default(now()) @map("created_at")
+  session ChatSession @relation(fields: [sessionId, learnerId], references: [id, userId], onDelete: Restrict)
+  versions LearningReportVersion[]
+  jobs LearningReportJob[]
+  reads LearningReportRead[]
+  @@unique([id, learnerId])
+  @@index([learnerId, createdAt])
+  @@map("learning_reports")
+  @@schema("public")
+}
+
+model LearningReportVersion {
+  reportId String @map("report_id") @db.Uuid
+  version Int
+  content Json?
+  scope Json
+  sourceMessageIds Int[] @map("source_message_ids")
+  sourceSnapshot Json? @map("source_snapshot")
+  sourceSnapshotHash String? @map("source_snapshot_hash") @db.Char(64)
+  assetManifest Json? @map("asset_manifest")
+  artifactManifest Json? @map("artifact_manifest")
+  canonicalContentHash String? @map("canonical_content_hash") @db.Char(64)
+  contentHash String? @map("content_hash") @db.Char(64)
+  fileKey String? @map("file_key")
+  publishedAt DateTime? @map("published_at")
+  report LearningReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  jobs LearningReportJob[]
+  reads LearningReportRead[]
+  @@id([reportId, version])
+  @@map("learning_report_versions")
+  @@schema("public")
+}
+
+model LearningReportJob {
+  id String @id @default(uuid()) @db.Uuid
+  reportId String @map("report_id") @db.Uuid
+  learnerId Int @map("learner_id")
+  requestKey String @map("request_key") @db.VarChar(120)
+  fingerprint String @db.Char(64)
+  request Json
+  retryKeys String[] @default([]) @map("retry_keys")
+  baseVersion Int @map("base_version")
+  requestedVersion Int @map("requested_version")
+  status String @default("collecting") @db.VarChar(20)
+  leaseUntil DateTime? @map("lease_until")
+  attempt Int @default(0)
+  errorCode String? @map("error_code") @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at")
+  report LearningReport @relation(fields: [reportId, learnerId], references: [id, learnerId], onDelete: Restrict)
+  reportVersion LearningReportVersion @relation(fields: [reportId, requestedVersion], references: [reportId, version], onDelete: Restrict, map: "learning_report_jobs_version_fkey")
+  @@unique([learnerId, requestKey])
+  @@unique([reportId, requestedVersion])
+  @@index([status, leaseUntil])
+  @@map("learning_report_jobs")
+  @@schema("public")
+}
+
+model LearningReportRead {
+  parentUserId Int @map("parent_user_id")
+  reportId String @map("report_id") @db.Uuid
+  version Int
+  report LearningReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  parent User @relation(fields: [parentUserId], references: [id], onDelete: Restrict, map: "learning_report_reads_parent_fkey")
+  reportVersion LearningReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Restrict, map: "learning_report_reads_version_fkey")
+  @@id([parentUserId, reportId])
+  @@map("learning_report_reads")
   @@schema("public")
 }

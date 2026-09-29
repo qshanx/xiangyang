@@ -10,6 +10,7 @@ services:
       - ./backend/.env
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/xiangyang?schema=public
+      LEARNING_REPORT_PRIVATE_DIR: /app/private-data/learning-reports
       OCR_SERVICE_URL: http://ocr-service:3090/ocr
     depends_on:
       db:
@@ -18,6 +19,7 @@ services:
         condition: service_started
     volumes:
       - uploads:/app/uploads
+      - learning_reports:/app/private-data/learning-reports
     restart: unless-stopped
 
   # ─── OCR 服务 ───
@@ -52,4 +54,5 @@ services:
 
 volumes:
   uploads:
+  learning_reports:
   pgdata:

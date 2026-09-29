@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
@@ -96,8 +97,15 @@ const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
+// These exact entrypoints execute the backend regression suite, including the
+// disposable report DB. Do not infer a scope for arbitrary backend scripts.
+const backendTestRunners = new Set([
+  'backend/scripts/test-with-isolated-postgres.sh',
+  'backend/scripts/test-learning-report-postgres.sh',
+])
 export function isCritical(file) {
-  return /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
+  return ['backend/.env.example', 'docker-compose.yml', 'deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs', 'deploy/scripts/deploy-domestic.sh'].includes(file)
+    || /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
@@ -110,7 +118,8 @@ export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles =
     // Never exempt the whole student service: only a verified literal-only diff.
     if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
     if (isCritical(file)) return 'full'
-    if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
+    if (backendTestRunners.has(file) || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) scopes.add('backend')
+    else if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
     else if (/^backend\/(src\/|test\/)/.test(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts') scopes.add('backend')
     else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')
     else if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) scopes.add('gateway')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,6 +53,20 @@ test('planner verifies the complete working tree diff against the real baseline'
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
+})
+test('report storage runtime config is critical; named database runners execute backend checks', () => {
+  assert.equal(classify(['.gitignore']), 'config')
+  for (const path of ['backend/scripts/test-learning-report-postgres.sh', 'backend/scripts/test-with-isolated-postgres.sh']) {
+    assert.equal(classify([path]), 'backend', path)
+  }
+  for (const path of ['backend/.env.example', 'docker-compose.yml']) {
+    assert.equal(classify([path]), 'full', path)
+    assert.equal(isCritical(path), true, 'known runtime configuration requires automatic full, not unknown scope')
+  }
+  for (const path of ['backend/scripts/new-unreviewed-runner.sh', 'backend/.env.production', 'docker-compose.override.yml']) {
+    assert.equal(classify([path]), 'full', path)
+    assert.equal(isCritical(path), false, 'unknown adjacent files still require scope review')
+  }
 })
 test('isolated component changes select the component gate', () => {
   for (const [file, scope] of [['frontend/src/views/admin/Tokens.vue', 'frontend'], ['backend/src/tokens/tokens.service.ts', 'backend'], ['backend/scripts/audit-textbook-review-coverage.ts', 'backend'], ['ocr-service/server.js', 'ocr'], ['prototypes/ai-gateway-prototype/server.mjs', 'gateway']]) assert.equal(classify([file]), scope)
@@ -243,4 +257,13 @@ test('#911 exact reviewed before/after trees select partial and reject drift or 
     for (const path of files) put(path, snapshot(after, path))
     assert.equal(plan().scope, 'full', 'unreviewed source tree is not exempt')
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('Pi container and staging configuration require full verification', () => {
+  for (const file of ['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore']) {
+    assert.equal(isCritical(file), true)
+    assert.equal(classify([file]), 'full')
+  }
+  assert.equal(classify(['services/pi-report/agent.mjs']), 'backend')
+  assert.equal(isCritical('services/unknown/Dockerfile'), false)
 })

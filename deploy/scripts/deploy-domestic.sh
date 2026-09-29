@@ -67,6 +67,7 @@ rollback() {
     pm2 stop "$BACKEND_PM2_NAME" || true
     exit "$exit_code"
   fi
+  PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" rollback "$release_dir" "$backup_dir" || echo "Pi rollback requires operator attention" >&2
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
@@ -338,6 +339,8 @@ fi
   cd "$release_dir/backend"
   npm prune --omit=dev
 )
+
+PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" start "$release_dir" "$backup_dir"
 
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
