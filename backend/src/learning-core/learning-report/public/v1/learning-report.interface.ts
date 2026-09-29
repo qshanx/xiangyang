@@ -20,7 +20,7 @@ export type ReportContent = {
   schemaVersion: 1; title: string; learnerName: string; scope: Scope
   sections: Array<{
     id: string; title: string
-    kind: 'goals' | 'diagnosis' | 'mistakes' | 'explanation' | 'practice' | 'plan' | 'answers' | 'self_check'
+    kind: 'goals' | 'diagnosis' | 'mistakes' | 'explanation' | 'practice' | 'plan' | 'answers' | 'self_check' | 'other'
     subject: string | null; items: ReportItem[]
   }>
   limitations: string[]

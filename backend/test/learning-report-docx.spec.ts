@@ -15,10 +15,21 @@ test('real OOXML preserves every block, section order, answer page, math and ori
   const zip = new AdmZip(await renderReportDocx(content, new Map([[assetId, png]]))); const xml = zip.readAsText('word/document.xml')
   assert.match(zip.readAsText('[Content_Types].xml'), /wordprocessingml.document.main/)
   for (const text of ['英语数学学习报告', '回顾本次学习', '第 1 题', '3 天巩固安排', '重做错题并解释原因', '第 1 题答案', 'x = -1']) assert.ok(xml.includes(text), text)
+  assert.doesNotMatch(xml, /建议内容|学习归纳|答题区/)
   assert.ok(xml.indexOf('变式训练') < xml.indexOf('巩固计划'))
   for (const pattern of [/w:pageBreakBefore/, /m:f>/, /m:sSup>/, /m:oMath>/, /w:tbl>/, /w:tblHeader/]) assert.match(xml, pattern)
   assert.match(zip.readAsText('word/_rels/document.xml.rels'), /relationships\/image/)
   assert.ok(zip.getEntries().some((e: any) => e.entryName.startsWith('word/media/') && e.getData().equals(png)))
+})
+test('a model-composed report renders without inserting template chapters', async () => {
+  const content = fixture()
+  content.sections = [{ id: 'reflection', title: '今天最需要弄懂的地方', kind: 'other', subject: '数学', items: [{
+    id: 'reflection-item', title: '今天最需要弄懂的地方', basis: 'inferred', evidenceRefs: ['chat-message:1'], questionIds: [], answerFor: [],
+    blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: '先分清分子、分母，再独立算一次。' }] }],
+  }] }]
+  const xml = new AdmZip(await renderReportDocx(content, new Map())).readAsText('word/document.xml')
+  assert.equal((xml.match(/今天最需要弄懂的地方/g) || []).length, 1)
+  assert.doesNotMatch(xml, /学习目标|巩固计划|参考答案|答题区|建议内容/)
 })
 test('rejects unsupported formulas and missing image bytes', async () => {
   const r = fixture(); r.sections[1].items[0].blocks = [{ kind: 'paragraph', content: [{ kind: 'math', latex: '\\int_0^1 x dx' }] }]

@@ -74,28 +74,31 @@ test('available original images without transcription are disclosed rather than 
   const r = await generator([chunk, result(), solver, check()]).generateReport({ ...source, assetIds: ['12345678-1234-4234-8234-123456789012'] }, '整理报告', null)
   assert.ok(r.limitations.some(text => text.includes('未转写到对话中的图片内容未纳入学习分析')))
 })
-test('rejects a goals-only report even when coverage includes a complete fraction error', async () => {
+test('accepts a focused report when the student asks only for a learning goal', async () => {
   const enough = { messages: [{ id: 1, sequence: 1, role: 'user', content: '我把 1/2 + 1/2 算成了 1/4，请整理错因、讲解、变式题、三天计划、答案和自测标准。' }], assetIds: [], limitations: [] }
   const notes = { coveredMessageIds: [1], notes: [{ messageIds: [1], summary: '学生把 1/2 + 1/2 算成 1/4，需要分式加法错因分析及练习。', basis: 'observed', subject: '数学' }], limitations: [] }
   const incomplete = fixture(); incomplete.sections = [incomplete.sections[0]]
   const calls: any[] = []
-  await assert.rejects(generator([notes, { coveredMessageIds: [1], content: incomplete }], calls).generateReport(enough, '按约定完整结构整理报告', null), /report_structure_incomplete/)
+  const generated = await generator([notes, { coveredMessageIds: [1], content: incomplete }], calls).generateReport(enough, '只整理本次学习目标', null)
   assert.equal(calls.length, 2)
+  assert.deepEqual(generated.sections.map(section => section.kind), ['goals'])
 })
-test('requires every agreed section and rejects reversed report or subject-section order', async () => {
-  for (const kind of ['goals', 'diagnosis', 'mistakes', 'explanation', 'practice', 'plan', 'answers', 'self_check']) {
-    const report = fixture(); report.sections = report.sections.filter(s => s.kind !== kind)
-    if (kind === 'practice') section(report, 'answers').items[0].answerFor = []
-    await assert.rejects(generator([chunk, result(report)]).generateReport(source, '整理', null), /report_structure_incomplete/, kind)
-  }
-  for (const pair of [[0, 5], [1, 3], [6, 7]]) {
-    const report = fixture(); [report.sections[pair[0]], report.sections[pair[1]]] = [report.sections[pair[1]], report.sections[pair[0]]]
-    await assert.rejects(generator([chunk, result(report)]).generateReport(source, '整理', null), /report_structure_order_invalid/)
-  }
+test('AI may choose chapter kinds and order while the source and answer checks remain intact', async () => {
+  const report = fixture()
+  report.sections = report.sections.filter(s => !['goals', 'mistakes', 'self_check'].includes(s.kind))
+  report.sections.unshift({ id: 'opening', title: '本次学习重点', kind: 'other', subject: '数学', items: [{ id: 'opening-item', title: '重点', basis: 'inferred', evidenceRefs: ['chat-message:2'], questionIds: [], answerFor: [], blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: '先复习分式规则，再独立做一道变式题。' }] }] }] })
+  const [diagnosis, explanation] = [section(report, 'diagnosis'), section(report, 'explanation')]
+  report.sections.splice(report.sections.indexOf(diagnosis), 1)
+  report.sections.splice(report.sections.indexOf(explanation) + 1, 0, diagnosis)
+  const calls: any[] = []
+  const generated = await generator([chunk, result(report), solver, check()], calls).generateReport(source, '先写学习重点，再整理讲解和练习', null)
+  assert.equal(generated.sections[0].kind, 'other')
+  assert.ok(generated.sections.indexOf(section(generated, 'diagnosis')) > generated.sections.indexOf(section(generated, 'explanation')))
+  assert.match(calls[1][0].content, /自己决定标题、章节名、顺序/)
 })
-test('requires subject sections for each actual in-scope subject, without inventing subjects', async () => {
+test('does not require every subject to have identical chapters and rejects invented subjects', async () => {
   const both = { ...chunk, notes: [...chunk.notes, { messageIds: [1], summary: '学习英语 avoid doing 搭配', basis: 'observed', subject: '英语' }] }
-  await assert.rejects(generator([both, result()]).generateReport(source, '整理', null), /report_structure_incomplete/)
+  await generator([both, result(), solver, check()]).generateReport(source, '只整理数学，本次先不写英语章节', null)
   const invented = fixture(); section(invented, 'diagnosis').subject = '英语'
   await assert.rejects(generator([chunk, result(invented)]).generateReport(source, '整理', null), /report_subject_unsupported/)
 })

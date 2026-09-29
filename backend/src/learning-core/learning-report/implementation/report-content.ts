@@ -28,7 +28,7 @@ const content = z.strictObject({
   schemaVersion: z.literal(1), title: plain, learnerName: plain, scope,
   sections: z.array(z.strictObject({
     id, title: plain,
-    kind: z.enum(['goals', 'diagnosis', 'mistakes', 'explanation', 'practice', 'plan', 'answers', 'self_check']),
+    kind: z.enum(['goals', 'diagnosis', 'mistakes', 'explanation', 'practice', 'plan', 'answers', 'self_check', 'other']),
     subject: plain.nullable(), items: z.array(item).min(1),
   })).min(1),
   limitations: z.array(plain),
