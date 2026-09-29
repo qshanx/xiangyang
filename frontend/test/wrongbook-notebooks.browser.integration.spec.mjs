@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
-test('手机两列题图卡片显示知识点，点题看详情，桌面仍是两列浏览', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 30000 }, async () => {
+test('题卡两端显示真实知识点，手机两列桌面自适应，点题仍看原详情', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
@@ -30,12 +30,12 @@ test('手机两列题图卡片显示知识点，点题看详情，桌面仍是�
         : path === '/api/student/wrong-question-notebooks' ? [{ id: 1, name: '数学', count: 3 }]
         : path === '/api/student/wrong-questions' ? [
           { id: 1, questionId: 1, notebookId: 1, hasSourceImage: true, title: '上传的原题（请查看图片）', knowledgePoints: ['三角形全等的判定', '垂线'], knowledgePointStatus: 'matched', wrongCount: 1 },
-          { id: 2, questionId: 2, notebookId: 1, hasSourceImage: false, title: '分解因式：x²-6x+9', knowledgePoints: ['完全平方公式'], knowledgePointStatus: 'pending', wrongCount: 1 },
+          { id: 2, questionId: 2, notebookId: 1, hasSourceImage: false, title: '分解因式：x²-6x+9', options: [{ label: 'A', content: '(x-3)²' }], knowledgePoints: ['完全平方公式'], knowledgePointStatus: 'pending', wrongCount: 1 },
           { id: 3, questionId: 3, notebookId: 1, hasSourceImage: false, title: '计算 2+3', knowledgePoints: [], wrongCount: 1 },
         ].map(question => ({ ...question, resolved: false })) : []
       void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
-    for (const width of [390, 320, 1440]) {
+    for (const width of [320, 390, 430, 1024, 1440]) {
       await page.setViewport({ width, height: 900 })
       await page.goto(base + '/student/wrong-book?book=list&status=pending')
       await page.waitForSelector('.question-row', { visible: true })
@@ -44,10 +44,21 @@ test('手机两列题图卡片显示知识点，点题看详情，桌面仍是�
       assert.equal(rects[0].top, rects[1].top, '两张卡片并排')
       assert.ok(rects[0].right <= rects[1].left, '卡片不重叠')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      if (width < 769) {
-        assert.doesNotMatch(await page.$eval('.question-row', el => el.innerText), /上传的原题/)
-        assert.match(await page.$eval('.question-row', el => el.innerText), /三角形全等的判定/)
-        assert.match(await page.$eval('.question-row:nth-child(2)', el => el.innerText), /待确认/)
+      assert.doesNotMatch(await page.$eval('.question-row', el => el.innerText), /上传的原题/)
+      assert.match(await page.$eval('.question-row', el => el.innerText), /三角形全等的判定/)
+      assert.match(await page.$eval('.question-row:nth-child(2)', el => el.innerText), /待确认/)
+      assert.match(await page.$eval('.question-row:nth-child(2) .card-preview', el => el.innerText), /\(x-3\)²/)
+      assert.equal(await page.$eval('.question-row:nth-child(3) .card-knowledge-tags', el => el.textContent.trim()), '', '无标签不伪造知识点')
+      const cardLayout = await page.$eval('.question-row', el => {
+        const preview = el.querySelector('.card-preview').getBoundingClientRect(), tags = el.querySelector('.card-knowledge-tags').getBoundingClientRect()
+        return { tagsTop: tags.top, previewBottom: preview.bottom, height: el.getBoundingClientRect().height, columns: getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').length }
+      })
+      assert.ok(cardLayout.tagsTop >= cardLayout.previewBottom, '标签位于内容底部，不覆盖题目')
+      assert.ok(cardLayout.height < 460, '图片不撑大题卡')
+      assert.equal(cardLayout.columns, width === 1440 ? 3 : 2)
+      if (process.env.CORE_CI_ARTIFACTS) {
+        await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true })
+        await page.screenshot({ path: join(process.env.CORE_CI_ARTIFACTS, `wrongbook-cards-${width}.png`), fullPage: true })
       }
     }
     assert.ok(imageRequests.some(path => path.endsWith('/thumbnail')), '列表必须请求小尺寸预览')

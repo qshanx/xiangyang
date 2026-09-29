@@ -3,7 +3,7 @@ import { PrismaQuestionCoachingStore } from './question-coaching/prisma-question
 import { recordAiCall, type CallObservation } from '../ai-models/ai-call-metrics'
 import { clientLatency } from './wrong-question-latency'
 import { WrongQuestionConversationSession, type ConversationStream } from './wrong-question-conversation'
-import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createUploadedWrongQuestion, saveUploadedCoaching, recordUploadedPracticeResult, saveUploadedCoachCard, saveUploadedKnowledgeTags, finishUploadedKnowledgeTagRecognition } from '../learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
@@ -56,9 +56,35 @@ export class StudentUploadedWrongQuestionService {
     if (saved.count !== 1) throw new ConflictException('题目已更新，请刷新后重试')
   }
 
+  /** Shared by explicit recognition and missing-only upload/backfill; never writes the catalog. */
+  async recognizeKnowledgeTags(userId: number, id: number, expectedRevision?: number) {
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { question: { select: { subjectId: true } } } })
+    if (!row) throw new NotFoundException('错题记录不存在')
+    const card = row.uploadCoachCard as Record<string, any> | null
+    const previous = card?.knowledgeTags
+    const revision = Number(previous?.revision) || 0
+    // An omitted revision means automatic enrichment, never an explicit replacement.
+    if (expectedRevision === undefined && (revision > 0 || (await privateKnowledgeTags(this.prisma, null, card?.knowledgePoints || [])).labels.length)) return 'preserved' as const
+    if (expectedRevision !== undefined && revision !== expectedRevision) throw new ConflictException('标签已更新，请刷新后重试')
+    const image = await this.sourceImage(userId, id)
+    let recognized: UploadedWrongQuestionCard
+    try { recognized = await this.coach.recognizePhotoStudyQuestionImage(image) }
+    catch { throw new ServiceUnavailableException('知识点识别暂未完成，原标签已保留，请稍后重试或手动编辑') }
+    const tags = await privateKnowledgeTags(this.prisma, row.question.subjectId, recognized.knowledgePoints || [], revision + 1)
+    if (!tags.labels.length) throw new ServiceUnavailableException('没有识别到可靠知识点，原标签已保留，可手动编辑')
+    await this.saveKnowledgeTags(userId, id, row.uploadCoachCard, row.updatedAt, {
+      ...tags,
+      recognizedAt: new Date().toISOString(),
+      // Display-only metadata stays private and cannot change scoring or coaching context.
+      recognizedQuestion: { title: recognized.title, subject: recognized.subject, type: recognized.type, options: recognized.options },
+    })
+    return 'recognized' as const
+  }
+
   private collectionTimer?: ReturnType<typeof setInterval>
   private collecting = false
-  onModuleInit() { this.collectionTimer = setInterval(() => { void this.collectConversations() }, 30_000); this.collectionTimer.unref() }
+  private recognizingTags?: Promise<void>
+  onModuleInit() { this.collectionTimer = setInterval(() => { void this.collectConversations(); void this.collectKnowledgeTags() }, 30_000); this.collectionTimer.unref() }
   onModuleDestroy() { if (this.collectionTimer) clearInterval(this.collectionTimer) }
   async collectConversations() {
     if (this.collecting) return
@@ -66,6 +92,24 @@ export class StudentUploadedWrongQuestionService {
     try { await this.conversations.collectDue() }
     catch { this.logger.warn('错题后台整理暂未完成，持久任务将重试') }
     finally { this.collecting = false }
+  }
+
+  collectKnowledgeTags(): Promise<void> {
+    return this.recognizingTags ??= this.runKnowledgeTags().finally(() => { this.recognizingTags = undefined })
+  }
+
+  private async runKnowledgeTags() {
+    try {
+      const pending = await this.prisma.wrongQuestion.findMany({ where: { sourceType: 'student_upload', uploadCoachCard: { path: ['knowledgeTagRecognition'], equals: 'pending' } }, orderBy: { id: 'asc' }, take: 3 })
+      for (const row of pending) {
+        let status = 'failed'
+        try { status = await this.recognizeKnowledgeTags(row.userId, row.id) }
+        catch { this.logger.warn('原图已保存，知识点识别未完成，可稍后重试') }
+        // Mark this attempt finished only if no other writer changed the snapshot.
+        // A crash before here leaves a durable pending record for the next scan.
+        await finishUploadedKnowledgeTagRecognition(this.prisma, { id: row.id, userId: row.userId }, { expectedCard: row.uploadCoachCard!, expectedUpdatedAt: row.updatedAt, status })
+      }
+    } catch { this.logger.warn('知识点后台任务暂未完成，将在下次扫描重试') }
   }
 
   /** Save private source evidence before any model call. Same upload request replays one record. */
@@ -77,7 +121,7 @@ export class StudentUploadedWrongQuestionService {
     const ref = `conversation-upload:${body.requestId}`
     // Keep the original target immutable even after the learner moves the question.
     const targetRef = notebookId === undefined ? ref : `${ref}:n${notebookId}`
-    return this.prisma.$transaction(async tx => {
+    const result = await this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${userId}:${ref}`}))`
       const existing = await tx.wrongQuestion.findFirst({ where: { userId, OR: [{ sourceContextRef: ref }, { sourceContextRef: { startsWith: `${ref}:n` } }] }, include: { sourceImage: true } })
       if (existing) {
@@ -87,10 +131,12 @@ export class StudentUploadedWrongQuestionService {
       if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
       const bank = await publicBank(tx, userId)
       const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
-      const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: {}, coaching: newCoaching() })
+      const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: { knowledgeTagRecognition: 'pending' }, coaching: newCoaching() })
       await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
       return { wrongQuestionId: wrong.id, startCoaching: true }
     })
+    void this.collectKnowledgeTags()
+    return result
   }
 
   async saveConversationImage(userId: number, id: number, image: UploadedImage, body: any) {

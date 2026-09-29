@@ -31,6 +31,7 @@ import { StudentNotebooksController } from '../src/student/notebooks/student-not
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { resolve } from 'node:path'
+import { backfillWrongQuestionAiTags } from '../src/learning-runtime/tools/backfill-wrong-question-ai-tags'
 
 const url = process.env.NOTEBOOK_TEST_DATABASE_URL
 test('student edits private knowledge tags and refreshes without changing another owner of the same question', { skip: !url }, async () => {
@@ -43,6 +44,8 @@ test('student edits private knowledge tags and refreshes without changing anothe
   process.env.JWT_SECRET = secret
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let aiFailure = false, aiCalls = 0, variantsMode = false
+  let aiLabels = ['因式分解']
+  let aiChoice = false
   let onAiRequest: (() => Promise<void>) | undefined
   let variantRequest = ''
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
@@ -52,7 +55,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     if (onAiRequest) await onAiRequest()
     if (aiFailure) return new Response('unavailable', { status: 503 })
     if (variantsMode) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ variants: Array.from({ length: 5 }, (_, index) => ({ title: `计算 ${index}+1`, type: 'short_answer', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: String(index + 1), analysis: '相加', options: [] })) }) } }] }))
-    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '分解 x² − 6x + 9', type: 'short_answer', subject: subjectName, knowledgePoints: ['因式分解'], difficulty: 2, userAnswer: '', correctAnswer: '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: [], variants: [] }) } }] }))
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '分解 x² − 6x + 9', type: aiChoice ? 'multiple_choice' : 'short_answer', subject: subjectName, knowledgePoints: aiLabels, difficulty: 2, userAnswer: '', correctAnswer: aiChoice ? 'A' : '(x-3)²', analysis: '完全平方', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], options: aiChoice ? [{ key: 'A', text: '(x-3)²' }, { key: 'B', text: '(x+3)²' }] : [], variants: [] }) } }] }))
   })
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [StudentKnowledgeTagsController, StudentWrongQuestionBookController, StudentUploadedWrongQuestionController, StudentNotebooksController, PhotoStudyController], providers: [
     JwtStrategy, StudentKnowledgeTagsService, { provide: 'PRISMA', useValue: prisma },
@@ -123,11 +126,11 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.equal(saved.status, 200, await saved.clone().text())
     const savedTags = await saved.json() as any
     assert.deepEqual(savedTags.labels, ['因式分解'])
-    assert.equal(savedTags.status, 'matched')
+    assert.equal(savedTags.status, 'pending', 'private labels do not imply a knowledge-catalog match')
     const book = await (await fetch(`${base}/student/wrong-questions`, { headers: { Authorization: `Bearer ${token(userIds[0])}` } })).json() as any[]
     const listed = book.find(item => item.id === mistakes[0].id)
     assert.deepEqual(listed.knowledgePoints, ['因式分解'])
-    assert.equal(listed.knowledgePointStatus, 'matched')
+    assert.equal(listed.knowledgePointStatus, 'pending')
     assert.equal(listed.resolved, false)
     assert.equal(listed.coachingStarted, true)
     assert.deepEqual((await (await send(userIds[0], mistakes[0].id)).json() as any).labels, ['因式分解'])
@@ -178,13 +181,79 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.ok(collectedItems[0].wrongQuestionId, JSON.stringify(collectedItems))
     const autoTags = await (await send(userIds[0], collectedItems[0].wrongQuestionId)).json() as any
     assert.deepEqual(autoTags.labels, ['因式分解'])
-    assert.equal(autoTags.status, 'matched', 'recognized labels are matched during collection without another model call')
+    assert.equal(autoTags.status, 'pending', 'AI labels are saved without matching the knowledge catalog')
     assert.equal(aiCalls, callsBeforeForbidden + 1)
     const cropThumbnail = await fetch(`${base}/student/wrong-questions/${collectedItems[0].wrongQuestionId}/thumbnail`, { headers: imageHeaders })
     assert.equal(cropThumbnail.status, 200)
     const cropDimensions = await sharp(Buffer.from(await cropThumbnail.arrayBuffer())).metadata()
     assert.equal(cropDimensions.width, 480)
     assert.equal(cropDimensions.height, 480, 'photo-study preview uses the selected square crop, not the whole page')
+    const uploadImage = async (requestId: string) => {
+      const form = new FormData()
+      form.set('file', new Blob([new Uint8Array(originalBytes)], { type: 'image/png' }), 'question.png')
+      form.set('mode', 'conversation'); form.set('requestId', requestId); form.set('userAnswer', '')
+      const response = await fetch(`${base}/student/wrong-question-uploads`, { method: 'POST', headers: imageHeaders, body: form })
+      assert.equal(response.status, 201, await response.clone().text())
+      return (await response.json() as any).wrongQuestionId as number
+    }
+    let releaseRecognition!: () => void
+    aiChoice = true
+    onAiRequest = () => new Promise<void>(resolve => { releaseRecognition = resolve })
+    const uploadedId = await uploadImage('automatic-tags-upload')
+    // Saving a photo must finish even while its provider response is still pending.
+    while (!releaseRecognition) await new Promise(resolve => setTimeout(resolve, 10))
+    onAiRequest = undefined
+    releaseRecognition()
+    const waitForTags = async (id: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const tags = await (await send(userIds[0], id)).json() as any
+        if (tags.revision > 0) return
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      assert.fail('background recognition did not finish')
+    }
+    await waitForTags(uploadedId)
+    assert.deepEqual((await (await send(userIds[0], uploadedId)).json() as any).labels, ['因式分解'], 'image-only upload saves AI labels without entering coaching')
+    const refreshed = await (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as any[]
+    assert.equal(refreshed.find(item => item.id === uploadedId).title, '分解 x² − 6x + 9')
+    assert.equal(refreshed.find(item => item.id === uploadedId).subject, subjectName)
+    assert.equal(refreshed.find(item => item.id === uploadedId).questionType, 'short_answer', 'private AI recognition must not replace the authoritative answer type')
+    assert.deepEqual(refreshed.find(item => item.id === uploadedId).options, [], 'private AI options must not become correction controls')
+    aiChoice = false
+    assert.equal((await send(userIds[0], uploadedId, 'PATCH', { expectedRevision: 1, labels: ['用户确认标签'] })).status, 200)
+    assert.equal(await uploadImage('automatic-tags-upload'), uploadedId)
+    assert.deepEqual((await (await send(userIds[0], uploadedId)).json() as any).labels, ['用户确认标签'], 'upload replay cannot overwrite manual annotations')
+    aiFailure = true
+    const failedId = await uploadImage('failed-tags-upload')
+    await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()
+    assert.equal((await (await send(userIds[0], failedId)).json() as any).status, 'missing')
+    assert.equal((await fetch(`${base}/student/wrong-questions/${failedId}/source-image`, { headers: imageHeaders })).status, 200, 'model failure never loses the uploaded evidence')
+    aiFailure = false
+    aiLabels = [' AI新知识点 ', 'AI新知识点', '公式', '代数', '第四个']
+    assert.equal((await recognize(userIds[0], failedId, 0)).status, 201)
+    assert.deepEqual((await (await send(userIds[0], failedId)).json() as any).labels, ['AI新知识点', '公式', '代数'], 'retry accepts novel AI labels, deduplicated and limited to three')
+    const retryBook = await (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as any[]
+    assert.equal(retryBook.find(item => item.id === failedId).subject, subjectName)
+    assert.equal(retryBook.find(item => item.id === uploadedId).subject, subjectName, 'manual tag edits retain private recognized subject')
+    aiLabels = ['待确认']
+    const uncertainId = await uploadImage('uncertain-tags-upload')
+    await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()
+    assert.equal((await (await send(userIds[0], uncertainId)).json() as any).status, 'missing', 'uncertainty placeholders are not knowledge labels')
+    await prisma.wrongQuestion.update({ where: { id: uncertainId }, data: { uploadCoachCard: { knowledgePoints: ['待确认'] } } })
+    const backfill = (apply: boolean) => backfillWrongQuestionAiTags(prisma, app.get(StudentUploadedWrongQuestionService), userIds[0], [uncertainId, uploadedId], apply)
+    aiLabels = ['因式分解']
+    await backfill(false)
+    assert.equal((await (await send(userIds[0], uncertainId)).json() as any).revision, 0, 'backfill defaults to preview without model calls or writes')
+    await backfill(true)
+    assert.deepEqual((await (await send(userIds[0], uncertainId)).json() as any).labels, ['因式分解'])
+    await backfill(true)
+    assert.equal((await (await send(userIds[0], uncertainId)).json() as any).revision, 1, 'backfill replays skip already annotated questions')
+    assert.deepEqual((await (await send(userIds[0], uploadedId)).json() as any).labels, ['用户确认标签'])
+    await assert.rejects(backfillWrongQuestionAiTags(prisma, app.get(StudentUploadedWrongQuestionService), userIds[1], [uploadedId], true), /does not belong/)
+    await assert.rejects(backfillWrongQuestionAiTags(prisma, app.get(StudentUploadedWrongQuestionService), userIds[0], Array.from({ length: 11 }, (_, index) => index + 1)), /1–10/)
+    await prisma.wrongQuestion.update({ where: { id: uncertainId }, data: { uploadCoachCard: { knowledgeTags: { revision: 1, labels: ['待确认'], status: 'pending' } } } })
+    assert.equal((await backfill(true))[0].status, 'needs-confirmation', 'legacy revisions with unknown provenance are reported, not overwritten')
+    assert.deepEqual((await (await send(userIds[0], uncertainId)).json() as any).labels, ['待确认'])
     if (process.env.KNOWLEDGE_UI_BASE && process.env.CHROME_EXECUTABLE_PATH) {
       const result = await promisify(execFile)(process.execPath, [resolve(__dirname, '../../frontend/test/wrongbook-knowledge-tags.live.browser.mjs')], { env: { ...process.env, KNOWLEDGE_API_BASE: base, KNOWLEDGE_TEST_TOKEN: token(userIds[0]), KNOWLEDGE_WRONG_ID: String(mistakes[0].id) }, timeout: 60000 })
       console.log(result.stdout.trim())

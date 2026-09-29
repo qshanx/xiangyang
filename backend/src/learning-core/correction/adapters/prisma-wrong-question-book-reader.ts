@@ -131,8 +131,10 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
     return wrongQuestions.map(item => {
       const question = questionById.get(item.questionId)
       const uploaded = uploadedQuestion(item.uploadCoachCard)
+      const recognized = (item.uploadCoachCard as any)?.knowledgeTags?.recognizedQuestion
+      const recognizedQuestion = uploadedQuestion(recognized)
       const subject = question?.subjectId === null || question?.subjectId === undefined
-        ? undefined
+        ? typeof recognized?.subject === 'string' ? recognized.subject : undefined
         : subjectById.get(question.subjectId)
       const matchedKnowledgePoints = question?.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) || []
       const candidateKnowledgePoints = uploadedKnowledgePoints(item.uploadCoachCard)
@@ -144,7 +146,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         notebookId: item.notebookId ?? null,
         questionRef: `question:${item.questionId}`,
         ...(subject ? { subject } : {}),
-        title: uploaded.title || question?.title || '',
+        title: uploaded.title || recognizedQuestion.title || question?.title || '',
         ...(uploaded.type || question?.type ? { questionType: uploaded.type || question?.type } : {}),
         ...(question?.chapter?.course?.name
           ? { sourceCourseName: question.chapter.course.name }
