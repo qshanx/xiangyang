@@ -71,6 +71,7 @@ test('browser reads every book page and full body, then confirms the current sou
   const postStarted = new Promise(resolve => { signalPostStarted = resolve })
   try {
     const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
     await page.setRequestInterception(true)
     page.on('request', async request => {
@@ -103,6 +104,13 @@ test('browser reads every book page and full body, then confirms the current sou
     })
     await page.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
     await page.waitForFunction(() => document.querySelector('.rich-body')?.textContent.includes('最后一段必须完整显示。'))
+    const layout = await page.evaluate(() => {
+      const topbar = document.querySelector('.page-topbar').getBoundingClientRect()
+      const workspace = document.querySelector('.workspace').getBoundingClientRect()
+      return { topbarHeight: topbar.height, gap: workspace.top - topbar.bottom }
+    })
+    assert.ok(layout.topbarHeight <= 44, `桌面标题和筛选应在紧凑的一行：${JSON.stringify(layout)}`)
+    assert.ok(layout.gap <= 12, `工作区应紧接筛选栏：${JSON.stringify(layout)}`)
     assert.equal(await page.$eval('#review-grade', el => el.options.length), 3)
     assert.equal(await page.$eval('#review-subject', el => el.options.length), 3)
     assert.equal(await page.$eval('#review-book', el => el.options.length), 2)
@@ -177,6 +185,20 @@ test('browser reads every book page and full body, then confirms the current sou
     await new Promise(resolve => setTimeout(resolve, 350))
     assert.match(await page.$eval('.reading', el => el.textContent), /正文缺失/)
     assert.equal(await page.$eval('.primary', el => el.disabled), true)
+
+    const deniedPage = await browser.newPage()
+    await deniedPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
+    await deniedPage.setRequestInterception(true)
+    deniedPage.on('request', request => {
+      const pathname = new URL(request.url()).pathname
+      if (pathname === '/api/auth/me') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ activeRole: 'admin_authorized', availableRoles: ['admin_authorized'] }) })
+      if (pathname === '/api/courses-admin/textbook-reviews') return request.respond({ status: 403, contentType: 'application/json', body: '{}' })
+      return request.continue()
+    })
+    await deniedPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
+    await deniedPage.waitForSelector('.notice.error')
+    assert.match(await deniedPage.$eval('.notice.error', el => el.textContent), /缺少教材读取权限（HTTP 403）/)
+    assert.equal(await deniedPage.$('.workspace'), null, '列表失败时不应展示空白的章节与正文面板')
 
     const regularPage = await browser.newPage()
     await regularPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
