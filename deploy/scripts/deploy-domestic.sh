@@ -114,7 +114,9 @@ domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
 node "$PROJECT_DIR/deploy/scripts/ensure-domestic-ai-gateway-env.cjs" "$domestic_gateway_env"
 backend_env_mutated=1
-node "$PROJECT_DIR/deploy/scripts/configure-domestic-voice.cjs" "$domestic_gateway_env" "$backend_dir/.env"
+# The optional voice configuration reads a JSON payload only when one is supplied.
+# A non-interactive release SSH session otherwise keeps stdin open forever.
+node "$PROJECT_DIR/deploy/scripts/configure-domestic-voice.cjs" "$domestic_gateway_env" "$backend_dir/.env" </dev/null
 bash "$PROJECT_DIR/deploy/scripts/deploy-target.sh" domestic-ai-gateway "$DEPLOY_SHA"
 backend_env_mutated=1
 node "$PROJECT_DIR/deploy/scripts/sync-domestic-ai-gateway-backend-env.cjs" \
