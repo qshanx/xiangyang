@@ -1,9 +1,11 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { join } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { BadRequestException } from '@nestjs/common'
 import { INTERCEPTORS_METADATA } from '@nestjs/common/constants'
-import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
+import { KnowledgeAdminController, verifiedTextbookStorage } from '../src/knowledge-admin/knowledge-admin.controller'
 
 test('verified textbook HTTP import delegates uploaded source, manifest and authenticated actor', async () => {
   const calls: unknown[] = []
@@ -27,14 +29,21 @@ test('verified textbook RAG-only HTTP import delegates only the reviewed manifes
   assert.throws(() => controller.importVerifiedTextbookRag(62, undefined as any, { user: { id: 7 } }), BadRequestException)
 })
 
-test('verified textbook RAG-only upload uses the versioned textbook staging directory', async () => {
-  const [Interceptor] = Reflect.getMetadata(INTERCEPTORS_METADATA, KnowledgeAdminController.prototype.importVerifiedTextbookRag)
-  const interceptor = new Interceptor()
+test('verified textbook upload stores files under the configured versioned incoming root', async () => {
+  const previousIncomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+  const incomingRoot = mkdtempSync(join(tmpdir(), 'verified-textbook-incoming-'))
   await new Promise<void>((resolve, reject) => {
-    interceptor.multer.storage.getDestination({}, {}, (error: Error | null, destination: string) => {
-      if (error) return reject(error)
-      assert.equal(destination, join(process.cwd(), 'uploads', 'verified_textbook'))
-      resolve()
-    })
+    try {
+      process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
+      ;(verifiedTextbookStorage() as any).getDestination({}, {}, (error: Error | null, destination: string) => {
+        if (error) return reject(error)
+        assert.equal(destination, join(incomingRoot, 'verified_textbook'))
+        resolve()
+      })
+    } catch (error) { reject(error) }
+  }).finally(() => {
+    if (previousIncomingRoot === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = previousIncomingRoot
+    rmSync(incomingRoot, { recursive: true, force: true })
   })
 })
