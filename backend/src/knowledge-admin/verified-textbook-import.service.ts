@@ -12,7 +12,9 @@ type FormulaReview = { checkedPageNumbers: number[]; failedPageNumbers: number[]
 type VerifiedTextbookManifest = {
   schemaVersion: 1
   source: { sha256: string; pageCount: number; grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
+  /** This review is physical-page/OCR validation, not knowledge-point completeness approval. */
   review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[]; formulaReview?: FormulaReview }
+  knowledgePointReview?: { status: 'pending' }
   pages: VerifiedPage[]
   outline?: VerifiedOutline[]
 }
@@ -27,7 +29,7 @@ export class VerifiedTextbookImportService {
     @Optional() @Inject('PRISMA') private readonly prisma?: { knowledgeBase: { findUnique(input: unknown): Promise<{ isActive: number } | null> } },
   ) {}
 
-  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
     return this.compilePrepared(await this.prepare(input, false))
   }
 
@@ -39,18 +41,18 @@ export class VerifiedTextbookImportService {
     return this.importInternal(input, true)
   }
 
-  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean) {
+  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean) {
     return this.compilePrepared(await this.prepare(input, candidate))
   }
 
-  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
+  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
     let accepted = false
     try {
       const parsed = await this.readCandidate(input.manifest.path, candidate)
-      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint })
+      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
       accepted = true
       return { receipt, candidate: parsed.candidate }
     } finally {
@@ -98,8 +100,9 @@ export class VerifiedTextbookImportService {
     let raw: Buffer
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, candidate)
-    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
+    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
     const contents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
+      .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending' } }))
     // A candidate remains non-student-visible, but a reviewer-supplied directory
     // is still the authoritative structural boundary for its RAG compilation.
     const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
@@ -112,6 +115,7 @@ export class VerifiedTextbookImportService {
     const manifest = value as Partial<VerifiedTextbookManifest>; const source = manifest.source
     const expectedReviewStatus = candidate ? 'pending' : 'approved'
     if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(candidate ? '候选教材识别清单必须为待复核的 schemaVersion=1' : '教材识别清单必须为已审核的 schemaVersion=1')
+    if (manifest.knowledgePointReview && manifest.knowledgePointReview.status !== 'pending') throw new BadRequestException('页级识别验收不能替代知识点正文人工复核')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
     const supported = (source.grade === 3 && source.subject === 'math')
       || ([7, 8].includes(source.grade as number) && ['math', 'english'].includes(source.subject || ''))

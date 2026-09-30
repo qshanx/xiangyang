@@ -38,3 +38,11 @@
 5. 数据迁移及学生发布另走验收授权；本次代码修复不写生产、不发布、不代写 /accept。
 
 本文件与代码测试通过都不是整本教材人工验收通过证明。
+
+## 2026-09-30 原位发布切片补充
+
+`manifest-import.json` 中 `review.status=approved` 的语义是 188 个物理页完成页序、目录/小节边界、章节归属和高风险 OCR 页核对（`checkedPageNumbers=1…188`，`failedPageNumbers=[]`）；它**不代表 18 个知识点正文已人工逐点验收**。导入产物明确标记 `parserVersion=codex-page-reviewed-textbook/v1`，页元数据仍记录 `knowledgePointReviewStatus=pending`。知识点人工复核继续在上线后进行，不伪装为已完成。
+
+最小发布路径：管理端 `/knowledge-admin/:kbId/documents/verified-import` 可以传入 `targetDocumentId`；后端要求目标是该知识库中的 PDF 根文档，且根文档 SHA-256 与上传源及 manifest 中声明的 SHA-256 三者完全相同。成功复用旧文档根，在版本化流水线完成质量/向量门禁后原子切换 ready 指针；旧版本及 legacy chunk 不删除。失败时旧 ready 指针不动。更新线上 RAG 时只设置 `DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS=<已核实的线上文档 ID>`，不打开会影响全库的 `DOCUMENT_VERSION_RETRIEVAL_READ`。关闭该 ID 配置即回退 legacy 检索；若需要回退到旧 version pointer，当前尚无专用管理 API，必须由发布负责人在部署操作中保留并执行经过核对的恢复步骤，不能声称已有一键回滚。
+
+课程建课服务已取消对八上数学教材名的“仅作格式参照”硬编码拦截；仍要求七/八年级数学或英语及至少一个有目录的 ready 来源。生产 KB/doc ID、当前 ready version、备份点必须从目标生产库只读核实，不可用 staging 的 392 或历史快照中的 467 替代。`scripts/textbook-promotion-preflight.mjs` 在当前仓库版本不存在，因此不能据此声称完成其环境隔离校验。

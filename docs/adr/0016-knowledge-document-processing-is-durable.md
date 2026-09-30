@@ -21,7 +21,7 @@
 
 版本化试运行（B2）现通过 `versioned` 任务受理：只允许 `DOCUMENT_VERSION_PILOT_DOCUMENT_IDS` 精确声明的两份既有文档。它从已登记的 legacy 源文件安全复制到 staging，在私有 generation 中执行 OCR/解析、结构切片、经 `ChatCompletionPort` 的 Gateway 语义复核、目标模型/维度向量、锚点检索验收；任一失败都会把 generation 标为 failed，旧 ready 指针不动。`DocumentVersionQualityReview` 只保存稳定 block/page 引用、模型与判定，不复制教材正文。向量 generation 可在 document generation 为 building 时完成，但 `promoteDocument` 同时要求 approved review 和 ready retrieval pointer，随后才原子移动 document ready pointer。
 
-版本读侧默认关闭；仅 `DOCUMENT_VERSION_RETRIEVAL_READ=enabled` 时，已拥有 ready pointer 的文档才由 RAG 主检索、全文读取、关键词与章节定位读取私有 version chunk/vector。没有 ready pointer 的文档继续读 legacy 表。关闭该开关即可立即回退读侧，候选、审计、旧文档和 legacy 索引都保留。
+版本读侧默认关闭；`DOCUMENT_VERSION_RETRIEVAL_READ=enabled` 时，已拥有 ready pointer 的文档才由 RAG 主检索、全文读取、关键词与章节定位读取私有 version chunk/vector。例外是八年级上册数学鲁教版（五·四学制）的页级审核 PDF：仅当 ready pointer 的 `parserVersion` 为 `codex-page-reviewed-textbook/v1`，其 version source SHA、legacy root SHA 均等于已核准原 PDF SHA-256 `aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7` 时，自动只对该文档切换；其他文档继续读 legacy 表，无需修改生产 `.env`。部署旧代码或该版本未 ready 时，仍读 legacy。显式 `DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS` 仅作为其他文档的受控逐文档开关。该固定 SHA 例外不会因关闭全局开关或清空逐文档配置而停用；若需回退此文档，须恢复不含该例外的旧二进制（或发布移除该映射的代码），候选、审计、旧文档和 legacy 索引都保留。
 
 ## 兼容与回滚
 

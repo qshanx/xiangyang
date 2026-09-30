@@ -23,6 +23,11 @@ test('only accepts a Grade 8 math textbook knowledge base with ready, structured
 
 test('accepts ready textbook sources for Grade 7/8 math and English only', () => {
   assert.deepEqual(studentTextbookReadySourceRefs({
+    name: '【教材】八年级上册数学鲁教版（五·四学制）', grade: { name: '八年级' }, subject: { name: '数学' },
+    documents: [{ currentReadyVersion: { versionRef: 'document-version:469:1', status: 'ready', outlines: [{ id: 2 }] } }],
+  }), ['document-version:469:1'])
+
+  assert.deepEqual(studentTextbookReadySourceRefs({
     grade: { name: '七年级' }, subject: { name: '英语' },
     documents: [{ currentReadyVersion: { versionRef: 'document-version:468:1', status: 'ready', outlines: [{ id: 1 }] } }],
   }), ['document-version:468:1'])
@@ -31,7 +36,4 @@ test('accepts ready textbook sources for Grade 7/8 math and English only', () =>
     grade: { name: '高中' }, subject: { name: '英语' }, documents: [],
   }), /STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID/)
 
-  assert.throws(() => studentTextbookReadySourceRefs({
-    name: '【教材】八年级上册数学鲁教版（五·四学制）', grade: { name: '八年级' }, subject: { name: '数学' }, documents: [],
-  }), /STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY/)
 })

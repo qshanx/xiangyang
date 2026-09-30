@@ -42,6 +42,11 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
+// Narrow production cutover: the page-reviewed Grade 8 upper Lu-Jiao math PDF.
+const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
+  'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7',
+])
+
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
   const digits: Record<string, number> = {
@@ -747,15 +752,21 @@ export class RetrievalService {
     }
   }
 
-  /** Default-off read cutover. A ready document version replaces only that
-   * document's legacy rows; untouched documents remain entirely legacy. */
-  private versionedReadEnabled(): boolean {
-    return String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+  private versionedReadDocumentIds(): Set<number> {
+    return new Set(String(process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS || '')
+      .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0))
   }
 
   private async captureSnapshot(kbIds: number[], documentIds?: number[]): Promise<RetrievalSnapshot | undefined> {
-    if (!this.versionedReadEnabled() || kbIds.length === 0) return undefined
-    const documents = await this.prisma.knowledgeDocument.findMany({
+    if (kbIds.length === 0) return undefined
+    const scopedDocumentIds = this.versionedReadDocumentIds()
+    const allDocumentsEnabled = String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+    const documentModel = (this.prisma as any).knowledgeDocument
+    if (typeof documentModel?.findMany !== 'function') {
+      if (allDocumentsEnabled || scopedDocumentIds.size > 0) throw new ServiceUnavailableException('教材版本读取暂不可用')
+      return undefined
+    }
+    const documents = await documentModel.findMany({
       where: {
         knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 },
         ...(documentIds?.length ? { id: { in: documentIds } } : {}),
@@ -765,26 +776,32 @@ export class RetrievalService {
         _count: { select: { chunks: true } },
         currentReadyVersion: {
           select: {
-            id: true, status: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
+            id: true, status: true, parserVersion: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
             _count: { select: { chunks: true } },
             retrievalPointer: { select: { embeddingGenerationId: true } },
           },
         },
       },
     })
+    const hasSelectedVersion = documents.some(document => document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
+      && document.currentReadyVersion.sourceFileHash === document.fileHash
+      && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+    if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
     return new Map(documents.map(document => {
       const version = document.currentReadyVersion
-      if (document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
+      const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
+        || (version?.parserVersion === 'codex-page-reviewed-textbook/v1' && version.sourceFileHash === document.fileHash && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+      if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
         throw new ServiceUnavailableException('教材版本暂不可用')
       }
       return [document.id, {
-        versionId: version?.id ?? null,
-        embeddingGenerationId: version?.retrievalPointer?.embeddingGenerationId ?? null,
-        fileName: version?.sourceFileNameSnapshot || document.fileName,
-        fileType: version?.sourceFileType || document.fileType,
-        fileHash: version?.sourceFileHash || document.fileHash,
+        versionId: useVersionedRead ? version?.id ?? null : null,
+        embeddingGenerationId: useVersionedRead ? version?.retrievalPointer?.embeddingGenerationId ?? null : null,
+        fileName: useVersionedRead ? version?.sourceFileNameSnapshot || document.fileName : document.fileName,
+        fileType: useVersionedRead ? version?.sourceFileType || document.fileType : document.fileType,
+        fileHash: useVersionedRead ? version?.sourceFileHash || document.fileHash : document.fileHash,
         knowledgeBaseId: document.knowledgeBaseId,
-        chunkCount: version?._count.chunks ?? document._count.chunks,
+        chunkCount: useVersionedRead ? version?._count.chunks ?? document._count.chunks : document._count.chunks,
       }]
     }))
   }

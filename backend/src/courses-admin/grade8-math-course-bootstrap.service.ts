@@ -12,7 +12,6 @@ type KnowledgeBaseSource = {
 }
 
 export function studentTextbookReadySourceRefs(source: KnowledgeBaseSource): string[] {
-  if (isGrade8MathUpperReference(source)) throw new Error('STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY')
   if (!['七年级', '八年级'].includes(String(source.grade?.name)) || !['数学', '英语'].includes(String(source.subject?.name))) {
     throw new Error('STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID')
   }
@@ -24,10 +23,6 @@ export function studentTextbookReadySourceRefs(source: KnowledgeBaseSource): str
   }))]
   if (refs.length < 1 || refs.length > 2) throw new Error('STUDENT_TEXTBOOK_COURSE_SOURCE_SET_INVALID')
   return refs
-}
-
-function isGrade8MathUpperReference(source: KnowledgeBaseSource): boolean {
-  return source.grade?.name === '八年级' && source.subject?.name === '数学' && String(source.name || '').includes('八年级上册数学')
 }
 
 export function grade8MathReadySourceRefs(source: KnowledgeBaseSource): string[] {
@@ -63,7 +58,6 @@ export class Grade8MathCourseBootstrapService {
     try {
       documentVersionRefs = grade8MathReadySourceRefs(source)
     } catch (error) {
-      if ((error as Error).message === 'STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY') throw new BadRequestException('八年级上册数学仅作教材格式参照，不建立或改写课程')
       if ((error as Error).message === 'GRADE8_MATH_COURSE_KNOWLEDGE_BASE_INVALID') throw new BadRequestException('仅支持八年级数学教材建课')
       throw new ConflictException('知识库缺少已就绪且已提取目录的教材版本')
     }
@@ -103,9 +97,6 @@ export class StudentTextbookCourseBootstrapService {
       documentVersionRefs = studentTextbookReadySourceRefs(source)
     } catch (error) {
       const code = (error as Error).message
-      if (code === 'STUDENT_TEXTBOOK_COURSE_REFERENCE_ONLY') {
-        throw new BadRequestException('八年级上册数学仅作教材格式参照，不建立或改写课程')
-      }
       if (code === 'STUDENT_TEXTBOOK_COURSE_KNOWLEDGE_BASE_INVALID') {
         throw new BadRequestException('仅支持七、八年级数学或英语教材建课')
       }
