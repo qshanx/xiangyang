@@ -29,9 +29,12 @@ async function main() {
   const knowledgeBaseId = Number(argument('knowledge-base-id'))
   const sourcePath = resolve(argument('source') || '')
   const manifestPath = resolve(argument('manifest') || '')
+  const rawTargetDocumentId = argument('target-document-id')
+  const targetDocumentId = rawTargetDocumentId === undefined ? undefined : Number(rawTargetDocumentId)
   if (!Number.isSafeInteger(knowledgeBaseId) || knowledgeBaseId < 1 || !argument('source') || !argument('manifest')) {
     throw new Error('必须传入 --knowledge-base-id=<正整数>、--source=<PDF> 与 --manifest=<JSON>')
   }
+  if (rawTargetDocumentId !== undefined && (!Number.isSafeInteger(targetDocumentId) || targetDocumentId! < 1)) throw new Error('--target-document-id 必须是正整数')
 
   const [sourceStats, manifestStats] = await Promise.all([stat(sourcePath), stat(manifestPath)])
   if (!sourceStats.isFile() || !manifestStats.isFile()) throw new Error('教材原件和清单必须都是普通文件')
@@ -60,6 +63,7 @@ async function main() {
       actorId: knowledgeBase.createdById,
       source: { path: stagedSourcePath, originalname: basename(sourcePath), size: sourceStats.size } as Express.Multer.File,
       manifest: { path: stagedManifestPath, originalname: basename(manifestPath), size: manifestStats.size } as Express.Multer.File,
+      ...(targetDocumentId === undefined ? {} : { targetDocumentId }),
     })
     process.stdout.write(`${JSON.stringify(result)}\n`)
   } finally {
