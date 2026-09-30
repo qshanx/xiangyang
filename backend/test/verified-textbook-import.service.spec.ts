@@ -24,6 +24,29 @@ test('verified textbook import rejects a failed physical page', () => {
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [2] })), BadRequestException)
 })
 
+test('verified math textbook requires an independent formula review for formula risk pages', () => {
+  const service = new VerifiedTextbookImportService()
+  const formulaPages = [{ pageNumber: 1, text: '求 √2 的值。' }, { pageNumber: 2, text: '第一节' }]
+  const manifest = { ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }), pages: formulaPages }
+
+  assert.throws(() => (service as any).normalizeManifest(manifest), BadRequestException)
+  assert.doesNotThrow(() => (service as any).normalizeManifest({
+    ...manifest,
+    review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [], formulaReview: { checkedPageNumbers: [1], failedPageNumbers: [] } },
+  }))
+})
+
+test('verified math textbook rejects a formula review with failures', () => {
+  const service = new VerifiedTextbookImportService()
+  const manifest = {
+    ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }),
+    pages: [{ pageNumber: 1, text: '求 √2 的值。' }, { pageNumber: 2, text: '第一节' }],
+    review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [], formulaReview: { checkedPageNumbers: [1], failedPageNumbers: [1] } },
+  }
+
+  assert.throws(() => (service as any).normalizeManifest(manifest), BadRequestException)
+})
+
 test('grade 3 math textbook requires a reviewed outline and preserves it for compilation', () => {
   const service = new VerifiedTextbookImportService()
   const grade3Source = { ...source, grade: 3 as const }

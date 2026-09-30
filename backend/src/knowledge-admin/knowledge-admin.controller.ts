@@ -267,6 +267,22 @@ export class KnowledgeAdminController {
     return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
   }
 
+  @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('manifest', {
+    storage: fileStorage(),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024 },
+  }))
+  importVerifiedTextbookRag(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
+    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
+    return this.verifiedTextbookImport.importRagOnly({ knowledgeBaseId: id, actorId: req.user.id, manifest })
+  }
+
   /**
    * ZIP batch import - upload ZIP, auto-extract, recursive read, write to DB
    */

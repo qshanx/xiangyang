@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 type Args = { ocr?: string; chunks?: string; outline?: string; golden?: string; metadata?: string; review?: string; corrections?: string; output?: string }
-type VisionCorrection = { pageNumber: number; appendText: string }
+type VisionCorrection = { pageNumber: number; appendText?: string; replaceText?: string }
 type Page = { pageNumber: number; text: string; title?: string; pageType?: 'blank' | 'body'; sectionPath?: string[] }
 type Section = { sectionNo: string; sectionTitle: string; pageNumber?: number; sectionCode?: string }
 type Outline = { chapterNo: number; chapterLabel: string; chapterTitle: string; pageStart: number; pageEnd: number; confidence: 'high' | 'medium' | 'low'; sourceText?: string; sections: Section[] }
@@ -97,8 +97,14 @@ function normalizeCorrections(value: unknown, sourceSha256: string, pageCount: n
   const normalized = corrections.pages.map((page): VisionCorrection => {
     if (!page || typeof page !== 'object' || Array.isArray(page)) throw new Error('视觉复核更正页面字段不合法')
     const value = page as Partial<VisionCorrection>
-    if (!Number.isSafeInteger(value.pageNumber) || value.pageNumber! < 1 || value.pageNumber! > pageCount || typeof value.appendText !== 'string' || !value.appendText.trim() || value.appendText.length > 20_000) throw new Error('视觉复核更正必须有页码和非空 appendText')
-    return { pageNumber: value.pageNumber!, appendText: value.appendText.trim() }
+    const appendText = typeof value.appendText === 'string' ? value.appendText.trim() : undefined
+    const replaceText = typeof value.replaceText === 'string' ? value.replaceText.trim() : undefined
+    if (!Number.isSafeInteger(value.pageNumber) || value.pageNumber! < 1 || value.pageNumber! > pageCount
+      || Boolean(appendText) === Boolean(replaceText)
+      || (appendText?.length || replaceText?.length || 0) > 20_000) {
+      throw new Error('视觉复核更正必须有页码，并且只能提供非空 appendText 或 replaceText')
+    }
+    return { pageNumber: value.pageNumber!, ...(appendText ? { appendText } : { replaceText: replaceText! }) }
   })
   if (new Set(normalized.map(page => page.pageNumber)).size !== normalized.length) throw new Error('同一物理页只能有一条视觉复核更正')
   return normalized
@@ -162,7 +168,12 @@ async function main() {
   const metadata = normalizeMetadata(JSON.parse(await readFile(resolve(input.metadata!), 'utf8')))
   const pages = pagesFromOcr(ocr.ocr.text, pageCount!)
   const corrections = input.corrections === undefined ? [] : normalizeCorrections(JSON.parse(await readFile(resolve(input.corrections), 'utf8')), sourceHash!, pageCount!)
-  for (const correction of corrections) pages[correction.pageNumber - 1].text = `${pages[correction.pageNumber - 1].text.trim()}\n\n视觉复核标注：${correction.appendText}`.trim()
+  for (const correction of corrections) {
+    const page = pages[correction.pageNumber - 1]
+    page.text = correction.replaceText
+      ? correction.replaceText
+      : `${page.text.trim()}\n\n视觉复核标注：${correction.appendText}`.trim()
+  }
   const outlineSource = input.outline === undefined
     ? (input.golden === undefined ? undefined : goldenOutline(JSON.parse(await readFile(resolve(input.golden), 'utf8')), sourceHash!, pageCount!))
     : JSON.parse(await readFile(resolve(input.outline), 'utf8'))

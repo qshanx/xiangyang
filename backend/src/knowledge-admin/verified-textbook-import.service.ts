@@ -8,10 +8,11 @@ import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './docume
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
+type FormulaReview = { checkedPageNumbers: number[]; failedPageNumbers: number[] }
 type VerifiedTextbookManifest = {
   schemaVersion: 1
   source: { sha256: string; pageCount: number; grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
-  review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
+  review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[]; formulaReview?: FormulaReview }
   pages: VerifiedPage[]
   outline?: VerifiedOutline[]
 }
@@ -133,9 +134,40 @@ export class VerifiedTextbookImportService {
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
+    const formulaReview = this.normalizeFormulaReview(review.formulaReview, source, pages, candidate)
     const outline = manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
     if (!candidate && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages, ...(outline ? { outline } : {}) }
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers, ...(formulaReview ? { formulaReview } : {}) }, pages, ...(outline ? { outline } : {}) }
+  }
+
+  /**
+   * A complete page count is not evidence that a mathematical expression
+   * survived OCR.  Formal math imports therefore need an independent check of
+   * every page which contains an expression or a known OCR formula surrogate.
+   * Pending candidate manifests remain inspectable without this evidence.
+   */
+  private normalizeFormulaReview(value: unknown, source: Partial<VerifiedTextbookManifest['source']>, pages: VerifiedPage[], candidate: boolean): FormulaReview | undefined {
+    if (source.subject !== 'math') return undefined
+    const riskPages = pages.filter(page => /[√∛∜π²³⁴⁵⁶⁷⁸⁹⁰]|(?:^|[\s（(；;，,])[-−]?[vVYJ]\s*(?:\(|\d)/u.test(page.text)).map(page => page.pageNumber)
+    if (candidate) return undefined
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      if (riskPages.length) throw new BadRequestException('数学教材公式风险页尚未完成独立复核')
+      return undefined
+    }
+    const review = value as Partial<FormulaReview>
+    const validPageNumbers = (input: unknown) => Array.isArray(input)
+      && input.every(page => Number.isSafeInteger(page) && page >= 1 && page <= source.pageCount!)
+      && new Set(input).size === input.length
+    if (!validPageNumbers(review.checkedPageNumbers) || !validPageNumbers(review.failedPageNumbers)) {
+      throw new BadRequestException('数学公式复核页码不合法')
+    }
+    const checkedPageNumbers = review.checkedPageNumbers as number[]
+    const failedPageNumbers = review.failedPageNumbers as number[]
+    const checked = new Set(checkedPageNumbers)
+    if (failedPageNumbers.length || riskPages.some(page => !checked.has(page))) {
+      throw new BadRequestException('数学教材公式风险页存在失败项或未完成独立复核')
+    }
+    return { checkedPageNumbers, failedPageNumbers }
   }
 
   /**
