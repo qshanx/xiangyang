@@ -446,3 +446,38 @@ test('root projection accepts parser totals that include blank pages/sheets but 
   assert.equal((service as any).isRootProjectionConsistent(version, { ...projection, totalSheets: 0 }, manifest, contents, blocks, chunks, [], []), false)
   assert.equal((service as any).isRootProjectionConsistent(version, { ...projection, totalRows: 3 }, manifest, contents, blocks, chunks, [], []), false)
 })
+
+test('knowledge-base projection ignores failed roots and marks a ready versioned textbook selectable', async () => {
+  let requestedWhere: any
+  let update: any
+  const readyRoots = [
+    { id: 398, currentReadyVersionId: 9001, totalChunks: 114, fileSizeBytes: 10 },
+    { id: 515, currentReadyVersionId: null, totalChunks: 127, fileSizeBytes: 11 },
+  ]
+  const failedRoot = { id: 397, currentReadyVersionId: null, totalChunks: 0, fileSizeBytes: 9 }
+  const tx: any = {
+    knowledgeDocument: {
+      findMany: async ({ where }: any) => {
+        requestedWhere = where
+        return where.qualityStatus?.not === 3 ? readyRoots : [...readyRoots, failedRoot]
+      },
+    },
+    documentVersionChunk: { count: async ({ where }: any) => {
+      assert.deepEqual(where, { documentVersionId: { in: [9001, 9002] } })
+      return 241
+    } },
+    knowledgeDocumentVersion: { aggregate: async () => ({ _sum: { sourceFileSizeBytes: 21 } }) },
+    knowledgeBase: { update: async ({ data }: any) => { update = data } },
+  }
+  const service = new DocumentVersioningService({} as any)
+
+  await (service as any).refreshKnowledgeBaseProjection(tx, 51, 515, 9002)
+
+  assert.deepEqual(requestedWhere, { knowledgeBaseId: 51, qualityStatus: { not: 3 } })
+  assert.deepEqual(update, {
+    totalChunks: 241,
+    totalSizeBytes: 21n,
+    parseStatus: 2,
+    embeddingStatus: 2,
+  })
+})

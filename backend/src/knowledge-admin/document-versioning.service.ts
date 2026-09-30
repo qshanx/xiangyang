@@ -764,19 +764,25 @@ export class DocumentVersioningService {
   }
 
   private async refreshKnowledgeBaseProjection(tx: any, knowledgeBaseId: number, promotedDocumentId: number, promotedVersionId: number) {
-    const roots = await tx.knowledgeDocument.findMany({ where: { knowledgeBaseId }, select: { id: true, currentReadyVersionId: true, totalChunks: true, fileSizeBytes: true } })
+    // A failed historical root is not an active source. Counting it here leaves
+    // an otherwise ready textbook permanently unavailable in the student UI.
+    const roots = await tx.knowledgeDocument.findMany({ where: { knowledgeBaseId, qualityStatus: { not: 3 } }, select: { id: true, currentReadyVersionId: true, totalChunks: true, fileSizeBytes: true } })
     const ids = roots.map((root: any) => root.id === promotedDocumentId ? promotedVersionId : root.currentReadyVersionId).filter((id: unknown): id is number => Number.isInteger(id))
     const chunks = ids.length ? await tx.documentVersionChunk.count({ where: { documentVersionId: { in: ids } } }) : 0
     const sizes = ids.length ? await tx.knowledgeDocumentVersion.aggregate({ where: { id: { in: ids } }, _sum: { sourceFileSizeBytes: true } }) : { _sum: { sourceFileSizeBytes: 0 } }
     const legacyRoots = roots.filter((root: any) => root.id !== promotedDocumentId && !Number.isInteger(root.currentReadyVersionId))
     const legacyChunks = legacyRoots.reduce((sum: number, root: any) => sum + root.totalChunks, 0)
     const legacySize = legacyRoots.reduce((sum: bigint, root: any) => sum + BigInt(root.fileSizeBytes), 0n)
+    const allReady = roots.length > 0 && ids.length === roots.length
     await tx.knowledgeBase.update({
       where: { id: knowledgeBaseId },
       data: {
         totalChunks: chunks + legacyChunks,
         totalSizeBytes: BigInt(sizes._sum.sourceFileSizeBytes ?? 0) + legacySize,
-        parseStatus: roots.length === 0 ? 0 : ids.length === roots.length ? 2 : 1,
+        parseStatus: roots.length === 0 ? 0 : allReady ? 2 : 1,
+        // Versioned lexical imports have already passed their retrieval gate;
+        // retain the compatibility status consumed by the course catalog.
+        ...(allReady ? { embeddingStatus: 2 } : {}),
       },
     })
   }
