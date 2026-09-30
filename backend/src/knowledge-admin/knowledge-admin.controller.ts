@@ -272,7 +272,10 @@ export class KnowledgeAdminController {
 
   @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
   @UseInterceptors(FileInterceptor('manifest', {
-    storage: fileStorage(),
+    // The versioned cutover only accepts files under its configured incoming
+    // root. Keep RAG-only manifests in the same trusted staging location as
+    // the regular verified textbook import.
+    storage: fileStorage('verified_textbook'),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 64 * 1024 * 1024 },
   }))
