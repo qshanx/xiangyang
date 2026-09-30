@@ -47,6 +47,10 @@ test('accepted current input reaches the final model boundary intact, including 
     const token = jwt.sign({ sub: user.id, username: user.username, type: 'access', activeRole: 'student', tver: user.tokenVersion })
     app.setGlobalPrefix('api')
     await app.listen(0, '127.0.0.1')
+    // This deliberately long request-boundary regression exceeds the service's
+    // 30s background collection interval. Keep the integration fixture isolated
+    // from its own poller so it cannot race the foreground attachment CAS.
+    service.onModuleDestroy()
     const base = await app.getUrl()
     const call = async (path: string, body?: any) => {
       const response = await fetch(`${base}/api/student/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${token}`, ...(body instanceof FormData || body === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) })
