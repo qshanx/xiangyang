@@ -38,7 +38,6 @@
 5. 数据迁移及学生发布另走验收授权；本次代码修复不写生产、不发布、不代写 /accept。
 
 本文件与代码测试通过都不是整本教材人工验收通过证明。
-
 ## 2026-09-30 原位发布切片补充
 
 `manifest-import.json` 中 `review.status=approved` 的语义是 188 个物理页完成页序、目录/小节边界、章节归属和高风险 OCR 页核对（`checkedPageNumbers=1…188`，`failedPageNumbers=[]`）；它**不代表 18 个知识点正文已人工逐点验收**。导入产物明确标记 `parserVersion=codex-page-reviewed-textbook/v1`，页元数据仍记录 `knowledgePointReviewStatus=pending`。知识点人工复核继续在上线后进行，不伪装为已完成。
