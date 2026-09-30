@@ -264,7 +264,10 @@ export class KnowledgeAdminController {
     const manifest = files?.manifest?.[0]
     if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
     if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
-    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
+    const targetDocumentId = req.body?.targetDocumentId as string | undefined
+    const targetId = targetDocumentId === undefined || targetDocumentId === '' ? undefined : Number(targetDocumentId)
+    if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId < 1)) throw new BadRequestException('targetDocumentId 必须是正整数')
+    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) })
   }
 
   @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')

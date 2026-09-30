@@ -52,6 +52,52 @@ function fixture() {
 }
 const command = { actorId: 1, knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
 
+test('historical RAG topic placeholder is missing body and cannot be approved', async () => {
+  const { service, point, state } = fixture()
+  point.description = ' 本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。\n'
+  const detail = await service.getPointDetail(31, 1)
+  assert.equal(detail.bodyState, 'missing')
+  assert.equal(detail.canPass, false)
+  assert.equal(detail.description, point.description)
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 })
+  assert.equal(state.events.length, 0)
+})
+
+test('legacy placeholder passes become needs_re_review in detail and list, while problem remains recordable', async () => {
+  const { service, point, state, tx } = fixture()
+  await service.reviewKnowledgePoint(command)
+  point.description = '本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。'
+  // Simulate a pass recorded by the old non-empty-only implementation.
+  state.row.contentHash = createHash('sha256').update(point.description).digest('hex')
+  tx.course = { count: async () => 1, findMany: async () => [{
+    ...point.chapter.course, name: '八年级上册数学', chapters: [{ id: 21, type: 'lesson', parentId: null,
+      title: '提公因式法', sortOrder: 0, knowledgePoints: [{ ...point, textbookReview: state.row }] }],
+  }] }
+  assert.equal((await service.getReviewStatus(31, 1)).status, 'needs_re_review')
+  assert.equal((await service.getPointDetail(31, 1)).review.status, 'needs_re_review')
+  const book = (await service.listBooks(1)).items[0]
+  assert.equal(book.counts.missingBody, 1)
+  assert.equal(book.counts.pass, 0)
+  assert.equal(book.counts.needsReReview, 1)
+  assert.equal(book.chapters[0].knowledgePoints[0].bodyState, 'missing')
+  await service.reviewKnowledgePoint({ ...command, expectedRevision: 1, decision: 'problem', note: '历史占位正文' })
+  assert.equal((await service.getReviewStatus(31, 1)).status, 'problem')
+})
+
+test('short real teaching text remains reviewable and a late placeholder replacement is rejected', async () => {
+  const { service, point } = fixture()
+  point.description = '公因式是各项共有的因式。'
+  assert.equal((await service.getPointDetail(31, 1)).bodyState, 'present')
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  const changed = fixture()
+  changed.storage.resolveImmutablePath = async () => {
+    changed.point.description = '本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。'
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await assert.rejects(changed.service.reviewKnowledgePoint(command), { status: 400 })
+  assert.equal(changed.state.events.length, 0)
+})
+
 test('pass records explicitly confirmed current source and an immutable transition', async () => {
   const { service, state } = fixture()
   const result = await service.reviewKnowledgePoint(command)

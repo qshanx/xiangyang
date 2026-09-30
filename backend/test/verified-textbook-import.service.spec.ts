@@ -82,6 +82,43 @@ test('candidate textbook keeps a reviewer-supplied outline for RAG compilation',
   }
 })
 
+test('page-reviewed manifest stays knowledge-point-pending and supports an explicit in-place root target', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-in-place-'))
+  const manifestPath = join(directory, 'manifest.json')
+  const sourcePath = join(directory, 'book.pdf')
+  const value = {
+    ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }),
+    knowledgePointReview: { status: 'pending' as const },
+    outline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+      sections: [{ sectionNo: '1-1', sectionTitle: '提公因式法', pageNumber: 1 }] }],
+  }
+  const raw = JSON.stringify(value)
+  await writeFile(manifestPath, raw)
+  await writeFile(sourcePath, '%PDF-fixture')
+  let accepted: any
+  const service = new VerifiedTextbookImportService({
+    acceptVerifiedTextbook: async (input: any) => {
+      accepted = input
+      return { commandRef: 'receipt', documentId: 392, status: 'accepted', duplicate: false, sourceHash: source.sha256 }
+    },
+  } as any)
+
+  try {
+    const prepared = await service.prepare({
+      knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
+      source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
+      manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
+    }, false)
+    assert.equal(accepted.targetDocumentId, 392)
+    assert.equal(prepared.receipt.documentId, 392)
+    assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
+    assert.equal(prepared.candidate.contents[0].metadata?.knowledgePointReviewStatus, 'pending')
+    assert.equal(prepared.candidate.reviewedOutline?.length, 1)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('candidate textbook rejects an active knowledge base before reading files', async () => {
   const service = new VerifiedTextbookImportService({} as any, { knowledgeBase: { findUnique: async () => ({ isActive: 1 }) } } as any)
   await assert.rejects(service.importCandidate({ knowledgeBaseId: 3, actorId: 7, source: { originalname: 'textbook.pdf' } as Express.Multer.File, manifest: { originalname: 'manifest.json', size: 1 } as Express.Multer.File }), BadRequestException)

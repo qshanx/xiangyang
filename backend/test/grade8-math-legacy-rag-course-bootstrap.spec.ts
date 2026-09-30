@@ -8,7 +8,7 @@ function harness() {
   const chapters: any[] = []
   const knowledgePoints: any[] = []
   const knowledgeBase = {
-    id: 56, gradeId: 8, subjectId: 2, textbookId: 4, grade: { name: '八年级' }, subject: { name: '数学' },
+    id: 56, name: '八年级数学测试资料', gradeId: 8, subjectId: 2, textbookId: 4, grade: { name: '八年级' }, subject: { name: '数学' },
     documents: [{
       id: 467, totalChunks: 106, currentReadyVersionId: null,
       outlines: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 3, sections: [
@@ -40,6 +40,7 @@ function harness() {
 
 test('publishes a Grade 8 math course from existing legacy RAG outlines without changing the source', async () => {
   const f = harness()
+  f.knowledgeBase.name = '【教材】八年级上册数学鲁教版（五·四学制）'
   const sourceBefore = structuredClone(f.knowledgeBase.documents)
   const result = await f.service.run(56, '【教材】八年级上册数学鲁教版（五·四学制）')
 
