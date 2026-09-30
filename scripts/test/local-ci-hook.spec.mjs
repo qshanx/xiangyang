@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+test('Codex hook blocks full CI before execution across worktrees', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-hook-'))
+  const repo = join(root, 'repo with spaces')
+  const sibling = join(root, 'worktree')
+  mkdirSync(join(repo, 'scripts/hooks'), { recursive: true })
+  const hook = join(repo, 'scripts/hooks/local-ci-guard.py')
+  copyFileSync(new URL('../hooks/local-ci-guard.py', import.meta.url), hook)
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, stdio: 'pipe' })
+  const plan = scope => writeFileSync(join(repo, 'scripts/local-ci-plan.mjs'), `console.log(JSON.stringify({scope:${JSON.stringify(scope)}}))`)
+  const check = (command, cwd = repo, extra = {}) => {
+    const output = execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command, ...extra } }), encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+    return output ? JSON.parse(output).hookSpecificOutput.permissionDecision : 'pass'
+  }
+  try {
+    git('init')
+    plan('full')
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture')
+    git('worktree', 'add', '--detach', sibling)
+    for (const command of [
+      'bash scripts/local-ci.sh --full --reason test',
+      '/bin/bash scripts/local-ci.sh --full --reason test',
+      'env FOO=1 bash scripts/local-ci.sh --full --reason test',
+      'bash scripts/local-ci.sh',
+      'echo hello\nbash scripts/local-ci.sh --full --reason test',
+      'bash scripts/local-ci.sh --plan && bash scripts/local-ci.sh --full --reason test',
+      "zsh -lc 'bash scripts/local-ci.sh --full --reason test'",
+    ]) assert.equal(check(command), 'deny', command)
+    assert.equal(check('bash scripts/local-ci.sh', sibling), 'deny')
+    assert.equal(check(`cd '${repo}' && bash scripts/local-ci.sh`, root), 'deny')
+    assert.equal(check(`bash '${repo}/scripts/local-ci.sh'`, root), 'deny')
+    assert.equal(check('bash scripts/local-ci.sh', root, { workdir: sibling }), 'deny')
+    for (const command of [
+      'bash scripts/local-ci.sh --plan', 'bash scripts/local-ci.sh --verify',
+      'bash scripts/local-ci.sh --check backend',
+      'bash scripts/local-ci.sh --partial config --reason test',
+      'rg --full scripts/local-ci.sh', 'cat scripts/local-ci.sh',
+      "echo 'bash scripts/local-ci.sh --full'",
+    ]) assert.equal(check(command), 'pass', command)
+    plan('partial')
+    assert.equal(check('bash scripts/local-ci.sh'), 'pass')
+    writeFileSync(join(repo, 'scripts/local-ci-plan.mjs'), 'throw Error("bad plan")')
+    assert.equal(check('bash scripts/local-ci.sh'), 'deny')
+    const other = join(root, 'other')
+    mkdirSync(other)
+    execFileSync('git', ['init'], { cwd: other, stdio: 'pipe' })
+    assert.equal(check('bash scripts/local-ci.sh --full --reason test', other), 'pass')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

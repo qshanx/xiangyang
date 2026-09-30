@@ -38,3 +38,41 @@ test('shared hook verifies the pushing worktree and reuses its partial proof', (
     assert.equal(push.status, 0, push.stdout + push.stderr)
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
+
+test('pre-push stops before unverified full CI and only starts an eligible partial plan', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'ci-push-plan-'))
+  const root = join(temp, 'main'), sibling = join(temp, 'task')
+  const marker = join(temp, 'ci-runs')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  env.GIT_CONFIG_GLOBAL = '/dev/null'
+  const run = (cmd, args, cwd = root, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env, ...extra })
+  const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
+  try {
+    mkdirSync(join(root, '.githooks'), { recursive: true })
+    mkdirSync(join(root, 'scripts'))
+    for (const name of ['pre-push', 'worktree-pre-push']) copyFileSync(new URL(`../../.githooks/${name}`, import.meta.url), join(root, '.githooks', name))
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `#!/bin/bash
+case "\${1:-}" in
+  --verify) test -f .runtime/local-ci/success ;;
+  --plan) printf '{"scope":"%s","components":["%s"],"blocked":%s}\n' "$CI_SCOPE" "$CI_SCOPE" "$CI_BLOCKED" ;;
+  *) echo run >> "$CI_MARKER"; mkdir -p .runtime/local-ci; touch .runtime/local-ci/success ;;
+esac
+`)
+    writeFileSync(join(root, '.gitignore'), '.runtime/\n')
+    git('init', '-q'); git('config', 'user.email', 'test@example.invalid'); git('config', 'user.name', 'Test')
+    git('add', '.'); git('commit', '-qm', 'baseline')
+    git('worktree', 'add', '-b', 'task', sibling)
+    const sha = git('rev-parse', 'HEAD')
+    const input = `refs/heads/task ${sha} refs/heads/task ${'0'.repeat(40)}\n`
+    const push = (scope, blocked = false) => run('bash', [join(root, '.githooks/pre-push'), 'origin'], sibling, {
+      input, env: { ...env, CI_SCOPE: scope, CI_BLOCKED: String(blocked), CI_MARKER: marker },
+    })
+    assert.notEqual(push('full').status, 0)
+    assert.notEqual(push('full', true).status, 0)
+    assert.notEqual(push('backend', true).status, 0)
+    assert.equal(run('test', ['-e', marker]).status, 1, 'full must not start CI')
+    const partial = push('backend')
+    assert.equal(partial.status, 0, partial.stdout + partial.stderr)
+    assert.equal(run('test', ['-e', marker]).status, 0, 'partial starts CI')
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
