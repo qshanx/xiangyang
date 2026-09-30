@@ -99,7 +99,9 @@ export class VerifiedTextbookImportService {
     const manifest = this.normalizeManifest(value, candidate)
     const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
     const contents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
-    const reviewedOutline = candidate ? undefined : manifest.outline || this.outlineFromSectionPaths(manifest.pages)
+    // A candidate remains non-student-visible, but a reviewer-supplied directory
+    // is still the authoritative structural boundary for its RAG compilation.
+    const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
     const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(reviewedOutline ? { reviewedOutline } : {}) }
     return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
