@@ -5,6 +5,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { assessBenchmarkReport, validateBenchmarkSuite, REQUIRED_SCENARIOS } from './textbook-deployment-benchmark.mjs'
 
 const require = createRequire(import.meta.url)
 const { createQualityApiClient, sanitizeReport } = require('../backend/scripts/run-textbook-rag-quality.js')
@@ -24,15 +25,22 @@ export function validateConfig(config, suite) {
   }
   if (!/^[a-f0-9]{64}$/.test(config.sourceSha256) || !/^[a-f0-9]{64}$/.test(config.manifestSha256)) throw new Error('原件或清单 SHA-256 不合法')
   if (!/^[a-f0-9]{40}$/.test(config.codeSha)) throw new Error('codeSha 必须为精确 40 位提交')
-  if (!Array.isArray(suite?.cases) || suite.cases.length < 5) throw new Error('真实学生问答至少需要 5 个用例')
-  if (new Set(suite.cases.map(item => item.id)).size !== suite.cases.length) throw new Error('RAG 用例 ID 重复')
-  if (suite.cases.some(item => item.knowledgeBaseId !== config.knowledgeBaseId || item.documentId !== config.documentId || item.expected?.source?.documentId !== config.documentId)) {
-    throw new Error('RAG 用例的知识库或文档 ID 与本批次不一致')
-  }
-  const positiveCases = suite.cases.filter(item => item.expected?.source?.required === true)
-  const refusalCases = suite.cases.filter(item => item.expected?.source?.mustBeEmpty === true)
-  if (positiveCases.length < 4 || refusalCases.length < 1 || suite.cases.some(item => !Array.isArray(item.expected?.answerMustContain) || item.expected.answerMustContain.length === 0)) {
-    throw new Error('RAG 用例至少包含 4 个有原书引用的事实题和 1 个无依据拒答题，且每题有答案要点')
+  validateBenchmarkSuite(suite, config)
+}
+
+export function buildWorkflowPlan(config, suite) {
+  validateConfig(config, suite)
+  return {
+    mode: 'PLAN_ONLY', benchmarkSha256: hash(JSON.stringify(suite)), target: { knowledgeBaseId: config.knowledgeBaseId, documentId: config.documentId, courseId: config.courseId,
+      sourceSha256: config.sourceSha256, manifestSha256: config.manifestSha256, codeSha: config.codeSha },
+    stages: [
+      { id: 'code_release', executor: 'existing-deploy-production-workflow', evidence: ['signed-local-ci', 'deploymentRunUrl', 'backupPath'] },
+      { id: 'versioned_import', executor: 'existing-verified-textbook-import-cli', evidence: ['same-document-root', 'expectedVersionRef'] },
+      { id: 'postdeploy_api', executor: 'textbook-deployment-verify --execute', evidence: ['serverFiles', 'health', 'teacherReview'] },
+      { id: 'benchmark', executor: 'textbook-deployment-verify --execute', scenarios: REQUIRED_SCENARIOS },
+      { id: 'browser_and_human_review', executor: 'independent-review', evidence: ['browser-record', 'human-decision'] },
+    ],
+    liveCalls: 0,
   }
 }
 
@@ -89,7 +97,9 @@ async function checkReview(config, adminToken, fetchImpl) {
 export async function verify(config, suite, { adminToken, studentToken, fetchImpl = globalThis.fetch } = {}) {
   validateConfig(config, suite)
   if (!adminToken || !studentToken) throw new Error('缺少验收用管理员或学生 Token 环境变量')
-  const report = { schemaVersion: 1, codeSha: config.codeSha, deploymentRunUrl: config.deploymentRunUrl, generatedAt: new Date().toISOString(), checks: {}, status: 'FAIL', browserVerification: 'NOT_VERIFIED', humanReview: 'NOT_VERIFIED' }
+  const report = { schemaVersion: 1, codeSha: config.codeSha, deploymentRunUrl: config.deploymentRunUrl,
+    benchmarkSha256: hash(JSON.stringify(suite)), generatedAt: new Date().toISOString(), checks: {}, status: 'FAIL',
+    browserVerification: 'NOT_VERIFIED', humanReview: 'NOT_VERIFIED' }
   const stage = async (name, run) => {
     try { report.checks[name] = { status: 'PASS', evidence: await run() } }
     catch (error) { report.checks[name] = { status: 'FAIL', reason: String(error.message || error) } }
@@ -107,7 +117,8 @@ export async function verify(config, suite, { adminToken, studentToken, fetchImp
   if (report.checks.teacherReview.status !== 'PASS') return report
   try {
     const quality = await runQualitySuite({ suite, client: createQualityApiClient({ baseUrl: config.baseUrl, accessToken: studentToken, fetchImpl }) })
-    report.checks.studentRag = { status: quality.status, evidence: quality }
+    const assessment = assessBenchmarkReport(suite, quality, config)
+    report.checks.studentRag = { status: assessment.status, assessment, evidence: quality }
   } catch (error) {
     report.checks.studentRag = { status: 'FAIL', reason: String(error.message || error) }
   }
@@ -118,9 +129,14 @@ export async function verify(config, suite, { adminToken, studentToken, fetchImp
 async function main() {
   const args = process.argv.slice(2)
   const option = name => { const at = args.indexOf(`--${name}`); return at < 0 ? undefined : args[at + 1] }
-  if (!option('config') || !option('cases') || !option('report')) throw new Error('用法：--config 批次.json --cases RAG用例.json --report 报告.json')
+  if (!option('config') || !option('cases')) throw new Error('用法：--config 批次.json --cases Benchmark用例.json [--execute --report 报告.json]')
   const config = JSON.parse(await readFile(resolve(option('config')), 'utf8'))
   const suite = JSON.parse(await readFile(resolve(option('cases')), 'utf8'))
+  if (!args.includes('--execute')) {
+    process.stdout.write(`${JSON.stringify(buildWorkflowPlan(config, suite), null, 2)}\n`)
+    return
+  }
+  if (!option('report')) throw new Error('真实执行必须指定 --report')
   const report = await verify(config, suite, { adminToken: process.env.XIANGYANG_ACCEPTANCE_ADMIN_TOKEN, studentToken: process.env.XIANGYANG_ACCEPTANCE_TOKEN })
   const safe = sanitizeReport(report)
   await writeFile(resolve(option('report')), `${JSON.stringify(safe, null, 2)}\n`, { mode: 0o600 })
