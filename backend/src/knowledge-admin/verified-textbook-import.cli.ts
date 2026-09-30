@@ -1,9 +1,20 @@
-const { copyFile, mkdir, realpath, stat } = require('node:fs/promises')
-const { basename, join, resolve } = require('node:path')
-const { randomUUID } = require('node:crypto')
+import { Module } from '@nestjs/common'
+import { ConfigModule } from '@nestjs/config'
+import { NestFactory } from '@nestjs/core'
+import { copyFile, mkdir, realpath, stat } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { DatabaseModule } from '../database/database.module'
+import { KnowledgeAdminModule } from './knowledge-admin.module'
+import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 
-function parseArguments(values) {
-  const argument = name => {
+@Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: resolve(__dirname, '../../.env') }), DatabaseModule, KnowledgeAdminModule],
+})
+class VerifiedTextbookImportCliModule {}
+
+export function parseVerifiedTextbookImportArguments(values: string[]) {
+  const argument = (name: string): string | undefined => {
     const prefix = `--${name}=`
     const inline = values.find(value => value.startsWith(prefix))
     if (inline) return inline.slice(prefix.length)
@@ -19,23 +30,15 @@ function parseArguments(values) {
   if (!Number.isSafeInteger(knowledgeBaseId) || knowledgeBaseId < 1 || !source || !manifest) {
     throw new Error('必须传入 --knowledge-base-id=<正整数>、--source=<PDF> 与 --manifest=<JSON>')
   }
-  if (rawTargetDocumentId !== undefined && (!Number.isSafeInteger(targetDocumentId) || targetDocumentId < 1)) {
+  if (rawTargetDocumentId !== undefined && (!Number.isSafeInteger(targetDocumentId) || targetDocumentId! < 1)) {
     throw new Error('--target-document-id 必须是正整数')
   }
   return { knowledgeBaseId, source, manifest, ...(targetDocumentId === undefined ? {} : { targetDocumentId }) }
 }
 
 async function main() {
-  process.chdir(resolve(__dirname, '..'))
-  const args = parseArguments(process.argv.slice(2))
-  const { Module } = require('@nestjs/common')
-  const { ConfigModule } = require('@nestjs/config')
-  const { NestFactory } = require('@nestjs/core')
-  const { DatabaseModule } = require('../dist/database/database.module')
-  const { KnowledgeAdminModule } = require('../dist/knowledge-admin/knowledge-admin.module')
-  const { VerifiedTextbookImportService } = require('../dist/knowledge-admin/verified-textbook-import.service')
-  const VerifiedTextbookImportCliModule = class {}
-  Module({ imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }), DatabaseModule, KnowledgeAdminModule] })(VerifiedTextbookImportCliModule)
+  process.chdir(resolve(__dirname, '../..'))
+  const args = parseVerifiedTextbookImportArguments(process.argv.slice(2))
   const sourcePath = resolve(args.source)
   const manifestPath = resolve(args.manifest)
   const [sourceStats, manifestStats] = await Promise.all([stat(sourcePath), stat(manifestPath)])
@@ -53,15 +56,18 @@ async function main() {
 
   const app = await NestFactory.createApplicationContext(VerifiedTextbookImportCliModule, { logger: ['error', 'warn'] })
   try {
-    const prisma = app.get('PRISMA')
-    const knowledgeBase = await prisma.knowledgeBase.findUnique({ where: { id: args.knowledgeBaseId }, select: { id: true, createdById: true } })
+    const prisma: any = app.get('PRISMA')
+    const knowledgeBase = await prisma.knowledgeBase.findUnique({
+      where: { id: args.knowledgeBaseId },
+      select: { id: true, createdById: true },
+    })
     if (!knowledgeBase) throw new Error('知识库不存在')
     const service = app.get(VerifiedTextbookImportService)
     const result = await service.import({
       knowledgeBaseId: args.knowledgeBaseId,
       actorId: knowledgeBase.createdById,
-      source: { path: stagedSourcePath, originalname: basename(sourcePath), size: sourceStats.size },
-      manifest: { path: stagedManifestPath, originalname: basename(manifestPath), size: manifestStats.size },
+      source: { path: stagedSourcePath, originalname: basename(sourcePath), size: sourceStats.size } as Express.Multer.File,
+      manifest: { path: stagedManifestPath, originalname: basename(manifestPath), size: manifestStats.size } as Express.Multer.File,
       ...(args.targetDocumentId === undefined ? {} : { targetDocumentId: args.targetDocumentId }),
     })
     process.stdout.write(`${JSON.stringify(result)}\n`)
@@ -76,5 +82,3 @@ if (require.main === module) {
     process.exitCode = 1
   })
 }
-
-module.exports = { parseArguments }
