@@ -6,14 +6,17 @@ const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const migration = '20260920220000_activate_rag_schema';
-const recoverableLegacyProjectionMigration = '20260930234500_reconcile_course_62_legacy_chunk_projection';
+const recoverableLegacyProjectionMigrations = new Set([
+  '20260930230000_reconcile_course_62_versioned_knowledge_base',
+  '20260930234500_reconcile_course_62_legacy_chunk_projection',
+]);
 
 function activate(io) {
   let state = io.state();
   if (state.failed) {
     const failed = state.failedMigrations || [];
-    if (state.applied && state.frozen === 33 && failed.length === 1 && failed[0] === recoverableLegacyProjectionMigration) {
-      io.resolveFailedMigration(recoverableLegacyProjectionMigration);
+    if (state.applied && state.frozen === 33 && failed.length === 1 && recoverableLegacyProjectionMigrations.has(failed[0])) {
+      io.resolveFailedMigration(failed[0]);
       state = io.state();
     }
   }
