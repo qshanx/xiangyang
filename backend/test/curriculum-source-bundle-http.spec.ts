@@ -34,8 +34,9 @@ test('verified textbook upload stores files under the configured versioned incom
   const incomingRoot = mkdtempSync(join(tmpdir(), 'verified-textbook-incoming-'))
   await new Promise<void>((resolve, reject) => {
     try {
+      const storage = verifiedTextbookStorage()
       process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
-      ;(verifiedTextbookStorage() as any).getDestination({}, {}, (error: Error | null, destination: string) => {
+      ;(storage as any).getDestination({}, {}, (error: Error | null, destination: string) => {
         if (error) return reject(error)
         assert.equal(destination, join(incomingRoot, 'verified_textbook'))
         resolve()
