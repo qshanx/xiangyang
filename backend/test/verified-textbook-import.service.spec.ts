@@ -43,6 +43,22 @@ test('candidate textbook accepts a pending manifest only in candidate mode', () 
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] })), BadRequestException)
 })
 
+test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-candidate-outline-'))
+  const path = join(directory, 'manifest.json')
+  const outline = [{
+    chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+    sections: [{ sectionNo: '1', sectionCode: '1-1', sectionTitle: '认识三角形', pageNumber: 1 }],
+  }]
+  await writeFile(path, JSON.stringify({ ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), outline }))
+  try {
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, true)
+    assert.deepEqual(parsed.candidate.reviewedOutline, outline)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('candidate textbook rejects an active knowledge base before reading files', async () => {
   const service = new VerifiedTextbookImportService({} as any, { knowledgeBase: { findUnique: async () => ({ isActive: 1 }) } } as any)
   await assert.rejects(service.importCandidate({ knowledgeBaseId: 3, actorId: 7, source: { originalname: 'textbook.pdf' } as Express.Multer.File, manifest: { originalname: 'manifest.json', size: 1 } as Express.Multer.File }), BadRequestException)
