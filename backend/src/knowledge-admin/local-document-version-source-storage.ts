@@ -13,19 +13,19 @@ const HASH = /^[a-f0-9]{64}$/
  * cleanup before this adapter receives it.
  */
 export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceStorage {
-  private readonly legacySourceRoot: string
-  private readonly incomingRoot: string
-  private readonly stagingRoot: string
-  private readonly sourceRoot: string
+  private readonly configuredLegacySourceRoot?: string
+  private readonly configuredIncomingRoot?: string
+  private readonly configuredStagingRoot?: string
+  private readonly configuredSourceRoot?: string
   private readonly maxBytes: number
   private readonly cleanupCapabilities = new Map<string, string>()
   private readonly stagingCleanupCapabilities = new Map<string, string>()
 
   constructor(options: { legacySourceRoot?: string; incomingRoot?: string; stagingRoot?: string; sourceRoot?: string; maxBytes?: number } = {}) {
-    this.legacySourceRoot = options.legacySourceRoot ?? process.env.DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT ?? ''
-    this.incomingRoot = options.incomingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT ?? ''
-    this.stagingRoot = options.stagingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT ?? ''
-    this.sourceRoot = options.sourceRoot ?? process.env.DOCUMENT_VERSION_SOURCE_ROOT ?? ''
+    this.configuredLegacySourceRoot = options.legacySourceRoot
+    this.configuredIncomingRoot = options.incomingRoot
+    this.configuredStagingRoot = options.stagingRoot
+    this.configuredSourceRoot = options.sourceRoot
     this.maxBytes = options.maxBytes ?? this.readMaxBytes()
   }
 
@@ -36,8 +36,8 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     if (!HASH.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0 || input.sizeBytes > this.maxBytes) {
       throw new Error('DOCUMENT_VERSION_SOURCE_INVALID_METADATA')
     }
-    const legacyRoot = await this.realRoot(this.legacySourceRoot, 'DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT_REQUIRED')
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const legacyRoot = await this.realRoot(this.legacySourceRoot(), 'DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     const legacy = await this.resolveLegacyFile(legacyRoot, input.legacyPath)
     const source = await fs.readFile(legacy)
     if (source.length !== input.sizeBytes || createHash('sha256').update(source).digest('hex') !== input.sha256) {
@@ -61,8 +61,8 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     if (typeof input.incomingPath !== 'string' || !input.incomingPath || !/^[a-z0-9_:-]{1,120}$/.test(input.receiptScope)) {
       throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_INVALID')
     }
-    const incomingRoot = await this.realRoot(this.incomingRoot, 'DOCUMENT_VERSION_SOURCE_INCOMING_ROOT_REQUIRED')
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const incomingRoot = await this.realRoot(this.incomingRoot(), 'DOCUMENT_VERSION_SOURCE_INCOMING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     const incoming = await this.resolveIncomingFile(incomingRoot, input.incomingPath)
     const stagingRef = `staging/${input.receiptScope}/${randomUUID()}`
     const target = await this.resolveInside(stagingRoot, stagingRef.slice('staging/'.length))
@@ -109,7 +109,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
       throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_INVALID')
     }
     const legacyRoot = await this.realRoot(process.env.DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT || '', 'DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT_REQUIRED')
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     const source = await this.resolveIncomingFile(legacyRoot, input.legacyPath)
     const stagingRef = `staging/${input.receiptScope}/${randomUUID()}`
     const target = await this.resolveInside(stagingRoot, stagingRef.slice('staging/'.length))
@@ -157,7 +157,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     if (input.bytes !== undefined) throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_FILE_REQUIRED')
 
     const inspected = await this.inspectStaging(input)
-    const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
+    const sourceRoot = await this.realRoot(this.sourceRoot(), 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     const source = await fs.readFile(inspected.trustedPath)
     if (source.length !== input.sizeBytes || source.length > this.maxBytes || createHash('sha256').update(source).digest('hex') !== input.sha256) {
       throw new Error('DOCUMENT_VERSION_SOURCE_CONTENT_MISMATCH')
@@ -185,7 +185,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
 
   async inspectStaging(input: { storageObjectRef: string; sha256: string; sizeBytes: number }) {
     if (!HASH.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0 || input.sizeBytes > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_INVALID_METADATA')
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     const trustedPath = await this.resolveStagingFile(stagingRoot, input.storageObjectRef)
     const source = await fs.readFile(trustedPath)
     if (source.length !== input.sizeBytes || source.length > this.maxBytes || createHash('sha256').update(source).digest('hex') !== input.sha256) throw new Error('DOCUMENT_VERSION_SOURCE_CONTENT_MISMATCH')
@@ -193,7 +193,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async authorizeStagingCleanup(storageObjectRef: string) {
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     await this.resolveStagingFile(stagingRoot, storageObjectRef)
     const authorizationRef = `document-staging-cleanup:${randomUUID()}`
     this.stagingCleanupCapabilities.set(authorizationRef, storageObjectRef)
@@ -205,7 +205,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
       throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_CLEANUP_UNAUTHORIZED')
     }
     this.stagingCleanupCapabilities.delete(input.authorization.authorizationRef)
-    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot(), 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
     const target = await this.resolveStagingPath(stagingRoot, input.storageObjectRef)
     await fs.unlink(target).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
@@ -213,7 +213,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async authorizeCleanup(storageObjectRef: string) {
-    const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
+    const sourceRoot = await this.realRoot(this.sourceRoot(), 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
     const authorizationRef = `document-source-cleanup:${randomUUID()}`
     this.cleanupCapabilities.set(authorizationRef, storageObjectRef)
@@ -225,7 +225,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
       throw new Error('DOCUMENT_VERSION_SOURCE_CLEANUP_UNAUTHORIZED')
     }
     this.cleanupCapabilities.delete(input.authorization.authorizationRef)
-    const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
+    const sourceRoot = await this.realRoot(this.sourceRoot(), 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     const target = await this.resolveObjectPath(sourceRoot, input.storageObjectRef, false)
     try {
       const stat = await fs.lstat(target)
@@ -237,7 +237,7 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   async resolveImmutablePath(storageObjectRef: string): Promise<{ trustedPath: string; sizeBytes: number }> {
-    const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
+    const sourceRoot = await this.realRoot(this.sourceRoot(), 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     const target = await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
     const stat = await fs.lstat(target)
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_INVALID')
@@ -251,6 +251,22 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   async openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }> {
     const { trustedPath, sizeBytes } = await this.resolveImmutablePath(storageObjectRef)
     return { stream: createReadStream(trustedPath, { autoClose: true }), sizeBytes }
+  }
+
+  private legacySourceRoot() {
+    return this.configuredLegacySourceRoot ?? process.env.DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT ?? ''
+  }
+
+  private incomingRoot() {
+    return this.configuredIncomingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT ?? ''
+  }
+
+  private stagingRoot() {
+    return this.configuredStagingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT ?? ''
+  }
+
+  private sourceRoot() {
+    return this.configuredSourceRoot ?? process.env.DOCUMENT_VERSION_SOURCE_ROOT ?? ''
   }
 
   private readMaxBytes() {
