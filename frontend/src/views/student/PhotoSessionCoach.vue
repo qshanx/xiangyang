@@ -7,7 +7,7 @@
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="learning-map"><h2>学习地图</h2><div v-if="snapshot.learningMap" class="rich-copy" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-else-if="!snapshot.learningMap && !busy" type="button" @click="prepareMap">查看讲解</button></article>
-          <article v-for="(message,index) in visibleMessages" :key="index" class="message" :class="message.role"><small>{{ message.role === 'user' ? '我' : 'AI 学习教练' }}</small><div class="rich-copy" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="wrongQuestionId" :coaching-image-id="message.imageId" /></article>
+          <article v-for="(message,index) in snapshot.messages" :key="index" class="message" :class="message.role"><small>{{ message.role === 'user' ? '我' : 'AI 学习教练' }}</small><div class="rich-copy" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="wrongQuestionId" :coaching-image-id="message.imageId" /></article>
           <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="busy || round.closed || phase !== 'practice'" /><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">在下方输入答案或证明过程。</p><button type="button" :disabled="busy || !!pending || !(round.options.length ? answers[round.id] : input.trim())" @click="answerRound(round)">提交答案</button></template></section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
@@ -47,8 +47,6 @@ const chatStream = createWrongQuestionStream(api + base + '/action/stream'), map
 const steps:Array<{id:Phase;label:string}> = [{id:'guide',label:'学习地图'},{id:'explain',label:'费曼（可选）'},{id:'practice',label:'变式练习'},{id:'review',label:'反思回顾'}]
 const snapshot = ref<Snapshot|null>(null), input = ref(''), error = ref(''), busy = ref(false), streamed = ref(''), conflicted = ref(false)
 const phase = computed(() => snapshot.value?.viewPhase || snapshot.value?.phase || 'guide')
-const defaultWelcome = '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。'
-const visibleMessages = computed(() => snapshot.value?.messages.filter(message => message.content !== defaultWelcome) || [])
 const answers = ref<Record<string,string>>({}), image = ref<File|null>(null), imageInput = ref<HTMLInputElement|null>(null), conversation = ref<HTMLElement|null>(null)
 type Intent = {path:string;body:any;stream:boolean}
 const pending = ref<Intent|null>(null), draftKey = `photo-coach-draft:${props.sessionId}`, drafts:Partial<Record<Phase,string>> = {}
@@ -156,7 +154,7 @@ async function prepareMap(){if(busy.value)return;busy.value=true;const epoch=cap
 function stop(){remember();generation++;controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;streamed.value='';error.value='已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;for(const key of Object.keys(drafts))delete drafts[key as Phase];try{sessionStorage.removeItem(draftKey)}catch{}})
-onMounted(()=>{try{Object.assign(drafts,JSON.parse(sessionStorage.getItem(draftKey)||'{}'));restoreIntent()}catch{clearPending()}void load().then(()=>{if(snapshot.value && phase.value === 'guide' && !snapshot.value.learningMap)void prepareMap()})})
+onMounted(()=>{try{Object.assign(drafts,JSON.parse(sessionStorage.getItem(draftKey)||'{}'));restoreIntent()}catch{clearPending()}void load()})
 onUnmounted(()=>{remember();disposed=true;generation++;controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe()})
 </script>
 <style scoped>

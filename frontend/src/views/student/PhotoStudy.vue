@@ -196,7 +196,6 @@ async function openCropCoach(candidate: CandidateView) {
   if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error('题目识别尚未完成，请重试。')
   activity.value = '正在进入 AI 教练…'
   const saved = await photoStudyApi.conversation(recognized)
-  await photoStudyApi.teacher(recognized.id)
   const target = wrongQuestionCoachRoute(saved.wrongQuestionId)
   if (!target) throw new Error('题目已保存，暂时无法进入 AI 教练，请重试。')
   // Allow this deliberate handoff through the unsaved-work navigation guard.
