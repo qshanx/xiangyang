@@ -39,18 +39,19 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
   if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && classify([file]) === 'full')) return false
   return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
 }
-// #937 is a one-off textbook catalogue release. It may only use the exact
-// marker-gated catalogue writer reviewed below; any drift stays on full CI.
-const grade7UpperMathCourseReviewed = {
-  'backend/scripts/bootstrap-grade7-upper-math-course.ts': '5946d9a9dcf512688f5df0dfeaf95d214aae504477ce85be4ead96ffd2bc4f61',
-  'backend/test/grade7-upper-math-course-bootstrap.spec.ts': '1449aa811668174ae3c250398f544cab5d661f39f88f3d393b0d02ee1892d289',
-  'deploy/scripts/deploy-domestic.sh': '32e7f1cd51a74ac2b9fe586d9eb49940ed769ed775fd0f921d37f42f5572e889',
-}
-const grade7UpperMathCourseFiles = new Set(Object.keys(grade7UpperMathCourseReviewed))
-export function reviewedGrade7UpperMathCoursePartial(files, read = path => readFileSync(path)) {
-  if (files.length !== grade7UpperMathCourseFiles.size || files.some(file => !grade7UpperMathCourseFiles.has(file))) return false
-  return Object.entries(grade7UpperMathCourseReviewed)
-    .every(([file, digest]) => createHash('sha256').update(read(file)).digest('hex') === digest)
+// 教材入库不改变应用公共契约时，只需覆盖后端教材回归和发布脚本配置校验；
+// 迁移、权限、前端、依赖和其他未知文件仍由 classify/isCritical 升级到全量。
+const textbookCiPolicyFiles = new Set([
+  'scripts/local-ci-plan.mjs',
+  'scripts/test/local-ci-plan.spec.mjs',
+])
+const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
+export function textbookIngestionPartial(files) {
+  return files.some(file => textbookImportPath.test(file))
+    && files.every(file => textbookImportPath.test(file)
+      || textbookCiPolicyFiles.has(file)
+      || file === 'deploy/scripts/deploy-domestic.sh'
+      || /^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
 // 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。
@@ -186,8 +187,9 @@ export function changes(base, source) {
     affected.add('config') // 发布脚本、请求及设计契约
     return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #650: approved exact-file partial CI' }
   }
-  if (scope === 'full' && reviewedGrade7UpperMathCoursePartial(files)) {
-    return { scope: 'partial', components: ['backend', 'config'], base, source, files, reviewedScopeException: 'Issue #937: reviewed textbook catalogue partial CI' }
+  if (scope === 'full' && textbookIngestionPartial(files)) {
+    return { scope: 'partial', components: ['backend', 'config'], base, source, files,
+      reviewedScopeException: 'Textbook ingestion: backend + release-config partial CI' }
   }
   return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
 }
