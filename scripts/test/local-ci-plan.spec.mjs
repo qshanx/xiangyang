@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedGrade7UpperMathCoursePartial, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -117,6 +117,23 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
   assert.equal(reviewedVocabulary650Partial([...files, 'deploy/scripts/new-release-command.sh'], readReviewed), false)
   for (const changed of files.filter(path => path !== 'frontend/src/components/VocabularyProgressMap.vue')) {
     assert.equal(reviewedVocabulary650Partial(files, path => path === changed ? 'changed' : readReviewed(path)), false, changed)
+  }
+})
+
+test('#937 textbook catalogue exception accepts only the reviewed release bytes', () => {
+  const files = [
+    'backend/scripts/bootstrap-grade7-upper-math-course.ts',
+    'backend/test/grade7-upper-math-course-bootstrap.spec.ts',
+    'deploy/scripts/deploy-domestic.sh',
+  ]
+  assert.equal(classify(files), 'full')
+  const snapshot = '404e9879638537ab3672c7fbe966d3722d2aa4a3'
+  const contents = new Map(files.map(path => [path, execFileSync('git', ['show', `${snapshot}:${path}`])]))
+  const readReviewed = path => contents.get(path)
+  assert.equal(reviewedGrade7UpperMathCoursePartial(files, readReviewed), true)
+  assert.equal(reviewedGrade7UpperMathCoursePartial([...files, 'backend/src/auth/auth.service.ts'], readReviewed), false)
+  for (const changed of files) {
+    assert.equal(reviewedGrade7UpperMathCoursePartial(files, path => path === changed ? 'changed' : readReviewed(path)), false, changed)
   }
 })
 
