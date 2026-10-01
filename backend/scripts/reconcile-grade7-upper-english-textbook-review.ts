@@ -15,6 +15,18 @@ export type ReconciledLesson = {
   description: string
 }
 
+type ExistingKnowledgePoint = { id: number; name: string }
+
+/**
+ * The staged course creator may have supplied one provisional point for a
+ * lesson before its bound textbook section was available. Preserve that row
+ * (and any learner references to it) and replace only its catalogue fields.
+ */
+export function reusableKnowledgePointId(points: ExistingKnowledgePoint[]) {
+  if (points.length !== 1) throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_DRIFT')
+  return points[0].id
+}
+
 function normalized(value: string) {
   return value.replace(/\s+/g, '').replace(/[：:]/g, '').trim()
 }
@@ -123,11 +135,8 @@ async function main() {
           } })
           continue
         }
-        const legacyGuide = entry.title === '导读与版权' && existing.length === 1 && existing[0].name === '教材导学'
-        if (existing.length !== 1 || (existing[0].name !== entry.title && !legacyGuide)) {
-          throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_DRIFT')
-        }
-        await tx.knowledgePoint.update({ where: { id: existing[0].id }, data: { name: entry.title, description: entry.description, difficulty: 1, sortOrder } })
+        const pointId = reusableKnowledgePointId(existing)
+        await tx.knowledgePoint.update({ where: { id: pointId }, data: { name: entry.title, description: entry.description, difficulty: 1, sortOrder } })
       }
       const knowledgePoints = await tx.knowledgePoint.count({ where: { chapterId: { in: lessons.map(entry => entry.lessonId) } } })
       if (knowledgePoints !== EXPECTED_LESSON_COUNT) throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_COUNT_MISMATCH')
