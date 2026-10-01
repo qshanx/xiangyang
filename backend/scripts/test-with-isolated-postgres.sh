@@ -52,6 +52,19 @@ export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
+run_learning_report_tests_if_selected() {
+  # Module CI passes the exact selected test set. Do not append the independent
+  # learning-report suite unless it was selected; full backend CI keeps it.
+  if [[ -z "${LOCAL_CI_TEST_FILES:-}" ]]; then
+    bash scripts/test-learning-report-postgres.sh
+    return
+  fi
+  local selected_report
+  selected_report=$(node -e 'const files = JSON.parse(process.env.LOCAL_CI_TEST_FILES); if (!Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files.includes("test/learning-report-e2e.postgres.spec.ts") ? "1" : "0")')
+  if [[ "$selected_report" == 1 ]]; then
+    bash scripts/test-learning-report-postgres.sh
+  fi
+}
 if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
   node --test --require ts-node/register \
     test/document-versioning-postgres.integration.spec.ts \
@@ -59,8 +72,8 @@ if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
     test/five-step-reflection-atomic.postgres.integration.spec.ts
 elif [[ "${1:-}" == "--ci" ]]; then
   npm run test:ci
-  bash scripts/test-learning-report-postgres.sh
+  run_learning_report_tests_if_selected
 else
   npm test
-  bash scripts/test-learning-report-postgres.sh
+  run_learning_report_tests_if_selected
 fi

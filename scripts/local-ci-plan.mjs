@@ -46,14 +46,21 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
 // 教材入库不改变应用公共契约时，只需覆盖后端教材回归和发布脚本配置校验；
 // 迁移、权限、前端、依赖和其他未知文件仍由 classify/isCritical 升级到全量。
 const textbookCiPolicyFiles = new Set([
+  'scripts/local-ci-modules.mjs',
   'scripts/local-ci-plan.mjs',
+  'scripts/test/local-ci-modules.spec.mjs',
   'scripts/test/local-ci-plan.spec.mjs',
+])
+const textbookModuleRunnerFiles = new Set([
+  // The shared isolated DB runner only changes test selection behavior here.
+  'backend/scripts/test-with-isolated-postgres.sh',
 ])
 const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
 export function textbookIngestionPartial(files) {
   return files.some(file => textbookImportPath.test(file))
     && files.every(file => textbookImportPath.test(file)
       || textbookCiPolicyFiles.has(file)
+      || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
       || /^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file))
 }
@@ -214,9 +221,9 @@ export function changes(base, source) {
     affected.add('config') // 发布脚本、请求及设计契约
     return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #650: approved exact-file partial CI' }
   }
-  if (scope === 'full' && textbookIngestionPartial(files)) {
-    return { scope: 'partial', components: ['backend', 'config'], base, source, files,
-      reviewedScopeException: 'Textbook ingestion: backend + release-config partial CI' }
+  if (textbookIngestionPartial(files)) {
+    return { scope: 'partial', components: ['backend-textbook', 'config'], base, source, files,
+      reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope]
   return { scope: (scope.endsWith('-student-learning') || scope === 'backend-textbook') ? 'partial' : scope, components: selected, base, source, files }

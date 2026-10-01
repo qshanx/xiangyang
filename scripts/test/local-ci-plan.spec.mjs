@@ -120,10 +120,13 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
   }
 })
 
-test('textbook ingestion maps only textbook scripts, tests and release requests to backend plus config CI', () => {
+test('textbook ingestion maps only textbook scripts, tests and its selected-test runner to textbook plus config CI', () => {
   const files = [
     'backend/scripts/reconcile-grade7-upper-math-textbook-review.ts',
     'backend/test/grade7-upper-math-review-reconciliation.spec.ts',
+    'backend/scripts/test-with-isolated-postgres.sh',
+    'scripts/local-ci-modules.mjs',
+    'scripts/test/local-ci-modules.spec.mjs',
     'deploy/scripts/deploy-domestic.sh',
   ]
   assert.equal(classify(files), 'full')

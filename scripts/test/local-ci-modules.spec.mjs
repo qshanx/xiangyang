@@ -68,6 +68,13 @@ test('supervisor selects module files, preserves builds and clears external sele
   assert.doesNotMatch(module, /test:rag-quality|test-test-center-postgres/)
 })
 
+test('isolated PostgreSQL runner only appends learning-report e2e for a selected report suite', () => {
+  const shell = readFileSync(new URL('../../backend/scripts/test-with-isolated-postgres.sh', import.meta.url), 'utf8')
+  assert.match(shell, /LOCAL_CI_TEST_FILES/)
+  assert.match(shell, /files\.includes\("test\/learning-report-e2e\.postgres\.spec\.ts"\)/)
+  assert.match(shell, /run_learning_report_tests_if_selected/)
+})
+
 test('module coverage cannot certify another module or the whole component', () => {
   const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
     input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',
