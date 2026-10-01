@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildReconciledLessons, reusableKnowledgePointId } from '../scripts/reconcile-grade7-upper-english-textbook-review'
+import { buildReconciledLessons, reconciledKnowledgePointName } from '../scripts/reconcile-grade7-upper-english-textbook-review'
 
 const lessons = Array.from({ length: 37 }, (_, index) => ({
   id: index + 1,
@@ -23,9 +23,8 @@ test('rejects a lesson whose title no longer matches its bound section', () => {
   assert.throws(() => buildReconciledLessons(mismatched, lessons.map((_, index) => ({ pageNumber: index + 1, sortOrder: index, content: `page-${index + 1}` }))), /SCOPE_MISMATCH/)
 })
 
-test('reuses one provisional knowledge point even when its old name differs from the section title', () => {
-  assert.equal(reusableKnowledgePointId([{ id: 9, name: '教材导学' }]), 9)
-  assert.equal(reusableKnowledgePointId([{ id: 10, name: '旧学习主题' }]), 10)
-  assert.throws(() => reusableKnowledgePointId([]), /KNOWLEDGE_POINT_DRIFT/)
-  assert.throws(() => reusableKnowledgePointId([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]), /KNOWLEDGE_POINT_DRIFT/)
+test('replaces only a provisional name and preserves multiple named teaching concepts', () => {
+  assert.equal(reconciledKnowledgePointName({ id: 9, name: '教材导学' }, 'Unit 1'), 'Unit 1')
+  assert.equal(reconciledKnowledgePointName({ id: 10, name: '一般现在时' }, 'Unit 1'), '一般现在时')
+  assert.equal(reconciledKnowledgePointName({ id: 11, name: null }, 'Unit 1'), 'Unit 1')
 })

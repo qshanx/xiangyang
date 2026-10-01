@@ -356,7 +356,7 @@ if [[ ! -f "$grade7_upper_english_review_marker" ]]; then
   node - "$grade7_upper_english_review_report" <<'NODE'
 const fs = require('fs');
 const receipt = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-if (receipt.action !== 'grade7_upper_english_review_reconciliation' || receipt.lessons !== 37 || receipt.knowledgePoints !== 37 || receipt.sourceCharacters < 150000) {
+if (receipt.action !== 'grade7_upper_english_review_reconciliation' || receipt.lessons !== 37 || receipt.knowledgePoints < 37 || receipt.sourceCharacters < 150000) {
   throw new Error('七年级上册英语教材复核正文回执不匹配');
 }
 NODE
