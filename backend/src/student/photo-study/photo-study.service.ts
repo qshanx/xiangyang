@@ -29,7 +29,8 @@ export class PhotoStudyService {
       if (!candidate) throw new NotFoundException('题目不存在')
       // The persisted link replays the same result after a lost response or reload.
       if (candidate.wrongQuestionId) return { wrongQuestionId: candidate.wrongQuestionId }
-      if (candidate.batch.collectionStyle !== 'manual_single' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'draft' || !candidate.selected || candidate.session || candidate.status === 'recognizing' || candidate.revision !== expectedRevision) throw new ConflictException('题目已更新，请刷新后重试')
+      const card = candidate.card as any
+      if (candidate.batch.collectionStyle !== 'manual_single' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'draft' || !candidate.selected || candidate.session || candidate.status !== 'ready' || candidate.revision !== expectedRevision || !card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new ConflictException('请先完成题目识别')
       const image = await cropRegions(candidate.regions as Region[], candidate.batch.pages)
       const saved = await this.uploads!.saveImageConversation(tx, userId, image, { requestId: `photo-${candidateId}`, userAnswer: '', ...(candidate.batch.targetNotebookId ? { notebookId: candidate.batch.targetNotebookId } : {}) })
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: saved.wrongQuestionId, status: 'collected', revision: { increment: 1 }, error: null } })
@@ -51,10 +52,14 @@ export class PhotoStudyService {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: true } })
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.session) return { sessionId: candidate.session.id }
-      if (candidate.wrongQuestionId) throw new ConflictException('题目已收录，请从错题本继续学习')
-      if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
       const card = candidate.card as any
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
+      if (candidate.wrongQuestionId) {
+        if (candidate.batch.collectionStyle !== 'manual_single' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'completed' || !candidate.selected || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
+        const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
+        return { sessionId: session.id }
+      }
+      if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
       const claim = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: candidate.revision, status: 'ready', session: { is: null } }, data: { revision: { increment: 1 } } })
       if (claim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       const batchClaim = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: candidate.batch.revision, status: 'draft' }, data: { revision: { increment: 1 } } })

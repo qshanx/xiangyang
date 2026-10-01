@@ -77,7 +77,7 @@ const imageAttempts: Record<string,number> = {}
 const cameraSubmitting = ref(false)
 const cameraRegions = new Map<string, Rect>()
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
-const manualSingle = computed(() => batch.value ? batch.value.collectionStyle === 'manual_single' : mode.value === 'collect' && route.query.collectionStyle === 'manual_single')
+const manualSingle = computed(() => mode.value === 'collect')
 const currentCandidate = computed(() => batch.value?.candidates.find(item => item.id === candidateId.value))
 const collectedCount = computed(() => batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).length || 0)
 async function createManualCandidate(pageId: string, fresh = false) {
@@ -165,7 +165,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect) {
         await createManualCandidate(page.id)
         stage.value = 'crop'
         if (cameraRect && currentCandidate.value) {
-          await openCropMap(currentCandidate.value)
+          await openCropCoach(currentCandidate.value)
         }
         break
       }
@@ -184,11 +184,20 @@ async function uploadFiles(files: File[], cameraRect?: Rect) {
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; cameraSubmitting.value = false; activity.value = '' }
 }
-async function openCropMap(candidate: CandidateView) {
-  activity.value = '正在打开解析地图…'
-  const saved = await photoStudyApi.conversation(candidate)
+async function openCropCoach(candidate: CandidateView) {
+  let recognized = candidate
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') {
+    activity.value = '正在识别题目…'
+    const result = await recognizeCandidate(recognized)
+    if (result.status === 'failed') throw new Error(result.error || '识别不完整，请调整题框后重试。')
+    recognized = batch.value?.candidates.find(item => item.id === candidate.id) || result
+  }
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error('题目识别尚未完成，请重试。')
+  activity.value = '正在进入 AI 教练…'
+  const saved = await photoStudyApi.conversation(recognized)
+  await photoStudyApi.teacher(recognized.id)
   const target = wrongQuestionCoachRoute(saved.wrongQuestionId)
-  if (!target) throw new Error('题目已保存，暂时无法打开解析地图，请重试。')
+  if (!target) throw new Error('题目已保存，暂时无法进入 AI 教练，请重试。')
   // Allow this deliberate handoff through the unsaved-work navigation guard.
   internalRoutePath = router.resolve({ ...target, query: { returnTo: returnTo.value } }).fullPath
   try {
@@ -199,7 +208,7 @@ async function openCropMap(candidate: CandidateView) {
 async function confirmCrop() {
   if (!currentCandidate.value || !currentPage.value || imageStates[currentPage.value.id] !== 'ready' || busy.value || pending.length || saveError.value) return
   busy.value = true; error.value = ''
-  try { await openCropMap(currentCandidate.value) }
+  try { await openCropCoach(currentCandidate.value) }
   catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
@@ -277,7 +286,7 @@ function discardAndLeave() { if (!leaveTarget.value || patchQueue.saving || busy
 async function resumeSavedMap() {
   if (!manualSingle.value || !currentCandidate.value || !['ready', 'collected'].includes(currentCandidate.value.status)) return
   busy.value = true
-  try { await openCropMap(currentCandidate.value) }
+  try { await openCropCoach(currentCandidate.value) }
   catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
