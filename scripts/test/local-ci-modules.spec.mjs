@@ -7,6 +7,30 @@ import { spawnSync } from 'node:child_process'
 import { moduleComponent, moduleTests, moduleOverreach } from '../local-ci-modules.mjs'
 import { classify } from '../local-ci-plan.mjs'
 
+test('textbook changes select a nonempty textbook suite while shared services retain backend coverage', () => {
+  for (const file of [
+    'backend/src/courses-admin/reviewed-lesson-knowledge-point-catalog.ts',
+    'backend/scripts/apply-reviewed-lesson-knowledge-point-catalog.ts',
+    'backend/src/knowledge-admin/verified-textbook-import.service.ts',
+    'backend/scripts/import-staged-grade7-textbooks.ts',
+    'backend/test/textbook-rag-quality.spec.ts',
+  ]) assert.equal(classify([file]), 'backend-textbook', file)
+  for (const file of ['backend/src/rag/retrieval.service.ts', 'backend/src/knowledge-admin/document-versioning.service.ts', 'backend/prisma/schema.prisma']) {
+    assert.equal(classify([file]), 'backend', file)
+  }
+  assert.equal(classify(['backend/scripts/new-textbook-runner.ts']), 'full')
+  const tests = moduleTests('backend-textbook')
+  for (const file of ['reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
+  assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
+  assert.ok(!tests.includes('test/rag-schema-cutover.postgres.integration.spec.ts'))
+  const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
+    input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',
+  })
+  assert.equal(select(['backend-textbook'], 'backend').status, 0)
+  assert.equal(select(['backend'], 'backend-textbook').status, 2)
+  assert.equal(select(['backend-student-learning'], 'backend-textbook').status, 2)
+})
+
 test('photo and wrongbook changes select their business chain, not whole components', () => {
   for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
     assert.equal(classify([file]), 'backend-student-learning')
