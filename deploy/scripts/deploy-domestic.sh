@@ -319,6 +319,29 @@ NODE
   echo "✅ 七年级上册数学章节与知识点发布完成，验收报告: $grade7_upper_math_course_report"
 fi
 
+# The first catalogue-only release accidentally created its points on a
+# different course from the ready, section-bound textbook course.  Reconcile
+# the existing 35 bound lessons once, using only the immutable page text of
+# their current ready version.  It never re-OCRs or manufactures an AI summary.
+grade7_upper_math_review_marker=/data/xiangyang-grade7-upper-math-review-v1.done
+if [[ ! -f "$grade7_upper_math_review_marker" ]]; then
+  grade7_upper_math_review_report="$backup_dir/grade7-upper-math-review-v1.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/reconcile-grade7-upper-math-textbook-review.ts --apply \
+      > "$grade7_upper_math_review_report"
+  )
+  node - "$grade7_upper_math_review_report" <<'NODE'
+const fs = require('fs');
+const receipt = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (receipt.action !== 'grade7_upper_math_review_reconciliation' || receipt.lessons !== 35 || receipt.knowledgePoints !== 35 || receipt.sourceCharacters < 90000) {
+  throw new Error('七年级上册数学教材复核正文回执不匹配');
+}
+NODE
+  install -m 600 /dev/null "$grade7_upper_math_review_marker"
+  echo "✅ 七年级上册数学复核正文已按 35 个教材小节写入，验收报告: $grade7_upper_math_review_report"
+fi
+
 # Markdown sources are copied by the release operator into a separately
 # checksum-verified ingress folder.  This importer is deliberately marker
 # gated: it is resumable by file hash, preserves source copies under uploads,
