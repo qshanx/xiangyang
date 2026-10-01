@@ -64,7 +64,7 @@ test('report storage runtime config is critical; named database runners execute 
     'backend/scripts/run-cloud-textbook-api-acceptance.js',
     'backend/scripts/lib/textbook-rag-quality.js',
   ]) {
-    assert.equal(classify([path]), 'backend', path)
+    assert.equal(classify([path]), path.includes('textbook') && !path.includes('/lib/') ? 'backend-textbook' : 'backend', path)
   }
   for (const [path, scope] of [['backend/.env.example', 'backend'], ['docker-compose.yml', 'partial']]) {
     assert.equal(classify([path]), scope, path)

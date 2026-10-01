@@ -1,11 +1,47 @@
-// Routing and test selection for the photo / wrongbook / AI coach learning chain.
+// Routing and test selection for registered business modules.
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const learningTest = /(?:wrong[-]?question|wrong[-]?book|photo[-]|ai-coach|coach[-]|five-step|guardian-progress|learning-core-import-boundary|learning-(?:cycle-correction|evidence-correction|coach-action|completion-feedback)|chat-completion|conversation-(?:context|stream-lifecycle)|student-(?:plain-chat|chat-session|ai-entry|ai-stream))/i
 export const learningTestFile = file => learningTest.test(file.split('/').at(-1))
+const textbookTest = /(?:textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
+const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog)\.ts$|knowledge-admin\/(?:verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
+const textbookScripts = new Set([
+  'backend/scripts/apply-reviewed-lesson-knowledge-point-catalog.ts',
+  'backend/scripts/batch-rebuild-textbook-outlines.ts',
+  'backend/scripts/bootstrap-student-textbook-courses.ts',
+  'backend/scripts/build-verified-textbook-manifest.ts',
+  'backend/scripts/extract-textbook-golden-outline.js',
+  'backend/scripts/generate-textbook-acceptance-plan.js',
+  'backend/scripts/generate-textbook-content-context-plan.js',
+  'backend/scripts/generate-textbook-knowledge-point-candidates.ts',
+  'backend/scripts/import-staged-grade7-textbooks.ts',
+  'backend/scripts/import-staged-textbook-markdown-corpus.ts',
+  'backend/scripts/import-textbook-resources.ts',
+  'backend/scripts/import-verified-textbook.ts',
+  'backend/scripts/isolate-staged-grade7-textbook-sources.ts',
+  'backend/scripts/prepare-textbook-ocr-candidate.ts',
+  'backend/scripts/publish-staged-grade7-textbook-courses.ts',
+  'backend/scripts/publish-staged-markdown-textbook-courses.ts',
+  'backend/scripts/reassign-versioned-textbook-root.ts',
+  'backend/scripts/rebuild-textbook-outline.ts',
+  'backend/scripts/restore-textbook-outline-backup.ts',
+  'backend/scripts/run-cloud-textbook-api-acceptance.js',
+  'backend/scripts/run-cloud-textbook-remediation.js',
+  'backend/scripts/run-textbook-ocr-rebuild.ts',
+  'backend/scripts/run-textbook-rag-quality.js',
+  'backend/scripts/safe-sync-complete-textbook-outlines.js',
+  'backend/scripts/safe-sync-textbook-corpus.js',
+  'backend/scripts/stage-textbook-ocr-candidates.ts',
+  'backend/scripts/sync-textbook-outline-data.js',
+  'backend/scripts/textbook-outline-audit.js'
+])
 export function moduleComponent(file) {
+  if (textbookSource.test(file)
+    || textbookScripts.has(file)
+    || /^backend\/test\/[^/]+\.spec\.ts$/.test(file) && textbookTest.test(file.split('/').at(-1))
+    || /^backend\/test\/fixtures\/textbook-[^/]+\.json$/.test(file)) return 'backend-textbook'
   if (/^backend\/src\/student\/(?:photo-study\/|(?:student-(?:uploaded-wrong-question|wrong-question)|uploaded-wrong-question|wrong-question)[^/]*\.ts$)/.test(file)
     || /^backend\/src\/learning-core\/correction\/implementation\/wrong-question[^/]*\.ts$/.test(file)) return 'backend-student-learning'
   if (/^frontend\/src\/(?:views\/student\/(?:components\/WrongQuestion[^/]*|(?:DesktopPhotoStudy|PhotoStudy[^/]*|PhotoSessionCoach|WrongBook|WrongQuestionCoach))\.vue|components\/photo-study\/[^/]+\.vue|composables\/usePhotoCamera\.ts|(?:api|modules)\/(?:photo-study|wrong-question)[^/]*\.ts|utils\/(?:aiCoachQuestion|wrongCoachPresentation)\.ts)$/.test(file)) return 'frontend-student-learning'
@@ -13,6 +49,11 @@ export function moduleComponent(file) {
   return null
 }
 export function moduleTests(component, root = process.cwd()) {
+  if (component === 'backend-textbook') {
+    const tests = readdirSync(resolve(root, 'backend/test')).filter(name => name.endsWith('.spec.ts') && textbookTest.test(name)).sort().map(name => `test/${name}`)
+    if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
+    return tests
+  }
   if (!['backend-student-learning', 'frontend-student-learning'].includes(component)) throw Error('未知业务模块')
   const owner = component.split('-')[0]
   const extension = owner === 'backend' ? '.spec.ts' : '.spec.mjs'

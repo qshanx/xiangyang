@@ -17,16 +17,16 @@ if [[ "${1:-}" == --verify ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-student-learning|frontend-student-learning) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-student-learning|frontend-student-learning]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -130,7 +130,7 @@ frontend_checks() {
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
   selection=$(node scripts/local-ci-modules.mjs "$component") || exit 1
-  export LOCAL_CI_TEST_FILES="$selection" LOCAL_CI_BUSINESS_MODULE=student-learning
+  export LOCAL_CI_TEST_FILES="$selection" LOCAL_CI_BUSINESS_MODULE="${component#*-}"
   printf '%s\n' "$selection" > "$report/$component-tests.json"
   install_package "$owner"
   if [[ "$owner" == backend ]]; then
@@ -170,7 +170,7 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build npm --prefix backend run build || true
     ;;
   read-aloud) read_aloud_checks ;;
-  backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
+  backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -187,7 +187,7 @@ case "$LOCAL_CI_SCOPE" in
           step backend-build npm --prefix backend run build || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend-student-learning|frontend-student-learning) module_checks "$component" ;;
+        backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;

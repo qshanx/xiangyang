@@ -120,9 +120,6 @@ const coachPromptFiles = new Set([
 const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
-  'backend/scripts/build-verified-textbook-manifest.ts',
-  'backend/scripts/run-textbook-rag-quality.js',
-  'backend/scripts/run-cloud-textbook-api-acceptance.js',
   'backend/scripts/lib/textbook-rag-quality.js',
 ])
 export function isCritical(file) {
@@ -176,7 +173,10 @@ function components(files, readAloudVersionOnly, diagramOnlyFiles) {
     for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) || []) scopes.add(component)
   }
   for (const owner of ['backend', 'frontend']) {
-    if (scopes.has(owner)) scopes.delete(`${owner}-student-learning`)
+    if (scopes.has(owner)) {
+      scopes.delete(`${owner}-student-learning`)
+      if (owner === 'backend') scopes.delete('backend-textbook')
+    }
   }
   return [...scopes].sort()
 }
@@ -219,7 +219,7 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: backend + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope]
-  return { scope: scope.endsWith('-student-learning') ? 'partial' : scope, components: selected, base, source, files }
+  return { scope: (scope.endsWith('-student-learning') || scope === 'backend-textbook') ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate
