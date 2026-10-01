@@ -2,9 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { moduleComponent } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js', 'backend/scripts/test-with-isolated-postgres.sh',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
@@ -39,6 +42,19 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
   const exceptional = files.filter(file => vocabulary650Files.has(file))
   if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && (isCritical(file) || classify([file]) === 'full'))) return false
   return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
+}
+// #937 is a one-off textbook catalogue release. It may only use the exact
+// marker-gated catalogue writer reviewed below; any drift stays on full CI.
+const grade7UpperMathCourseReviewed = {
+  'backend/scripts/bootstrap-grade7-upper-math-course.ts': '5946d9a9dcf512688f5df0dfeaf95d214aae504477ce85be4ead96ffd2bc4f61',
+  'backend/test/grade7-upper-math-course-bootstrap.spec.ts': '1449aa811668174ae3c250398f544cab5d661f39f88f3d393b0d02ee1892d289',
+  'deploy/scripts/deploy-domestic.sh': '32e7f1cd51a74ac2b9fe586d9eb49940ed769ed775fd0f921d37f42f5572e889',
+}
+const grade7UpperMathCourseFiles = new Set(Object.keys(grade7UpperMathCourseReviewed))
+export function reviewedGrade7UpperMathCoursePartial(files, read = path => readFileSync(path)) {
+  if (files.length !== grade7UpperMathCourseFiles.size || files.some(file => !grade7UpperMathCourseFiles.has(file))) return false
+  return Object.entries(grade7UpperMathCourseReviewed)
+    .every(([file, digest]) => createHash('sha256').update(read(file)).digest('hex') === digest)
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
 // 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。
@@ -104,6 +120,9 @@ const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
   'backend/scripts/build-verified-textbook-manifest.ts',
+  'backend/scripts/run-textbook-rag-quality.js',
+  'backend/scripts/run-cloud-textbook-api-acceptance.js',
+  'backend/scripts/lib/textbook-rag-quality.js',
 ])
 export function isCritical(file) {
   return ['backend/.env.example', 'docker-compose.yml', 'deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs', 'deploy/scripts/deploy-domestic.sh'].includes(file)
@@ -133,6 +152,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (/^services\/pi-report\/package(-lock)?\.json$/.test(file)) return ['backend', 'config']
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
+  const businessModule = moduleComponent(file)
+  if (businessModule) return [businessModule]
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
@@ -152,6 +173,9 @@ function components(files, readAloudVersionOnly, diagramOnlyFiles) {
   const scopes = new Set()
   for (const file of files) {
     for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) || []) scopes.add(component)
+  }
+  for (const owner of ['backend', 'frontend']) {
+    if (scopes.has(owner)) scopes.delete(`${owner}-student-learning`)
   }
   return [...scopes].sort()
 }
@@ -189,7 +213,11 @@ export function changes(base, source) {
     affected.add('config') // 发布脚本、请求及设计契约
     return { scope: 'partial', components: [...affected].sort(), base, source, files, reviewedScopeException: 'Issue #650: approved exact-file partial CI' }
   }
-  return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
+  if (scope === 'full' && reviewedGrade7UpperMathCoursePartial(files)) {
+    return { scope: 'partial', components: ['backend', 'config'], base, source, files, reviewedScopeException: 'Issue #937: reviewed textbook catalogue partial CI' }
+  }
+  const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope]
+  return { scope: scope.endsWith('-student-learning') ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate

@@ -1,0 +1,92 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { moduleComponent, moduleTests, moduleOverreach } from '../local-ci-modules.mjs'
+import { classify } from '../local-ci-plan.mjs'
+
+test('photo and wrongbook changes select their business chain, not whole components', () => {
+  for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
+    assert.equal(classify([file]), 'backend-student-learning')
+  }
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudyEntry.vue', 'frontend/src/components/photo-study/PhotoCamera.vue', 'frontend/src/modules/wrong-question-correction.ts']) {
+    assert.equal(classify([file]), 'frontend-student-learning')
+  }
+  assert.equal(classify(['backend/src/student/wrong-question-conversation.ts', 'frontend/src/views/student/WrongBook.vue']), 'partial')
+  assert.equal(moduleComponent('backend/prisma/schema.prisma'), null)
+  assert.equal(moduleComponent('backend/src/auth/auth.service.ts'), null)
+  assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
+})
+
+test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {
+  const backend = moduleTests('backend-student-learning')
+  for (const file of ['photo-study-batch.postgres.integration.spec.ts', 'wrong-question-source-image-postgres.integration.spec.ts', 'guardian-progress-report.spec.ts', 'learning-core-import-boundary.spec.ts', 'active-role.guard.spec.ts']) assert.ok(backend.includes(`test/${file}`), file)
+  assert.ok(!backend.includes('test/document-version-artifact-compiler.spec.ts'))
+  assert.ok(!backend.includes('test/test-center.service.spec.ts'))
+  const frontend = moduleTests('frontend-student-learning')
+  for (const file of ['wrong-question-coach-entry.browser.integration.spec.mjs', 'desktop-photo-study.browser.integration.spec.mjs', 'mobile-release.browser.integration.spec.mjs', 'wrong-book-compact-layout.spec.mjs']) assert.ok(frontend.includes(`test/${file}`), file)
+  assert.ok(!frontend.includes('test/today-learning.browser.integration.spec.mjs'))
+  assert.throws(() => moduleTests('unknown'), /未知/)
+})
+
+test('supervisor selects module files, preserves builds and clears external selection', () => {
+  const shell = readFileSync(new URL('../local-ci.sh', import.meta.url), 'utf8')
+  assert.match(shell, /unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE/)
+  const module = shell.split('module_checks() {')[1].split('read_aloud_checks()')[0]
+  assert.match(module, /local-ci-modules\.mjs/)
+  assert.match(module, /test-with-isolated-postgres\.sh --ci/)
+  assert.match(module, /backend-build/)
+  assert.match(module, /student-learning-browser/)
+  assert.doesNotMatch(module, /test:rag-quality|test-test-center-postgres/)
+})
+
+test('module coverage cannot certify another module or the whole component', () => {
+  const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
+    input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',
+  })
+  assert.equal(select(['backend-student-learning'], 'backend').status, 0)
+  assert.equal(select(['backend'], 'backend-student-learning').status, 2)
+  assert.equal(select(['backend-student-learning'], 'frontend-student-learning').status, 2)
+  assert.equal(select(['backend-student-learning', 'frontend-student-learning'], 'backend-student-learning').status, 2)
+})
+
+test('shared policy stops old worktrees from rerunning a whole component for module-only edits', () => {
+  const files = ['backend/src/student/photo-study/photo-study.service.ts']
+  assert.match(moduleOverreach({ components: ['backend', 'frontend'], files }), /整个 backend/)
+  assert.equal(moduleOverreach({ components: ['backend-student-learning'], files }), null)
+  assert.equal(moduleOverreach({ components: ['backend'], files: [...files, 'backend/prisma/schema.prisma'] }), null)
+})
+
+test('real component runners execute only selected files and reject empty or failed selections', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'ci-module-runner-'))
+  const env = { ...process.env, LOCAL_CI_STRICT: '1' }
+  delete env.NODE_TEST_CONTEXT
+  try {
+    for (const owner of ['backend', 'frontend']) {
+      const root = join(temp, owner), extension = owner === 'backend' ? 'ts' : 'mjs'
+      mkdirSync(join(root, 'scripts'), { recursive: true })
+      mkdirSync(join(root, 'test'))
+      writeFileSync(join(root, 'scripts/ci-known-failure-baseline.txt'), '')
+      copyFileSync(new URL(`../../${owner}/scripts/run-ci-tests.js`, import.meta.url), join(root, 'scripts/run-ci-tests.js'))
+      if (owner === 'backend') {
+        mkdirSync(join(root, 'node_modules/ts-node'), { recursive: true })
+        writeFileSync(join(root, 'node_modules/ts-node/register.js'), "require.extensions['.ts'] = require.extensions['.js']\n")
+      } else writeFileSync(join(root, 'package.json'), '{"type":"module"}')
+      writeFileSync(join(root, `test/chosen.spec.${extension}`), owner === 'backend'
+        ? "require('node:test')('selected case', () => {})\n"
+        : "import test from 'node:test'; test('selected case', () => {})\n")
+      writeFileSync(join(root, `test/unrelated.spec.${extension}`), "throw Error('unrelated file was executed')\n")
+      const run = files => spawnSync(process.execPath, ['scripts/run-ci-tests.js'], {
+        cwd: root, env: { ...env, LOCAL_CI_TEST_FILES: JSON.stringify(files) }, encoding: 'utf8',
+      })
+      const selected = run([`test/chosen.spec.${extension}`])
+      assert.equal(selected.status, 0, selected.stdout + selected.stderr)
+      assert.match(selected.stdout, /selected case/)
+      assert.doesNotMatch(selected.stdout, /unrelated file/)
+      assert.notEqual(run([]).status, 0)
+      assert.notEqual(run([`test/unrelated.spec.${extension}`]).status, 0)
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})

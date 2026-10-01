@@ -296,6 +296,29 @@ if [[ -f "$grade7_ingress_marker" && ! -f "$grade7_scope_marker" ]]; then
   echo "✅ 七年级教材与历史同名资料已隔离，报告: $grade7_scope_report"
 fi
 
+# The first release of 七年级上册数学 previously exposed only an unstructured
+# “教材导学” placeholder.  Replace that one legacy tree with the accepted
+# chapter catalogue only after the normal database backup/migration phase.
+# This does not create PDF bindings or import any other textbook.
+grade7_upper_math_course_marker=/data/xiangyang-grade7-upper-math-course-v1.done
+if [[ ! -f "$grade7_upper_math_course_marker" ]]; then
+  grade7_upper_math_course_report="$backup_dir/grade7-upper-math-course-v1.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/bootstrap-grade7-upper-math-course.ts --apply \
+      > "$grade7_upper_math_course_report"
+  )
+  node - "$grade7_upper_math_course_report" <<'NODE'
+const fs = require('fs');
+const receipt = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (receipt.action !== 'grade7_upper_math_course_bootstrap' || receipt.units !== 8 || receipt.lessons !== 24 || receipt.knowledgePoints !== 24) {
+  throw new Error('七年级上册数学课程目录发布回执不匹配');
+}
+NODE
+  install -m 600 /dev/null "$grade7_upper_math_course_marker"
+  echo "✅ 七年级上册数学章节与知识点发布完成，验收报告: $grade7_upper_math_course_report"
+fi
+
 # Markdown sources are copied by the release operator into a separately
 # checksum-verified ingress folder.  This importer is deliberately marker
 # gated: it is resumable by file hash, preserves source copies under uploads,

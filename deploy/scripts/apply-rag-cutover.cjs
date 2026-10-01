@@ -6,9 +6,20 @@ const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const migration = '20260920220000_activate_rag_schema';
+const recoverableLegacyProjectionMigrations = new Set([
+  '20260930230000_reconcile_course_62_versioned_knowledge_base',
+  '20260930234500_reconcile_course_62_legacy_chunk_projection',
+]);
 
 function activate(io) {
-  const state = io.state();
+  let state = io.state();
+  if (state.failed) {
+    const failed = state.failedMigrations || [];
+    if (state.applied && state.frozen === 33 && failed.length === 1 && recoverableLegacyProjectionMigrations.has(failed[0])) {
+      io.resolveFailedMigration(failed[0]);
+      state = io.state();
+    }
+  }
   if (state.failed || ![0, 33].includes(state.frozen) || state.applied !== (state.frozen === 33)) {
     throw new Error('RAG migration state is inconsistent; remain in maintenance and reconcile before retrying');
   }
@@ -54,6 +65,7 @@ function main() {
   const stateSql = `SELECT json_build_object(
     'applied', EXISTS(SELECT FROM public._prisma_migrations WHERE migration_name='${migration}' AND finished_at IS NOT NULL AND rolled_back_at IS NULL),
     'failed', EXISTS(SELECT FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL),
+    'failedMigrations', (SELECT coalesce(json_agg(migration_name ORDER BY migration_name), '[]'::json) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL),
     'frozen', (SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND t.tgname='rag_legacy_snapshot_read_only'))`;
   console.log(activate({
     state: () => JSON.parse(sql(stateSql)),
@@ -80,6 +92,7 @@ function main() {
       sql(`SET xiangyang.rag_cutover='on';\n${fs.readFileSync(path.join(backendDir, 'prisma/migrations', migration, 'migration.sql'), 'utf8')}`);
     },
     resolve() { run(path.join(backendDir, 'node_modules/.bin/prisma'), ['migrate', 'resolve', '--applied', migration]); },
+    resolveFailedMigration(name) { run(path.join(backendDir, 'node_modules/.bin/prisma'), ['migrate', 'resolve', '--rolled-back', name]); },
   }));
 }
 module.exports = { activate };

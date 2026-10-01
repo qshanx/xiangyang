@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedGrade7UpperMathCoursePartial, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,7 +56,14 @@ test('documentation and CI configuration avoid business regression', () => {
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
-  for (const path of ['backend/scripts/test-learning-report-postgres.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/build-verified-textbook-manifest.ts']) {
+  for (const path of [
+    'backend/scripts/test-learning-report-postgres.sh',
+    'backend/scripts/test-with-isolated-postgres.sh',
+    'backend/scripts/build-verified-textbook-manifest.ts',
+    'backend/scripts/run-textbook-rag-quality.js',
+    'backend/scripts/run-cloud-textbook-api-acceptance.js',
+    'backend/scripts/lib/textbook-rag-quality.js',
+  ]) {
     assert.equal(classify([path]), 'backend', path)
   }
   for (const [path, scope] of [['backend/.env.example', 'backend'], ['docker-compose.yml', 'partial']]) {
@@ -113,8 +120,26 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
   }
 })
 
+test('#937 textbook catalogue exception accepts only the reviewed release bytes', () => {
+  const files = [
+    'backend/scripts/bootstrap-grade7-upper-math-course.ts',
+    'backend/test/grade7-upper-math-course-bootstrap.spec.ts',
+    'deploy/scripts/deploy-domestic.sh',
+  ]
+  assert.equal(classify(files), 'full')
+  const snapshot = '404e9879638537ab3672c7fbe966d3722d2aa4a3'
+  const contents = new Map(files.map(path => [path, execFileSync('git', ['show', `${snapshot}:${path}`])]))
+  const readReviewed = path => contents.get(path)
+  assert.equal(reviewedGrade7UpperMathCoursePartial(files, readReviewed), true)
+  assert.equal(reviewedGrade7UpperMathCoursePartial([...files, 'backend/src/auth/auth.service.ts'], readReviewed), false)
+  for (const changed of files) {
+    assert.equal(reviewedGrade7UpperMathCoursePartial(files, path => path === changed ? 'changed' : readReviewed(path)), false, changed)
+  }
+})
+
 test('shared, schema and dependency changes select components; unknown paths block', () => {
   for (const [path, scope] of [['backend/prisma/schema.prisma', 'backend'], ['backend/prisma/migrations/new/migration.sql', 'backend'], ['frontend/package-lock.json', 'frontend'], ['backend/src/auth/auth.service.ts', 'partial'], ['frontend/src/modules/auth-session.ts', 'partial'], ['backend/src/learning-core/public/v1/index.ts', 'partial'], ['scripts/new-unmapped-script.sh', 'full'], ['docs/prompt.txt', 'full']]) assert.equal(classify([path]), scope, path)
+
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
 
@@ -140,7 +165,7 @@ test('diagram exception checks literal contents, never trusts the service path',
   assert.equal(isDiagramPromptOnly(llmPath, '', after), false)
   assert.equal(isDiagramPromptOnly('backend/src/student/student.service.ts', before, after), false)
   assert.equal(classify([llmPath]), 'backend')
-  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'backend')
+  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'backend-student-learning')
   assert.equal(classify([llmPath], false, new Set([llmPath])), 'coach-prompts')
   assert.equal(classify([llmPath, 'backend/src/auth/auth.service.ts'], false, new Set([llmPath])), 'partial')
 })
@@ -194,10 +219,10 @@ test('planner validates prompt changes against Git, including untracked and dele
 
 
 test('ordinary student, API, router and backend feature changes stay component-scoped', () => {
-  for (const file of ['backend/src/student/student.service.ts', 'backend/src/common/answer-normalization.ts', 'backend/src/learning-core/correction/implementation/wrong-question-book.ts', 'backend/src/vocabulary/vocabulary-learning.service.ts']) {
+  for (const file of ['backend/src/student/student.service.ts', 'backend/src/common/answer-normalization.ts', 'backend/src/vocabulary/vocabulary-learning.service.ts']) {
     assert.equal(classify([file]), 'backend', file)
   }
-  for (const file of ['frontend/src/api/student.ts', 'frontend/src/router/index.ts', 'frontend/src/modules/wrong-question.ts', 'frontend/src/views/student/VocabularyCoach.vue']) {
+  for (const file of ['frontend/src/api/student.ts', 'frontend/src/router/index.ts', 'frontend/src/views/student/VocabularyCoach.vue']) {
     assert.equal(classify([file]), 'frontend', file)
   }
   assert.equal(classify(['frontend/src/api/student.ts', 'backend/src/student/student.service.ts']), 'partial')

@@ -59,8 +59,8 @@ if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
     test/five-step-reflection-atomic.postgres.integration.spec.ts
 elif [[ "${1:-}" == "--ci" ]]; then
   npm run test:ci
-  bash scripts/test-learning-report-postgres.sh
+  if [[ -z "${LOCAL_CI_TEST_FILES:-}" ]]; then bash scripts/test-learning-report-postgres.sh; fi
 else
   npm test
-  bash scripts/test-learning-report-postgres.sh
+  if [[ -z "${LOCAL_CI_TEST_FILES:-}" ]]; then bash scripts/test-learning-report-postgres.sh; fi
 fi
