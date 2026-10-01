@@ -16,6 +16,7 @@ export const photoStudyApi = {
   locate: (pageId: string, revision: number) => data<BatchView>(request.post(`${base}/pages/${pageId}/locate`, { expectedBatchRevision: revision })),
   addCandidate: (batch: BatchView, regions: Region[], requestId: string = key()) => data<BatchView>(request.post(`${base}/batches/${batch.id}/candidates`, { regions, expectedRevision: batch.revision, requestId })),
   patchCandidate: (batchId: string, candidate: CandidateView, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }, requestId: string) => data<BatchView>(request.patch(`${base}/batches/${batchId}/candidates/${candidate.id}`, { expectedRevision: candidate.revision, requestId, patch })),
+  conversation: (candidate: CandidateView) => data<{ wrongQuestionId: number }>(request.post(`${base}/candidates/${candidate.id}/conversation`, { expectedRevision: candidate.revision })),
   recognize: (candidate: CandidateView) => data<CandidateView>(request.post(`${base}/candidates/${candidate.id}/recognize`, { expectedRevision: candidate.revision })),
   solve: (candidate: CandidateView) => data<{ candidateId: string; revision: number; answer: string; explanation: string }>(request.post(`${base}/candidates/${candidate.id}/solve`, { expectedRevision: candidate.revision, requestId: key() })),
   collect: (intent: CollectionIntent) => data<CollectionResult[]>(request.post(`${base}/batches/${intent.batchId}/collect`, {
