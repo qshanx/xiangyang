@@ -75,6 +75,10 @@ test('已发布的可编辑教练指令会带着当前学科和年级进入模�
   assert.equal(typeof systemPrompt, 'string')
   if (typeof systemPrompt !== 'string') throw new Error('Expected text system prompt')
   assert.match(systemPrompt, /这是管理员修改后的数学教练指令。/)
+  assert.match(systemPrompt, /【教学回复排版】/)
+  assert.ok(systemPrompt.includes('\\boxed{...}'))
+  assert.match(systemPrompt, /只给提示、等待学生作答时，不提前给出或加框答案/)
+
   assert.match(systemPrompt, /学科：数学/)
   assert.match(systemPrompt, /年级：初二/)
   assert.doesNotMatch(systemPrompt, /基于我指定的教材/)

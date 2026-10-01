@@ -47,6 +47,7 @@
     "test/coach-session-list-mutations.spec.mjs"
   ],
   "browser": [
+    "test/ai-coach-formula-layout.browser.integration.spec.mjs",
     "test/mobile-release.browser.integration.spec.mjs",
     "test/wrongbook-notebooks.browser.integration.spec.mjs",
     "test/mobile-account-navigation.browser.integration.spec.mjs",
