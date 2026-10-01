@@ -59,11 +59,12 @@ export function usePhotoCamera() {
   async function capture(): Promise<File | null> {
     const source = video.value
     if (state.value !== 'ready' || !source?.videoWidth || !source.videoHeight) return null
+    const run = generation
     const canvas = document.createElement('canvas')
     canvas.width = source.videoWidth; canvas.height = source.videoHeight
     canvas.getContext('2d')?.drawImage(source, 0, 0)
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', .9))
-    return blob ? new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' }) : null
+    return blob && !disposed && run === generation ? new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' }) : null
   }
 
   onMounted(() => { disposed = false; window.addEventListener('pagehide', close); void open() })

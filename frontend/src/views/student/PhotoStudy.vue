@@ -1,6 +1,6 @@
 <template>
   <main class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture' }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
-    <PhotoCamera v-if="stage === 'capture' && mobile && !initializing" :mode="mode" :manual-single="manualSingle" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '').filter(Boolean) || []" @update:mode="switchMode" @capture="file => uploadFiles([file])" @select="uploadFiles" @close="close" @finish="stage='review'" />
+    <PhotoCamera v-if="stage === 'capture' && mobile && !initializing" :mode="mode" :manual-single="manualSingle" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '').filter(Boolean) || []" @update:mode="switchMode" :busy="busy" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="close" @finish="stage='review'" />
     <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ mode === 'collect' ? '录入错题' : mode === 'teacher' ? 'AI 教练拍题' : '拍题解题' }}</h1><span v-if="batch">{{ batch.pages.length }} 页</span></header>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
     <section v-if="batch?.status === 'completed'" class="notice" aria-label="整理已完成"><p>{{ manualSingle ? '本批次已完成整理。' : '这批错题已全部收录，原有题目和学习记录已保留。' }}</p><button type="button" @click="goNotebook">{{ manualSingle ? '返回待订正' : '返回错题本' }}</button></section>
@@ -11,13 +11,13 @@
     <p v-if="busy" role="status" class="notice">{{ activity }}</p>
     <div v-if="error" class="notice error" role="alert">{{ error }} <button type="button" :disabled="busy" @click="retryPending">{{ saveError ? '重试保存' : '关闭提示' }}</button></div>
     <div v-if="(saveError || latest) && batch" class="notice" role="status"><span v-if="saveError">本地修改尚未保存。</span><button type="button" :disabled="busy || saving" @click="checkLatest">查看服务端最新版本</button><button v-if="latest" type="button" :disabled="busy || saving" @click="replaceWithLatest">{{ unsaved ? '放弃本地未保存修改并载入最新版本' : '载入最新版本并重新核对' }}</button></div>
-    <section v-if="stage === 'crop' && manualSingle && batch && currentPage" class="manual-crop">
+    <section v-if="stage === 'crop' && !cameraSubmitting && manualSingle && batch && currentPage" class="manual-crop">
       <div v-if="!currentCandidate" class="notice" role="status">图片已保存，题框尚未建立。<button type="button" :disabled="busy" @click="retryManualCandidate">重试创建题框</button></div>
       <PhotoRegionPicker v-if="currentCandidate && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pending.length > 0 || !!saveError" manual-single @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @add-material="addMaterial" />
       <div v-else-if="currentCandidate" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能裁剪。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div>
       <div class="crop-actions-panel">
-      <div v-if="currentRect && imageStates[currentPage.id] === 'ready'" class="crop-preview"><strong>当前裁剪预览</strong><div class="crop-preview-frame" :style="cropFrameStyle"><img :src="imageUrls[currentPage.id]" alt="当前题目裁剪预览" :style="cropPreviewStyle" /></div></div>
-      <button class="manual-primary" type="button" :disabled="busy || !!pending.length || !!saveError || imageStates[currentPage.id] !== 'ready' || !currentCandidate || currentCandidate.status === 'collected'" @click="confirmCrop">{{ currentCandidate?.status === 'failed' ? '重试识别当前裁剪' : '确认裁剪并识别' }}</button>
+      <p class="crop-hint">拖动选框，调整四角</p>
+      <button class="manual-primary" type="button" :disabled="busy || !!pending.length || !!saveError || imageStates[currentPage.id] !== 'ready' || !currentCandidate || currentCandidate.status === 'collected'" @click="confirmCrop">{{ currentCandidate?.status === 'failed' ? '重试' : '确认' }}</button>
       <button v-if="currentCandidate && collectedCount > 0" type="button" :disabled="busy || !!pending.length || !!saveError" @click="discardCurrent">放弃当前未收录题框</button>
       <p v-if="pending.length || saveError" class="notice" role="status">{{ saveError ? '题框保存失败，请重试保存后再识别。' : '正在保存题框，完成后可识别。' }}</p>
       </div>
@@ -74,6 +74,8 @@ let collectionIntent: CollectionIntent | null = null
 let manualCandidateIntent: { pageId: string; revision: number; requestId: string; previousIds: string[] } | null = null
 let completionIntent: { batchId: string; revision: number; requestId: string } | null = null
 const imageAttempts: Record<string,number> = {}
+const cameraSubmitting = ref(false)
+const cameraRegions = new Map<string, Rect>()
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
 const manualSingle = computed(() => batch.value ? batch.value.collectionStyle === 'manual_single' : mode.value === 'collect' && route.query.collectionStyle === 'manual_single')
 const currentCandidate = computed(() => batch.value?.candidates.find(item => item.id === candidateId.value))
@@ -90,14 +92,15 @@ async function createManualCandidate(pageId: string, fresh = false) {
   const samePage = latestView.candidates.filter(item => item.regions.some(region => region.pageId === pageId))
   const created = manualCandidateIntent && [...samePage].reverse().find(item => !manualCandidateIntent!.previousIds.includes(item.id))
   const existing = created || (!fresh && !manualCandidateIntent ? [...samePage].reverse().find(item => item.selected && item.status !== 'collected') : null)
-  if (existing) { candidateId.value = existing.id; manualCandidateIntent = null; stage.value = existing.status === 'ready' && existing.card ? 'review' : 'crop'; return }
+  if (existing) { cameraRegions.delete(pageId); candidateId.value = existing.id; manualCandidateIntent = null; stage.value = existing.status === 'ready' && existing.card ? 'review' : 'crop'; return }
   const page = latestView.pages.find(item => item.id === pageId)
   if (!page) throw new Error('已保存图片暂时不可用，请重新读取批次。')
   if (!manualCandidateIntent || manualCandidateIntent.pageId !== pageId || manualCandidateIntent.revision !== latestView.revision) manualCandidateIntent = { pageId, revision: latestView.revision, requestId: crypto.randomUUID(), previousIds: latestView.candidates.map(item => item.id) }
-  const view = await photoStudyApi.addCandidate({ ...latestView, revision: manualCandidateIntent.revision }, [{ pageId, rect: { x: 0, y: 0, width: page.width, height: page.height } }], manualCandidateIntent.requestId)
+  const view = await photoStudyApi.addCandidate({ ...latestView, revision: manualCandidateIntent.revision }, [{ pageId, rect: cameraRegions.get(pageId) || { x: 0, y: 0, width: page.width, height: page.height } }], manualCandidateIntent.requestId)
   setBatch(view)
   candidateId.value = [...view.candidates].reverse().find(item => !manualCandidateIntent!.previousIds.includes(item.id))?.id || null
   manualCandidateIntent = null
+  cameraRegions.delete(pageId)
 }
 async function retryManualCandidate() { if (!batch.value || !currentPage.value || busy.value) return; busy.value = true; activity.value = '正在建立题框…'; error.value = ''; try { await createManualCandidate(currentPage.value.id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false; activity.value = '' } }
 function selectCandidate(id: string) { candidateId.value = id; const item = batch.value?.candidates.find(candidate => candidate.id === id); if (item && !item.regions.some(region => region.pageId === pageId.value)) pageId.value = item.regions[0]?.pageId || pageId.value }
@@ -142,11 +145,11 @@ async function updateRoute(view: BatchView) {
 }
 async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, mode.value === 'collect' ? requestedNotebook.value : null, manualSingle.value ? 'manual_single' : undefined); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { error.value = '请选择 10 MB 以内的 JPEG、PNG 或 WebP 图片。'; return false }; return true }
-async function uploadFiles(files: File[]) {
+async function uploadFiles(files: File[], cameraRect?: Rect) {
   if (initializing.value || busy.value || pending.length || saveError.value || !files.length || (manualSingle.value && stage.value !== 'capture')) return
   const uploads = manualSingle.value ? files.slice(0, 1) : files
   if (!uploads.every(validFile)) return
-  busy.value = true; error.value = ''
+  busy.value = true; cameraSubmitting.value = !!cameraRect; error.value = ''
   try {
     let view = await ensureBatch()
     for (const file of uploads) {
@@ -157,8 +160,18 @@ async function uploadFiles(files: File[]) {
       pageId.value = page.id
       if (view.collectionStyle === 'manual_single') {
         activity.value = '正在建立题框…'
+        if (cameraRect) {
+          const x = Math.min(page.width - 1, Math.max(0, Math.round(cameraRect.x * page.width)))
+          const y = Math.min(page.height - 1, Math.max(0, Math.round(cameraRect.y * page.height)))
+          cameraRegions.set(page.id, { x, y, width: Math.max(1, Math.min(page.width - x, Math.round(cameraRect.width * page.width))), height: Math.max(1, Math.min(page.height - y, Math.round(cameraRect.height * page.height))) })
+        }
         await createManualCandidate(page.id)
         stage.value = 'crop'
+        if (cameraRect && currentCandidate.value) {
+          activity.value = '正在识别题目…'
+          const result = await recognizeCandidate(currentCandidate.value)
+          if (result.status === 'failed') error.value = result.error || '识别失败，请重试。'
+        }
         break
       }
       activity.value = '正在定位题目…'
@@ -174,7 +187,7 @@ async function uploadFiles(files: File[]) {
     }
     if (view.collectionStyle !== 'manual_single') stage.value = 'review'
   } catch (cause) { error.value = photoError(cause) }
-  finally { busy.value = false; activity.value = '' }
+  finally { busy.value = false; cameraSubmitting.value = false; activity.value = '' }
 }
 async function confirmCrop() { if (!currentCandidate.value || !currentPage.value || imageStates[currentPage.value.id] !== 'ready' || busy.value || pending.length || saveError.value) return; await recognize(currentCandidate.value.id) }
 async function continueManual() {
@@ -275,7 +288,7 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
 .manual-crop{display:grid;gap:16px;min-width:0;max-width:900px}.crop-preview{display:grid;gap:10px;min-width:0;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card)}.crop-preview-frame{position:relative;overflow:hidden;background:var(--color-bg-secondary)}.crop-preview-frame img{position:absolute;max-width:none;object-fit:fill}.manual-primary{min-height:44px;padding:10px 18px;border:0;border-radius:var(--radius-button);background:var(--gradient-sun);color:var(--color-text-on-bright);font:inherit;font-weight:700;cursor:pointer}.manual-primary:disabled{opacity:.5;cursor:not-allowed}
 .manual-result{display:grid;gap:16px;max-width:900px;min-width:0}.manual-original{display:block;max-width:100%;max-height:55vh;object-fit:contain;margin:auto;border-radius:12px}.manual-actions{display:flex;gap:10px;flex-wrap:wrap}.manual-actions button{min-height:44px;padding:10px 18px;border-radius:var(--radius-button);font:inherit;cursor:pointer}.manual-actions button:first-child{border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}
 @media(max-width:768px){.photo-study{padding:12px 12px calc(24px + env(safe-area-inset-bottom))}.desktop-upload{display:none}.photo-workspace{grid-template-columns:minmax(0,1fr)}.photo-header h1{font-size:19px}.zoom-window{max-height:45vh}}
-.crop-actions-panel{display:grid;align-content:start;gap:16px;min-width:0}
+.crop-actions-panel{display:grid;align-content:start;gap:10px;min-width:0;position:sticky;bottom:0;padding:8px 0 calc(8px + env(safe-area-inset-bottom));background:var(--color-bg-page,var(--color-bg-card));z-index:2}.crop-hint{margin:0;text-align:center;font-size:13px;color:var(--color-text-secondary)}
 .is-manual :deep(.region-stage){background:var(--color-bg-secondary);border:1px solid var(--color-border)}
 .is-manual :deep(.region-box){background:color-mix(in srgb,var(--color-primary) 16%,transparent);color:var(--color-text-primary)}
 .is-manual :deep(.region-box span),.is-manual :deep(.gesture-handle){color:var(--color-text-on-bright)}
@@ -300,8 +313,7 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
   .is-manual .manual-result>.notice{margin:0}
 }
 @media(min-width:1024px){
-  .is-manual .manual-crop{grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);align-items:start;gap:24px}
+  .is-manual .manual-crop{width:100%;max-width:760px;margin:0 auto;gap:12px}
   .manual-crop>.notice{grid-column:1 / -1}
-  .crop-actions-panel{position:sticky;top:16px}
 }
 </style>
