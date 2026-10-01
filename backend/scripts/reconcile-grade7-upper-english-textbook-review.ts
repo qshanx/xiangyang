@@ -15,16 +15,17 @@ export type ReconciledLesson = {
   description: string
 }
 
-type ExistingKnowledgePoint = { id: number; name: string }
+type ExistingKnowledgePoint = { id: number; name: string | null }
 
 /**
  * The staged course creator may have supplied one provisional point for a
  * lesson before its bound textbook section was available. Preserve that row
  * (and any learner references to it) and replace only its catalogue fields.
  */
-export function reusableKnowledgePointId(points: ExistingKnowledgePoint[]) {
-  if (points.length !== 1) throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_DRIFT')
-  return points[0].id
+export function reconciledKnowledgePointName(point: ExistingKnowledgePoint, lessonTitle: string) {
+  // Historical course imports used a lesson-level placeholder. Existing named
+  // points are finer-grained teaching concepts and must keep that identity.
+  return normalized(point.name || '') === normalized('教材导学') ? lessonTitle : point.name || lessonTitle
 }
 
 function normalized(value: string) {
@@ -135,11 +136,15 @@ async function main() {
           } })
           continue
         }
-        const pointId = reusableKnowledgePointId(existing)
-        await tx.knowledgePoint.update({ where: { id: pointId }, data: { name: entry.title, description: entry.description, difficulty: 1, sortOrder } })
+        for (const point of existing) {
+          await tx.knowledgePoint.update({
+            where: { id: point.id },
+            data: { name: reconciledKnowledgePointName(point, entry.title), description: entry.description },
+          })
+        }
       }
       const knowledgePoints = await tx.knowledgePoint.count({ where: { chapterId: { in: lessons.map(entry => entry.lessonId) } } })
-      if (knowledgePoints !== EXPECTED_LESSON_COUNT) throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_COUNT_MISMATCH')
+      if (knowledgePoints < EXPECTED_LESSON_COUNT) throw new Error('GRADE7_UPPER_ENGLISH_REVIEW_KNOWLEDGE_POINT_COUNT_MISMATCH')
       return { action: 'grade7_upper_english_review_reconciliation', courseId: course.id, documentVersionId: version.id, lessons: lessons.length, knowledgePoints, sourceCharacters: lessons.reduce((total, entry) => total + entry.description.length, 0) }
     })
     process.stdout.write(`${JSON.stringify(receipt)}\n`)
