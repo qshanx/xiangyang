@@ -108,3 +108,79 @@ flowchart LR
 5. 同步推送/发布验证和旧工作区版本门禁。验证数据库改动、缺少基线、合并或部署都不会自动运行 full；推送与部署不能接受遗漏必要模块的证明。
 
 成功以实际选择与执行证据衡量：选中模块/文件数、实际测试及 skip 数、数据库/浏览器启动次数、耗时和复用原因。不给尚未测量的节省比例；不以“测试少了”代替覆盖正确。整个迁移过程只跑改动关联的调度检查和试点路径，全量仍需阿磊本次明确同意。
+
+## 首批模块的具体清单
+
+以下是按当前工作区文件核对的设计映射，列出的代表性文件均已确认存在。它不是完整覆盖证明；实施时要将每个剩余文件归属到清单，并审计 imports、动态入口与 fixture 依赖。当前工作区包含其他任务的未提交改动，清单不授权把这些业务改动一并提交。自动 CI 仍处于阿磊要求的临时暂停状态。
+
+### 1. photo-capture：拍照采集
+
+前端范围：`usePhotoCamera.ts`、`components/photo-study/` 的相机与选区组件、`DesktopPhotoStudy.vue`、`PhotoStudyEntry.vue`，以及 `photo-study-image.ts`、`photo-study-navigation.ts`。后端范围：`photo-recognition.service.ts`、`photo-regions.ts`，及拍照批次创建/识别的 API。
+
+| 检查 | 现有文件 |
+| --- | --- |
+| 前端状态 | `frontend/test/photo-study-state.spec.mjs` |
+| 前端浏览器 | `frontend/test/photo-study-camera.browser.integration.spec.mjs`、`desktop-photo-study.browser.integration.spec.mjs` |
+| 后端识别/区域 | `backend/test/photo-recognition.spec.ts`、`photo-regions.spec.ts` |
+| 真实数据库 | `backend/test/photo-study-batch.postgres.integration.spec.ts` |
+
+用户路径 `photo.recognize-to-coach`：拍摄/选择图片 → 识别 → 直接进入学习教练，不能多出未要求的手工“开始学习”步骤。该路径同时依赖 photo-capture 与 ai-coach；只有相机布局改动不自动选教练全部单测，入口跳转或识别响应变化则加入这条衔接路径。
+
+### 2. wrongbook-management：错题本管理
+
+前端范围：学生端 `WrongBook.vue`、`WrongQuestionThumbnail.vue`、`wrong-question-notebooks.ts`。后端范围：`student/notebooks/`、错题本列表/归属控制器，以及 `learning-core/correction/implementation/` 中的 book reader/handler。家长端同名页面单独登记消费者，不能仅凭文件名相同认定属于学生页面测试。
+
+| 检查 | 现有文件 |
+| --- | --- |
+| 前端卡片/本分类 | `frontend/test/wrong-book-compact-layout.spec.mjs`、`wrong-book-answer-visibility.spec.mjs`、`wrong-question-notebooks.spec.mjs` |
+| 前端浏览器 | `frontend/test/wrongbook-notebooks.browser.integration.spec.mjs`、`wrongbook-picker.browser.integration.spec.mjs`、`wrong-question-cards.browser.integration.spec.mjs` |
+| 后端列表/本分类 | `backend/test/student-notebooks.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-interface.spec.ts`、`wrong-question-book-http-adapter.spec.ts` |
+| 真实数据库 | `backend/test/student-notebooks.postgres.integration.spec.ts` |
+
+用户路径 `wrongbook.organize`：新建笔记本 → 收录题目 → 刷新 → 按笔记本找到题目。路径 `wrongbook.open-coach`：从题目进入正确学习会话。前者归属管理模块；后者还依赖教练模块，不绑定全部拍照测试。
+
+### 3. ai-coach：AI 教练
+
+前端范围：`WrongQuestionCoach.vue`、教练 workspace 样式、`wrong-question-stream.ts`、`wrong-question-coach-route.ts`、`wrong-question-load-failure.ts`、`aiCoachQuestion.ts` 和 `wrongCoachPresentation.ts`。后端范围：对话、练习、教学响应、评估及 AI 请求策略；拍照辅导接口也是该模块消费者。
+
+| 检查 | 现有文件 |
+| --- | --- |
+| 前端状态/流式 | `frontend/test/wrong-question-stream.spec.mjs`、`wrong-question-coach-route.spec.mjs`、`wrong-question-load-failure.spec.mjs`、`wrong-question-request-elapsed.spec.mjs` |
+| 前端浏览器 | `frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`、`wrong-question-stream.browser.integration.spec.mjs` |
+| 后端对话/评估 | `backend/test/wrong-question-conversation.spec.ts`、`wrong-question-manual-next.spec.ts`、`wrong-question-dialogue-practice.spec.ts`、`wrong-question-assessment-recovery.spec.ts`、`wrong-question-model-failures.spec.ts` |
+| 拍照教练/数据库 | `backend/test/photo-coaching.spec.ts`、`photo-coaching.postgres.integration.spec.ts` |
+
+用户路径 `coach.answer-and-advance`：进入学习 → 回答 → 评估 → 按产品规则进入下一阶段。路径 `coach.stream-failure-and-retry` 检查流式失败、错误展示与重试。阶段规则与持久化改动还选择 learning-state，单纯气泡排版不运行数据库写入测试。
+
+### 4. learning-state：学习状态与投影
+
+前端范围：`wrong-question-correction.ts`、学习历史展示，以及退出/恢复状态的消费逻辑。后端范围：错题 lifecycle writer/coordination、progress history/conversation progress，以及对应家长进度投影。`student-uploaded-wrong-question.service.ts` 涉及上传、教练和持久化多个职责，整个文件暂归属多个模块；不能凭改了几行就宣称只有一个模块受影响。
+
+| 检查 | 现有文件 |
+| --- | --- |
+| 前端状态 | `frontend/test/wrong-question-correction-status.spec.mjs` |
+| 后端生命周期 | `backend/test/wrong-question-lifecycle-stage-a.spec.ts`、`wrong-question-lifecycle-coordination.spec.ts`、`wrong-question-conversation-progress.spec.ts` |
+| 后端数据库 | `backend/test/wrong-question-conversation-progress.postgres.spec.ts`、`five-step-completion-evidence.postgres.integration.spec.ts`、`five-step-reflection-atomic.postgres.integration.spec.ts` |
+| 家长投影消费者 | `backend/test/guardian-progress-report.spec.ts`、`guardian-progress-report.http.spec.ts`、`guardian-progress-report.postgres.spec.ts` |
+
+用户路径 `learning.exit-and-resume`：学习过程中退出 → 错题本保留 → 刷新/重新连接 → 打开后恢复权威状态。路径 `learning.complete-and-project`：完成 → 完成证据落库 → 错题状态及相关家长投影一致。家长页面只有在其实际展示/接口受影响时才增加前端检查。
+
+## 端到端路径与现有用例的衔接
+
+现有 `frontend/test/integration/core-learning.browser-postgres.spec.mjs` 是真实后端/数据库浏览器执行入口的候选基础。上述路径 ID 是新清单设计，不代表已经存在独立同名测试。实施时从现有场景提取并补足缺失路径，每条路径必须在真实隔离环境验收后才能登记为正式检查。
+
+`backend/test/wrong-question-full-flow.postgres.integration.spec.ts` 是后端完整流程检查，不代表浏览器已完成同样路径；它要求专属数据库和图片输入。现有 photo/coach 浏览器文件是否 Mock 后端，必须逐个审计后标为 frontend-browser 或 e2e，不能依据文件名中的 integration 判定。
+
+所需专属数据库环境已发现 `PHOTO_STUDY_TEST_DATABASE_URL`、`WRONGBOOK_PROGRESS_DATABASE_URL` 和 `WRONG_QUESTION_ACCEPTANCE_DATABASE_URL`。执行器负责创建正确的隔离库并提供合成图片；环境缺失造成的 skip 在必要检查中算未执行，不算成功。
+
+## 规划结果的验收例子
+
+| 改动 | 必须选中 | 不应选中 |
+| --- | --- | --- |
+| 学生错题本卡片样式 | wrongbook-management 前端检查、相关卡片浏览器用例、前端构建 | 后端全部测试、识别数据库、词汇 |
+| 识别完成后跳转 | photo-capture 前端检查、`photo.recognize-to-coach`、前端构建 | 全部教练/后台浏览器路径 |
+| 错题退出保存后端逻辑 | learning-state 后端/API/数据库、`learning.exit-and-resume`、后端构建；共享服务必要消费者 | 无关教材导入和题库 |
+| 修改笔记本归属接口 | wrongbook-management 后端/API/数据库、接口消费者前端检查、`wrongbook.organize` | 全部 AI 教练练习测试 |
+| 只修改某条端到端用例 | 该用例、对应执行器合同；最终证明重核对覆盖 | 输入未变的全部后端检查重复执行 |
+
+手工选项不能绕过这些必需项。所有代表性变化都用临时仓库和模拟执行器验证规划，业务路径再在隔离环境验证一次；目前只交付设计，不启动这些检查。

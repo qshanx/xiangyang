@@ -75,6 +75,9 @@ def inspect(command, cwd, repository):
 
 
 def main():
+    # Shared runtime switch survives across this repository's worktrees.
+    if (Path(__file__).resolve().parents[2] / '.runtime/local-ci/automatic-paused').exists():
+        return
     event = json.load(sys.stdin)
     data = event.get('tool_input', {})
     command = data.get('command', data.get('cmd', ''))

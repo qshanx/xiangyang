@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ci_pause_file="$(cd "$(dirname "$0")/.." && pwd)/.runtime/local-ci/automatic-paused"
 # Git runs this hook from the pushing worktree, even with a shared hook path.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(git rev-parse --show-toplevel)"
@@ -17,7 +18,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交后执行本地 CI。' >&2; exit 1; }
   needs_ci=true
 done < "$input"
-if [[ "$needs_ci" == true ]]; then
+if [[ "$needs_ci" == true && ! -f "$ci_pause_file" ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo "请先提交或整理工作区改动，再推送已测提交。" >&2; exit 1; }
   # Git exposes the current repository through these variables to hooks.  The
   # local CI creates temporary Git repositories in its tests, so those nested
