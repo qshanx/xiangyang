@@ -34,7 +34,7 @@ for(const scenario of ['paste','drop','file','retry','navigation-retry','old-bat
    if(path.includes('/photo-study/')&&request.method()==='POST')unexpected.push(path)
    return reply([])
   })
-  await page.goto(`${base}/student/photo-study?mode=collect${scenario==='old-batch'?'&batch=old-batch':''}`)
+  await page.goto(`${base}/student/photo-study?mode=solve${scenario==='old-batch'?'&batch=old-batch':''}`)
   if(scenario==='mobile'){
    await page.waitForSelector('.photo-camera');assert.equal(await page.$('.desktop-photo-study'),null);return
   }

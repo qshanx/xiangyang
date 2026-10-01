@@ -22,7 +22,7 @@ let run = 0
 
 async function resolveEntry() {
   const current = ++run
-  if (mobile || route.query.collectionStyle === 'manual_single') { entry.value = manualEntry; loading.value = false; error.value = ''; return }
+  if (mobile || route.query.mode === 'collect' || route.query.collectionStyle === 'manual_single') { entry.value = manualEntry; loading.value = false; error.value = ''; return }
   const batchId = typeof route.query.batch === 'string' ? route.query.batch : null
   if (!batchId) { entry.value = desktopEntry; loading.value = false; error.value = ''; return }
   entry.value = null
