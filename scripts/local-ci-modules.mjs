@@ -47,7 +47,7 @@ export function moduleComponent(file) {
   if (/^backend\/src\/student\/(?:photo-study\/|(?:student-(?:uploaded-wrong-question|wrong-question)|uploaded-wrong-question|wrong-question)[^/]*\.ts$)/.test(file)
     || /^backend\/src\/learning-core\/correction\/implementation\/wrong-question[^/]*\.ts$/.test(file)) return 'backend-student-learning'
   if (/^frontend\/src\/(?:views\/student\/(?:components\/WrongQuestion[^/]*|(?:DesktopPhotoStudy|PhotoStudy[^/]*|PhotoSessionCoach|WrongBook|WrongQuestionCoach))\.vue|components\/photo-study\/[^/]+\.vue|composables\/usePhotoCamera\.ts|(?:api|modules)\/(?:photo-study|wrong-question)[^/]*\.ts|utils\/(?:aiCoachQuestion|wrongCoachPresentation)\.ts)$/.test(file)) return 'frontend-student-learning'
-  if (/^(backend|frontend)\/test\/[^/]+\.spec\.(ts|mjs)$/.test(file) && learningTestFile(file)) return `${file.split('/')[0]}-student-learning`
+  if ((/^(backend|frontend)\/test\/[^/]+\.spec\.(ts|mjs)$/.test(file) || file === 'backend/scripts/test-photo-study-postgres.sh') && learningTestFile(file)) return `${file.split('/')[0]}-student-learning`
   return null
 }
 export function moduleTests(component, root = process.cwd()) {
