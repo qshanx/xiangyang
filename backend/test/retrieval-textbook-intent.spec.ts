@@ -166,6 +166,46 @@ test('BRIDGING UNIT 正文提问必须锁定 B 编号小节，不能误落入正
   assert.equal(results[0].sectionCode, 'B1-A')
 })
 
+test('英语 UNIT 1 正文提问不能把导读或词汇附录中的裸 sectionCode=1 当作 Unit 1', async () => {
+  const service = new RetrievalService({
+    knowledgeDocument: {
+      findMany: async () => [{ id: 395, fileName: '【教材】八年级上册英语鲁教版（五·四学制）.pdf', knowledgeBaseId: 60 }],
+    },
+    knowledgeChunk: {
+      findMany: async () => [
+        {
+          id: 1, documentId: 395, chunkIndex: 0,
+          content: '导读：本册教材包括 UNIT 1 到 UNIT 7。',
+          metadata: { chapterPath: '导读与版权', sectionPath: '导读与版权', sectionCode: '1' },
+          document: { fileName: '【教材】八年级上册英语鲁教版（五·四学制）.pdf', knowledgeBaseId: 60 },
+        },
+        {
+          id: 2, documentId: 395, chunkIndex: 6,
+          content: 'UNIT 1 Time to Relax teaches how to plan free time.',
+          metadata: { chapterPath: 'UNIT 1 Time to Relax', sectionPath: 'UNIT 1 Time to Relax / Section A', sectionCode: '1-A' },
+          document: { fileName: '【教材】八年级上册英语鲁教版（五·四学制）.pdf', knowledgeBaseId: 60 },
+        },
+        {
+          id: 3, documentId: 395, chunkIndex: 128,
+          content: 'Vocabulary for UNIT 1: time and relax.',
+          metadata: { chapterPath: '词汇附录', sectionPath: '词汇附录', sectionCode: '1' },
+          document: { fileName: '【教材】八年级上册英语鲁教版（五·四学制）.pdf', knowledgeBaseId: 60 },
+        },
+      ],
+    },
+  } as any, { isLexicalMode: () => true } as any, {
+    getOutline: async () => [{ chapterLabel: 'UNIT 1', chapterTitle: 'Time to Relax', sections: [] }],
+  } as any)
+
+  const results = await service.retrieve(
+    '根据《【教材】八年级上册英语鲁教版（五·四学制）.pdf》，UNIT 1 的主题是什么？',
+    [60], 5, [395],
+  )
+
+  assert.deepEqual(results.map(result => result.chunkId), [2])
+  assert.equal(results[0].sectionCode, '1-A')
+})
+
 test('目录展示同时保留统一章节码与活动单元原始任务层级', async () => {
   const service = new RetrievalService({
     knowledgeDocument: { findUnique: async () => ({ fileName: '【教材】七年级下册语文.pdf' }) },

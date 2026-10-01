@@ -56,7 +56,14 @@ test('documentation and CI configuration avoid business regression', () => {
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
-  for (const path of ['backend/scripts/test-learning-report-postgres.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/build-verified-textbook-manifest.ts']) {
+  for (const path of [
+    'backend/scripts/test-learning-report-postgres.sh',
+    'backend/scripts/test-with-isolated-postgres.sh',
+    'backend/scripts/build-verified-textbook-manifest.ts',
+    'backend/scripts/run-textbook-rag-quality.js',
+    'backend/scripts/run-cloud-textbook-api-acceptance.js',
+    'backend/scripts/lib/textbook-rag-quality.js',
+  ]) {
     assert.equal(classify([path]), 'backend', path)
   }
   for (const path of ['backend/.env.example', 'docker-compose.yml']) {

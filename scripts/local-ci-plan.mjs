@@ -103,6 +103,9 @@ const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
   'backend/scripts/build-verified-textbook-manifest.ts',
+  'backend/scripts/run-textbook-rag-quality.js',
+  'backend/scripts/run-cloud-textbook-api-acceptance.js',
+  'backend/scripts/lib/textbook-rag-quality.js',
 ])
 export function isCritical(file) {
   return ['backend/.env.example', 'docker-compose.yml', 'deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs', 'deploy/scripts/deploy-domestic.sh'].includes(file)

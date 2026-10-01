@@ -591,7 +591,13 @@ export class RetrievalService {
       const unitResults = ranked.filter(item => {
         const sectionCode = String(item.result.sectionCode || '').trim()
         const unitPrefix = requestedBridgingUnit ? `B${requestedUnit}` : requestedUnit
-        return sectionCode === unitPrefix || sectionCode.startsWith(`${unitPrefix}-`)
+        // 目录/附录中常有裸 "1"、"2" 之类的编号；它们不是 UNIT 编号。
+        // 只有带小节后缀的章节码，或目录路径明确写出对应 UNIT，才能作为正文。
+        const unitPath = `${item.result.chapterPath || ''} ${item.result.sectionPath || ''}`
+        const unitPathPattern = requestedBridgingUnit
+          ? new RegExp(`\\bbridging\\s+unit\\s*${requestedUnit}\\b`, 'i')
+          : new RegExp(`\\bunit\\s*${requestedUnit}\\b`, 'i')
+        return sectionCode.startsWith(`${unitPrefix}-`) || unitPathPattern.test(unitPath)
       })
       if (unitResults.length > 0) {
         ranked = unitResults
