@@ -90,7 +90,9 @@ for (const total of [1, 3]) test(`manual collection keeps one page for ${total} 
     for (let number = 1; number <= total; number++) {
       await page.waitForSelector('.manual-crop .manual-primary:not(:disabled)')
       if (number === 2) {
-        await page.evaluate(() => { const input = document.querySelector('.region-fields input'); input.value = '10'; input.dispatchEvent(new Event('change', { bubbles: true })) })
+        await page.$eval('.gesture-handle.resize', element => element.scrollIntoView({ block: 'center' }))
+        const handle = await (await page.$('.gesture-handle.resize')).boundingBox()
+        await page.mouse.move(handle.x + 22, handle.y + 22); await page.mouse.down(); await page.mouse.move(handle.x - 40, handle.y - 40, { steps: 4 }); await page.mouse.up()
         await page.waitForSelector('.notice.error')
         await page.click('.photo-header button')
         await page.waitForSelector('.leave-choice')
