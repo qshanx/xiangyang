@@ -342,6 +342,28 @@ NODE
   echo "✅ 七年级上册数学复核正文已按 35 个教材小节写入，验收报告: $grade7_upper_math_review_report"
 fi
 
+# 七年级上册英语已有 37 个受控小节绑定，但历史“教材导学”只留下一个
+# 占位知识点。仅从该绑定所指向的 ready 版本页正文按小节页范围补齐，
+# 不会重新 OCR、重切 RAG 或修改其他教材。
+grade7_upper_english_review_marker=/data/xiangyang-grade7-upper-english-review-v1.done
+if [[ ! -f "$grade7_upper_english_review_marker" ]]; then
+  grade7_upper_english_review_report="$backup_dir/grade7-upper-english-review-v1.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/reconcile-grade7-upper-english-textbook-review.ts --apply \
+      > "$grade7_upper_english_review_report"
+  )
+  node - "$grade7_upper_english_review_report" <<'NODE'
+const fs = require('fs');
+const receipt = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (receipt.action !== 'grade7_upper_english_review_reconciliation' || receipt.lessons !== 37 || receipt.knowledgePoints !== 37 || receipt.sourceCharacters < 150000) {
+  throw new Error('七年级上册英语教材复核正文回执不匹配');
+}
+NODE
+  install -m 600 /dev/null "$grade7_upper_english_review_marker"
+  echo "✅ 七年级上册英语复核正文已按 37 个教材小节写入，验收报告: $grade7_upper_english_review_report"
+fi
+
 # Markdown sources are copied by the release operator into a separately
 # checksum-verified ingress folder.  This importer is deliberately marker
 # gated: it is resumable by file hash, preserves source copies under uploads,
