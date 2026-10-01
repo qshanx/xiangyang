@@ -3,11 +3,11 @@ import { test } from 'node:test'
 
 const enabled = process.env.PHOTO_STUDY_BROWSER_ACCEPTANCE === '1' && !!process.env.PHOTO_STUDY_BROWSER_BASE
 
-test('live camera touch crop lets the student correct the recognized question before opening the original photo four-step learning session', { skip: !enabled, timeout: 45000 }, async () => {
+test('live camera touch crop lets the student correct the recognized question before opening the existing four-step learning screen', { skip: !enabled, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
-  let batch, expected, recognitionCount = 0, conversationCount = 0, teacherCount = 0, mapCount = 0, uploadCount = 0, cardPatchCount = 0
+  let batch, expected, recognitionCount = 0, conversationCount = 0, mapCount = 0, uploadCount = 0, cardPatchCount = 0
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem('xy-token', 'camera-fixture'); localStorage.setItem('xy-role', 'student')
@@ -20,16 +20,19 @@ test('live camera touch crop lets the student correct the recognized question be
       return stream
     } } })
   })
-  const sessionId = '11111111-1111-4111-8111-111111111111'
-  let sessionSnapshot = { sessionId, wrongQuestionId: 42, version: 1, phase: 'guide', viewPhase: 'guide', question: { title: '12 + 8 = ?', hasSourceImage: true }, messages: [] }
+  let coachingSnapshot = { wrongQuestionId: 42, question: { subject: '数学', title: '12 + 8 = 20', userAnswer: '', hasSourceImage: true, options: [] }, learningMap: null, messages: [], conversation: { sessionId: 'camera-normal', revision: 1, stage: 'guide', messages: [], drafts: {}, collection: { status: 'idle', through: 0 } } }
   const reply = (request, data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
   await page.setRequestInterception(true)
   page.on('request', request => {
     const path = new URL(request.url()).pathname
     if (path === '/api/auth/me') return void reply(request, { accessToken: 'camera-fixture', activeRole: 'student', availableRoles: ['student'], permissions: [] })
     if (path === '/api/student/wrong-question-notebooks') return void reply(request, [{ id: 1, name: '数学', count: 0 }])
-    if (path === '/api/student/wrong-questions/42/coaching') return void reply(request, { wrongQuestionId: 42, sessionId })
-    if (path === `/api/student/photo-study/sessions/${sessionId}/coaching`) return void reply(request, sessionSnapshot)
+    if (path === '/api/student/wrong-questions/42/coaching' && request.method() === 'GET') return void reply(request, coachingSnapshot)
+    if (path === '/api/student/wrong-questions/42/coaching/action/stream') {
+      mapCount++
+      coachingSnapshot = { ...coachingSnapshot, learningMap: { content: '原题解析地图：12 + 8 = 20' }, conversation: { ...coachingSnapshot.conversation, revision: 2, messages: [{ id: 'map-user', role: 'user', stage: 'guide', status: 'complete', content: '学习地图', requestId: 'learning-map-42' }, { id: 'map-answer', role: 'assistant', stage: 'guide', status: 'complete', content: '原题解析地图：12 + 8 = 20', replyTo: 'map-user' }] } }
+      return void request.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify(coachingSnapshot)}\n\n` })
+    }
     if (!path.startsWith('/api/student/photo-study/')) return void (path.startsWith('/api/') ? reply(request, []) : request.continue())
     const endpoint = path.replace('/api/student/photo-study', '')
     if (endpoint === '/drafts') return void reply(request, { items: [], nextOffset: null })
@@ -68,12 +71,6 @@ test('live camera touch crop lets the student correct the recognized question be
       conversationCount++
       return void reply(request, { wrongQuestionId: 42 })
     }
-    if (endpoint === '/candidates/camera-question/teacher') { teacherCount++; return void reply(request, { sessionId }) }
-    if (endpoint === `/sessions/${sessionId}/coaching/map/stream`) {
-      mapCount++
-      sessionSnapshot = { ...sessionSnapshot, version: 2, learningMap: { content: '原题解析地图：12 + 8 = 20' } }
-      return void request.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify(sessionSnapshot)}\n\n` })
-    }
     return void request.respond({ status: 404, body: '{}' })
   })
   try {
@@ -109,11 +106,10 @@ test('live camera touch crop lets the student correct the recognized question be
     await page.$eval('.manual-title-editor', element => { element.value = '12 + 8 = 20'; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })); element.dispatchEvent(new FocusEvent('blur', { bubbles: true })) })
     await page.waitForFunction(() => document.querySelector('.batch-review')?.textContent.includes('开始学习') && !document.querySelector('.batch-review [disabled].primary'))
     await page.click('.batch-review .primary')
-    await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.photo-session-coach .learning-map')?.textContent.includes('原题解析地图') && document.querySelector('[aria-label="四步学习目录"]')?.textContent.includes('反思回顾'))
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.wrong-coach .learning-map')?.textContent.includes('原题解析地图') && document.querySelector('.stage-continue button')?.textContent.includes('继续下一步'))
     assert.equal(cardPatchCount, 1, 'the student correction is saved once')
     assert.equal(conversationCount, 1)
-    assert.equal(teacherCount, 1, 'the saved question creates its original photo learning session')
-    assert.equal(mapCount, 1, 'the first learning map starts automatically')
+    assert.equal(mapCount, 1, 'the original learning map starts automatically')
     assert.equal(await page.evaluate(() => window.__cameraTracks.every(track => track.readyState === 'ended')), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   } catch (error) { console.error(page.url(), await page.$eval('body', e => e.innerText)); throw error } finally { await browser.close() }

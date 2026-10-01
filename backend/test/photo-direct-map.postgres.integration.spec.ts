@@ -9,7 +9,7 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
-test('recognized crop handoff saves the wrong question then starts its original four-step learning session', { skip: !url }, async () => {
+test('recognized crop handoff saves the corrected question for the existing four-step learning screen', { skip: !url }, async () => {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
@@ -45,11 +45,7 @@ test('recognized crop handoff saves the wrong question then starts its original 
     assert.equal(complete.status, 'completed')
     assert.equal(complete.candidates[0].wrongQuestionId, saved.id)
     assert.equal(complete.candidates[0].status, 'collected')
-    const teaching = await photos.startTeaching(user.id, candidate.id, 'map-teacher')
-    assert.ok(teaching.sessionId)
-    assert.equal((await photos.startTeaching(user.id, candidate.id, 'map-teacher-retry')).sessionId, teaching.sessionId)
-    assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 1, 'opens the original four-step learning session')
-    assert.deepEqual(((await prisma.photoStudySession.findUniqueOrThrow({ where: { id: teaching.sessionId } })).coachingState as any).messages, [], 'photo sessions do not show a generic welcome before the learning map')
+    assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 0, 'the corrected question continues in the existing wrong-question learning screen')
     assert.equal((await photos.startConversation(user.id, candidate.id, complete.candidates[0].revision)).wrongQuestionId, saved.id)
     assert.equal((await photos.listDrafts(user.id, 0)).items.length, 0)
   } finally { uploads.onModuleDestroy(); await prisma.$disconnect() }

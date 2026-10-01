@@ -15,7 +15,6 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const validId = (id: unknown) => { if (typeof id !== 'string' || !idPattern.test(id)) throw new BadRequestException('编号无效'); return id }
 const validRequestId = (id: unknown) => { if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) throw new BadRequestException('requestId 无效'); return id }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-const initialPhotoCoaching = (card: any) => ({ ...newCoaching([uploadedQuestionContext(card)]), messages: [] })
 
 @Injectable()
 export class PhotoStudyService {
@@ -57,7 +56,7 @@ export class PhotoStudyService {
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
       if (candidate.wrongQuestionId) {
         if (candidate.batch.collectionStyle !== 'manual_single' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'completed' || !candidate.selected || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
-        const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: initialPhotoCoaching(card) as any } })
+        const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
         return { sessionId: session.id }
       }
       if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
@@ -65,7 +64,7 @@ export class PhotoStudyService {
       if (claim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       const batchClaim = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: candidate.batch.revision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (batchClaim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
-      const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: initialPhotoCoaching(card) as any } })
+      const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
       return { sessionId: session.id }
     })
   }
