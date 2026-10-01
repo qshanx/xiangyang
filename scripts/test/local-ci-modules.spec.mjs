@@ -13,7 +13,9 @@ test('textbook changes select a nonempty textbook suite while shared services re
     'backend/scripts/apply-reviewed-lesson-knowledge-point-catalog.ts',
     'backend/src/knowledge-admin/verified-textbook-import.service.ts',
     'backend/scripts/import-staged-grade7-textbooks.ts',
+    'backend/scripts/reconcile-grade7-upper-english-textbook-review.ts',
     'backend/test/textbook-rag-quality.spec.ts',
+    'backend/test/grade7-upper-english-review-reconciliation.spec.ts',
   ]) assert.equal(classify([file]), 'backend-textbook', file)
   for (const file of ['backend/src/rag/retrieval.service.ts', 'backend/src/knowledge-admin/document-versioning.service.ts', 'backend/prisma/schema.prisma']) {
     assert.equal(classify([file]), 'backend', file)
@@ -64,6 +66,13 @@ test('supervisor selects module files, preserves builds and clears external sele
   assert.match(module, /backend-build/)
   assert.match(module, /student-learning-browser/)
   assert.doesNotMatch(module, /test:rag-quality|test-test-center-postgres/)
+})
+
+test('isolated PostgreSQL runner only appends learning-report e2e for a selected report suite', () => {
+  const shell = readFileSync(new URL('../../backend/scripts/test-with-isolated-postgres.sh', import.meta.url), 'utf8')
+  assert.match(shell, /LOCAL_CI_TEST_FILES/)
+  assert.match(shell, /files\.includes\("test\/learning-report-e2e\.postgres\.spec\.ts"\)/)
+  assert.match(shell, /run_learning_report_tests_if_selected/)
 })
 
 test('module coverage cannot certify another module or the whole component', () => {

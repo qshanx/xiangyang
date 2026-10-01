@@ -24,6 +24,7 @@ const textbookScripts = new Set([
   'backend/scripts/prepare-textbook-ocr-candidate.ts',
   'backend/scripts/publish-staged-grade7-textbook-courses.ts',
   'backend/scripts/publish-staged-markdown-textbook-courses.ts',
+  'backend/scripts/reconcile-grade7-upper-english-textbook-review.ts',
   'backend/scripts/reassign-versioned-textbook-root.ts',
   'backend/scripts/rebuild-textbook-outline.ts',
   'backend/scripts/restore-textbook-outline-backup.ts',
@@ -40,7 +41,7 @@ const textbookScripts = new Set([
 export function moduleComponent(file) {
   if (textbookSource.test(file)
     || textbookScripts.has(file)
-    || /^backend\/test\/[^/]+\.spec\.ts$/.test(file) && textbookTest.test(file.split('/').at(-1))
+    || /^backend\/test\/[^/]+\.spec\.ts$/.test(file) && (textbookTest.test(file.split('/').at(-1)) || /grade[0-9].*-review-/i.test(file.split('/').at(-1)))
     || /^backend\/test\/fixtures\/textbook-[^/]+\.json$/.test(file)) return 'backend-textbook'
   if (/^backend\/src\/student\/(?:photo-study\/|(?:student-(?:uploaded-wrong-question|wrong-question)|uploaded-wrong-question|wrong-question)[^/]*\.ts$)/.test(file)
     || /^backend\/src\/learning-core\/correction\/implementation\/wrong-question[^/]*\.ts$/.test(file)) return 'backend-student-learning'
