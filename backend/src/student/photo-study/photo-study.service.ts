@@ -15,6 +15,7 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const validId = (id: unknown) => { if (typeof id !== 'string' || !idPattern.test(id)) throw new BadRequestException('编号无效'); return id }
 const validRequestId = (id: unknown) => { if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id)) throw new BadRequestException('requestId 无效'); return id }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const initialPhotoCoaching = (card: any) => ({ ...newCoaching([uploadedQuestionContext(card)]), messages: [] })
 
 @Injectable()
 export class PhotoStudyService {
@@ -56,7 +57,7 @@ export class PhotoStudyService {
       if (!card?.title || !card.type || typeof card.correctAnswer !== 'string' || !card.correctAnswer.trim() || !Array.isArray(card.options)) throw new BadRequestException('题卡不完整，请重新识别')
       if (candidate.wrongQuestionId) {
         if (candidate.batch.collectionStyle !== 'manual_single' || candidate.batch.mode !== 'collect' || candidate.batch.status !== 'completed' || !candidate.selected || candidate.status !== 'collected') throw new ConflictException('题目已收录，请从错题本继续学习')
-        const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
+        const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: initialPhotoCoaching(card) as any } })
         return { sessionId: session.id }
       }
       if (candidate.batch.status !== 'draft' || !candidate.selected || candidate.status !== 'ready') throw new ConflictException('请先完成题目识别')
@@ -64,7 +65,7 @@ export class PhotoStudyService {
       if (claim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       const batchClaim = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: candidate.batch.revision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (batchClaim.count !== 1) throw new ConflictException('内容已更新，请重新加载')
-      const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: newCoaching([uploadedQuestionContext(card)]) as any } })
+      const session = await tx.photoStudySession.create({ data: { userId, candidateId, coachingState: initialPhotoCoaching(card) as any } })
       return { sessionId: session.id }
     })
   }
@@ -215,13 +216,14 @@ export class PhotoStudyService {
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.status === 'collected' || candidate.wrongQuestionId !== null || candidate.session) throw new ConflictException('题目已有学习记录，请新建题目')
       const checkedRegions = patch.regions === undefined ? undefined : validateRegions(patch.regions, batch.pages)
-      const contentChanged = patch.regions !== undefined || patch.card !== undefined
+      const editedCard = patch.card && { ...(candidate.card as Record<string, unknown>), ...patch.card }
+      const regionsChanged = patch.regions !== undefined
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, batchId, revision: expectedRevision, status: { not: 'collected' }, wrongQuestionId: null, session: { is: null } }, data: {
         ...(patch.selected !== undefined ? { selected: patch.selected } : {}),
         ...(patch.selected === false && candidate.status === 'recognizing' ? { status: 'located', error: null } : {}),
         ...(checkedRegions !== undefined ? { regions: checkedRegions as unknown as Prisma.InputJsonValue } : {}),
-        ...(patch.card !== undefined ? { card: patch.card === null ? Prisma.DbNull : patch.card as Prisma.InputJsonValue } : patch.regions !== undefined ? { card: Prisma.DbNull } : {}),
-        ...(contentChanged ? { solution: Prisma.DbNull, status: 'located', error: null } : {}),
+        ...(patch.card !== undefined ? { card: patch.card === null ? Prisma.DbNull : editedCard as Prisma.InputJsonValue } : regionsChanged ? { card: Prisma.DbNull } : {}),
+        ...(regionsChanged ? { solution: Prisma.DbNull, status: 'located', error: null } : {}),
         revision: { increment: 1 },
       } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')

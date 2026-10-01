@@ -27,6 +27,9 @@
       <PhotoBatchReview :key="reviewKey" :batch="batch" :candidate-id="candidateId" :notebooks="notebooks" :busy="busy || pending.length > 0 || !!saveError" :manual-single="manualSingle" :target-locked="collectedCount > 0" @select="selectCandidate" @toggle="toggleSelected" @recognize="recognize" @collect="collect" @continue="stage='capture'" @recrop="stage='crop'" @target="setTarget" @create-notebook="createNotebook" @save-card="saveCard" @dirty-state="cardDirty=$event" />
       <button v-if="manualSingle && collectedCount > 0 && currentCandidate?.status !== 'collected'" type="button" :disabled="busy || !!pending.length || !!saveError || cardDirty" @click="discardCurrent">放弃当前未收录题框</button>
     </section>
+    <section v-if="stage === 'review' && manualSingle && batch" class="manual-review">
+      <PhotoBatchReview :key="reviewKey" :batch="batch" :candidate-id="candidateId" :notebooks="[]" :busy="busy || pending.length > 0 || !!saveError" manual-single @select="selectCandidate" @recognize="recognize" @recrop="stage='crop'" @start-study="currentCandidate && openCropCoach(currentCandidate)" @save-card="saveCard" @dirty-state="cardDirty=$event" />
+    </section>
     <div v-if="stage === 'review' && !manualSingle && batch && currentPage && !batch.candidates.some(item => item.regions.some(region => region.pageId === currentPage!.id))" class="notice">本页没有自动定位到题目。可重试定位，或在原图上手动添加题目区域。 <button type="button" :disabled="busy || !!pending.length" @click="retryLocate">重试自动定位</button></div>
     <section v-if="stage === 'collected' && manualSingle && batch?.status === 'draft'" class="manual-result" aria-label="收录结果"><div v-if="currentPage && imageStates[currentPage.id] === 'ready'" class="original-panel"><img class="manual-original" :src="imageUrls[currentPage.id]" alt="本次上传的原页" /></div><div class="notice" role="status">已收录 {{ collectedCount }} 道</div><div class="manual-actions"><button type="button" :disabled="busy || !!pending.length || !!saveError" @click="continueManual">继续裁下一题</button><button class="manual-primary" type="button" :disabled="busy || !!pending.length || !!saveError" @click="completeManual">完成整理</button></div></section>
     <div v-if="stage === 'review' && batch && batch.mode === 'collect' && collectionMessage" class="notice" role="status">{{ collectionMessage }} <button type="button" @click="goNotebook">查看错题本</button></div>
@@ -164,9 +167,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect) {
         }
         await createManualCandidate(page.id)
         stage.value = 'crop'
-        if (cameraRect && currentCandidate.value) {
-          await openCropCoach(currentCandidate.value)
-        }
+        if (cameraRect && currentCandidate.value) await prepareManualReview(currentCandidate.value)
         break
       }
       activity.value = '正在定位题目…'
@@ -208,9 +209,21 @@ async function openCropCoach(candidate: CandidateView) {
 async function confirmCrop() {
   if (!currentCandidate.value || !currentPage.value || imageStates[currentPage.value.id] !== 'ready' || busy.value || pending.length || saveError.value) return
   busy.value = true; error.value = ''
-  try { await openCropCoach(currentCandidate.value) }
+  try { await prepareManualReview(currentCandidate.value) }
   catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
+}
+async function prepareManualReview(candidate: CandidateView) {
+  let recognized = candidate
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') {
+    activity.value = '正在识别题目…'
+    const result = await recognizeCandidate(recognized)
+    if (result.status === 'failed') throw new Error(result.error || '识别不完整，请调整题框后重试。')
+    recognized = batch.value?.candidates.find(item => item.id === candidate.id) || result
+  }
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error('题目识别尚未完成，请重试。')
+  candidateId.value = recognized.id
+  stage.value = 'review'
 }
 async function continueManual() {
   if (!batch.value || batch.value.status !== 'draft' || !currentPage.value || busy.value || hasLocalChanges()) return
@@ -284,7 +297,9 @@ function switchMode(value: PhotoMode) { if (value === mode.value) return; if (bu
 function close() { if (busy.value || hasLocalChanges()) { askLeave({ kind: 'close' }); return }; void router.push(returnTo.value) }
 function discardAndLeave() { if (!leaveTarget.value || patchQueue.saving || busy.value) return; const target = leaveTarget.value; leaveTarget.value = null; patchQueue.discard(); cardDirty.value = false; collectionIntent = null; if (target.kind === 'mode' && target.mode) completeModeSwitch(target.mode); else void router.push(target.kind === 'route' ? target.path! : returnTo.value) }
 async function resumeSavedMap() {
-  if (!manualSingle.value || !currentCandidate.value || !['ready', 'collected'].includes(currentCandidate.value.status)) return
+  if (!manualSingle.value || !currentCandidate.value) return
+  if (currentCandidate.value.status === 'ready') { stage.value = 'review'; return }
+  if (currentCandidate.value.status !== 'collected') return
   busy.value = true
   try { await openCropCoach(currentCandidate.value) }
   catch (cause) { error.value = photoError(cause) }
@@ -314,7 +329,7 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
 </script>
 <style scoped>
 .photo-study{min-width:0;max-width:1440px;margin:0 auto;display:grid;gap:16px;padding:20px 20px calc(32px + env(safe-area-inset-bottom));color:var(--color-text-primary)}.photo-header{display:flex;align-items:center;gap:16px}.photo-header h1{font-size:24px;margin:0;flex:1;color:var(--color-brand-ink)}.photo-header button,.desktop-upload button,.page-switch button,.zoom-actions button,.draft-choice button,.notice button{min-height:44px;padding:8px 14px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.desktop-upload{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:16px;border:1px dashed var(--color-control-border);border-radius:16px;background:var(--color-bg-card)}.upload-target p{margin:4px 0 12px;color:var(--color-text-secondary)}.desktop-modes{display:flex;align-items:center;gap:8px}.desktop-modes button[aria-pressed=true],.page-switch button[aria-pressed=true]{background:var(--color-primary-bg);border-color:var(--color-primary);font-weight:700}.photo-workspace{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);align-items:start;gap:20px}.original-panel{min-width:0}.page-switch,.zoom-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.zoom-window{max-height:55vh;overflow:auto;border:1px solid var(--color-border);border-radius:10px}.zoom-window img{display:block;max-width:none}.notice,.draft-choice{padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card)}.notice.error{border-color:var(--el-color-danger);color:var(--el-color-danger)}.leave-choice{position:fixed;inset:0;z-index:1100;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:12px;border-radius:0;text-align:center}.leave-choice p{flex-basis:100%;margin:0}.draft-choice div{display:flex;flex-wrap:wrap;gap:10px}button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}button:disabled{opacity:.5;cursor:not-allowed}
-.manual-crop{display:grid;gap:16px;min-width:0;max-width:900px}.crop-preview{display:grid;gap:10px;min-width:0;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card)}.crop-preview-frame{position:relative;overflow:hidden;background:var(--color-bg-secondary)}.crop-preview-frame img{position:absolute;max-width:none;object-fit:fill}.manual-primary{min-height:44px;padding:10px 18px;border:0;border-radius:var(--radius-button);background:var(--gradient-sun);color:var(--color-text-on-bright);font:inherit;font-weight:700;cursor:pointer}.manual-primary:disabled{opacity:.5;cursor:not-allowed}
+.manual-crop,.manual-review{display:grid;gap:16px;min-width:0;max-width:900px}.manual-review{width:100%;max-width:760px;margin:0 auto}.crop-preview{display:grid;gap:10px;min-width:0;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card)}.crop-preview-frame{position:relative;overflow:hidden;background:var(--color-bg-secondary)}.crop-preview-frame img{position:absolute;max-width:none;object-fit:fill}.manual-primary{min-height:44px;padding:10px 18px;border:0;border-radius:var(--radius-button);background:var(--gradient-sun);color:var(--color-text-on-bright);font:inherit;font-weight:700;cursor:pointer}.manual-primary:disabled{opacity:.5;cursor:not-allowed}
 .manual-result{display:grid;gap:16px;max-width:900px;min-width:0}.manual-original{display:block;max-width:100%;max-height:55vh;object-fit:contain;margin:auto;border-radius:12px}.manual-actions{display:flex;gap:10px;flex-wrap:wrap}.manual-actions button{min-height:44px;padding:10px 18px;border-radius:var(--radius-button);font:inherit;cursor:pointer}.manual-actions button:first-child{border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}
 @media(max-width:768px){.photo-study{padding:12px 12px calc(24px + env(safe-area-inset-bottom))}.desktop-upload{display:none}.photo-workspace{grid-template-columns:minmax(0,1fr)}.photo-header h1{font-size:19px}.zoom-window{max-height:45vh}}
 .crop-actions-panel{display:grid;align-content:start;gap:10px;min-width:0;position:sticky;bottom:0;padding:8px 0 calc(8px + env(safe-area-inset-bottom));background:var(--color-bg-page,var(--color-bg-card));z-index:2}.crop-hint{margin:0;text-align:center;font-size:13px;color:var(--color-text-secondary)}
