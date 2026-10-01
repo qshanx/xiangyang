@@ -339,8 +339,8 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
 .is-manual .crop-preview-frame{border-radius:var(--radius-button)}
 .is-manual .crop-actions-panel>button:not(.manual-primary){min-height:44px;padding:10px 16px;border:1px solid var(--color-control-border);border-radius:var(--radius-button);background:var(--color-bg-card);color:var(--color-text-regular);font:inherit;cursor:pointer}
 @media(min-width:769px){
-  .photo-study.is-manual{width:100%;max-width:1200px;padding:0;gap:24px;align-content:start}
-  .is-manual .photo-header{padding-bottom:20px;border-bottom:1px solid var(--color-border)}
+  .photo-study.is-manual{width:100%;max-width:1200px;padding:0;gap:12px;align-content:start}
+  .is-manual .photo-header{padding-bottom:8px;border-bottom:1px solid var(--color-border)}
   .is-manual .photo-header button{border-color:transparent;background:transparent;color:var(--color-text-secondary)}
   .is-manual .photo-header h1{font-size:24px;font-weight:700}
   .is-manual.is-capture .desktop-upload{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:360px;width:100%;max-width:760px;margin:40px auto;box-sizing:border-box;padding:48px 32px;border:1px dashed var(--color-control-border);border-radius:var(--radius-lg);background:var(--color-bg-card)}
