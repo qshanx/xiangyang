@@ -3,11 +3,11 @@ import { test } from 'node:test'
 
 const enabled = process.env.PHOTO_STUDY_BROWSER_ACCEPTANCE === '1' && !!process.env.PHOTO_STUDY_BROWSER_BASE
 
-test('live camera touch crop is persisted by the shutter and recognized without a second crop step', { skip: !enabled, timeout: 45000 }, async () => {
+test('live camera touch crop is persisted by the shutter and opens the original learning map without review or a second crop step', { skip: !enabled, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
-  let batch, expected, recognitionCount = 0, uploadCount = 0
+  let batch, expected, conversationCount = 0, uploadCount = 0
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem('xy-token', 'camera-fixture'); localStorage.setItem('xy-role', 'student')
@@ -20,13 +20,20 @@ test('live camera touch crop is persisted by the shutter and recognized without 
       return stream
     } } })
   })
+  const snapshot = { wrongQuestionId: 42, question: { subject: '数学', title: '12 + 8 = ?', userAnswer: '', options: [] }, messages: [], conversation: { sessionId: 'test', revision: 1, stage: 'guide', drafts: {}, collection: { status: 'idle', through: 0 }, messages: [] } }
   const reply = (request, data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
   await page.setRequestInterception(true)
   page.on('request', request => {
     const path = new URL(request.url()).pathname
     if (path === '/api/auth/me') return void reply(request, { accessToken: 'camera-fixture', activeRole: 'student', availableRoles: ['student'], permissions: [] })
     if (path === '/api/student/wrong-question-notebooks') return void reply(request, [{ id: 1, name: '数学', count: 0 }])
-    if (!path.startsWith('/api/student/photo-study/')) return void request.continue()
+    if (path.endsWith('/coaching')) return void reply(request, snapshot)
+    if (path.endsWith('/action/stream')) {
+      snapshot.learningMap = { content: '原题解析地图：12 + 8 = 20' }
+      snapshot.conversation.messages.push({ id: 'map', role: 'assistant', stage: 'guide', status: 'complete', content: snapshot.learningMap.content })
+      return void request.respond({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify(snapshot)}\n\n` })
+    }
+    if (!path.startsWith('/api/student/photo-study/')) return void (path.startsWith('/api/') ? reply(request, []) : request.continue())
     const endpoint = path.replace('/api/student/photo-study', '')
     if (endpoint === '/drafts') return void reply(request, { items: [], nextOffset: null })
     if (endpoint === '/batches' && request.method() === 'POST') {
@@ -47,11 +54,9 @@ test('live camera touch crop is persisted by the shutter and recognized without 
       return void reply(request, batch)
     }
     if (endpoint === '/pages/camera-page/image') return void request.respond({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="white"/></svg>' })
-    if (endpoint === '/candidates/camera-question/recognize') {
-      recognitionCount++
-      const candidate = { ...batch.candidates[0], revision: 2, status: 'ready', card: { title: '12 + 8 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '18' } }
-      batch = { ...batch, revision: 4, candidates: [candidate] }
-      return void reply(request, candidate)
+    if (endpoint === '/candidates/camera-question/conversation') {
+      conversationCount++
+      return void reply(request, { wrongQuestionId: 42 })
     }
     return void request.respond({ status: 404, body: '{}' })
   })
@@ -79,14 +84,14 @@ test('live camera touch crop is persisted by the shutter and recognized without 
     })
     await page.evaluate(() => {
       window.__sawExtraCrop = false
-      new MutationObserver(() => { if (document.querySelector('.manual-crop')) window.__sawExtraCrop = true }).observe(document.body, { subtree: true, childList: true })
+      new MutationObserver(() => { if (document.querySelector('.manual-crop, .candidate-card, .crop-preview')) window.__sawExtraCrop = true }).observe(document.body, { subtree: true, childList: true })
       const button = document.querySelector('.shutter'); button.click(); button.click()
     })
-    await page.waitForSelector('.candidate-card textarea')
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.learning-map')?.textContent.includes('原题解析地图'))
     assert.equal(uploadCount, 1, 'double shutter uploads only once')
-    assert.equal(recognitionCount, 1)
+    assert.equal(conversationCount, 1)
     assert.equal(await page.evaluate(() => window.__sawExtraCrop), false)
     assert.equal(await page.evaluate(() => window.__cameraTracks.every(track => track.readyState === 'ended')), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-  } finally { await browser.close() }
+  } catch (error) { console.error(page.url(), await page.$eval('body', e => e.innerText)); throw error } finally { await browser.close() }
 })

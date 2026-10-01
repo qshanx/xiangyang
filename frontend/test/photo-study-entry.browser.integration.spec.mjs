@@ -63,7 +63,7 @@ test('resuming a batch draft clears a stale manual collection style from the URL
   } finally { await browser.close() }
 })
 
-test('review discard shows collected actions only after its save succeeds', { skip: !enabled, timeout: 20_000 }, async () => {
+test('crop discard shows collected actions only after its save succeeds', { skip: !enabled, timeout: 20_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(process.env.PHOTO_STUDY_BROWSER_IMAGE)
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
@@ -73,7 +73,7 @@ test('review discard shows collected actions only after its save succeeds', { sk
   const card = { title: '题目', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }
   let batch = { id: 'discard', revision: 4, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: 1, status: 'draft', pages: [{ id: 'page', order: 1, width: 100, height: 100 }], candidates: [
     { id: 'collected', revision: 2, regions: [region], selected: true, status: 'collected', card, wrongQuestionId: 41, error: null },
-    { id: 'unfinished', revision: 2, regions: [region], selected: true, status: 'ready', card, wrongQuestionId: null, error: null },
+    { id: 'unfinished', revision: 2, regions: [region], selected: true, status: 'located', card, wrongQuestionId: null, error: null },
   ] }
   let patches = 0
   const reply = (request, data) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
@@ -98,8 +98,8 @@ test('review discard shows collected actions only after its save succeeds', { sk
   })
   try {
     await page.goto(`${process.env.PHOTO_STUDY_BROWSER_BASE}/student/photo-study?mode=collect&batch=discard`)
-    await page.waitForSelector('.candidate-card textarea').catch(async cause => { throw new Error(`${cause.message}; url=${page.url()}; body=${(await page.$eval('body', element => element.innerText)).slice(0, 700)}`) })
-    await page.evaluate(() => [...document.querySelectorAll('.photo-workspace > button')].find(button => button.textContent.includes('放弃当前')).click())
+    await page.waitForSelector('.manual-crop .region-box').catch(async cause => { throw new Error(`${cause.message}; url=${page.url()}; body=${(await page.$eval('body', element => element.innerText)).slice(0, 700)}`) })
+    await page.evaluate(() => [...document.querySelectorAll('.manual-crop button')].find(button => button.textContent.includes('放弃当前')).click())
     await page.waitForSelector('.notice.error')
     assert.equal(await page.$('.manual-result'), null)
     await page.evaluate(() => [...document.querySelectorAll('.notice.error button')].find(button => button.textContent.includes('重试保存')).click())

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const enabled = process.env.PHOTO_STUDY_BROWSER_ACCEPTANCE === '1'
   && !!process.env.PHOTO_STUDY_BROWSER_BASE && !!process.env.PHOTO_STUDY_BROWSER_TOKEN && !!process.env.PHOTO_STUDY_BROWSER_IMAGE
 
-test('manual crop uploads one page, saves and retries one rectangle, then reviews only the current question', { skip: !enabled, timeout: 90_000 }, async () => {
+test('manual crop uploads one page, saves and retries one rectangle, then opens the original map', { skip: !enabled, timeout: 90_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(process.env.PHOTO_STUDY_BROWSER_IMAGE)
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
@@ -27,7 +27,8 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     const path = new URL(request.url()).pathname
     if (path === '/api/auth/me') return void reply(request, { accessToken: 'fixture', activeRole: 'student', availableRoles: ['student'], permissions: [] })
     if (path === '/api/student/wrong-question-notebooks') return void reply(request, [{ id: 1, name: '数学', count: 0 }])
-    if (!path.startsWith('/api/student/photo-study/')) return void request.continue()
+    if (path.endsWith('/coaching')) return void reply(request, { wrongQuestionId: 42, question: { title: '合成题', options: [], userAnswer: '' }, learningMap: { content: '原题解析地图' }, messages: [], conversation: { sessionId: 'test', stage: 'guide', revision: 1, messages: [], drafts: {}, collection: { status: 'idle', through: 0 } } });
+    if (!path.startsWith('/api/student/photo-study/')) return void (path.startsWith('/api/') ? reply(request, []) : request.continue())
     const endpoint = path.replace('/api/student/photo-study', '')
     if (/locate|solve|coach/.test(endpoint)) { forbiddenCalls.push(endpoint); return void request.respond({ status: 500, body: '{}' }) }
     if (endpoint === '/drafts') return void reply(request, { items: [], nextOffset: null })
@@ -54,11 +55,9 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
       batch = { ...batch, revision: batch.revision + 1, candidates: [{ ...current, ...patch, revision: current.revision + 1, card: patch.regions ? null : current.card, status: patch.regions ? 'located' : current.status }] }
       return void reply(request, batch)
     }
-    if (endpoint === '/candidates/current/recognize') {
-      const current = batch.candidates[0]
-      batch = { ...batch, revision: batch.revision + 1, candidates: [{ ...current, revision: current.revision + 1, status: failNextRecognize ? 'failed' : 'ready', card: failNextRecognize ? null : card, error: failNextRecognize ? '识别失败' : null }] }
-      failNextRecognize = false
-      return void reply(request, batch.candidates[0])
+    if (endpoint === '/candidates/current/conversation') {
+      if (failNextRecognize) { failNextRecognize = false; return void reply(request, null, 503) }
+      return void reply(request, { wrongQuestionId: 42 })
     }
     if (endpoint === '/batches/manual-fixture' && request.method() === 'GET') return void reply(request, batch)
     if (endpoint === '/batches/manual-fixture/collect') { const current = batch.candidates[0]; batch = { ...batch, revision: batch.revision + 1, candidates: [{ ...current, status: 'collected', wrongQuestionId: 42 }] }; return void reply(request, [{ candidateId: 'current', wrongQuestionId: 42, error: null }]) }
@@ -118,31 +117,10 @@ test('manual crop uploads one page, saves and retries one rectangle, then review
     await page.waitForSelector('.region-box.active')
     await page.click('.manual-primary')
     await page.waitForSelector('.notice.error')
-    assert.equal((await page.$$('.candidate-card')).length, 0, 'failed recognition retains crop stage')
+    assert.equal((await page.$$('.candidate-card')).length, 0, 'failed handoff retains crop stage')
     await page.click('.manual-primary')
-    await page.waitForSelector('.candidate-card textarea')
-    await page.$eval('.candidate-card textarea', element => { element.value = '尚未保存的核对'; element.dispatchEvent(new Event('input', { bubbles: true })) })
-    await page.click('.sidebar a[href="/student/wrong-book"]')
-    await page.waitForSelector('[role=alertdialog]')
-    await page.click('[role=alertdialog] button:first-of-type')
-    assert.equal(await page.$eval('.candidate-card textarea', element => element.value), '尚未保存的核对', 'sidebar cancel retains unsaved card without remount')
-    await page.$eval('.candidate-card textarea', element => { element.value = '合成题'; element.dispatchEvent(new Event('input', { bubbles: true })) })
-    await page.evaluate(() => [...document.querySelectorAll('.card-fields button')].find(button => button.textContent.includes('保存修改')).click())
-    await page.waitForFunction(() => !document.querySelector('.review-footer button:not(.primary)')?.disabled)
-    await page.click('.review-footer button:not(.primary)')
-    await page.waitForSelector('.region-stage')
-    await page.click('.manual-primary')
-    await page.waitForSelector('.candidate-card textarea')
-    await page.screenshot({ path: '/private/tmp/issue-905-manual-review-desktop.png' })
-    await page.setViewport({ width: 390, height: 844 })
-    await page.waitForFunction(() => !document.querySelector('.sidebar'))
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '390px review has no horizontal overflow')
-    await page.screenshot({ path: '/private/tmp/issue-905-manual-review-mobile.png' })
-    await page.setViewport({ width: 1440, height: 900 })
-    await page.waitForSelector('.sidebar')
-    await page.click('.review-footer .primary')
-    await page.waitForSelector('.manual-actions button')
-    assert.equal(new URL(page.url()).pathname, '/student/photo-study')
+    await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.learning-map')?.textContent.includes('原题解析地图'))
+    assert.equal(await page.$('.candidate-card, .crop-preview'), null)
     assert.deepEqual(forbiddenCalls, [])
     for (const width of [390, 1440]) { await page.setViewport({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`) }
   } finally { await browser.close() }

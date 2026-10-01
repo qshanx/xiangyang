@@ -88,6 +88,14 @@ export class PhotoStudyController {
     return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision)
   }
 
+  @Post('candidates/:id/conversation')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  conversation(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedRevision')) throw new BadRequestException('版本号无效')
+    return this.photos.startConversation(this.studentId(req), id, body.expectedRevision)
+  }
+
   @Post('candidates/:id/recognize')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
