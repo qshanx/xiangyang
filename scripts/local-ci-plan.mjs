@@ -7,7 +7,7 @@ import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
-  'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js', 'backend/scripts/test-with-isolated-postgres.sh',
+  'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
