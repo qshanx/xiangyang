@@ -46,7 +46,7 @@ for (const scenario of ['album', 'retry', 'ready-draft', 'completed-draft', 'nav
       assert.equal(await page.$('.region-tools, .crop-preview, .candidate-card'), null)
       if (scenario === 'album') {
         for (const width of [320, 390, 430, 1024, 1440]) {
-          await page.setViewport({ width, height: 900 })
+          await page.setViewport({ width, height: 900, isMobile: true, hasTouch: true })
           await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px has no horizontal overflow`)
           assert.ok(await page.$eval('.manual-primary', e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), `${width}px confirmation is visible`)
