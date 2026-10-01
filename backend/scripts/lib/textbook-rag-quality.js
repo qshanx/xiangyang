@@ -184,6 +184,7 @@ function evaluateQualityCase(testCase, observation) {
       sources: sources.map(source => ({
         citationLabel: source?.citationLabel || null,
         documentId: Number(source?.documentId) || null,
+        documentVersionId: Number(source?.documentVersionId) || null,
         documentName: source?.documentName || null,
         sectionCode: source?.sectionCode || null,
         pageStart: Number(source?.pageStart) || null,
