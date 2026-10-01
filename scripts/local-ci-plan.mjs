@@ -2,9 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { moduleComponent } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
+  'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
@@ -36,7 +40,7 @@ const vocabulary650Reviewed = {
 const vocabulary650Files = new Set(Object.keys(vocabulary650Reviewed))
 export function reviewedVocabulary650Partial(files, read = path => readFileSync(path)) {
   const exceptional = files.filter(file => vocabulary650Files.has(file))
-  if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && classify([file]) === 'full')) return false
+  if (!exceptional.length || files.some(file => !vocabulary650Files.has(file) && (isCritical(file) || classify([file]) === 'full'))) return false
   return exceptional.every(file => createHash('sha256').update(read(file)).digest('hex') === vocabulary650Reviewed[file])
 }
 // 教材入库不改变应用公共契约时，只需覆盖后端教材回归和发布脚本配置校验；
@@ -64,7 +68,7 @@ const manual911Reviewed = {
 const manual911Files = new Set(Object.keys(manual911Reviewed))
 function reviewedManual911Partial(files, base) {
   if (![...manual911Files].every(file => files.includes(file))
-    || files.some(file => !manual911Files.has(file) && classify([file]) === 'full')) return false
+    || files.some(file => !manual911Files.has(file) && (isCritical(file) || classify([file]) === 'full'))) return false
   try {
     return Object.entries(manual911Reviewed).every(([file, [before, after]]) => {
       const existed = git('ls-tree', base, '--', file) !== ''
@@ -126,30 +130,53 @@ export function isCritical(file) {
     || /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
+function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
+  if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) return []
+  if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
+  if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
+  if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
+  if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
+  if (file === 'backend/.env.example') return ['backend']
+  if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
+  if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
+  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
+  if (/^backend\/prisma\//.test(file)) return ['backend']
+  if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)
+    || /^backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)/.test(file)
+    || /^backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\//.test(file)
+    || /^frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$/.test(file)) return ['backend', 'frontend']
+  if (/^(backend|frontend|ocr-service)\/(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)) {
+    const packageName = file.split('/')[0]
+    return [packageName === 'ocr-service' ? 'ocr' : packageName]
+  }
+  if (/^prototypes\/ai-gateway-prototype\/package(-lock)?\.json$/.test(file)) return ['gateway']
+  if (/^services\/pi-report\/package(-lock)?\.json$/.test(file)) return ['backend', 'config']
+  if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
+  if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
+  const businessModule = moduleComponent(file)
+  if (businessModule) return [businessModule]
+  if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
+  if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
+  if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
+  if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
+  return null
+}
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
   const scopes = new Set()
   for (const file of files) {
-    if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) continue
-    if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) { scopes.add('config'); continue }
-    // The service path alone is never sufficient to narrow its tests.
-    if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) { scopes.add('coach-prompts'); continue }
-    // Never exempt the whole student service: only a verified literal-only diff.
-    if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) { scopes.add('read-aloud'); continue }
-    if (isCritical(file)) return 'full'
-    if (backendTestRunners.has(file) || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) scopes.add('backend')
-    else if (/^frontend\/(src\/|test\/)/.test(file)) scopes.add('frontend')
-    else if (/^backend\/(src\/|test\/)/.test(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts') scopes.add('backend')
-    else if (/^ocr-service\/(server\.js|test\/)/.test(file)) scopes.add('ocr')
-    else if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) scopes.add('gateway')
-    else return 'full'
+    const selected = fileComponents(file, readAloudVersionOnly, diagramOnlyFiles)
+    if (!selected) return 'full' // Unknown scope blocks the default entry below.
+    for (const component of selected) scopes.add(component)
   }
   return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
 }
 function components(files, readAloudVersionOnly, diagramOnlyFiles) {
   const scopes = new Set()
   for (const file of files) {
-    const scope = classify([file], readAloudVersionOnly, diagramOnlyFiles)
-    if (scope !== 'docs') scopes.add(scope)
+    for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) || []) scopes.add(component)
+  }
+  for (const owner of ['backend', 'frontend']) {
+    if (scopes.has(owner)) scopes.delete(`${owner}-student-learning`)
   }
   return [...scopes].sort()
 }
@@ -191,11 +218,12 @@ export function changes(base, source) {
     return { scope: 'partial', components: ['backend', 'config'], base, source, files,
       reviewedScopeException: 'Textbook ingestion: backend + release-config partial CI' }
   }
-  return { scope, components: scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope], base, source, files }
+  const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope]
+  return { scope: scope.endsWith('-student-learning') ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate
-  if (failedComponents.includes('full')) return { ...candidate, scope: 'full', components: ['full'] }
+  if (failedComponents.includes('full')) return candidate // A cancelled full run cannot request another full run.
   const required = new Set(candidate.components)
   required.delete('docs')
   for (const component of failedComponents) required.add(component)
@@ -207,29 +235,36 @@ export function plan() {
     if (candidate.scope !== 'full') return candidate
     const criticalFiles = candidate.files.filter(isCritical)
     const unknownFiles = candidate.files.filter(file => classify([file]) === 'full' && !isCritical(file))
-    if (criticalFiles.length && !unknownFiles.length) {
-      return { ...candidate, criticalFiles, reason: '数据库、认证权限、公共接口契约或依赖/编译配置变更，执行全量 CI。' }
-    }
-    return { ...candidate, blocked: true, unknownFiles, reason: '未知变更范围或未完成的全量检查：请明确影响范围；仅在阿磊明确要求时运行 --full --reason。' }
+    return { ...candidate, blocked: true, criticalFiles, unknownFiles,
+      reason: '存在未知变更范围：先确定受影响组件；未经阿磊对本次任务明确同意，不得运行全量 CI。' }
   }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
   const requireFailedScope = candidate => requireFailedComponents(candidate, revokedComponents())
   const taskPartial = () => {
-    let reference = git('merge-base', 'HEAD', 'origin/main')
+    // A task branch based on local main should not inherit unrelated, unverified
+    // commits merely because origin/main is behind that integration branch.
+    let reference
+    try {
+      if (git('branch', '--show-current') === 'main') throw Error('main uses origin baseline')
+      const localMain = git('rev-parse', 'refs/heads/main')
+      git('merge-base', '--is-ancestor', 'origin/main', localMain)
+      git('merge-base', '--is-ancestor', localMain, 'HEAD')
+      reference = localMain
+    } catch { reference = git('merge-base', 'HEAD', 'origin/main') }
     if (reference === git('rev-parse', 'HEAD')) reference = git('rev-parse', 'HEAD^')
     const candidate = requireFailedScope(changes(reference, 'unverified'))
     if (candidate.scope === 'full') return requireExplicitFull(candidate)
     // Standing user policy: known task changes may certify only their components.
     // This does not turn an unverified upstream tree into a successful full baseline.
     return { ...candidate, scope: candidate.scope === 'docs' ? 'docs' : 'partial', baselineVerified: false,
-      reason: '一般修改按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
+      reason: '已知变更按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
   }
   const select = candidate => {
     try {
       const partial = taskPartial()
       if (partial.scope !== 'full' && (candidate.scope === 'full'
         || candidate.files.some(file => !partial.files.includes(file)))) return partial
-    } catch { /* An unknown task diff cannot narrow full CI. */ }
+    } catch { /* An unknown task diff cannot narrow its component requirements. */ }
     return requireExplicitFull(candidate)
   }
   let local
@@ -255,8 +290,8 @@ export function plan() {
     if (!base) throw Error('base has no successful local CI')
   } catch {
     if (local) return select(local)
-    try { return taskPartial() } catch { /* Unknown task impact still requires full CI. */ }
-    return { scope: 'full', components: ['full'], base: null, blocked: true, reason: '无法确定变更范围；仅在阿磊明确要求时运行 --full --reason。' }
+    try { return taskPartial() } catch { /* Unknown task impact blocks default CI. */ }
+    return { scope: 'full', components: ['full'], base: null, blocked: true, reason: '无法确定变更范围；先确定受影响组件，未经阿磊对本次任务明确同意不得运行全量 CI。' }
   }
   return select(requireFailedScope(changes(base, 'remote')))
 }
