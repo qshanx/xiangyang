@@ -121,14 +121,14 @@
 .msg-text :deep(h2) { font-size: 20px; }
 .msg-text :deep(h3), .msg-text :deep(h4) { font-size: 18px; }
 .msg-text :deep(:first-child) { margin-top: 0; }
-.msg-text :deep(strong) { color: inherit; font-weight: 600; }
+.msg-text :deep(strong) { color: inherit; font-weight: 750; }
 .msg-text :deep(ul), .msg-text :deep(ol) { margin: 10px 0 12px; padding-left: 24px; }
 .msg-text :deep(ol) { list-style: decimal outside; }
 .msg-text :deep(ul) { list-style: disc outside; }
 .msg-text :deep(li) { display: list-item; }
 .msg-text :deep(li) { margin: 4px 0; padding-left: 3px; }
 .msg-text :deep(li::marker) { color: var(--workspace-green); font-weight: 600; }
-.msg-text :deep(blockquote) { margin: 20px 0; padding: 14px 18px; background: var(--workspace-tint); border: 0; border-left: 3px solid var(--workspace-green); border-radius: 0 8px 8px 0; color: var(--workspace-ink); }
+.msg-text :deep(blockquote) { margin: 20px 0; padding: 14px 18px; background: var(--workspace-tint); border: 1px solid var(--workspace-line); border-radius: 8px; color: var(--workspace-ink); }
 .msg-text :deep(blockquote p) { margin: 0; }
 .msg-text :deep(hr) { margin: 24px 0; height: 1px; border: 0; background: var(--workspace-line); }
 .msg-text :deep(.katex-display) { margin: 18px 0; padding: 6px 0; background: transparent; border: 0; border-radius: 0; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
@@ -295,7 +295,9 @@
 .composer-toolbar .model-selector { background:var(--workspace-tint); color:var(--workspace-green); }
 .message-row.user .msg-bubble { background:#eaf2e4; border-color:#dce7d4; }
 .messages-area:has(.message-row)::before { display:none; }
-.msg-text, .message-row.user .msg-text { font-size:16px; line-height:1.85; }
+.msg-text { font-size:17px; line-height:1.85; }
+.message-row.user .msg-text { font-size:16px; }
+@media(max-width:768px) { .msg-text { font-size:16px; } }
 .instruction-save { border-color:var(--workspace-green); background:var(--workspace-green); }
 .instruction-editor:focus, .teacher-picker-close:focus-visible, .teacher-picker .model-item:focus-visible { outline-color:var(--workspace-green); border-color:var(--workspace-green); }
 .instruction-project-note button { color:var(--workspace-green); }

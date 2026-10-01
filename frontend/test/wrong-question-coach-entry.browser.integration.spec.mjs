@@ -24,7 +24,7 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.ok(geometry.panelWidth-geometry.width<70,'desktop content uses available width without large side gutters')
       assert.ok(geometry.cardDifference<2,'card and assistant text share a left edge')
       assert.ok(await page.$(`${card} .katex`))
-      assert.equal(await page.$eval('.message.assistant > .rich-copy',e=>!!e.querySelector('.katex')&&!e.querySelector('.katex-display')),true,'short formula renders inline without merging separate paragraphs')
+      assert.equal(await page.$eval('.message.assistant > .rich-copy',e=>!!e.querySelector('.katex-display')),true,'authored display formula stays independent without merging separate paragraphs')
       if(type==='single_choice') {
         assert.equal((await page.$$(`${card} input[type=radio]`)).length,4)
         await page.click(`${card} input[value=B]`)
