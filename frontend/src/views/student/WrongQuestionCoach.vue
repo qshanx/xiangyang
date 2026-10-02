@@ -70,7 +70,7 @@ import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdow
 import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import VoiceRecordingFeedback from '@/components/VoiceRecordingFeedback.vue'
-import { splitAiCoachMessage, parseAiCoachAnswer, buildAiCoachAnswerMessage } from '@/utils/aiCoachQuestion'
+import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
@@ -115,14 +115,7 @@ const cardAnswers=ref<Record<string,string>>({})
 function questionFor(message:Message){return splitAiCoachMessage(message.content).question}
 function optionsFor(message:Message){const q=questionFor(message);return q?.type==='single_choice'?q.options.map(o=>({label:o.label,content:o.text})):[]}
 function fillPlaceholder(message:Message){const q=questionFor(message);return q?.type==='fill_blank'?q.placeholder||'请输入答案':'请输入答案'}
-function cardSubmission(message:Message){
- const q=questionFor(message),index=chat.value.messages.findIndex(m=>m.id===message.id)
- if(!q)return
- const following=chat.value.messages.slice(index+1)
- const exact=following.filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content)).find(a=>a?.questionMessageId===message.id)
- if(exact)return exact
- for(const m of following){if(m.role==='assistant'&&questionFor(m)?.id===q.id)break;const a=m.role==='user'?parseAiCoachAnswer(m.content):undefined;if(a&&!a.questionMessageId&&a.questionId===q.id)return a}
-}
+function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message)}
 function cardAnswered(message:Message){return !!cardSubmission(message)}
 function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??''}
 function cardDisabled(message:Message){return busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}

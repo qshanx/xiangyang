@@ -133,6 +133,25 @@ for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡�
  })
 })
 
+test('相同题目编号只恢复对应消息的答案，提交与刷新不串题', { skip: skipReason, timeout: 25_000 }, async () => {
+  const q = { id: 'reused-q1', type: 'single_choice', stem: '选择正确结果', options: ['A', 'B', 'C', 'D'].map(label => ({ label, text: label })) }
+  const card = '[AI_COACH_QUESTION]' + JSON.stringify(q) + '[/AI_COACH_QUESTION]'
+  const answer = '我的选择：B\n[AI_COACH_ANSWER]' + JSON.stringify({ questionId: q.id, questionMessageId: '20', questionType: q.type, answer: 'B' }) + '[/AI_COACH_ANSWER]'
+  const options = { messages: [{ id: 10, role: 'assistant', content: card }, { id: 20, role: 'assistant', content: card }, { id: 21, role: 'user', content: answer }], requests: [] }
+  await withMockedCoach(options, async page => {
+    await page.waitForSelector('.ai-coach-question-card')
+    const states = () => page.$$eval('.ai-coach-question-card', cards => cards.map(card => ({ answered: card.textContent.includes('已作答'), selected: card.querySelector('input:checked')?.value })))
+    assert.deepEqual(await states(), [{ answered: false }, { answered: true, selected: 'B' }])
+    await page.click('.ai-coach-question-card input[value="A"]')
+    await page.click('.ai-coach-question-card .ai-coach-submit')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+    const body = JSON.parse(options.requests.find(r => r.path.endsWith('/31/messages/stream')).body)
+    assert.match(body.content || body.message, /"questionMessageId":"10"/)
+    await page.reload(); await page.waitForSelector('.ai-coach-question-card')
+    assert.deepEqual(await states(), [{ answered: true, selected: 'A' }, { answered: true, selected: 'B' }])
+  })
+})
+
 test('聊天完成事件保留回答身份，显示反馈入口且不触发备用请求', { skip: skipReason, timeout: 20_000 }, async () => {
   const requests = []
   const streamBody = 'data: {"t":"这是完整回答"}\n\nevent: done\ndata: {"answerRef":"answer:test","sources":[]}\n\n'

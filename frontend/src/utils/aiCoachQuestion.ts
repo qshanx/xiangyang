@@ -151,3 +151,27 @@ export function buildAiCoachAnswerMessage(question: AiCoachQuestion, answer: str
   const payload: AiCoachAnswer = { questionId: question.id, questionType: question.type, answer: normalized, ...(questionMessageId ? { questionMessageId } : {}) }
   return `${visible}\n\n[AI_COACH_ANSWER]${JSON.stringify(payload)}[/AI_COACH_ANSWER]`
 }
+
+/** Bind answers to the saved question message; isolate legacy answers at reused IDs. */
+export function findAiCoachSubmission(
+  messages: ReadonlyArray<{ id?: string | number; role: string; content: string }>,
+  message: { id?: string | number; role: string; content: string },
+): AiCoachAnswer | undefined {
+  const question = splitAiCoachMessage(message.content).question
+  if (!question) return undefined
+  const messageId = message.id === undefined ? undefined : String(message.id)
+  const index = messages.findIndex(item => item === message || (messageId !== undefined && String(item.id) === messageId))
+  if (index < 0) return undefined
+  const following = messages.slice(index + 1)
+  if (messageId !== undefined) {
+    const exact = following.filter(item => item.role === 'user').map(item => parseAiCoachAnswer(item.content))
+      .find(answer => answer?.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
+    if (exact) return exact
+  }
+  for (const item of following) {
+    if (item.role === 'assistant' && splitAiCoachMessage(item.content).question?.id === question.id) break
+    const answer = item.role === 'user' ? parseAiCoachAnswer(item.content) : undefined
+    if (answer && !answer.questionMessageId && answer.questionId === question.id && answer.questionType === question.type) return answer
+  }
+  return undefined
+}

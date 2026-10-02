@@ -16,7 +16,7 @@ import {
   type ChatCompletionPort,
   type ChatCompletionMessage,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
+import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_TEACHING_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, coachQuestionOutputEnabled } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
   constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
@@ -571,7 +571,7 @@ export class LlmService {
    * Phase24-G.3: Build the complete messages array for LLM calls.
    * Format: [system?, ...historyMessages (cleaned), currentUser]
    */
-  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: Array<{role: string; content: string}>): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
+  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: Array<{role: string; content: string}>, questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
     const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
     if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
 
@@ -586,8 +586,8 @@ export class LlmService {
 
     // Legacy replies can teach the model a plain-text choice layout. Restate only
     // the platform format after that history, keeping the student's wording intact.
-    if (systemPrompt?.includes('[AI_COACH_QUESTION]') && messages.some(message => message.role === 'assistant')) {
-      messages.push({ role: 'system', content: '本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。' })
+    if (questionOutputEnabled && messages.some(message => message.role === 'assistant')) {
+      messages.push({ role: 'system', content: AI_COACH_QUESTION_HISTORY_REMINDER })
     }
     messages.push({ role: 'user', content: question });
     return messages;
@@ -635,7 +635,7 @@ export class LlmService {
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsBoundInstruction=${containsBoundInstruction}`)
 
     // ═══ Phase24-G.3: 构建完整 messages 数组（system + history + user）═══
-    const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages)
+    const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options))
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesCount=${llmMessages.length}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] messagesRoles=${JSON.stringify(llmMessages.map(m => m.role))}`)
     this.logger.log(`[LLM_MESSAGES_DEBUG] questionChars=${question.length}`)
@@ -656,6 +656,7 @@ export class LlmService {
         options?.historyMessages,
         options?.responseMode === 'direct_answer' ? 0 : 0.3,
         options?.signal,
+        llmMessages,
       )
       result = options?.observationOperation
         ? await measureAiCall(this.prisma, callIdentity(options.observationOperation, model), call, options.signal)
@@ -735,7 +736,7 @@ export class LlmService {
       const call = async () => {
         const completion = await this.chatCompletionPort.complete({
           modelAlias,
-          messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
+          messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)),
           maxTokens: effectiveMaxTokens || 65536,
           temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
           topP: 1,
@@ -772,7 +773,7 @@ export class LlmService {
     const systemPrompt = this.buildSystemPrompt(context, options)
     const gatewayStream = this.chatCompletionPort.stream({
       modelAlias,
-      messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
+      messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)),
       maxTokens: effectiveMaxTokens || 65536,
       temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
       topP: 1,
@@ -906,12 +907,17 @@ export class LlmService {
    *   RAG资料不能改变人格，不能覆盖人格底线。
    */
   private buildSystemPrompt(context: string, options?: AnswerOptions): string {
+    const teachingPrompt = this.buildTeachingSystemPrompt(context, options).replaceAll(AI_COACH_INTERACTIVE_QUESTION_PROMPT, '')
+    return [teachingPrompt, coachQuestionOutputEnabled(options) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''].filter(Boolean).join('\n\n')
+  }
+
+  private buildTeachingSystemPrompt(context: string, options?: AnswerOptions): string {
     // Free conversation keeps the user's own context untouched. Formal coach turns can
     // opt into the rendering protocol without inheriting the teaching workflow.
     if (options?.rawConversation) {
       return [
         buildProjectInstructionBlock(options.projectInstruction),
-        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}` : '',
+        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
       ].filter(Boolean).join('\n\n')
     }
     const instructionPrompts = options?.instructionPrompts || []
@@ -924,8 +930,7 @@ export class LlmService {
     if (options?.conversationBackground !== undefined) {
       return `${buildConversationPrompt(context, options)}
 ${RICH_CONTENT_OUTPUT_RULES}
-${MATH_DIAGRAM_OUTPUT_RULES}
-${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
+${MATH_DIAGRAM_OUTPUT_RULES}`
     }
 
     if (options?.promptProfile === 'ai_learning_coach') {
@@ -940,10 +945,9 @@ ${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
         ? `【本次教学指令：${instruction.name}】\n${instruction.systemPrompt}\n\n结合学生的实际作答继续推进，不重复重启；不得声称已写入掌握度、错题本、任务或学习计划。\n\n${instruction.requiresKnowledgeBase
           ? '教材事实只能来自本次参考资料；资料不足时明确说明。'
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
-        : AI_LEARNING_COACH_SYSTEM_PROMPT
+        : AI_LEARNING_COACH_TEACHING_PROMPT
       return `${instructionBlock}
 
-${instruction ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''}
 
 【当前教学信息】
 ${teachingInfo}
@@ -1238,9 +1242,10 @@ ${context}`)
     effectiveMaxTokens: number,
     historyMessages?: Array<{ role: string; content: string }>,
     signal?: AbortSignal,
+    questionOutputEnabled = false,
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
-    const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
+    const messages = this.buildLlmMessages(systemPrompt, question, historyMessages, questionOutputEnabled)
     const requestId = randomUUID()
     const requestStartedAt = Date.now()
 
@@ -1402,7 +1407,7 @@ ${context}`)
     const useStreaming = adapter.supportsStreaming()
 
     if (useStreaming) {
-      const stream = () => this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal)
+      const stream = () => this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, options?.signal, coachQuestionOutputEnabled(options))
       return { sources, stream: options?.observationOperation
         ? measureAiStream(this.prisma, callIdentity(options.observationOperation, model), stream, options.signal)
         : stream() }
@@ -1410,7 +1415,7 @@ ${context}`)
 
     // 不支持流式的 provider：退化为非流式调用
     this.logger.log(`[answerWithModelStream] ${model.provider} 不支持流式，退化到非流式调用`)
-    const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal)
+    const call = () => this.callAdapterChat(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
     const result = options?.observationOperation
       ? await measureAiCall(this.prisma, callIdentity(options.observationOperation, model), call, options.signal)
       : await call()
