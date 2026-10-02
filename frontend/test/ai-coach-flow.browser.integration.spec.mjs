@@ -40,7 +40,9 @@ for (const width of [1280, 390]) test(`重复选择题只显示卡片并可提�
     { label: 'A', text: 'x^2 + 1/x = 1' }, { label: 'B', text: '2x^2 - 3x = 0' },
     { label: 'C', text: 'x^2 + y = 1' }, { label: 'D', text: '(x-1)^2 = x^2 + 2' },
   ] }
-  const content = String.raw`题型：概念辨析。
+  const content = width === 390
+    ? '题型：概念辨析。\n\n题目：\n以下方程中，哪一个属于一元二次方程？ A. x^2 + 1/x = 1 B. 2x^2 - 3x = 0 C. x^2 + y = 1 D. (x-1)^2 = x^2 + 2\n\n想一想：最高次数是多少？\n[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]'
+    : String.raw`题型：概念辨析。
 
 **题目：**
 

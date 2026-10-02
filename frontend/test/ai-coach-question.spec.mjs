@@ -160,3 +160,11 @@ test('Markdown缩进代码中的题目示例不参与去重', () => {
   const body = duplicateBody.split('\n').map(line => '    ' + line).join('\n')
   assert.equal(splitAiCoachMessage(body + '\n' + choiceBlock).markdown, body.trim())
 })
+
+test('题干与全部选项在同一行时也只展示题卡', () => {
+  const body = duplicateChoice.stem + ' A. x^2 + 1/x = 1 B. 2x^2 - 3x = 0 C. x^2 + y = 1 D. (x-1)^2 = x^2 + 2'
+  const result = splitAiCoachMessage('讲解保留。\n\n' + body + '\n\n提示保留。\n' + choiceBlock)
+  assert.doesNotMatch(result.markdown, /下列方程|A\.|B\.|C\.|D\./)
+  assert.match(result.markdown, /讲解保留/)
+  assert.match(result.markdown, /提示保留/)
+})

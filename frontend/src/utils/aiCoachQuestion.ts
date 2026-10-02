@@ -97,11 +97,13 @@ function withoutDuplicateChoice(markdown: string, question: AiCoachQuestion): st
   const stem = normalizeChoiceStem(question.stem)
   for (let index = 0; index < lines.length; index += 1) {
     if (protectedLines[index] || !lines[index].trim()) continue
-    for (let optionLine = index + 1; optionLine < Math.min(lines.length, index + 32); optionLine += 1) {
+    for (let optionLine = index; optionLine < Math.min(lines.length, index + 32); optionLine += 1) {
       if (protectedLines[optionLine]) break
-      if (!/^\s*(?:[-*]\s+)?(?:\*\*)?A(?:\*\*)?[.．、)）:：]/.test(lines[optionLine])) continue
-      if (normalizeChoiceStem(lines.slice(index, optionLine).join('\n')) !== stem) break
-      const optionText = lines.slice(optionLine).join('\n')
+      const firstChoice = lines[optionLine].match(/(^|[ \t]+)(?:[-*]\s+)?(?:\*\*)?A(?:\*\*)?[.．、)）:：]/)
+      if (!firstChoice) continue
+      const prefix = [...lines.slice(index, optionLine), lines[optionLine].slice(0, firstChoice.index)].join('\n')
+      if (normalizeChoiceStem(prefix) !== stem) break
+      const optionText = [lines[optionLine].slice(firstChoice.index), ...lines.slice(optionLine + 1)].join('\n')
       const markers = [...optionText.matchAll(/(^|\n|[ \t]+)(?:[-*]\s+)?(?:\*\*)?([A-D])(?:\*\*)?[.．、)）:：](?:\*\*)?\s*/g)].slice(0, 4)
       if (markers.length !== 4 || markers.some((marker, order) => marker[2] !== question.options[order].label)) break
       const contentStart = (order: number) => markers[order].index! + markers[order][0].length
