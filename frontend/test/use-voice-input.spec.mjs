@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 const flush = async () => { for (let index = 0; index < 8; index++) await Promise.resolve() }
 const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail }); return { promise, resolve, reject } }
 
-function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRevision = () => 0, transport, mediaAvailable = true, recorderAvailable = true, secure = true, recorderFailure } = {}) {
+function createVoiceInput({ surface = 'ai_coach', contextId = () => 31, ensureContext, draft, draftRevision = () => 0, transport, mediaAvailable = true, recorderAvailable = true, secure = true, recorderFailure } = {}) {
   let nextTimer = 0
   const timers = new Map()
   const tracks = []
@@ -65,7 +65,7 @@ function createVoiceInput({ contextId = () => 31, ensureContext, draft, draftRev
   const factory = new Function('onMounted', 'onUnmounted', 'ref', 'watch', 'request', 'window', 'navigator', 'MediaRecorder', 'FormData', 'Blob', 'document', `${js}; return useVoiceInput`)
   const useVoiceInput = factory(callback => callbacks.push(callback), callback => callbacks.push(callback), ref, (source, callback) => watches.push({ source, callback }), request, window, navigator, recorderAvailable ? MediaRecorder : undefined, FormData, Blob, document)
   const transcripts = [], errors = []
-  const createAnotherVoice = () => useVoiceInput({ surface: 'ai_coach', contextId, ensureContext, draft, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
+  const createAnotherVoice = () => useVoiceInput({ surface, contextId, ensureContext, draft, draftRevision, onTranscript: text => transcripts.push(text), onError: error => errors.push(error) })
   const voice = createAnotherVoice()
   const event = pointerId => ({ pointerId, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} } })
   const runNextTimer = () => { const [id, callback] = timers.entries().next().value; timers.delete(id); callback() }
@@ -451,4 +451,39 @@ test('active microphone AbortError is shown rather than silently ignored', async
   fixture.tracks[0].request.reject(Object.assign(new Error('native failure'), { name: 'AbortError' })); await flush()
   assert.match(fixture.errors[0], /申请麦克风.*AbortError/)
   assert.equal(fixture.voice.state.value, 'idle')
+})
+
+test('availability distinguishes a temporary connection failure, retry and configured disablement', async () => {
+ let fail=true,enabled=true
+ const {voice}=createVoiceInput({transport:{get:async()=>{if(fail)throw new Error('offline');return {data:{enabled}}}}})
+ await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'error');assert.equal(voice.available.value,false)
+ fail=false;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'ready');assert.equal(voice.available.value,true)
+ enabled=false;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'disabled');assert.equal(voice.available.value,false)
+})
+test('an older availability response cannot hide a recovered connection', async () => {
+ const old=deferred();let calls=0
+ const {voice}=createVoiceInput({transport:{get:()=>++calls===1?old.promise:Promise.resolve({enabled:true})}})
+ const first=voice.refreshAvailability();await voice.refreshAvailability();old.resolve({enabled:false});await first
+ assert.equal(voice.available.value,true);assert.equal(voice.availabilityStatus.value,'ready')
+})
+
+
+test('a configured gateway outage exposes retry instead of a disabled feature', async () => {
+ let healthy=false
+ const {voice}=createVoiceInput({transport:{get:async()=>healthy?{enabled:true}:{enabled:false,reason:'temporarily_unavailable'}}})
+ await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'error')
+ healthy=true;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'ready')
+})
+
+test('uncollected photo session passes its UUID context to transcription',async()=>{
+ const id='b1e1bcdb-5db1-4e0e-8fa0-40a8dfe21a67'
+ let submitted
+ const fixture=createVoiceInput({surface:'photo_session',contextId:()=>id,transport:{get:async()=>({enabled:true}),post:async(_url,form)=>{submitted=form;return {text:'我的讲解'}}}})
+ fixture.voice.available.value=true
+ fixture.voice.begin(fixture.event(1));fixture.runNextTimer();await flush()
+ fixture.tracks[0].request.resolve(fixture.tracks[0].request.stream);await flush()
+ fixture.voice.finish(fixture.event(1));await flush()
+ assert.equal(submitted.get('surface'),'photo_session');assert.equal(submitted.get('contextId'),id)
+ assert.deepEqual(fixture.transcripts,['我的讲解']);assert.deepEqual(fixture.errors,[])
+ fixture.voice.cancel()
 })

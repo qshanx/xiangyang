@@ -1,0 +1,27 @@
+{
+  "scope": "fixture-only, not product/model/browser acceptance",
+  "checked_at": "2026-10-02",
+  "status": "passed",
+  "checks": {
+    "png_decode": 9,
+    "same_version_byte_identical_regeneration": true,
+    "font_sha256": "f8fa4a63e2cf500e98e64d4c73260daaba049306cf85dec9e3729bc285b7d645",
+    "pillow_version": "12.2.0",
+    "python_executable": "/opt/homebrew/opt/python@3.14/bin/python3.14",
+    "max_image_bytes": 179833,
+    "max_batch_pages": 3,
+    "exact_duplicate_sha256": "7b46dd993e2ab7f10f844b8172250ebcf6c59161aca3980056cdee9f83c5cf72",
+    "truth_units": 8,
+    "arithmetic_reference_answers": "independently checked",
+    "visual_inspection": [
+      "A-01",
+      "B-02",
+      "C-01"
+    ]
+  },
+  "limitations": [
+    "Different Pillow major versions change rendered bytes; pin recorded version/font",
+    "No model, API, service or CI invoked",
+    "No real camera or handwriting samples verified"
+  ]
+}

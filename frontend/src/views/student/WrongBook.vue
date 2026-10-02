@@ -1,5 +1,6 @@
 <template>
   <div class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected, 'mobile-book-home': !mobileListOpen }">
+    <section v-if="!isPreview" class="upload-sources" aria-label="本次上传"><button type="button" class="quiet" :aria-expanded="sourcesOpen" @click="toggleSources">本次上传</button><div v-if="sourcesOpen"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取本次上传…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></div></section>
     <section class="mobile-book-overview" aria-label="错题本首页">
     <section class="mobile-capture-entry" aria-label="拍题学习">
       <button type="button" class="mobile-capture-button" :disabled="submitting" @click="openCapture"><Camera aria-hidden="true" />录入错题</button>
@@ -168,7 +169,7 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: 'manual_single', returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
 function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'all'
@@ -181,6 +182,10 @@ const filterStatus = ref<Status>('pending')
 const notebooks = ref<WrongQuestionNotebook[]>([])
 const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
 const createNotebookOpen = ref(false)
+const sourcesOpen = ref(false), sourcesLoading = ref(false), sourcesError = ref(''), sources = ref<BatchView[]>([]), sourcesNextOffset = ref<number | null>(null)
+async function toggleSources() { sourcesOpen.value = !sourcesOpen.value; if (sourcesOpen.value && !sources.value.length) await loadSources(false) }
+async function loadSources(more: boolean) { if (sourcesLoading.value || isPreview.value) return; const epoch = captureSessionEpoch(); sourcesLoading.value = true; sourcesError.value = ''; try { const response = await photoStudyApi.sources(more ? sourcesNextOffset.value || 0 : 0); if (!current(epoch)) return; if (!Array.isArray(response.items)) throw new Error('invalid'); sources.value = more ? [...sources.value, ...response.items] : response.items; sourcesNextOffset.value = response.nextOffset } catch { if (current(epoch)) sourcesError.value = '上传组暂时无法读取，请重试。' } finally { sourcesLoading.value = false } }
+function openSource(item: BatchView) { void router.push({ path: '/student/photo-study', query: { batch: item.id, mode: item.mode, collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined, returnTo: route.fullPath } }) }
 const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
 const notebookPicker = ref<SelectInstance>()
@@ -217,6 +222,7 @@ async function loadDraft() {
     if (current(epoch)) latestDraft.value = value
   } catch {
     if (current(epoch)) latestDraft.value = null
+  sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   }
 }
 function openCreateNotebook() { if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
@@ -521,6 +527,7 @@ const unsubscribe = subscribeSessionEpoch(() => {
   notebookState.value = 'loading'
   createNotebookOpen.value = false
   latestDraft.value = null
+  sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   submitting.value = false
   selectQuestion(null)
   wrongList.value = []
@@ -531,6 +538,8 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 </script>
 
 <style scoped>
+.upload-sources{display:grid;gap:10px;margin-bottom:16px}.upload-sources>div{display:grid;gap:8px}.upload-sources .source-group{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:14px;text-align:left}.source-group span{font-size:14px}.source-group small{color:var(--color-text-secondary)}
+
 .notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .notebook-heading button { min-height:44px; white-space:nowrap; }
 .notebook-picker { width:200px; min-width:0; --el-border-color:var(--color-control-border); --el-border-color-hover:var(--color-secondary); --el-color-primary:var(--color-secondary-dark); }

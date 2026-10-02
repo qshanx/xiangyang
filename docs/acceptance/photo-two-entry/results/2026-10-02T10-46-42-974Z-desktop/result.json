@@ -1,0 +1,674 @@
+{
+  "status": "failed",
+  "scope": "Real UI + real services/model, synthetic print images; mobile viewport is NOT real device/camera acceptance",
+  "base": "[url-redacted]",
+  "backend": "[url-redacted]",
+  "manifestSha256": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+  "codeVersion": "7ce9fbb7101cd56d0b9290acdbf3a493d9df1d47",
+  "frozenArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "773e68a58aaef31e0c8d8a0f8de871895e4cc43a04a28c4419097fb57e2b46a3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "8edfae2dc0459f166b1a3b5f204402783fe2fd25336dec2c6503a343e357c719",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifacts": {
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "evidenceArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "773e68a58aaef31e0c8d8a0f8de871895e4cc43a04a28c4419097fb57e2b46a3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "8edfae2dc0459f166b1a3b5f204402783fe2fd25336dec2c6503a343e357c719",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+  },
+  "driverSha256": "773e68a58aaef31e0c8d8a0f8de871895e4cc43a04a28c4419097fb57e2b46a3",
+  "worktreeDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "costAvailability": "Record only exposed provider/model/token/cost fields in real responses; no estimate if absent",
+  "acceptanceKind": "Exact application commit with separately hashed uncommitted driver/evidence; per-case acceptance only",
+  "runs": [
+    {
+      "scenario": "source-gates",
+      "status": "fail",
+      "startedAt": "2026-10-02T10:46:46.767Z",
+      "network": [
+        {
+          "at": "2026-10-02T10:46:47.879Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34",
+          "status": 200,
+          "elapsedMs": 29,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                "scrollTop": 1095,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": true,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 26,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": "ee024a66-24d5-49ab-9012-8f796d622e77",
+                  "lineage": null,
+                  "verification": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable",
+                    "structureConfirmed": true
+                  },
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 18,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:46:47.876Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:46:48.013Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/42bbff56-16ac-4bea-8fd0-95c12af721f6/image",
+          "status": 200,
+          "elapsedMs": 126,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:46:48.040Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/e736dfa5-9815-4649-a072-8b18d94f7aa2/image",
+          "status": 200,
+          "elapsedMs": 152,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:46:48.152Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/acquisition",
+          "status": 200,
+          "elapsedMs": 206,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "action": "resume",
+            "expectedRevision": 26,
+            "requestId": "33c8fdd7-55f3-4824-b473-c799c8b6cc35"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                "scrollTop": 1095,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": true,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "collecting",
+              "decisionRevision": 7,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 27,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": "ee024a66-24d5-49ab-9012-8f796d622e77",
+                  "lineage": null,
+                  "verification": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable",
+                    "structureConfirmed": true
+                  },
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 18,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:46:48.147Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:46:48.517Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/acquisition",
+          "status": 200,
+          "elapsedMs": 88,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "action": "end",
+            "expectedRevision": 27,
+            "requestId": "fb3339ec-e7a1-4a72-8a62-da27aaa7db7e"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                "scrollTop": 1095,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:46:48.490Z",
+                "deadlineAt": "2026-10-02T10:56:48.490Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 8,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 28,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": "ee024a66-24d5-49ab-9012-8f796d622e77",
+                  "lineage": null,
+                  "verification": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable",
+                    "structureConfirmed": true
+                  },
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 18,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（  ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:46:48.503Z"
+          }
+        }
+      ],
+      "states": [
+        {
+          "label": "recognized-source-removal-reorder-disabled",
+          "at": "2026-10-02T10:46:48.279Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [],
+          "fields": [],
+          "alerts": [],
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n已添加 2 / 3 张图片 · 按题干、图表、作答顺序排列\n\n已识别的照片保留原顺序和原图；可在题目详情调整题干、图表和作答的阅读顺序，或选择“本题不使用此区域”。\n\n第 1 张\n上移\n下移\n移除\n第 2 张\n上移\n下移\n移除\n开始解题\n手动框选题目"
+        },
+        {
+          "label": "failure",
+          "at": "2026-10-02T10:46:48.656Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 已识别"
+          ],
+          "fields": [
+            {
+              "value": "下列算式中，结果等于 12 的是（  ）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            },
+            {
+              "value": "D",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 − 3",
+              "tag": "INPUT"
+            }
+          ],
+          "alerts": [],
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:56:48，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n此题已有学习或收录记录，题目范围仅供查看。需要修改时请使用纠正识别。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n本题不使用此区域\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n选项\n内容\n\n参考答案（模型提供，未作判错依据）：B\n\n纠正识别\n继续学习\n继续补拍\n确认收录 1 道"
+        }
+      ],
+      "screenshots": [
+        "source-gates-recognized-source-removal-reorder-disabled.png",
+        "source-gates-failure.png"
+      ],
+      "manualEditStarted": false,
+      "limitations": [],
+      "batchId": "aea0b135-2def-4a08-9348-72cfb3513d34",
+      "captureGates": [
+        {
+          "text": "上移",
+          "disabled": true
+        },
+        {
+          "text": "下移",
+          "disabled": true
+        },
+        {
+          "text": "移除",
+          "disabled": true
+        },
+        {
+          "text": "上移",
+          "disabled": true
+        },
+        {
+          "text": "下移",
+          "disabled": true
+        },
+        {
+          "text": "移除",
+          "disabled": true
+        }
+      ],
+      "completedBatchId": "a0e3cc84-ade7-4704-86c9-ec970df03e8c",
+      "nativeDialogs": [
+        {
+          "type": "beforeunload",
+          "action": "dismiss",
+          "scope": "Only explicit user-authorized navigation after persisted mutations; unknown native dialogs are not accepted"
+        }
+      ],
+      "error": "net::ERR_ABORTED at [url-redacted]",
+      "finishedAt": "2026-10-02T10:46:48.754Z",
+      "elapsedMs": 1987
+    }
+  ],
+  "qualityEvaluations": [
+    {
+      "scenario": "source-gates",
+      "scope": "negative case",
+      "modelQuality": [],
+      "humanRepairSeparate": true
+    }
+  ],
+  "artifactsAfterRun": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "773e68a58aaef31e0c8d8a0f8de871895e4cc43a04a28c4419097fb57e2b46a3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "8edfae2dc0459f166b1a3b5f204402783fe2fd25336dec2c6503a343e357c719",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifactsChangedDuringRun": false,
+  "evidenceArtifactsChangedDuringRun": false,
+  "artifactsChangedDuringRun": false,
+  "provenanceDirty": false
+}

@@ -35,7 +35,7 @@ test('desktop resumes existing partially collected candidates without reuploadin
       return Response.json({ choices: [{ message: { content: JSON.stringify({ solvable: true, correctAnswer: '5', analysis: '2+3=5' }) } }] })
     })
   const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
-  const photos = new PhotoStudyService(prisma, notebooks)
+  const photos = new PhotoStudyService(prisma, notebooks, createPrismaPhotoCollectionOwner(prisma))
   @Controller('auth') class TestAuthController {
     @Get('me') me(@Req() req: any) { return { id: req.user.id, activeRole: 'student', availableRoles: ['student'], permissions: [] } }
   }

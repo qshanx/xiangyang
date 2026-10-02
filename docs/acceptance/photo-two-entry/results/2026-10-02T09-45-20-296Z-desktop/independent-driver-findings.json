@@ -1,0 +1,12 @@
+{
+  "scope": "Separate factual annotation; original result.json and model receipts remain untouched",
+  "status": "failed_mixed_stage_smoke",
+  "provenanceDirty": true,
+  "observed": {
+    "A_Q2": {"collectionSelection": false, "teacherHttpStatus": 201, "wrongQuestionId": null, "learningMapCharacters": 224, "returnedCandidateCount": 4},
+    "A_Q3": {"intendedUserAnswer": "", "savedActualUserAnswer": "未填", "savedStatus": "located", "blankVerificationCompleted": false},
+    "restoration": {"failure": "Driver waited for hidden .verification instead of existing 继续学习", "sameSessionResumed": false},
+    "presentation": {"finding": "Repeated same-state presentation POSTs after return; root assigned frontend fix", "approximatelyObservedPosts": 28}
+  },
+  "boundary": "No new locate/recognize in this resumed smoke. Prior recognition and current teaching have separately recorded hashes. This is not final clean-commit acceptance."
+}

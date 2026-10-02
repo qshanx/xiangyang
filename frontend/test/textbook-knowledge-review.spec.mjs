@@ -4,6 +4,8 @@ import { test } from 'node:test'
 
 const root = new URL('../src/', import.meta.url)
 const read = path => readFileSync(new URL(path, root), 'utf8')
+// Valid one-page PDF fixture, so focus can include Chrome's native PDF controls.
+const sourcePdf = Buffer.from('JVBERi0xLjcKJYGBgYEKCjYgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCAxMTUKPj4Kc3RyZWFtCnicHYpBCgJBDATv/YqcBTGTnSQzIB4WXDx4EfIBkVUUPSji+41SUNBFPzEGmH68Lljt5vtnfl9Px6Vzb7Wxt05FKM6QSrFH+V8LCZMoUzyw1mrqzauJTcko7JLFrKc912CTa7bBdENxQyywDRzwBd+PGyMKZW5kc3RyZWFtCmVuZG9iagoKNyAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvT2JqU3RtCi9OIDUKL0ZpcnN0IDI2Ci9MZW5ndGggMzU4Cj4+CnN0cmVhbQp4nNVS30vDMBB+z19xj/ogSdOuP2QMtrVVkKFsgqL4kLVhVEYibSrzv/cu7Rx7EJ+lfCR3913ypfcFIEBCFEEISQoRTEIJE0iCAKZTxh+/PjTwB7XTHeN3Td3BK3IErOGN8aXtjYOAzWbsxF0qp/Z2x4YmCIh8ZDy0tu4r3cK0LMpSiEQIEUeIWAiZ47pEZAiJMdZkintEEo3AXBIKEc6xVg6Ik6GH6p47GfsLXJEbEycfuFE6xD/30l3FcIb8S082Y3xl61w5DRf5tRQyDkgmCRIvl/g7Wq2c/b+P8/oba3594dmcabw05FaTB/yU+Vp3tm8rHDvxSosV2tzq/ad2TaWuEpGlqDNJM/TYaAz+fL9915WnUlgc3M3GkYYhQbmVrhu1sAd0n8AP9XigB+fGWEeu9H40DtVQFI8ePZNMghjf9FvnQ0oGjC9Up73Uk04UYSpbN2YH/Kkxc9M1xwSd+A3ossW5CmVuZHN0cmVhbQplbmRvYmoKCjggMCBvYmoKPDwKL1NpemUgOQovUm9vdCAyIDAgUgovSW5mbyAzIDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvWFJlZgovTGVuZ3RoIDQwCi9XIFsgMSAyIDIgXQovSW5kZXggWyAwIDkgXQo+PgpzdHJlYW0KeJwVxLERACAMA7G3wx0t4zMUOyVYhYBusyEpOVVa4oB4P18YYcoDrwplbmRzdHJlYW0KZW5kb2JqCgpzdGFydHhyZWYKNjY0CiUlRU9G', 'base64')
 
 test('management route and menu are restricted to authorized administrators', () => {
   const routes = read('router/index.ts')
@@ -89,7 +91,7 @@ test('browser reads every book page and full body, then confirms the current sou
         body = { id: 102, name: '空正文', courseId: 1, chapterId: 2, path: [], description: null, bodyState: 'missing', sourcePrecision: 'missing', sourceReason: 'source_file_missing', source: null, canPass: false, review: { status: 'pending', revision: 0, reviewedAt: null } }
       } else if (url.pathname.endsWith('/source-file')) {
         sourceQuery = url.searchParams.get('expectedVersionRef')
-        return request.respond({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF' })
+        return request.respond({ status: 200, contentType: 'application/pdf', body: sourcePdf })
       }
       else if (request.method() === 'POST' && url.pathname.endsWith('/review')) {
         posts.push(JSON.parse(request.postData()))
@@ -125,13 +127,23 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.waitForSelector('.source-frame')
     assert.equal(sourceQuery, 'v1')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true)
+    await page.waitForFunction(() => !document.querySelector('.source-confirm input')?.disabled)
     await page.keyboard.press('Tab')
     assert.equal(await page.$eval('.source-frame', el => el.tabIndex), 0, 'PDF 阅读区应进入键盘顺序')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-frame')), true, 'Tab 应从关闭按钮进入 PDF 阅读区')
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true)
+    // A loaded native PDF may have its own toolbar tab stops inside the iframe.
+    // Every reverse step must remain in the modal and eventually reach Close.
+    for (let step = 0; step < 24 && !await page.evaluate(() => document.activeElement?.classList.contains('source-close')); step++) {
+      assert.equal(await page.evaluate(() => document.querySelector('.source-mask')?.contains(document.activeElement)), true, 'PDF 内部导航不能把焦点带出弹窗')
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    }
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true, '有限次反向 Tab 必须从 PDF 返回关闭按钮')
     await page.evaluate(() => document.querySelector('.focus-return').focus())
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true, '阅读区后的焦点哨兵应回到弹窗开头')
     await page.keyboard.down('Shift')

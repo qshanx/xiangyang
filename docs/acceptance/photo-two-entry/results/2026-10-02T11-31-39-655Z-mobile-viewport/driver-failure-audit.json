@@ -1,0 +1,7 @@
+{
+  "classification": "driver_keyboard_wrapped_CJK_selection_failure_after_valid_H_collection",
+  "originalResultSha256": "6a51d69f4b724856a0c6a3c8c089ad83af2e659aa590ea82d7397dbfe66d87f1",
+  "originalResultNotModified": true,
+  "actualPassBeforeFailure": "Explicit collection preserved same session/map/draft; screenshots same-session-after-collection and real coaching response retained. No new map request. Source rename/new login restoration not completed in this run.",
+  "failure": "Real keyboard must select the whole single-line value\n+ actual - expected\n\n  [\n+   15,\n-   0,\n    18\n  ]\n"
+}

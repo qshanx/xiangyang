@@ -9,7 +9,7 @@ test('batch-only manual deep link waits for authoritative style and offers retry
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
-  let reads = 0
+  let reads = 0, notebookReads = 0
   await page.setViewport({ width: 1440, height: 900 })
   await page.evaluateOnNewDocument(token => { localStorage.setItem('xy-token', token); localStorage.setItem('xy-role', 'student') }, process.env.PHOTO_STUDY_BROWSER_TOKEN)
   await page.setRequestInterception(true)
@@ -22,19 +22,20 @@ test('batch-only manual deep link waits for authoritative style and offers retry
       const batch = { id: 'manual-link', revision: 2, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
       return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: batch }) })
     }
-    if (path === '/api/student/wrong-question-notebooks') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 1, name: '数学', count: 0 }] }) })
+    if (path === '/api/student/wrong-question-notebooks') { notebookReads++; return void request.respond({status:503,contentType:'application/json',body:'{}'}) }
     return void request.continue()
   })
   try {
     await page.goto(`${process.env.PHOTO_STUDY_BROWSER_BASE}/student/photo-study?mode=collect&batch=manual-link`)
-    await page.waitForSelector('.photo-entry-state [role=alert]')
+    await page.waitForSelector('[aria-label="批次读取失败"]')
     assert.equal(await page.$('.desktop-photo-study'), null)
-    await page.click('.photo-entry-state button:first-of-type')
+    await page.click('[aria-label="批次读取失败"] button:first-of-type')
     await page.waitForSelector('.desktop-upload')
     await page.waitForSelector('.sidebar')
     assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single', 'restored manual batch uses the same desktop frame')
     assert.equal(await page.$('.desktop-photo-study'), null)
     assert.ok(reads >= 2)
+    assert.equal(notebookReads, 0, 'manual recovery does not depend on notebook listing')
   } finally { await browser.close() }
 })
 

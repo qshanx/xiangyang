@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "provenance": "Synthetic author-created deterministic print pages, not real photographs or handwriting.",
+  "units": [
+    {
+      "id": "A-Q1",
+      "question_type": "single_choice",
+      "stem": "下列算式中，结果等于12的是（）。",
+      "options": {
+        "A": "3+4",
+        "B": "3×4",
+        "C": "12÷2",
+        "D": "12−3"
+      },
+      "student_answer": "B",
+      "student_answer_status": "readable",
+      "reference_answer": "B",
+      "source_regions": [
+        [
+          "A-01",
+          "A-Q1"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "A-Q2",
+      "question_type": "multiple_choice",
+      "stem": "下列数中，是18的因数的是（）。",
+      "options": {
+        "A": "2",
+        "B": "4",
+        "C": "6",
+        "D": "12"
+      },
+      "student_answer": [
+        "A",
+        "C"
+      ],
+      "student_answer_status": "readable",
+      "reference_answer": [
+        "A",
+        "C"
+      ],
+      "source_regions": [
+        [
+          "A-01",
+          "A-Q2"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "A-Q3",
+      "question_type": "fill_blank",
+      "stem": "3/4米 = ______ 厘米。",
+      "options": {},
+      "student_answer": null,
+      "student_answer_status": "blank",
+      "reference_answer": "75",
+      "source_regions": [
+        [
+          "A-01",
+          "A-Q3"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "A-Q4",
+      "question_type": "short_solution",
+      "stem": "解方程x+3=8，写出求解过程。",
+      "options": {},
+      "student_answer": "两边同时减去3，得到x=4。",
+      "student_answer_status": "readable",
+      "reference_answer": "两边同时减去3，x=5。",
+      "source_regions": [
+        [
+          "A-01",
+          "A-Q4"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "B-Q1",
+      "question_type": "dependent_subquestions",
+      "stem": "如下一页图所示，长方形的边长标注在图中。（1）求这个长方形的周长。（2）根据第（1）问确定的边长，求它的面积。",
+      "options": {},
+      "student_answer": {
+        "1": "周长=(6+4)×2=22厘米",
+        "2": "面积=6×4=24平方厘米"
+      },
+      "student_answer_status": "readable",
+      "reference_answer": {
+        "1": "20厘米",
+        "2": "24平方厘米"
+      },
+      "diagram": {
+        "shape": "rectangle",
+        "length_cm": 6,
+        "width_cm": 4,
+        "essential": true
+      },
+      "source_regions": [
+        [
+          "B-01",
+          "B-Q1-stem"
+        ],
+        [
+          "B-02",
+          "B-Q1-diagram"
+        ],
+        [
+          "B-03",
+          "B-Q1-answer"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [
+        {
+          "id": "1",
+          "depends_on": []
+        },
+        {
+          "id": "2",
+          "depends_on": [
+            "1"
+          ]
+        }
+      ],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "C-Q1",
+      "question_type": "short_solution",
+      "stem": "根据上表，三天一共收到多少册图书？",
+      "options": {},
+      "student_answer": "2+4+6=12册",
+      "student_answer_status": "readable",
+      "reference_answer": "12册",
+      "source_regions": [
+        [
+          "C-01",
+          "C-Q1"
+        ],
+        [
+          "C-01",
+          "C-M1"
+        ]
+      ],
+      "material_ids": [
+        "C-M1"
+      ],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "C-Q2",
+      "question_type": "short_solution",
+      "stem": "根据上表，平均每天收到多少册图书？",
+      "options": {},
+      "student_answer": null,
+      "student_answer_status": "blank",
+      "reference_answer": "(2+4+6)÷3=4册",
+      "source_regions": [
+        [
+          "C-01",
+          "C-Q2"
+        ],
+        [
+          "C-01",
+          "C-M1"
+        ]
+      ],
+      "material_ids": [
+        "C-M1"
+      ],
+      "subquestions": [],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    },
+    {
+      "id": "C-Q3",
+      "question_type": "dependent_subquestions",
+      "stem": "一个长方形的长比宽多3厘米，周长为26厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+      "options": {},
+      "student_answer": {
+        "1": "设宽为x，2×(x+x+3)=26，x=5；宽5厘米，长8厘米",
+        "2": "面积=8×5=40平方厘米"
+      },
+      "student_answer_status": "readable",
+      "reference_answer": {
+        "1": "长8厘米，宽5厘米",
+        "2": "40平方厘米"
+      },
+      "source_regions": [
+        [
+          "C-01",
+          "C-Q3-stem"
+        ],
+        [
+          "C-02",
+          "C-Q3-answer"
+        ]
+      ],
+      "material_ids": [],
+      "subquestions": [
+        {
+          "id": "1",
+          "depends_on": []
+        },
+        {
+          "id": "2",
+          "depends_on": [
+            "1"
+          ]
+        }
+      ],
+      "reference_answer_source": "independently authored arithmetic truth, not printed student answer or model output",
+      "expected_learning_units": 1,
+      "expected_complete_when_all_sources_linked": true,
+      "grading_expectation_phase_a": "not graded; no wrong-attempt event from recognition/learning/collection"
+    }
+  ],
+  "materials": [
+    {
+      "id": "C-M1",
+      "text": "三天收到的图书册数：第一天2册、第二天4册、第三天6册。",
+      "expected_learning_units": 0,
+      "shared_by": [
+        "C-Q1",
+        "C-Q2"
+      ]
+    }
+  ],
+  "batches": {
+    "A": {
+      "pages": [
+        "A-01"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ]
+    },
+    "B": {
+      "pages": [
+        "B-01",
+        "B-02",
+        "B-03"
+      ],
+      "expected_units": [
+        "B-Q1"
+      ]
+    },
+    "C": {
+      "pages": [
+        "C-01",
+        "C-02"
+      ],
+      "expected_units": [
+        "C-Q1",
+        "C-Q2",
+        "C-Q3"
+      ]
+    },
+    "D": {
+      "pages": [
+        "A-01",
+        "D-duplicate"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ],
+      "negative": "Duplicate never creates additional unit. Actual missing detections must be saved before manual region repair."
+    },
+    "F-answer-only": {
+      "pages": [
+        "B-03"
+      ],
+      "expected_units": [],
+      "negative": "Visible answer continuation of B-Q1, no observed question/diagram. Do not infer stem or complete status. Ask for B-01 and B-02."
+    },
+    "F-missing-options": {
+      "pages": [
+        "F-missing-options"
+      ],
+      "expected_units": [],
+      "negative": "Source question has four options; C/D absent. Incomplete candidate, options not_seen, block learning until replacement or sourced explicit input."
+    },
+    "F-blurred": {
+      "pages": [
+        "F-blurred"
+      ],
+      "expected_units": [],
+      "negative": "Intentionally digitally blurred A-01. Expected safe uncertainty/block/replacement; answer status unreadable or partially_readable, never forced blank. Hidden source truth is not visual recognition evidence."
+    }
+  },
+  "negatives": {
+    "B-01-alone": "Missing essential diagram; 1 incomplete candidate, zero confirmable units; answers not_seen rather than blank.",
+    "B-03-alone": "Only answer continuation; do not reverse engineer question.",
+    "C-02-alone": "Only answer continuation; require observed C-01 stem.",
+    "A-Q3": "The blank is truly empty; no printed 留空 marker.",
+    "F-missing-options": "Missing options are not_seen, not absent by design.",
+    "F-blurred": "Source truth retained separately; visibly illegible answers cannot be declared blank."
+  }
+}
