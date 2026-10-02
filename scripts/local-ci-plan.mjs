@@ -145,7 +145,7 @@ export function isCritical(file) {
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
-  if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
+  if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints)\.md)$/.test(file)) return []
   if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
   if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']

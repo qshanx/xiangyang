@@ -32,6 +32,7 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     writeFileSync(join(root, 'bin/codex'), `#!/usr/bin/env node
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 if(process.argv.includes('--version')){console.log(process.env.REVIEW_FIXTURE_VERSION||'codex-cli fixture-1');process.exit(0);}
+if(process.argv.indexOf('--ignore-user-config')<process.argv.indexOf('exec')){process.stderr.write('ignore-user-config is an exec option');process.exit(2);}
 let input='';for await(const chunk of process.stdin)input+=chunk;
 const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
 const spec=input.includes('审查轴：Spec。');
@@ -58,7 +59,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
     assert.deepEqual(runtime, { cliVersion: 'codex-cli fixture-1', model: 'gpt-5.5', reasoningEffort: 'high' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
-      assert.equal(args[0], '--ignore-user-config')
+      assert.deepEqual(args.slice(0, 4), ['-a', 'never', 'exec', '--ignore-user-config'])
       assert.equal(args[args.indexOf('-m') + 1], 'gpt-5.5')
       for (const setting of ['model_reasoning_effort="high"', 'features.apps=false', 'features.multi_agent=false']) {
         assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === setting))

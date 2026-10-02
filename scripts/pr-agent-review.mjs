@@ -93,7 +93,7 @@ export function invokeCodex(snapshot, prompt, schemaFile, output, logFile, timeo
   return new Promise((resolvePromise, reject) => {
     const log = createWriteStream(logFile, { flags: 'wx', mode: 0o600 })
     const grouped = process.platform !== 'win32'
-    const child = spawn('codex', ['--ignore-user-config', '-m', runtime.model, '-c', `model_reasoning_effort="${runtime.reasoningEffort}"`, '-c', 'features.apps=false', '-c', 'features.multi_agent=false', '-a', 'never', 'exec', '-s', 'read-only', '-C', snapshot, '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '--output-last-message', output, '-'], { detached: grouped, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('codex', ['-a', 'never', 'exec', '--ignore-user-config', '-m', runtime.model, '-c', `model_reasoning_effort="${runtime.reasoningEffort}"`, '-c', 'features.apps=false', '-c', 'features.multi_agent=false', '-s', 'read-only', '-C', snapshot, '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '--output-last-message', output, '-'], { detached: grouped, stdio: ['pipe', 'pipe', 'pipe'] })
     child.stdout.pipe(log, { end: false }); child.stderr.pipe(log, { end: false })
     child.stdin.on('error', () => {}) // A failed CLI can close stdin before accepting its prompt.
     child.stdin.end(prompt)

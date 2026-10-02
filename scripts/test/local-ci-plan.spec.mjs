@@ -17,6 +17,8 @@ test('core learning runner and its regression tests belong to config CI', () => 
 test('quality tools stay in config while runtime and unknown changes retain their actual scope', () => {
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging-lease.mjs', 'scripts/product-usage-review.mjs', 'scripts/wrongbook-eval/teaching-cases.json']), 'config')
   assert.equal(classify(['docs/product/product-function-map.json']), 'docs')
+  assert.equal(classify(['docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json']), 'docs')
+  assert.equal(classify(['docs/agents/reports/unregistered.json']), 'full', 'unregistered JSON must still block rather than silently become documentation')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging.sh']), 'partial')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/unregistered-review.mjs']), 'full', 'unregistered runtime cannot silently receive a smaller gate')
 })
