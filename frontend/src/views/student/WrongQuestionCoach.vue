@@ -2,7 +2,7 @@
   <PhotoSessionCoach v-if="photoSessionId" :key="photoSessionId" :session-id="photoSessionId" :wrong-question-id="id" />
   <main v-else class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
     <div class="coach-topbar" :inert="mobileSourceOpen">
-      <header class="coach-header"><button class="quiet mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
+      <header class="coach-header"><button class="secondary coach-back mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
       <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/4⌄</button>
       <button v-if="snapshot" ref="mobileSourceButton" class="mobile-source-button quiet" type="button" @click="openMobileSource">原题</button>
       <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:chat.stage===step.phase}" :aria-current="chat.stage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
@@ -479,6 +479,32 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 </style>
 
 <style scoped>
+/* Reuse the student site theme; keep the four-step layout and behavior. */
+.coach-topbar .coach-header > .coach-back { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 14px; border:1px solid var(--color-secondary); border-radius:8px; background:var(--color-bg-card); color:var(--color-secondary); white-space:nowrap; }
+.coach-topbar .coach-header > .coach-back:hover { background:var(--color-secondary-bg); }
+.coach-topbar .phase-steps > button { color:var(--color-text-secondary); }
+.coach-topbar .phase-steps > button.active { background:var(--color-secondary-bg); color:var(--color-secondary-dark); border-bottom-color:var(--color-secondary); }
+.coach-topbar .phase-steps > button.active b { background:transparent !important; color:inherit !important; }
+.coach-topbar .phase-steps > button:focus-visible { outline-color:var(--color-secondary); }
+.coach-page.wrong-coach .learning-panel { background:var(--color-bg); }
+.coach-page.wrong-coach .coach-avatar { background:var(--color-secondary-bg); color:var(--color-secondary-dark); }
+.coach-page.wrong-coach .message.user { background:var(--color-secondary-bg); border-color:var(--color-border); }
+.coach-page.wrong-coach .question-card { background:var(--color-bg-card); border-color:var(--color-border); }
+.coach-page.wrong-coach .answer-options label { border-color:var(--color-border); }
+.coach-page.wrong-coach .answer-options label.chosen { background:var(--color-secondary-bg); border-color:var(--color-secondary); }
+.coach-page.wrong-coach .answer-options input { accent-color:var(--color-secondary); }
+.coach-page.wrong-coach .card-fill { border-color:var(--color-border); color:var(--color-text-primary); }
+.coach-page.wrong-coach .old-answer { background:var(--color-secondary-bg); color:var(--color-text-regular); }
+.coach-page.wrong-coach .message .rich-copy,
+.coach-page.wrong-coach .message .rich-copy :deep(:is(h2,h3,h4)) { color:var(--color-text-primary); }
+.coach-page.wrong-coach :is(.speaker,.voice-input-hint,.composer-preferences,.question-card p) { color:var(--color-text-secondary); }
+.coach-page.wrong-coach .primary { background:var(--color-secondary) !important; border-color:var(--color-secondary); color:var(--color-bg-card) !important; }
+.coach-page.wrong-coach :is(.secondary,.quiet,.stage-continue) { color:var(--color-secondary-dark); }
+.coach-page.wrong-coach .primary:hover:not(:disabled) { filter:brightness(.92); }
+.coach-page.wrong-coach .primary:disabled { background:var(--color-border-light) !important; border-color:var(--color-border-light); color:var(--color-text-secondary) !important; opacity:1; }
+.coach-page.wrong-coach :is(button,input,textarea,summary):focus-visible { outline-color:var(--color-secondary); }
+.coach-page.wrong-coach .input-row:focus-within { border-color:var(--color-secondary); }
+.coach-page.wrong-coach textarea::placeholder { color:var(--color-text-secondary); }
 /* Opacity preserves pointer release and keyboard focus on the existing textarea. */
 .composer > .input-row { padding-block: 4px; }
 .composer.voice-recording { opacity: 0; }
