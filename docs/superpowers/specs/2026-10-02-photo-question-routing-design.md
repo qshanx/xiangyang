@@ -351,4 +351,10 @@ Space 同页提供3张样本、人工标注与接口结果快照，见末尾附�
 
 ### 阶段 A 本地实施与验收记录
 
-产品实现分支 `codex/photo-two-entry-phase-a`，当前产品版本 `5ba1cb785a6331e8e8d2c44f4d902f005151c0e9`。专项材料在 [逐项矩阵](../../acceptance/photo-two-entry/acceptance-matrix.md)、[技术验收报告](../../acceptance/photo-two-entry/final-report.md)、[样本及原始回执](../../acceptance/photo-two-entry/README.md) 与 [隔离 HTTP 补充回归](../../acceptance/photo-two-entry/supplementary-verification.md)。模型首次质量失败与人工修复后闭环分开记录，不将中断或 driver 失败改写为通过。真实打印拍摄、真实手写和物理手机相机尚未验证；当前结论仅覆盖实际执行的自制图与浏览器路径，自动开放与整卷自动批改继续关闭。正式部分 CI 和 PR 状态将在完成后追加到 Issue 与 Space。
+产品实现分支 `codex/photo-two-entry-phase-a`，真实图片专项最后阶段版本 `5ba1cb785a6331e8e8d2c44f4d902f005151c0e9`，代码收尾版本 `0e6465c577892d132e43424b72016356421272f3`。专项材料在 [逐项矩阵](../../acceptance/photo-two-entry/acceptance-matrix.md)、[技术验收报告](../../acceptance/photo-two-entry/final-report.md)、[样本及原始回执](../../acceptance/photo-two-entry/README.md) 与 [隔离 HTTP 补充回归](../../acceptance/photo-two-entry/supplementary-verification.md)。模型首次质量失败与人工修复后闭环分开记录，不将中断或 driver 失败改写为通过。真实打印拍摄、真实手写和物理手机相机尚未验证；当前结论仅覆盖实际执行的自制图与浏览器路径，自动开放与整卷自动批改继续关闭。正式部分 CI 和 PR 状态将在完成后追加到 Issue 与 Space。
+
+### 留白与人工调整的验收补充
+
+留白与人工调整的验收口径（阿磊补充确认）：学生未作答是正常输入，应保留为 blank，不等于题干或必要条件缺失；对照原图修改识别内容、调整题框和关联是阶段A人工核对的正常步骤，不将人工介入本身计为产品流程失败。若模型把空白误归为缺条件，记录字段识别误差；有来源并经核对修复后进入学习，记录闭环通过。真正的阻断是必要条件确实缺失且无安全修复入口，或用户已完成核对却仍无法学习。原始模型输出与人工修复分别保留。
+
+代码收尾版本已通过自动部分 CI（backend、config、frontend，基线7789e527）；浏览器132项及独立拍照迁移/PostgreSQL24项通过且无跳过。真实识别证据仍按各阶段版本引用。本地报告已补实际门禁结果；Space最终回写目前因 `page_read_forbidden` 受阻，不能宣称云文档已同步。PR及独立人工验收状态继续记于 Issue #995。
