@@ -97,7 +97,7 @@ test('native course entry embeds animation without changing coach session or for
  const scope={lessonRef:'lesson:'+lessonId,courseTitle:'七年级英语',lessonTitle:'1-A Section A',points:[]}
  const session={id:51,title:scope.lessonTitle,selectedKbIds:[12],learningRequirements:courseCoachInstruction(scope,0)}
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
- let createdSessions=0,formalCompletionCalls=0
+ let createdSessions=0,formalCompletionCalls=0,materialsAvailable=true
  try{
   for(const width of [320,390,430,1024,1440]){
    const page=await browser.newPage();page.setDefaultTimeout(10000);await page.setViewport({width,height:950})
@@ -113,7 +113,8 @@ test('native course entry embeds animation without changing coach session or for
     if(p==='/api/auth/me')data={activeRole:'student',availableRoles:['student'],permissions:[]}
     else if(p==='/api/student/account')data={name:'测试学生',capabilities:{},enrollment:{status:'available',gradeRef:'grade:7',gradeName:'七年级'}}
     else if(p==='/api/student/dashboard')data={recentCourses:[],courseProgress:[],courses:[],activeCourses:[],recentActivities:[],today:{studyMinutes:0},statistics:{}}
-    else if(p.endsWith('/coach-context'))data={materials:[{contentRef:'kb:12',subject:'英语',grade:'七年级'}]}
+    else if(p==='/api/student/learning-courses/course:91')data={schemaVersion:1,course:{courseRef:'course:91',name:'七年级英语',grade:'七年级',subject:'英语',totalLessons:3,completedLessons:0,progress:0,units:[{unitRef:'chapter:91',title:'UNIT 1 Here and Now',type:'unit',durationMinutes:10,isFree:true,lessons:[{lessonRef:scope.lessonRef,title:scope.lessonTitle,type:'lesson',durationMinutes:3,isFree:true,completed:false,hasContent:false},{lessonRef:'lesson:92736',title:'动画来源不匹配',type:'lesson',durationMinutes:3,isFree:true,completed:false,hasContent:false},{lessonRef:'lesson:92737',title:'原有正文课时',type:'lesson',durationMinutes:3,isFree:true,completed:false,hasContent:true}]}]}}
+    else if(p.endsWith('/coach-context'))data={materials:materialsAvailable?[{contentRef:'kb:12',subject:'英语',grade:'七年级'}]:[]}
     else if(/\/learning-lessons\/lesson:[0-9]+$/.test(p))data={lesson:{title:p.includes(String(lessonId))?'1-A Section A':'其他课时',courseRef:'course:91',courseName:'七年级英语'}}
     else if(p.endsWith('/animation'))data=p.includes(String(lessonId))?{catalogVersion:manifest.catalogVersion,lessonRef:scope.lessonRef,clips:[clip],source:{documentId:1,documentVersionId:1,fileHash:manifest.sourcePdfSha256,physicalPages:clip.physicalPages},progress:{revision:0,currentClipId:null,clips:{}}}:null
     else if(p==='/api/student/chat-sessions'){if(r.method()==='POST'&&JSON.parse(r.postData()).learningRequirements.includes(scope.lessonRef))createdSessions++;data=r.method()==='POST'?session:[session]}
@@ -122,8 +123,16 @@ test('native course entry embeds animation without changing coach session or for
     else if(p.includes('/animation/progress'))data={progress:{revision:JSON.parse(r.postData()).expectedRevision+1,currentClipId:clip.id,clips:{}}}
     else if(p.includes('/notifications'))data={items:[]}
     else if(p.endsWith('/available-ai-models')||p.endsWith('/learning-projects'))data=[]
-    return void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    return void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,message:'ok',data,timestamp:new Date().toISOString()})})
    })
+   await page.goto(base+'/student/learning-courses/course:91')
+   await page.waitForFunction(()=>document.querySelector('.garden-course-detail .lesson')?.disabled===false)
+   assert.match(await page.$eval('.garden-course-detail button.lesson',e=>e.textContent),/1 段动画/)
+   assert.equal(await page.$eval('.garden-course-detail button.lesson:nth-of-type(2)',e=>e.disabled),true)
+   assert.equal(await page.$eval('.garden-course-detail button.lesson:nth-of-type(3)',e=>e.disabled),false)
+   await page.click('.garden-course-detail button.lesson')
+   await page.waitForSelector('[aria-label="动画课堂"]')
+   assert.equal(new URL(page.url()).pathname,'/student/lesson/'+lessonId)
    await page.goto(base+'/student/lesson/'+lessonId+'?from=today&planTaskRef=plan-task:test')
    await page.waitForSelector('[aria-label="动画课堂"]')
    assert.equal(new URL(page.url()).pathname,'/student/lesson/'+lessonId)
@@ -145,6 +154,13 @@ test('native course entry embeds animation without changing coach session or for
    await page.waitForSelector('.coach-modes')
    assert.equal((await page.$$('[aria-label="动画课堂"]')).length,0)
    assert.equal(await page.$eval('.coach-pane',e=>e.open),true)
+   materialsAvailable=false
+   await page.goto(base+'/student/lesson/'+lessonId)
+   await page.waitForSelector('[aria-label="动画课堂"]')
+   await page.click('.coach-pane summary')
+   await page.waitForFunction(()=>document.querySelector('.coach-pane .error')?.textContent.includes('可以继续看动画'))
+   assert.equal((await page.$$('.mission .text-button')).length,0)
+   materialsAvailable=true
    await page.close()
   }
   assert.equal(formalCompletionCalls,0);assert.equal(createdSessions,0)

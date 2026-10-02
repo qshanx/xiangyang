@@ -9,7 +9,7 @@
           <track kind="captions" srclang="zh" label="中英字幕" :src="clip.captions" />
         </video>
         <div class="captions" aria-live="off"><p>{{ cue?.text || (waiting ? '视频在等你，想好了再继续。' : state.phase === 'ended' ? '轮到你，试着说一句。' : '准备好了，就开始吧。') }}</p><p v-if="cue?.translation" class="translation">{{ cue.translation }}</p></div>
-        <div v-if="mediaError" class="media-failure" role="alert">视频暂时打不开。<button @click="retryMedia">重新加载</button><button @click="$emit('ask-coach')">问问教练</button></div>
+        <div v-if="mediaError" class="media-failure" role="alert">视频暂时打不开。<button @click="retryMedia">重新加载</button><button v-if="coachAvailable !== false" @click="$emit('ask-coach')">问问教练</button></div>
         <div class="video-controls">
           <button class="play-control" :disabled="mediaError || waiting" :aria-label="playing ? '暂停动画' : '播放动画'" @click="togglePlay">{{ playing ? 'Ⅱ 暂停' : '▷ 播放' }}</button>
           <label class="speed">倍速 <select v-model.number="rate" aria-label="播放倍速" @change="applyRate"><option v-for="r in [0.75,1,1.25,1.5,2]" :key="r" :value="r">{{ r }}×</option></select></label>
@@ -33,13 +33,13 @@
         </div>
         <div v-else-if="state.phase === 'ended' && !mediaError" class="ending">
           <small>这段动画已学完</small><h3>把一句英语，带进生活。</h3><p>描述一个你身边正在发生的动作。</p>
-          <button v-if="index < lesson.clips.length - 1" class="primary" @click="nextClip">下一段 →</button><button v-else class="primary" @click="$emit('ask-coach')">和教练练一句 →</button>
-          <button class="relisten" @click="seekTo(0)">再看一遍</button>
+          <button v-if="index < lesson.clips.length - 1" class="primary" :disabled="saving || !!saveError" @click="nextClip">下一段 →</button><button v-else-if="coachAvailable !== false" class="primary" @click="$emit('ask-coach')">和教练练一句 →</button><button v-else class="primary" @click="seekTo(0)">再看一遍 ↶</button>
+          <button v-if="index < lesson.clips.length - 1 || coachAvailable !== false" class="relisten" @click="seekTo(0)">再看一遍</button>
         </div>
-        <div v-else class="mission"><small>{{ clip.optional ? '选学小旅行' : '这一段的小任务' }}</small><h3>{{ task }}</h3><p>先看动作，听清英语，再跟着说。到了题目，视频会等你。</p><button class="text-button" @click="$emit('ask-coach')">有问题？问问教练 ↗</button></div>
+        <div v-else class="mission"><small>{{ clip.optional ? '选学小旅行' : '这一段的小任务' }}</small><h3>{{ task }}</h3><p>先看动作，听清英语，再跟着说。到了题目，视频会等你。</p><button v-if="coachAvailable !== false" class="text-button" @click="$emit('ask-coach')">有问题？问问教练 ↗</button></div>
         <p v-if="saveError" class="save-error" role="alert">{{ saveError }} <button @click="$emit('retry-save')">{{ saveError.startsWith('进度已更新') ? '使用最新进度' : '重试保存' }}</button></p>
         <nav class="clip-list" aria-label="本课动画">
-          <button v-for="(item,i) in lesson.clips" :key="item.id" :aria-current="i === index ? 'step' : undefined" :disabled="saving" @click="changeClip(i)">
+          <button v-for="(item,i) in lesson.clips" :key="item.id" :aria-current="i === index ? 'step' : undefined" :disabled="saving || !!saveError" @click="changeClip(i)">
             <span class="clip-number">{{ lesson.progress.clips[item.id]?.passed ? '✓' : String(i + 1).padStart(2,'0') }}</span><span>{{ item.title }}<small v-if="item.optional">选学</small></span><span>{{ format(item.durationMs) }}</span>
           </button>
         </nav>
@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue'
 import {safeAnimationTime,selectAnimationOption,receiveAnimationFeedback,type AnimationLesson,type AnimationPlayerState} from '@/modules/lesson-animation'
-const props=defineProps<{lesson:AnimationLesson;saving:boolean;saveError?:string;feedback?:{clipId:string;correct:boolean;text:string;commandId:string}|null}>()
+const props=defineProps<{lesson:AnimationLesson;saving:boolean;saveError?:string;feedback?:{clipId:string;correct:boolean;text:string;commandId:string}|null;coachAvailable?:boolean}>()
 const emit=defineEmits<{
   position:[value:{clipId:string;positionMs:number}];checkpoint:[value:{clipId:string;optionId:string}]
   source:[page:number];'ask-coach':[];'retry-save':[]

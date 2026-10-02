@@ -49,6 +49,7 @@
 | `frontend/src/composables/useLessonAnimation.ts` | 当前账户/课时版本、保存队列、重试与清理 |
 | `frontend/src/views/student/components/LessonAnimationPlayer.vue` | 播放、字幕、题目、确认、继续与来源入口 |
 | `frontend/src/views/student/CourseCoach.vue` | 原课时内嵌播放器和折叠教练对话，其他课时保持原视图 |
+| `frontend/src/views/student/LearningCourseDetail.vue` | 对Unit1候选课时只读核实动画可用性，允许同版动画进入原课时；保留原hasContent/正式状态 |
 | `scripts/local-ci-plan.mjs` 与相应规划测试 | 将本课程明确的媒体资产路径登记为 frontend 影响范围 |
 
 不修改 Dashboard 推荐逻辑、路由表、CourseCoach 的对话模式算法、五步完成判定、正式题库或全站权限。
@@ -405,3 +406,7 @@ if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a
 - 正式课程/今日任务入口、来源预览、登出恢复、真实双端与生产验证，以及最终partial CI、PR、合并与发布均仍待完成。详见 `docs/acceptance/2026-10-02-english-unit1-animation.md`。
 
 - 首轮partial CI迁移门禁失败已主动停止；临时升级库补入动画实际迁移、schema显式map PostgreSQL63字符实际索引名后，原六组拍题事务/HTTP门禁通过。无成功证明，不将取消记录当通过。
+
+- 真实目录首次失败：四课时hasContent=false，按钮disabled。已在Issue先记录必要范围修正，现有目录只读核实动画可用性，原业务内容/审核/完成条件保留；需要重新通过目录真实路径，不能用直链代替。
+
+- 真实原教练材料目录返回空时，动画内不显示无效的问教练动作；原教练区保留重试并准确提示资料暂缺，最后片段使用“再看一遍”。资料可用时保留原会话、模式及草稿。仅修正动作可用性，不改资料审核/绑定和正式完成规则。实测记录见Issue #1004 comment-5956497402；完整路径将从干净提交重跑。

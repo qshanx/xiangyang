@@ -2,7 +2,7 @@
   <section class="course-coach" :class="{ 'has-animation': animation.lesson.value }">
     <header class="coach-header"><button class="mobile-back-icon"  :aria-label="route.query.from === 'today' ? '返回今日学习' : '返回课程'" @click="back">‹ {{ route.query.from === 'today' ? '返回今日学习' : '返回课程' }}</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
     <LessonAnimationPlayer ref="animationPlayer" v-if="animation.lesson.value" :key="animation.lesson.value.lessonRef + animation.lesson.value.catalogVersion"
-      :lesson="animation.lesson.value" :saving="animation.saving.value" :feedback="animation.feedback.value" :save-error="animation.error.value"
+      :lesson="animation.lesson.value" :coach-available="!!session" :saving="animation.saving.value" :feedback="animation.feedback.value" :save-error="animation.error.value"
       @position="animation.savePosition" @checkpoint="animation.confirmOption" @retry-save="animation.retrySave"
       @source="openSource" @ask-coach="askCoach" />
     <p v-if="animation.error.value && !animation.lesson.value" class="animation-unavailable" role="status">{{ animation.error.value }} <button @click="animation.load">重试动画</button></p>
@@ -22,7 +22,7 @@
       </article>
     </div>
     <footer>
-      <p v-if="error" role="alert" class="error">{{ error }} <button v-if="!session && !loading" @click="load">重试</button><button v-else-if="openingFailed && !busy" @click="retryOpening">重试学习地图</button></p>
+      <p v-if="error" role="alert" class="error">{{ animation.lesson.value && error === '本课教材暂不可用，请联系老师检查教材绑定或访问权限。' ? '教练暂时无法读取本课资料，可以继续看动画。' : error }} <button v-if="!session && !loading" @click="load">重试</button><button v-else-if="openingFailed && !busy" @click="retryOpening">重试学习地图</button></p>
       <form v-if="session" @submit.prevent="send">
         <div class="composer-label">当前：{{ courseCoachModes[mode] }}<span>{{ busy ? '正在处理…' : '对话自动保存' }}</span></div>
         <div class="composer"><textarea v-model="draft" aria-label="给学习教练的消息" placeholder="说说你的想法，或者直接提问……" rows="2" :readonly="busy" @keydown="onKeydown"></textarea><button type="submit" :disabled="busy || openingFailed || !draft.trim()">{{ busy ? '请稍候' : '发送 ↑' }}</button></div>
