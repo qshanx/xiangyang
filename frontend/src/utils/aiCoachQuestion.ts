@@ -1,3 +1,7 @@
+import MarkdownIt from 'markdown-it'
+
+const questionMarkdown = new MarkdownIt({ html: false })
+
 export type AiCoachChoice = {
   label: 'A' | 'B' | 'C' | 'D'
   text: string
@@ -81,13 +85,11 @@ function normalizeChoiceStem(value: string): string {
 function withoutDuplicateChoice(markdown: string, question: AiCoachQuestion): string {
   if (question.type !== 'single_choice') return markdown
   const lines = markdown.split('\n')
-  const protectedLines: boolean[] = []
-  let fence = ''
-  for (const line of lines) {
-    const marker = line.trim().match(/^(`{3,}|~{3,})/)
-    protectedLines.push(Boolean(fence || marker))
-    if (marker && !fence) fence = marker[1]
-    else if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^[`~]+\s*$/.test(line.trim())) fence = ''
+  const protectedLines = lines.map(() => false)
+  for (const token of questionMarkdown.parse(markdown, {})) {
+    if ((token.type === 'fence' || token.type === 'code_block') && token.map) {
+      for (let line = token.map[0]; line < token.map[1]; line += 1) protectedLines[line] = true
+    }
   }
   const removals: Array<{ start: number; end: number }> = []
   const stem = normalizeChoiceStem(question.stem)

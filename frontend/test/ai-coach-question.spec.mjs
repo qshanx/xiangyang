@@ -155,3 +155,8 @@ test('删除题目正文不改变其余代码与图示的原始空行', () => {
   assert.ok(result.markdown.includes(diagram))
   assert.doesNotMatch(result.markdown, /A\.|下列方程/)
 })
+
+test('Markdown缩进代码中的题目示例不参与去重', () => {
+  const body = duplicateBody.split('\n').map(line => '    ' + line).join('\n')
+  assert.equal(splitAiCoachMessage(body + '\n' + choiceBlock).markdown, body.trim())
+})
