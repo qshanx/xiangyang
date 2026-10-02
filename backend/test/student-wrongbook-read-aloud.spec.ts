@@ -61,6 +61,7 @@ test('photo learning reads only the linked owned saved assistant and validates c
   wrongQuestion:{findFirst:async({where}:any)=>where.id===12&&where.userId===7?{coachingState:{}}:null},
   photoStudySession:{findFirst:async(query:any)=>{queries.push(query);return query.where.id===sessionId&&query.where.userId===7&&query.where.candidate.wrongQuestionId===12?photo:null}},
  },{synthesize:async request=>{calls.push(request);return {audio:new Uint8Array([1]),contentType:'audio/mpeg'}}})
+ await assert.rejects(()=>service.wrongQuestionBlocks(7,12,'photo:------------------------------------:learning-map'),status(400))
  const ref=`photo:${sessionId}:message:0`
  const blocks=await service.wrongQuestionBlocks(7,12,ref)
  assert.deepEqual(blocks.blocks.map(item=>item.text),['He goes to school.'])

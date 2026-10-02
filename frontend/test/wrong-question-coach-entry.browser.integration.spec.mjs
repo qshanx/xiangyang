@@ -489,7 +489,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
       if(!path.startsWith('/api/'))return void request.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      else if(path==='/api/student/voice-input/availability'){if(capabilities==='recover' && availabilityReads++===0)return void request.respond({status:503,contentType:'application/json',body:'{}'});data={enabled:true}}
+      else if(path==='/api/student/voice-input/availability'){data=capabilities==='recover' && availabilityReads++===0?{enabled:false,reason:'temporarily_unavailable'}:{enabled:true}}
       else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){

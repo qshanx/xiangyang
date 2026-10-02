@@ -59,7 +59,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
       if (!mounted || revision !== availabilityRevision) return
       const value = response?.data || response
       available.value = value?.enabled === true
-      availabilityStatus.value = available.value ? 'ready' : 'disabled'
+      availabilityStatus.value = available.value ? 'ready' : value?.reason === 'temporarily_unavailable' ? 'error' : 'disabled'
     } catch {
       if (!mounted || revision !== availabilityRevision) return
       available.value = false

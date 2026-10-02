@@ -124,7 +124,7 @@ test('an active database model remains unavailable until its gateway alias is he
     isModelAvailable: async () => false,
     transcribe: async () => ({ text: '不应调用' }),
   })
-  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60 })
+  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60, reason: 'temporarily_unavailable' })
   await assert.rejects(
     () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
     error => error instanceof ForbiddenException,

@@ -466,3 +466,11 @@ test('an older availability response cannot hide a recovered connection', async 
  const first=voice.refreshAvailability();await voice.refreshAvailability();old.resolve({enabled:false});await first
  assert.equal(voice.available.value,true);assert.equal(voice.availabilityStatus.value,'ready')
 })
+
+
+test('a configured gateway outage exposes retry instead of a disabled feature', async () => {
+ let healthy=false
+ const {voice}=createVoiceInput({transport:{get:async()=>healthy?{enabled:true}:{enabled:false,reason:'temporarily_unavailable'}}})
+ await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'error')
+ healthy=true;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'ready')
+})

@@ -20,10 +20,12 @@ export class StudentVoiceInputService {
 
   async availability(userId: number) {
     const model = await this.defaultTranscriptionModel()
-    const enabled = this.isTestEnabled(userId)
-      && Boolean(model)
-      && await this.isModelAvailable(model.modelCode)
-      && await this.hasDailyCapacity(userId)
+    const permitted = this.isTestEnabled(userId) && Boolean(model)
+    // A configured but unreachable gateway is retryable; configured disablement stays disabled.
+    if (permitted && !await this.isModelAvailable(model!.modelCode)) {
+      return { enabled: false, maxSeconds: 60, reason: 'temporarily_unavailable' }
+    }
+    const enabled = permitted && await this.hasDailyCapacity(userId)
     return { enabled, maxSeconds: 60 }
   }
 
