@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
+test('consecutive coordinate edits retain region 2 after each saved batch response', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const material = { pageId: 'p1', role: 'material', rect: { x: 10, y: 20, width: 100, height: 110 } }
+ const stem = { pageId: 'p1', role: 'stem', rect: { x: 200, y: 300, width: 400, height: 500 } }
+ const batch = { id: 'region-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: 'p1', order: 0, width: 1000, height: 1200 }], candidates: [{ id: 'c1', revision: 1, status: 'located', selected: true, wrongQuestionId: null, regions: [structuredClone(material), stem], card: null }] }
+ const patches = []
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (request.method() === 'PATCH' && path.endsWith('/candidates/c1')) { const body = JSON.parse(request.postData()); patches.push(body); batch.candidates[0].regions = body.patch.regions; batch.candidates[0].revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/region-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?batch=region-batch`)
+  await page.waitForSelector('[aria-label="当前题的材料区域"] button:last-child'); await page.click('[aria-label="当前题的材料区域"] button:last-child')
+  for (const [index, value] of [210, 310, 410, 510].entries()) {
+   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/c1'))
+   await page.$$eval('.region-fields input', (inputs, index, value) => { inputs[index].value = String(value); inputs[index].dispatchEvent(new Event('change', { bubbles: true })) }, index, value)
+   await saved; await page.waitForFunction(() => !document.querySelector('.region-fields input')?.disabled)
+  }
+  assert.equal(patches.length, 4)
+  const expected = { ...stem.rect }
+  for (const [index, key] of ['x', 'y', 'width', 'height'].entries()) {
+   expected[key] = [210, 310, 410, 510][index]
+   assert.deepEqual(patches[index].patch.regions[0], material, `region 1 must remain unchanged after ${key}`)
+   assert.deepEqual(patches[index].patch.regions[1].rect, expected, `region 2 must receive ${key}`)
+  }
+  assert.equal(await page.$eval('[aria-label="当前题的材料区域"] button:last-child', node => node.getAttribute('aria-pressed')), 'true')
+ } finally { await browser.close() }
+})

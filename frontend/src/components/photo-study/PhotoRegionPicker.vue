@@ -39,7 +39,8 @@ const fields = computed<Array<{ key: keyof Rect; label: string; max: number }>>(
   { key: 'x', label: '左', max: props.page.width - 1 }, { key: 'y', label: '上', max: props.page.height - 1 },
   { key: 'width', label: '宽', max: props.page.width }, { key: 'height', label: '高', max: props.page.height },
 ])
-watch(() => [props.candidateId, props.page.id], () => { activeRegionIndex.value = 0; draft.value = null })
+watch([() => props.candidateId, () => props.page.id], () => { activeRegionIndex.value = 0; draft.value = null })
+watch(() => pageRegions.value.length, count => { activeRegionIndex.value = Math.max(0, Math.min(activeRegionIndex.value, count - 1)) })
 watch(() => region.value?.rect, () => { draft.value = null })
 function clamp(rect: Rect): Rect {
   const x = Math.max(0, Math.min(props.page.width - 1, Math.round(rect.x)))

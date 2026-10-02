@@ -136,7 +136,8 @@ export function isCritical(file) {
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
-  if (file === 'docs/acceptance/photo-two-entry/run-real-acceptance.mjs') return ['backend', 'frontend']
+  if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
+  if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) return []
