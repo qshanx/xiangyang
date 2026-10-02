@@ -89,25 +89,28 @@ test('public enrollment revision replaces two effective mistakes with one while 
     batch = await post(`/photo-study/pages/${batch.pages[0].id}/locate`, { expectedBatchRevision: batch.revision })
     assert.equal(batch.candidates.length, 2)
     const read = async () => await (await send(`/photo-study/batches/${batch.id}`)).json() as any
-    const verifyAll = async () => {
+    const verifyAll = async (verifyIds?: string[]) => {
       const ids = (await read()).candidates.map((candidate: any) => candidate.id)
       for (const id of ids) {
         batch = await read(); let candidate = batch.candidates.find((item: any) => item.id === id)
         await post(`/photo-study/candidates/${id}/recognize`, { expectedRevision: candidate.revision })
         batch = await read(); candidate = batch.candidates.find((item: any) => item.id === id)
+        if (verifyIds && !verifyIds.includes(id)) continue
         batch = await post(`/photo-study/candidates/${id}/verify`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId: `verify-${id}`, verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' } })
       }
     }
-    const enroll = async (requestId: string) => {
+    const enroll = async (requestId: string, selectedIds?: string[]) => {
       batch = await read()
-      const command = { expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map((candidate: any) => ({ id: candidate.id, expectedRevision: candidate.revision })), requestId }
+      const command = { expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.filter((candidate: any) => !selectedIds || selectedIds.includes(candidate.id)).map((candidate: any) => ({ id: candidate.id, expectedRevision: candidate.revision })), requestId }
       const results = await post(`/photo-study/batches/${batch.id}/collect`, command)
       assert.ok(results.every((item: any) => item.wrongQuestionId && !item.error), JSON.stringify(results))
       assert.deepEqual(await post(`/photo-study/batches/${batch.id}/collect`, command), results)
       return results
     }
-    await verifyAll()
+    await verifyAll([batch.candidates[0].id])
     batch = await read()
+    const untouched = batch.candidates[1]
+    batch = await (await send(`/photo-study/batches/${batch.id}/candidates/${untouched.id}`, { ...json({ expectedRevision: untouched.revision, requestId: 'leave-second-unselected', patch: { selected: false } }), method: 'PATCH' })).json() as any
     const beforeEnrollmentCandidate = batch.candidates[0]
     const oldStart = await post(`/photo-study/candidates/${beforeEnrollmentCandidate.id}/teacher`, { expectedRevision: beforeEnrollmentCandidate.revision, expectedBatchRevision: batch.revision, requestId: 'old-start' })
     await post(`/photo-study/sessions/${oldStart.sessionId}/coaching/map`, {})
@@ -115,7 +118,26 @@ test('public enrollment revision replaces two effective mistakes with one while 
     originalLearning = await post(`/photo-study/sessions/${oldStart.sessionId}/coaching/action`, { action: 'dialogue_start', message: '', version: originalLearning.version, requestId: 'start-draft-practice' })
     originalLearning = await post(`/photo-study/sessions/${oldStart.sessionId}/coaching/action`, { action: 'dialogue_pause', message: '未提交的学习草稿', version: originalLearning.version, requestId: 'save-learning-draft' })
     const attemptsBeforeEnrollment = await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } })
-    const oldEnrollment = await enroll('old-enrollment')
+    const oldEnrollment = await enroll('old-enrollment', [beforeEnrollmentCandidate.id])
+    assert.equal((await prisma.photoStudyBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'draft', 'partial enrollment must persist an open batch')
+    batch = await read()
+    assert.equal(batch.status, 'draft', 'unselected uncollected questions must remain recoverable')
+    // Seed the prior erroneous completed state only in this disposable supplemental HTTP fixture.
+    const recoveryRevision = batch.revision
+    for (const legacy of [{ contractVersion: 1, collectionStyle: 'batch' }, { contractVersion: 2, collectionStyle: 'manual_single' }]) {
+      await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { ...legacy, status: 'completed' } })
+      const historical = await read()
+      assert.equal(historical.status, 'completed'); assert.equal(historical.revision, recoveryRevision)
+    }
+    await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 2, collectionStyle: 'batch', status: 'completed' } })
+    const outsider = await prisma.user.create({ data: { username: 'photo-recovery-outsider', password: 'test-only', name: 'outsider' } })
+    await prisma.userRole.create({ data: { userId: outsider.id, roleId: role.id } })
+    const outsiderToken = new JwtService({ secret }).sign({ sub: outsider.id, username: outsider.username, type: 'access', activeRole: 'student', tver: 1 })
+    assert.equal((await fetch(base + `/student/photo-study/batches/${batch.id}`, { headers: { Authorization: `Bearer ${outsiderToken}` } })).status, 404)
+    assert.equal((await prisma.photoStudyBatch.findUniqueOrThrow({ where: { id: batch.id } })).revision, recoveryRevision)
+    const recovered = await Promise.all([read(), read()])
+    assert.ok(recovered.every(item => item.status === 'draft' && item.revision === recoveryRevision + 1))
+    batch = await read(); assert.equal(batch.revision, recoveryRevision + 1, 'repeat GET repairs once without changing content versions')
     const retainedLearning = await (await send(`/photo-study/sessions/${oldStart.sessionId}/coaching`)).json() as any
     assert.equal(retainedLearning.sessionId, oldStart.sessionId)
     assert.equal(originalLearning.learningMapNeedsRefresh, undefined)
@@ -128,6 +150,22 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptsBeforeEnrollment)
     const retainedCard = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: beforeEnrollmentCandidate.id } })
     assert.equal((retainedCard.card as any).correctAnswer, 'A,C')
+    // The remaining unselected question can still be checked, explicitly enrolled, then learned.
+    batch = await read(); let second = batch.candidates.find((candidate: any) => candidate.id === untouched.id)
+    assert.equal(second.verification, null)
+    batch = await post(`/photo-study/candidates/${second.id}/verify`, { expectedRevision: second.revision, expectedBatchRevision: batch.revision, requestId: 'verify-second-after-partial', verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' } })
+    second = batch.candidates.find((candidate: any) => candidate.id === untouched.id)
+    batch = await (await send(`/photo-study/batches/${batch.id}/candidates/${second.id}`, { ...json({ expectedRevision: second.revision, requestId: 'select-second-after-partial', patch: { selected: true } }), method: 'PATCH' })).json() as any
+    oldEnrollment.push(...await enroll('second-enrollment', [second.id]))
+    batch = await read(); second = batch.candidates.find((candidate: any) => candidate.id === untouched.id)
+    assert.equal(batch.status, 'completed', 'only all current candidates enrolled completes v2')
+    assert.equal((await read()).revision, batch.revision, 'fully enrolled groups must never be reopened by GET')
+    const secondStart = await post(`/photo-study/candidates/${second.id}/teacher`, { expectedRevision: second.revision, expectedBatchRevision: batch.revision, requestId: 'learn-after-enrollment' })
+    assert.equal(secondStart.wrongQuestionId, oldEnrollment[1].wrongQuestionId)
+    assert.deepEqual((await (await send(`/photo-study/sessions/${oldStart.sessionId}/coaching`)).json() as any).learningMap, originalLearning.learningMap)
+    const endedPatch = await send(`/photo-study/batches/${batch.id}/candidates/${second.id}`, { ...json({ expectedRevision: second.revision, requestId: 'cannot-edit-completed', patch: { selected: false } }), method: 'PATCH' })
+    assert.equal(endedPatch.status, 409)
+    assert.equal((await send(`/photo-study/batches/${batch.id}/acquisition`, json({ action: 'resume', expectedRevision: batch.revision, requestId: 'cannot-resume-completed' }))).status, 409)
     const initialList = await (await send('/wrong-questions')).json() as any[]
     assert.equal(initialList.length, 2)
     assert.equal((await (await send('/wrong-questions/summary')).json() as any).pendingCount, 2)
@@ -164,6 +202,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal(fallback.answer, 'A,C')
     assert.equal(reviewCalls, 3)
     const currentEnrollment = await enroll('new-enrollment')
+    assert.equal((await read()).status, 'completed', 'superseded predecessors are excluded from current completion')
     const effectiveList = await (await send('/wrong-questions')).json() as any[]
     assert.equal(effectiveList.length, 1)
     assert.equal(effectiveList[0].id, currentEnrollment[0].wrongQuestionId)

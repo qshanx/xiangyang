@@ -101,10 +101,10 @@ export class PhotoCollectionService {
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
         solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
-      const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId }, select: { selected: true, status: true, regions: true } })
+      const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId, ...(initial.batch.contractVersion >= 2 ? { status: { not: 'superseded' } } : {}) }, select: { selected: true, status: true, regions: true } })
       const pages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true } })
       const processedPages = new Set(remaining.flatMap(item => (item.regions as Region[]).map(region => region.pageId)))
-      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => !item.selected || item.status === 'collected') && pages.every(page => processedPages.has(page.id))) {
+      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => item.status === 'collected' || (initial.batch.contractVersion < 2 && !item.selected)) && pages.every(page => processedPages.has(page.id))) {
         await tx.photoStudyBatch.update({ where: { id: candidate.batchId }, data: { status: 'completed' } })
       }
       const result = { candidateId, wrongQuestionId: wrong.id, error: null }

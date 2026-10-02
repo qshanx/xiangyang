@@ -253,7 +253,17 @@ export class PhotoStudyService {
     })
   }
 
-  async readBatch(userId: number, id: string): Promise<BatchView> { return this.view(await this.owned(userId, id)) }
+  async readBatch(userId: number, id: string): Promise<BatchView> {
+    let row = await this.owned(userId, id)
+    // Repair only the earlier v2 partial-enrollment completion; keep all question and learning history.
+    if (row.contractVersion >= 2 && row.collectionStyle === 'batch' && row.status === 'completed' && row.candidates.some(candidate => candidate.status !== 'collected')) {
+      await this.prisma.photoStudyBatch.updateMany({ where: { id, userId, contractVersion: { gte: 2 }, collectionStyle: 'batch', status: 'completed', revision: row.revision,
+        candidates: { some: { status: { notIn: ['collected', 'superseded'] } } } }, data: { status: 'draft', revision: { increment: 1 } } })
+      // A competing repair or edit owns the latest revision; never replace it with the old snapshot.
+      row = await this.owned(userId, id)
+    }
+    return this.view(row)
+  }
 
   async latestDraft(userId: number): Promise<BatchView | null> {
     const row = await this.prisma.photoStudyBatch.findFirst({ where: { userId, status: 'draft' }, orderBy: { updatedAt: 'desc' }, include: batchInclude })
