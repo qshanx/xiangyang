@@ -461,3 +461,14 @@ test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄�
   sessionStorage.setItem('wrong-question-draft:legacy-session:1:pending',JSON.stringify({requestId:'card-question-message',message:protocol,stage:'practice'}))
  },protocol)})
 })
+
+
+test('快捷提示断网时保留原有文字重试方式',{skip,timeout:20000},async()=>{
+ await withConversation(entryQuestion('prompt-retry','请选择结果'),async page=>{
+  await page.waitForSelector(card)
+  await page.$$eval('.quick-actions button',buttons=>buttons.find(button=>button.textContent==='给点提示').click())
+  await page.waitForSelector('.error-bar')
+  await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'给点提示','ordinary quick text remains recoverable')
+ },{streamFailure:'before'})
+})

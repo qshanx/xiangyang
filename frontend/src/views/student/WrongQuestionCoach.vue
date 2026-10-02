@@ -272,7 +272,7 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string){
    void scroll()
   })
   if(valid()){apply(completed);keepPending(null)}
- }catch(e:any){if(valid()){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=composerDraft(retainedDraft||(quick===undefined?text:''))}await load(true,true)}}
+ }catch(e:any){if(valid()){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=composerDraft(retainedDraft||text)}await load(true,true)}}
  finally{if(valid()){busy.value=false;await scroll()}}
 }
 onMounted(()=>{window.visualViewport?.addEventListener('resize',resizeViewport);window.addEventListener('resize',resizeViewport);try{Object.assign(localDrafts,JSON.parse(sessionStorage.getItem(draftKey)||'{}'))}catch{}void load().then(()=>{if(!disposed&&snapshot.value&&chat.value.stage==='guide'&&!mapReply.value&&!mapContent.value)void prepareMap()});poll=setInterval(()=>{if(!busy.value&&snapshot.value)void load(true)},5000)})
