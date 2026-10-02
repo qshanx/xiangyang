@@ -109,7 +109,7 @@ const practiceStartIndex=computed(()=>{
 const visibleMessages=computed(()=>mobilePractice.value&&!mobileHistoryOpen.value?allVisibleMessages.value.slice(Math.max(0,practiceStartIndex.value)):allVisibleMessages.value)
 async function togglePracticeHistory(){mobileHistoryOpen.value=!mobileHistoryOpen.value;await nextTick();if(conversationElement.value)conversationElement.value.scrollTop=0}
 const mapContent=computed(()=>snapshot.value?.learningMap?.content||mapReply.value?.content||'')
-const canPrepareMapDiagram=computed(()=>!!snapshot.value?.learningMap?.content&&!!snapshot.value.question.diagram&&!snapshot.value.learningMap.diagram&&mapReply.value?.status!=='streaming')
+const canPrepareMapDiagram=computed(()=>!!snapshot.value?.learningMap?.content.trim()&&!!snapshot.value.question.diagram&&!snapshot.value.learningMap.diagram&&mapReply.value?.status!=='streaming')
 async function prepareMap(){await send(mapPrompt)}
 const cardAnswers=ref<Record<string,string>>({})
 function questionFor(message:Message){return splitAiCoachMessage(message.content).question}

@@ -164,6 +164,7 @@ test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:2
 for (const scenario of [
   {name:'代数题',question:{title:'分解因式：$x^2-6x+9$'},learningMap:{content:'由完全平方公式得到 $(x-3)^2$。'}},
   {name:'只有对话讲解的几何题',question:{diagram:learningMapDiagram},conversationMap:true},
+  {name:'空白地图的几何题',question:{diagram:learningMapDiagram},learningMap:{content:'   '}},
 ]) {
   test(`${scenario.name}不显示不可用的补绘入口`,{skip,timeout:20000},async()=>{
     await withConversation('由完全平方公式得到 $(x-3)^2$。',async(page,_requests,{diagramRequests})=>{
