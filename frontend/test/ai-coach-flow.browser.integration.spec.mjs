@@ -34,6 +34,45 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
   })
 })
 
+for (const width of [1280, 390]) test(`重复选择题只显示卡片并可提交刷新（${width}px）`, { skip: skipReason, timeout: 25_000 }, async () => {
+  const stem = '下列方程中，是一元二次方程的是（　　）'
+  const question = { id: 'duplicate-choice', type: 'single_choice', stem, options: [
+    { label: 'A', text: 'x^2 + 1/x = 1' }, { label: 'B', text: '2x^2 - 3x = 0' },
+    { label: 'C', text: 'x^2 + y = 1' }, { label: 'D', text: '(x-1)^2 = x^2 + 2' },
+  ] }
+  const content = String.raw`题型：概念辨析。
+
+**题目：**
+
+${stem}
+
+A. $x^2 + \dfrac{1}{x} = 1$
+
+B. $2x^2 - 3x = 0$
+
+C. $x^2 + y = 1$
+
+D. $(x-1)^2 = x^2 + 2$
+
+想一想：最高次数是多少？
+
+[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withMockedCoach({ messages: [{ id: 1, role: 'assistant', content }], requests: [] }, async page => {
+    await page.setViewport({ width, height: 900 })
+    await page.waitForSelector('.ai-coach-question-card')
+    const text = await page.$eval('.messages-area', e => e.innerText)
+    assert.equal(text.split(stem).length - 1, 1)
+    assert.match(text, /题型：概念辨析/)
+    assert.match(text, /想一想：最高次数是多少/)
+    await page.click('.ai-coach-question-card input[value="B"]')
+    await page.click('.ai-coach-submit')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+    await page.reload(); await page.waitForSelector('.ai-coach-question-card')
+    assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]', e => e.checked && e.disabled), true)
+    assert.equal((await page.$eval('.messages-area', e => e.innerText)).split(stem).length - 1, 1)
+  })
+})
+
 test('普通 AI 教练入口有历史记录时仍展示欢迎页，历史链接正常恢复', { skip: skipReason, timeout: 30_000 }, async () => {
   const requests = []
   await withMockedCoach({ route: '', requests, messages: [{ id: 1, role: 'assistant', content: '历史会话验证内容' }] }, async page => {

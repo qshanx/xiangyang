@@ -68,3 +68,41 @@ test('真实题卡缺少公式结束符时仍完整渲染选项，不显示裸�
     assert.doesNotMatch(html.replace(/<annotation\b[\s\S]*?<\/annotation>/g,'').replace(/<[^>]+>/g,''), /\$/)
   }
 })
+
+
+const duplicateChoice = {
+  id: 'quad-eq-choice-2', type: 'single_choice', stem: '下列方程中，是一元二次方程的是（　　）',
+  options: ['x^2 + 1/x = 1', '2x^2 - 3x = 0', 'x^2 + y = 1', '(x-1)^2 = x^2 + 2'].map((text, index) => ({ label: 'ABCD'[index], text })),
+}
+const duplicateBody = String.raw`先说明定位：概念辨析。
+
+**题目：**
+
+下列方程中，是一元二次方程的是（　　）
+
+A. $x^2 + \dfrac{1}{x} = 1$
+
+B. $2x^2 - 3x = 0$
+
+C. $x^2 + y = 1$
+
+D. $(x-1)^2 = x^2 + 2$
+
+想一想：未知数最高次数是多少？`
+const choiceBlock = `[AI_COACH_QUESTION]${JSON.stringify(duplicateChoice)}[/AI_COACH_QUESTION]`
+
+test('真实旧会话文字题与卡片重复时仅删除相同题目，保留讲解和提示', () => {
+  const result = splitAiCoachMessage(duplicateBody + '\n' + choiceBlock)
+  assert.ok(result.question)
+  assert.match(result.markdown, /先说明定位/)
+  assert.match(result.markdown, /想一想/)
+  assert.doesNotMatch(result.markdown, /下列方程|A\.|B\.|C\.|D\.|题目：/)
+})
+
+test('题干或选项不同、协议未完成时不误删文字内容', () => {
+  for (const content of [
+    duplicateBody.replace('D. $(x-1)^2 = x^2 + 2$', 'D. $(x-1)^2 = x^2 + 3$') + '\n' + choiceBlock,
+    duplicateBody.replace('下列方程中', '上一题方程中') + '\n' + choiceBlock,
+    duplicateBody + '\n[AI_COACH_QUESTION]{',
+  ]) assert.match(splitAiCoachMessage(content).markdown, /A\.|B\.|C\.|D\./)
+})
