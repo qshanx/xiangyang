@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {target,plannedCases} from './target.mjs'
+import {target,plannedCases,verifiedHealth} from './target.mjs'
 
 const sha='a'.repeat(40)
 test('production rejects non-official and insecure targets before any browser call',()=>{
@@ -18,4 +18,8 @@ test('local tests stay on isolated staging frontend and smoke plan is bounded',(
  const cases=[{id:'math-01',coach:true},{id:'math-02',coach:false},{id:'other',coach:true}]
  assert.deepEqual(plannedCases(cases,'smoke'),['wrongbook-math-01','coach-math-01','wrongbook-math-02'])
  assert.equal(plannedCases(cases,'matrix').length,5)
+})
+test('production health accepts the public API envelope and rejects a disconnected database',()=>{
+ assert.deepEqual(verifiedHealth({code:200,data:{status:'operational',checks:{database:'connected'},timestamp:'2026-10-02T07:24:11.447Z'}}),{status:'operational',database:'connected',timestamp:'2026-10-02T07:24:11.447Z'})
+ assert.throws(()=>verifiedHealth({code:200,data:{status:'operational',checks:{database:'disconnected'}}}))
 })

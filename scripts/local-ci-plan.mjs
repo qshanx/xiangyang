@@ -157,7 +157,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (/^services\/pi-report\/package(-lock)?\.json$/.test(file)) return ['backend', 'config']
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
-  if (/^tests\/e2e\/(?:README\.md|\.gitignore|(?:helpers|evals|fixtures|specs|reports)\/[^/]+|(?:run|playwright\.config)\.mjs)$/.test(file)) return ['config']
+  if (/^tests\/e2e\/(?:README\.md|PRODUCTION-ACCEPTANCE\.md|\.gitignore|(?:helpers|evals|fixtures|specs|reports)\/[^/]+|(?:run|playwright\.config)\.mjs)$/.test(file)) return ['config']
   const businessModule = moduleComponent(file)
   if (businessModule) return [businessModule]
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']

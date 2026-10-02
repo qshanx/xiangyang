@@ -23,3 +23,9 @@ export function plannedCases(cases, suite) {
   const all = cases.flatMap(c => [`wrongbook-${c.id}`, ...(c.coach ? [`coach-${c.id}`] : [])])
   return suite === 'smoke' ? all.filter(id => smokeCases.has(id)) : all
 }
+
+export function verifiedHealth(body) {
+  const health = body?.data ?? body
+  if (health?.status !== 'operational' || health?.checks?.database !== 'connected') throw new Error('Production health check is not operational')
+  return { status: health.status, database: health.checks.database, timestamp: health.timestamp || null }
+}

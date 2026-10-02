@@ -18,7 +18,7 @@ export async function login(page) {
  await page.getByRole('textbox',{name:'手机号',exact:true}).fill(account.username)
  await page.getByRole('textbox',{name:'密码',exact:true}).fill(account.password)
  await page.getByRole('button',{name:'登录 · 开启向阳之旅'}).click()
- await expect(page).not.toHaveURL(/\/login/, {timeout:20000})
+ await expect(page).toHaveURL(/\/student\/dashboard(?:[?#]|$)/, {timeout:20000})
 }
 export async function evidence(page,c,kind,fn) {
  const path=root+`.runtime/runs/${runId}/${kind}-${c.id}`
