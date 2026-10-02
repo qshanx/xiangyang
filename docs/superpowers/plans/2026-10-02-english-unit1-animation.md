@@ -78,7 +78,7 @@
 | u1-10 | 1-OTY Over to You | K7 在华留学生学中文 | interviews | 18～19 | false |
 | u1-11 | 1-OTY Over to You | null | travel | 80 | true |
 
-- [ ] **Step 1：建立覆盖和成片验证。** 测试从私有 catalog 与 public 清单读回实际片段，不以标题字符串冒充成片。
+- [x] **Step 1：建立覆盖和成片验证。** 测试从私有 catalog 与 public 清单读回实际片段，不以标题字符串冒充成片。
 
 ```js
 test('Unit 1 ships every scripted clip and playable timed media', () => {
@@ -96,8 +96,8 @@ test('Unit 1 ships every scripted clip and playable timed media', () => {
 
 `publicFile(url)` 只接受 `/learning-media/english-unit1/v1/` 下不含 `..` 的文件；`sha256(bytes)` 使用 node:crypto；常量 `SOURCE_PDF_SHA256` 为全局约束中的 64 位值。
 
-- [ ] **Step 2：运行缺文件时的失败检查。** `cd frontend` 后运行 `node --experimental-strip-types --test test/lesson-animation-assets.spec.mjs`，应因目标媒体/catalog 不存在失败。
-- [ ] **Step 3：录入 11 段场景数据。** 每句台词使用脚本的实际内容，分别指定中文旁白或英文角色、双语字幕和动作；改编与原书范围保留。数据形状固定为：
+- [x] **Step 2：运行缺文件时的失败检查。** `cd frontend` 后运行 `node --experimental-strip-types --test test/lesson-animation-assets.spec.mjs`，应因目标媒体/catalog 不存在失败。
+- [x] **Step 3：录入 11 段场景数据。** 每句台词使用脚本的实际内容，分别指定中文旁白或英文角色、双语字幕和动作；改编与原书范围保留。数据形状固定为：
 
 ```json
 {
@@ -121,7 +121,7 @@ test('Unit 1 ships every scripted clip and playable timed media', () => {
 
 `beats` 为每段全部台词，按脚本顺序逐句录入；不把脚本 markdown 正文作为一段旁白。11 段的题干、三个选项、正确项与反馈均按已确认脚本录入。
 
-- [ ] **Step 4：制作人物与场景。** 按帧函数 `Avatar({actor,frame,speaking,action})` 与 `Scene({scene,beat,frame})` 组成画面。行走腿部、手部动作、视线与眨眼以 frame 为输入；口型使用实际音频 cue 区间。人物身高比例接近初中生，肩部和四肢更清楚，头部收小，避免沿用前 demo 的幼童比例。phone/clocks/cities/flats 场景必须保留真实物体运动，不用文字页代替。
+- [x] **Step 4：制作人物与场景。** 按帧函数 `Avatar({actor,frame,speaking,action})` 与 `Scene({scene,beat,frame})` 组成画面。行走腿部、手部动作、视线与眨眼以 frame 为输入；口型使用实际音频 cue 区间。人物身高比例接近初中生，肩部和四肢更清楚，头部收小，避免沿用前 demo 的幼童比例。phone/clocks/cities/flats 场景必须保留真实物体运动，不用文字页代替。
 
 ```jsx
 const blink = frame % 127 >= 123
@@ -144,7 +144,7 @@ for beat in beats:
 
 `synthesize_local` 与 `probe_duration_ms` 在 `make-audio.py` 内定义；初版不做超出 1.15× 的配音压缩。句子过长时缩短中文点拨或延长有动作的场景，保持英文正常速度。
 
-- [ ] **Step 6：渲染并打包。** 制作运行时固定 Remotion 4.0.354、React/ReactDOM 19.0.0，脚本读取其 package.json 验证版本后使用现有 node_modules；不改应用 package.json。离线 Chrome renderer 使用本机 Chrome。串行渲染 1280×720、30fps、H264/AAC、CRF26，输出 VTT 和 JPG。媒体命名 `u1-XX-<sha256前8位>.<mp4|vtt|jpg>`。单文件不得超过 25MiB，整套媒体不超过 180MiB；超限先降低无关画面细节、复核 CRF27 成片清晰度，再重新生成清单，不跳过大小检查。
+- [x] **Step 6：渲染并打包。** 制作运行时固定 Remotion 4.0.354、React/ReactDOM 19.0.0，脚本读取其 package.json 验证版本后使用现有 node_modules；不改应用 package.json。离线 Chrome renderer 使用本机 Chrome。串行渲染 1280×720、30fps、H264/AAC、CRF26，输出 VTT 和 JPG。媒体命名 `u1-XX-<sha256前8位>.<mp4|vtt|jpg>`。单文件不得超过 25MiB，整套媒体不超过 180MiB；超限先降低无关画面细节、复核 CRF27 成片清晰度，再重新生成清单，不跳过大小检查。
 
 ```bash
 REMOTION_RUNTIME='/Users/daoer/.codex/visualizations/2026/10/01/01a0f7a3-1d39-7333-82b3-e6551007d2f9/unit1-lesson' \
@@ -154,7 +154,7 @@ node frontend/src/learning-media/authoring/render.mjs --all
 运行时 node_modules 链接仅为忽略的本地制作辅助文件，不提交；原始配音与 PDF 不进 public 包。`render.mjs` 校验 metadata、生成 content hash 与后端 TS 常量，public 清单不含 correctOptionId、hint 或 explanation。
 
 - [ ] **Step 7：运行资产检查、看连续片段并自查。** 使用 FFprobe 确认 11 段的 H264/AAC、尺寸、实际时长；每段保存开头/教学中间/题点/结尾帧，并查看连续动作。重点核查 u 发音、make/running/swimming、经典作品词性、纽约 7 a.m.、四名学生身份、英文与字幕一致。修改实际缺陷后只重渲染受影响段。
-- [ ] **Step 8：提交成片与来源制作源。** 提交上述任务文件，提交说明 `feat: produce Unit 1 animated lessons (#1004)`；不提交 node_modules、原 PDF、原配音或其他任务文件。
+- [x] **Step 8：提交成片与来源制作源。** 提交上述任务文件，提交说明 `feat: produce Unit 1 animated lessons (#1004)`；不提交 node_modules、原 PDF、原配音或其他任务文件。
 
 ## Task 2：建立服务端媒体进度、权限与幂等确认
 
@@ -181,7 +181,7 @@ write(input: { learnerId: number; lessonId: number; command: AnimationCommand })
 
 `AnimationLesson` 包含 catalogVersion、lessonRef、public clips、source 和 progress；public clip 只含题干、选项、媒体 URL、源页、时长和题点，不返回私有答案。null 表示已授权课时没有匹配动画。
 
-- [ ] **Step 1：写权限、绕关卡、重试与隔离测试。** 建立 `animationFixture({learnerId,lessonId,sourceHash,sourceStatus})`，固定返回一个有活跃来源绑定的课时与一个 gate=10000/duration=15000 的片段，两个学生使用不同记录。Fixture 的 lessonId 使用 92735，不沿用本地 735。
+- [x] **Step 1：写权限、绕关卡、重试与隔离测试。** 建立 `animationFixture({learnerId,lessonId,sourceHash,sourceStatus})`，固定返回一个有活跃来源绑定的课时与一个 gate=10000/duration=15000 的片段，两个学生使用不同记录。Fixture 的 lessonId 使用 92735，不沿用本地 735。
 
 ```ts
 test('server clamps an unsolved seek and judges checkpoints itself', async () => {
@@ -200,7 +200,7 @@ test('server clamps an unsolved seek and judges checkpoints itself', async () =>
 额外用例：同一 commandId+同一请求重复只累加一次；同 key 不同指纹拒绝；stale revision 不写入；事务回执创建失败进度也回滚；wrong sourceHash/status/null/多重绑定不启用；其他 learner 读不到当前进度；非有限/负数/越界 position 和未知 option/clip 拒绝；已 passed 的片段回看不撤销通过。
 
 - [ ] **Step 2：运行失败测试。** `cd backend` 后运行 `node --test --require ts-node/register test/lesson-animation.service.spec.ts`，应因服务模块不存在失败。
-- [ ] **Step 3：新增仅媒体用途模型与迁移。** 两个模型字段如下；在 User/Chapter 增加对应关系数组，不能改已有模型字段含义。
+- [x] **Step 3：新增仅媒体用途模型与迁移。** 两个模型字段如下；在 User/Chapter 增加对应关系数组，不能改已有模型字段含义。
 
 ```prisma
 model LessonAnimationProgress {
@@ -235,8 +235,8 @@ model LessonAnimationCommandReceipt {
 
 迁移只 CREATE 两表、唯一索引及上述外键；不含既有表 UPDATE/DELETE/DROP，不手工改教材版本。Prisma validate/generate 使用该工作区 schema。
 
-- [ ] **Step 4：实现来源与权限读取。** 注入公开 `LEARNER_COURSE_JOURNEY`，先 `journey.read({view:'lesson',actorRef:'student:'+learnerId,lessonRef:'lesson:'+lessonId})`。读 active 的课时 binding/documentVersion，要求 ready、源哈希一致、Unit 1 父路径与对应 lessonTitle 一致；现有知识点名称唯一匹配时返回实际 ID。版本/路径不符返回 null，不根据数字 ID 或仅标题启用。source 返回实际 documentId/documentVersionId/physicalPages；同版原 PDF 继续走既有 `sources/:documentId/access-url?fileHash=...&documentVersionId=...`。
-- [ ] **Step 5：实现事务写入。** 校验 commandId、version、clip、revision>=0、位置与 optionId。先在当前 owner 的 progress 下查命令回执，比较 SHA-256 指纹并返回已保存响应；再核对 revision。首次写入 upsert revision=0，updateMany 在 learner/lesson/version/revision 条件下原子领取新 revision，更新安全 clips 投影并写回执，任何失败整笔回滚。指纹覆盖 kind、clip、version、position 或 option 的实际请求，但回执不保存原始选项。
+- [x] **Step 4：实现来源与权限读取。** 注入公开 `LEARNER_COURSE_JOURNEY`，先 `journey.read({view:'lesson',actorRef:'student:'+learnerId,lessonRef:'lesson:'+lessonId})`。读 active 的课时 binding/documentVersion，要求 ready、源哈希一致、Unit 1 父路径与对应 lessonTitle 一致；现有知识点名称唯一匹配时返回实际 ID。版本/路径不符返回 null，不根据数字 ID 或仅标题启用。source 返回实际 documentId/documentVersionId/physicalPages；同版原 PDF 继续走既有 `sources/:documentId/access-url?fileHash=...&documentVersionId=...`。
+- [x] **Step 5：实现事务写入。** 校验 commandId、version、clip、revision>=0、位置与 optionId。先在当前 owner 的 progress 下查命令回执，比较 SHA-256 指纹并返回已保存响应；再核对 revision。首次写入 createMany(skipDuplicates) revision=0 后读取记录，updateMany 在 learner/lesson/version/revision 条件下原子领取新 revision，更新安全 clips 投影并写回执，任何失败整笔回滚。指纹覆盖 kind、clip、version、position 或 option 的实际请求，但回执不保存原始选项。
 
 ```ts
 const limit = saved.passed ? clip.durationMs : clip.gateMs
@@ -251,9 +251,9 @@ const next = { ...saved, positionMs: safePosition,
 
 新清单版本读取默认 revision=0/空进度，不继承旧答案；旧记录保留。只持久化媒体投影，不写任何正式学习或题库记录。
 
-- [ ] **Step 6：注册 HTTP。** `@ActiveRole('student')`，`@Controller('student/learning-lessons/:lessonRef/animation')`，GET read、POST progress、POST checkpoint。不接受额外 learnerId、passed、correct 等客户端权威字段。`lessonRef` 必须 `lesson:[1-9]\d*`，req.user.id 为安全正整数；复用 `throwLearningCoreHttpException`。响应 private,no-store。
-- [ ] **Step 7：通过单测和真实数据库原子性测试。** Postgres 测试只使用项目临时隔离回归库，校验重复键、不同学生、并发 revision 只有一个成功、回执失败回滚；不在 staging 或生产安装测试触发器。正式 partial CI 的 backend 已有隔离数据库入口包含这项测试，缺少测试库时如实标记，不能把 skip 写成通过。
-- [ ] **Step 8：提交。** `feat: persist source-bound lesson animation progress (#1004)`，仅提交本任务 backend 与迁移文件。
+- [x] **Step 6：注册 HTTP。** `@ActiveRole('student')`，`@Controller('student/learning-lessons/:lessonRef/animation')`，GET read、POST progress、POST checkpoint。不接受额外 learnerId、passed、correct 等客户端权威字段。`lessonRef` 必须 `lesson:[1-9]\d*`，req.user.id 为安全正整数；复用 `throwLearningCoreHttpException`。响应 private,no-store。
+- [x] **Step 7：通过单测和真实数据库原子性测试。** Postgres 测试只使用项目临时隔离回归库，校验重复键、不同学生、并发 revision 只有一个成功、回执失败回滚；不在 staging 或生产安装测试触发器。正式 partial CI 的 backend 已有隔离数据库入口包含这项测试，缺少测试库时如实标记，不能把 skip 写成通过。
+- [x] **Step 8：提交。** `feat: persist source-bound lesson animation progress (#1004)`，仅提交本任务 backend 与迁移文件。
 
 ## Task 3：实现可暂停确认的播放器
 
@@ -296,8 +296,8 @@ test('seeking cannot escape an unsolved checkpoint', () => {
 
 补充正确保存失败不能变成 passed、错误反馈可改选、恢复不能越关卡、旧账户或旧课时的迟到响应不得改新页。运行 `node --experimental-strip-types --test test/lesson-animation-player.spec.mjs` 确认新模块缺失时失败。
 
-- [ ] **Step 2：实现 API 与保存队列。** 使用已有 request 的认证和错误结构，限制 lessonRef，解码 public clips 不接收答案字段。捕获/订阅既有 auth-session epoch；路由或账户变更时取消加载、清空 state、暂停 video、移除保存计时器和监听。位置保存与确认串行：确认前 flush 已有位置，expectedRevision 使用队列内最新成功值。超时重试同 commandId；409/source_version_changed 重读并显示“进度已更新”，保持视频暂停，不能静默覆盖另一标签的答案。
-- [ ] **Step 3：实现 video 与关卡。** 使用原生 video `playsinline`、metadata preload、VTT，组件只保留播放、进度、倍速和来源。`seeking/timeupdate/play` 与可用的 `requestVideoFrameCallback` 都调用同一安全时间函数；未通过时定位 gate 并 pause。收到服务端正确反馈后仍 pause，只有“继续”按钮显式调用 video.play。继续后播放视频里的解释结尾，再展示“下一段”。
+- [x] **Step 2：实现 API 与保存队列。** 使用已有 request 的认证和错误结构，限制 lessonRef，解码 public clips 不接收答案字段。捕获/订阅既有 auth-session epoch；路由或账户变更时取消加载、清空 state、暂停 video、移除保存计时器和监听。位置保存与确认串行：确认前 flush 已有位置，expectedRevision 使用队列内最新成功值。超时重试同 commandId；409/source_version_changed 重读并显示“进度已更新”，保持视频暂停，不能静默覆盖另一标签的答案。
+- [x] **Step 3：实现 video 与关卡。** 使用原生 video `playsinline`、metadata preload、VTT，组件只保留播放、进度、倍速和来源。`seeking/timeupdate/play` 与可用的 `requestVideoFrameCallback` 都调用同一安全时间函数；未通过时定位 gate 并 pause。收到服务端正确反馈后仍 pause，只有“继续”按钮显式调用 video.play。继续后播放视频里的解释结尾，再展示“下一段”。
 
 ```ts
 function guardVideoTime() {
@@ -312,10 +312,10 @@ function guardVideoTime() {
 
 已通过片段可拖动回看；错误反馈给线索并可回听题点前 8 秒。所有选项均可键盘选择，单个主要按钮显示“确认答案/正在保存/继续”；无选项时不能确认。倍速使用五个固定值，设置 playbackRate/defaultPlaybackRate 与 preservesPitch，切段保持速度，首选播放由学生手势触发。
 
-- [ ] **Step 4：分别实现双端布局。** 手机动画下显示可读的当前双语字幕，题目和主操作顺序排列，点击目标>=44px。长英语可换行，caption 区 font>=16px，320px 无横向溢出。桌面媒体占主区域，暂停题在相邻阅读区，视频与按钮无需寻找；不把手机布局等比放大。reduced motion 下减少 UI 装饰动画，视频保留暂停能力。
-- [ ] **Step 5：实现同版来源入口。** “教材来源 · 第 x 页”用 Task 2 返回的实际 documentId/versionId/hash 调既有 access-url；在带页码的 PDF 预览打开 `#page=<physicalPage>`，源票据失效可重新申请。正文说明 AI 整理/示范配音；不把内部哈希和进度数据库名放入学生流程。
+- [x] **Step 4：分别实现双端布局。** 手机动画下显示可读的当前双语字幕，题目和主操作顺序排列，点击目标>=44px。长英语可换行，caption 区 font>=16px，320px 无横向溢出。桌面媒体占主区域，暂停题在相邻阅读区，视频与按钮无需寻找；不把手机布局等比放大。reduced motion 下减少 UI 装饰动画，视频保留暂停能力。
+- [x] **Step 5：实现同版来源入口。** “教材来源 · 第 x 页”用 Task 2 返回的实际 documentId/versionId/hash 调既有 access-url；在带页码的 PDF 预览打开 `#page=<physicalPage>`，源票据失效可重新申请。正文说明 AI 整理/示范配音；不把内部哈希和进度数据库名放入学生流程。
 - [ ] **Step 6：跑模块单测与真实媒体浏览器组件测试。** 浏览器测试用已打包的 MP4 播放，模拟 API 只验证组件合同，不算真实后端验收。检查 2× 到 gate、错选确认、重选正确确认仍暂停、继续才播放、已通过回看、source 调用、网络失败和五种 viewport；保存截图。既有 `course-coach.spec.mjs` 也要通过。
-- [ ] **Step 7：提交。** `feat: add interactive lesson animation player (#1004)`。
+- [x] **Step 7：提交。** `feat: add interactive lesson animation player (#1004)`。
 
 ## Task 4：嵌入当前课程教练与真实入口
 
@@ -323,7 +323,7 @@ function guardVideoTime() {
 
 **Interfaces:** 消费 Task 3 composable/player；`lessonRef = computed(() => 'lesson:' + route.params.id)`；现有 CourseCoach transport/session/mode API 全部保留。产出既有今日学习、课程目录和直接课时地址共用的动画接续。
 
-- [ ] **Step 1：写入口与非目标回归用例。** 现有 `/student/lesson/735?from=today&planTaskRef=...` 和课程目录 `returnTo` 进入同一播放器；使用 fixture 的动态课时编号验证不靠735写死。非 Unit 1 返回 null 时不出现空动画卡、不改变原 coach-modes。视频练习不请求五步完成、正式测评或计划完成 API。
+- [x] **Step 1：写入口与非目标回归用例。** 现有 `/student/lesson/735?from=today&planTaskRef=...` 和课程目录 `returnTo` 进入同一播放器；使用 fixture 的动态课时编号验证不靠735写死。非 Unit 1 返回 null 时不出现空动画卡、不改变原 coach-modes。视频练习不请求五步完成、正式测评或计划完成 API。
 
 ```js
 assert.equal(new URL(page.url()).pathname, `/student/lesson/${fixtureLessonId}`)
@@ -333,7 +333,7 @@ assert.equal(state.formalCompletionCalls, 0)
 
 浏览器自动化继续使用已有 puppeteer，不增加新的浏览器测试依赖。
 
-- [ ] **Step 2：嵌入播放器。** 原 load() 的 lessonId 校验和 session epoch 保留；动画 GET 与课时加载并行，动画不等 AI 开场消息完成才展示。匹配时默认显示动画教学区，原消息流和输入框放入可打开的“问问教练”区；打开后仍为同一 session，保持 draft、mode 和 messages。切换原模式可打开教练区，不创建新 session 或重发开场。
+- [x] **Step 2：嵌入播放器。** 原 load() 的 lessonId 校验和 session epoch 保留；动画 GET 与课时加载并行，动画不等 AI 开场消息完成才展示。匹配时默认显示动画教学区，原消息流和输入框放入可打开的“问问教练”区；打开后仍为同一 session，保持 draft、mode 和 messages。切换原模式可打开教练区，不创建新 session 或重发开场。
 
 ```vue
 <LessonAnimationPlayer v-if="animation.lesson.value"
@@ -349,9 +349,9 @@ assert.equal(state.formalCompletionCalls, 0)
 
 details 的 `:open` 与 `@toggle` 同步布尔值。将消息/输入的共同片段放到条件布局内，若需要提取只提取本页实际共享内容，不重构其他教练页面。
 
-- [ ] **Step 3：处理媒体失败与导航。** 匹配失败沿用原页；媒体失败保留重试/原教练，不显示已学完。页面返回先 flush 实际进度，再沿原 `returnTo` 和课程返回规则；from=today 时增加明确“返回今日学习”动作，保留 planTaskRef 不写完成。路由变更和账户变化暂停并释放旧 clip。
-- [ ] **Step 4：回归原始功能。** 现有教练开场、模式切换、输入草稿、长对话、请求失败重试和手机版返回课程继续通过；动画嵌入后只改目标课时。验证刷新同一路由能回到服务端最后片段与安全位置。
-- [ ] **Step 5：提交。** `feat: integrate Unit 1 animation into course coach (#1004)`。
+- [x] **Step 3：处理媒体失败与导航。** 匹配失败沿用原页；媒体失败保留重试/原教练，不显示已学完。页面返回先 flush 实际进度，再沿原 `returnTo` 和课程返回规则；from=today 时增加明确“返回今日学习”动作，保留 planTaskRef 不写完成。路由变更和账户变化暂停并释放旧 clip。
+- [x] **Step 4：回归原始功能。** 现有教练开场、模式切换、输入草稿、长对话、请求失败重试和手机版返回课程继续通过；动画嵌入后只改目标课时。验证刷新同一路由能回到服务端最后片段与安全位置。
+- [x] **Step 5：提交。** `feat: integrate Unit 1 animation into course coach (#1004)`。
 
 ## Task 5：本地真实路径验收与自行优化
 
@@ -372,7 +372,7 @@ details 的 `:open` 与 `@toggle` 同步布尔值。将消息/输入的共同片
 
 **Interfaces:** 既有 default partial CI、verified-pr、生产 workflow 与 `https://xiangyang.rippa.com`；输出对应完整 main SHA 的成功证明和真实线上路径。
 
-- [ ] **Step 1：登记明确媒体影响范围。** 为本课程 public 路径映射到 frontend，仅接受 MP4/VTT/JPG 和 media-manifest.json，任意其他未知 public 文件继续阻断，不放宽全站未知文件。
+- [x] **Step 1：登记明确媒体影响范围。** 为本课程 public 路径映射到 frontend，并将两项动画浏览器测试登记到既有正式 browser suite；独立播放器用临时前端组件服务，原生课时入口使用发布构建预览。媒体映射仅接受 MP4/VTT/JPG 和 media-manifest.json，任意其他未知 public 文件继续阻断，不放宽全站未知文件。
 
 ```js
 if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
@@ -395,3 +395,11 @@ if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a
 - 默认入口事实与空正式题库已体现在设计 v2，本计划不依赖空题库、不借用未进入的五步事件。
 - 共享类型与函数名在相邻 Task 的 Interfaces 一致；媒体 revision 与原有课程/对话 revision 分开。
 - 当前仅有计划与设计文档，所有执行 checkbox 未勾选。阿磊确认修订设计和本计划后，由当前任务直接执行。
+
+## 执行回执（2026-10-02，发布前）
+
+- 成片制作完成：11段，17分28秒，63.70MiB；媒体版本 `unit1-v1-c5e9aa26dec9a38f`，最终资产与私有清单一致。Task 1 Step 5/7 的离线配音、时间检测、codec和动作帧复核已做；发音主观听查尚未确认，完整连续听看不以静帧冒充，所以保留未勾选。
+- Task 2/3 的业务实现早于其完整测试，未执行计划中的“模块不存在”失败阶段，相关复合步骤保持未勾选。资产缺文件的初始失败检查确实执行。后端首次并发请求在真实回归库暴露 P2002，已改为 createMany(skipDuplicates) 并通过同请求并发、CAS争用、隔离和回执失败回滚。
+- 已提交制作源/资产 `dc134534`、后端 `5bf07a73`、播放器 `b848ed05`、课时接入 `dcbae02e`。原教练单测及320/390/430/1024/1440px组件浏览器检查已通过；后端来源、进度事务与前端组件合同的证据分别记录，不能拼接为真实HTTP端到端验收。
+- 任务私有55435数据库来自现有本地隔离库的只读快照，已追加本任务两张媒体表。真实Journey/绑定/知识点读取及11段服务命令通过，正式学习记录数量未变；这只是数据库组件验证。第二套完整服务尚未启动，例外权限问题仍待明确答复。
+- 正式课程/今日任务入口、来源预览、登出恢复、真实双端与生产验证，以及最终partial CI、PR、合并与发布均仍待完成。详见 `docs/acceptance/2026-10-02-english-unit1-animation.md`。

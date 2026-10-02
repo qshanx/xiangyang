@@ -168,6 +168,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (/^tests\/e2e\/(?:README\.md|PRODUCTION-ACCEPTANCE\.md|\.gitignore|(?:helpers|evals|fixtures|specs|reports)\/[^/]+|(?:run|playwright\.config)\.mjs)$/.test(file)) return ['config']
   const businessModule = moduleComponent(file)
   if (businessModule) return [businessModule]
+  if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']

@@ -69,7 +69,8 @@
     "test/photo-region-unlink.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",
     "test/wrong-question-stream.browser.integration.spec.mjs",
-    "test/today-learning.browser.integration.spec.mjs"
+    "test/today-learning.browser.integration.spec.mjs",
+    "test/lesson-animation.browser.integration.spec.mjs"
   ],
   "postgres": [
     "test/student-learning-projects.postgres.integration.spec.ts",

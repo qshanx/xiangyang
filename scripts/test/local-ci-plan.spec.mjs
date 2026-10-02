@@ -302,3 +302,12 @@ test('Pi container and staging configuration require backend and config checks',
   assert.equal(classify(['services/pi-report/agent.mjs']), 'backend')
   assert.equal(isCritical('services/unknown/Dockerfile'), false)
 })
+
+test('only versioned Unit 1 final media is registered as frontend impact', () => {
+  const media = ['mp4','vtt','jpg'].map(ext => 'frontend/public/learning-media/english-unit1/v1/u1-02-abcdef12.' + ext)
+  media.push('frontend/public/learning-media/english-unit1/v1/media-manifest.json')
+  assert.equal(classify(media), 'frontend')
+  assert.equal(classify([...media, 'backend/prisma/schema.prisma', 'frontend/src/views/student/CourseCoach.vue', 'scripts/local-ci-plan.mjs']), 'partial')
+  assert.equal(classify(['frontend/public/unknown.mp4']), 'full')
+  assert.equal(classify(['frontend/public/learning-media/english-unit1/v1/private-answers.json']), 'full')
+})

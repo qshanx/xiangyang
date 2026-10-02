@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,mkdirSync} from 'node:fs'
 import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {createServer as createNetServer} from 'node:net'
 const base=process.env.TEST_BASE_URL,chrome=process.env.CHROME_EXECUTABLE_PATH
 test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, save failure and owner reset',{skip:!base||!chrome,timeout:120000},async()=>{
  const {default:puppeteer}=await import('puppeteer-core')
@@ -9,10 +11,17 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
  const manifest=JSON.parse(readFileSync(process.env.ANIMATION_MANIFEST || new URL('../public/learning-media/english-unit1/v1/media-manifest.json',import.meta.url)))
  const clip=manifest.clips.find(c=>c.id==='u1-02'),version=manifest.catalogVersion
  let progress={revision:0,currentClipId:null,clips:{}},fail=false,failCheckpoint=false,checkpointCalls=0
+ let componentServer
  const responses=[]
  const directory=process.env.ANIMATION_ARTIFACT_DIR
  if(directory)mkdirSync(directory,{recursive:true})
  try{
+  const {createServer}=await import('vite')
+  const frontendRoot=fileURLToPath(new URL('../',import.meta.url))
+  const port=await new Promise((resolve,reject)=>{const listener=createNetServer();listener.on('error',reject);listener.listen(0,'127.0.0.1',()=>{const value=listener.address().port;listener.close(error=>error?reject(error):resolve(value))})})
+  componentServer=await createServer({root:frontendRoot,configFile:path.join(frontendRoot,'vite.config.ts'),server:{host:'127.0.0.1',port,strictPort:true,hmr:false},logLevel:'error'})
+  await componentServer.listen()
+  const componentBase=componentServer.resolvedUrls.local[0]
   for(const width of [320,390,430,1024,1440]){
    progress={revision:0,currentClipId:null,clips:{}}
    const page=await browser.newPage();page.setDefaultTimeout(10000);await page.setViewport({width,height:950})
@@ -37,7 +46,7 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
     }else return void request.respond({status:404,body:'{}'})
     await request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
    })
-   await page.goto(base+'/test/lesson-animation-harness.html')
+   await page.goto(new URL('test/lesson-animation-harness.html',componentBase).href)
    await page.waitForFunction(()=>document.querySelector('video')?.readyState>=1).catch(async e=>{console.error(await page.evaluate(()=>({text:document.body.innerText,video:document.querySelector('video')?.outerHTML})));throw e})
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
    await page.select('select[aria-label="播放倍速"]','2')
@@ -77,7 +86,7 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
    await page.close()
   }
   assert.ok(responses.length>20)
- }finally{await browser.close()}
+ }finally{await browser.close();await componentServer?.close()}
 })
 
 test('native course entry embeds animation without changing coach session or formal completion',{skip:!base||!chrome,timeout:60000},async()=>{
