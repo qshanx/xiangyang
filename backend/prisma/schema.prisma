@@ -5735,7 +5735,7 @@ model LessonAnimationProgress {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   lesson Chapter @relation(fields: [lessonId], references: [id], onDelete: Restrict)
   receipts LessonAnimationCommandReceipt[]
-  @@unique([learnerId, lessonId, catalogVersion])
+  @@unique([learnerId, lessonId, catalogVersion], map: "lesson_animation_progress_learner_id_lesson_id_catalog_version_")
   @@map("lesson_animation_progress")
   @@schema("public")
 }
