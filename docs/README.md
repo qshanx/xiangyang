@@ -2,6 +2,7 @@
 
 > **开发环境标准化手册 → [README-dev.md](README-dev.md)**
 > **开发守则 → [DEV-STANDARDS.md](DEV-STANDARDS.md)**
+> **UI 开发入口 → [当前设计系统](ui-design-system.md) · [组件使用合同](../frontend/src/components/README.md)**
 > **当前接管基线 → [接管基线-2026-07-17.md](接管基线-2026-07-17.md)**
 
 ---

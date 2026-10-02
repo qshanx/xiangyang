@@ -81,7 +81,7 @@ function nextAction() {
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .growth-feedback-card {
-  background: #fff; border-radius: 20px; padding: 28px 32px; max-width: 420px; width: 100%;
+  background: var(--color-bg-card); border-radius: 20px; padding: 28px 32px; max-width: 420px; width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0,0,0,0.15); animation: gf-in 0.25s ease;
 }
 @keyframes gf-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
@@ -94,24 +94,33 @@ function nextAction() {
 
 .gf-summary { margin-bottom: 16px; }
 .gf-label { font-size: 12px; color: var(--color-text-secondary); display: block; margin-bottom: 2px; }
-.gf-task { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.gf-task { font-size: 15px; font-weight: 600; color: var(--color-text-primary); overflow-wrap: anywhere; }
 
 .gf-changes { margin-bottom: 14px; }
 .gf-change-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
 .gfc-label { font-size: 13px; color: var(--color-text-secondary); width: 100px; flex-shrink: 0; }
-.gfc-arrow { font-size: 12px; color: #A3B894; }
+.gfc-arrow { font-size: 12px; color: var(--color-text-secondary); }
 .gfc-val { font-size: 14px; font-weight: 600; }
-.gf-up { color: #5E9A0E; }
-.gf-down { color: #F56C6C; }
+.gf-up { color: var(--color-success); }
+.gf-down { color: var(--color-danger); }
 
-.gf-next { background: #E8F5FD; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; color: var(--color-text-regular); line-height: 1.5; display: block; }
+.gf-next { background: var(--color-brand-blue-bg); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; color: var(--color-text-regular); line-height: 1.5; display: block; }
 
 .gf-actions { display: flex; gap: 8px; }
 .gf-btn { flex: 1; padding: 10px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; text-align: center; white-space: nowrap; }
-.gf-btn-primary { background: #FF9500; color: #fff; }
-.gf-btn-primary:hover { background: #FF7A00; }
-.gf-btn-secondary { background: #F3FAE9; color: var(--color-text-regular); }
-.gf-btn-secondary:hover { background: #EAF4DA; }
-.gf-btn-tertiary { background: transparent; color: var(--color-text-secondary); border: 1px solid #DFEECB; }
-.gf-btn-tertiary:hover { background: #F3FAE9; }
+.growth-feedback-card .gf-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.gf-btn-primary { background: var(--color-primary); color: var(--color-text-on-bright); }
+.gf-btn-primary:hover { background: var(--color-primary-dark); }
+.gf-btn-secondary { background: var(--color-bg); color: var(--color-text-regular); }
+.gf-btn-secondary:hover { background: var(--color-bg-secondary); }
+.gf-btn-tertiary { background: transparent; color: var(--color-text-secondary); border: 1px solid var(--color-border); }
+.gf-btn-tertiary:hover { background: var(--color-bg); }
+@media (max-width: 480px) {
+  .gf-actions { flex-direction: column; }
+  .gf-btn { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .growth-feedback-card { animation: none; }
+  .feedback-fade-enter-active, .feedback-fade-leave-active { transition: none; }
+}
 </style>
