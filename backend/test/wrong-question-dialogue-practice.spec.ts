@@ -84,6 +84,18 @@ test('换题重复历史题干时给模型明确反馈并修复成新题，保�
  assert.match(requests[1].messages.at(-1).content,/重复.*历史|历史.*重复/)
  assert.deepEqual(practice,before)
 })
+test('已有一次独立正确时换题返回选择题必须修复为开放题', async () => {
+ const requests:any[]=[]
+ const choice={...ask,question:{...ask.question,responseMode:'choice',prompt:'$x^2+6x+9$ 的分解结果是什么？',answer:'A',options:[{label:'A',content:'$(x+3)^2$'},{label:'B',content:'$(x-3)^2$'}]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?choice:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',progress:{correctStreak:1},practice:{status:'active',target:'核对中间项',rounds:[]}})
+ assert.equal(requests.length,2)
+ assert.equal(result.question?.responseMode,'open')
+ assert.match(requests[1].messages.at(-1).content,/开放作答/)
+})
 test('换题连续重复时有界失败，不返回重复题或改变历史', async () => {
  let calls=0
  const practice:any={status:'active',target:'核对中间项',rounds:[{id:'old',closed:true,hinted:false,responses:[],question:ask.question}]}

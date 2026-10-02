@@ -428,6 +428,9 @@ export class StudentWrongQuestionAiAnalysisService {
           throw new WrongQuestionAnalysisUnavailableError('开始练习需要一道完整新题，不能只返回讲解')
         }
         if (result.question) {
+          if (['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1 && result.question.responseMode !== 'open') {
+            throw new WrongQuestionAnalysisUnavailableError('已有一道独立答对，下一题必须检验独立解释或运用，使用开放作答 responseMode=open，不能用选择或判断题')
+          }
           const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()
           if (context.practice.rounds.some(round => round.question.prompt.replace(/\s+/g, '').toUpperCase() === prompt)) {
             throw new WrongQuestionAnalysisUnavailableError('新题与历史练习题干重复，请围绕同一知识目标重新设计条件和提问，不能重复 practice.rounds 中的题目')
