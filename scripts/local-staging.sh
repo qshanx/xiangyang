@@ -43,7 +43,49 @@ runtime_env() {
   set_env LEARNING_ASSET_INGRESS_ROOT "$staging/private-assets/ingress"; set_env LEARNING_ASSET_STORAGE_ROOT "$staging/private-assets/storage"
   set_env DOCUMENT_VERSION_SOURCE_INCOMING_ROOT "$staging/private-assets/document-version-incoming"; set_env DOCUMENT_VERSION_SOURCE_STAGING_ROOT "$staging/private-assets/document-version-staging"; set_env DOCUMENT_VERSION_SOURCE_ROOT "$staging/private-assets/document-version-source"
 }
-stop() { launchctl bootout "$domain/$label" >/dev/null 2>&1 || true; }
+stop() {
+  launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  launchctl bootout "$domain/$label.gateway" >/dev/null 2>&1 || true
+}
+# Only the already configured loopback forward is managed; never expose the gateway publicly.
+gateway_managed() {
+  [[ -r "$env_file" ]] && node --env-file="$env_file" -e 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
+}
+gateway_serve() {
+  remote_config
+  need expect; need security; need ssh
+  expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" <<'GATEWAY'
+set timeout 90
+log_user 0
+lassign $argv host port user service
+if {[catch {exec security find-generic-password -w -a root -s $service} password]} {
+  puts stderr "无法读取现有网关 SSH 凭据"; exit 1
+}
+spawn ssh -N -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -L 127.0.0.1:33107:127.0.0.1:3107 -p $port $user@$host
+expect {
+  -re {(?i)password:} { send -- "$password\r"; set timeout -1; exp_continue }
+  eof { set result [wait]; exit [lindex $result 3] }
+  timeout { puts stderr "网关转发连接超时"; exit 1 }
+}
+GATEWAY
+}
+gateway_start() {
+  gateway_managed || return 0
+  remote_config
+  need expect; need security; need lsof
+  for _ in $(seq 1 5); do lsof -nP -iTCP:33107 -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+  lsof -nP -iTCP:33107 -sTCP:LISTEN >/dev/null 2>&1 && fail '网关端口 33107 被其他进程占用，请先核对并停止原手工转发'
+  local gateway_plist="$staging/com.xiangyang.local-staging.gateway.plist"
+  cat > "$gateway_plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>$label.gateway</string><key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/local-staging.sh</string><string>gateway-serve</string></array><key>WorkingDirectory</key><string>$root</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>StandardErrorPath</key><string>$runtime/gateway.log</string></dict></plist>
+EOF
+  chmod 600 "$gateway_plist"
+  launchctl bootstrap "$domain" "$gateway_plist"
+  wait_url gateway "http://127.0.0.1:33107/health"
+}
+gateway_status() {
+  if gateway_managed; then status_url gateway "http://127.0.0.1:33107/health"; else info 'gateway: independent (no managed loopback forward configured)'; fi
+}
 remote_config() {
   [[ -r "$remote_env" ]] || fail "缺少本地远端配置：$remote_env"
   # shellcheck disable=SC1090
@@ -150,7 +192,7 @@ serve() {
   exit 1
 }
 start() {
-  stop; runtime_env; prepare; need launchctl
+  stop; runtime_env; prepare; need launchctl; gateway_start
   cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>$label</string><key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/local-staging.sh</string><string>serve</string></array><key>WorkingDirectory</key><string>$root</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
 EOF
@@ -161,7 +203,8 @@ case "${1:-}" in
   start) layout; postgres; start ;;
   sync) sync ;;
   stop) stop ;;
-  status) node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime"; pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health" ;;
+  status) node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime"; pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health"; gateway_status ;;
+  gateway-serve) gateway_serve ;;
   serve) serve ;;
   *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status>'; exit 2 ;;
 esac

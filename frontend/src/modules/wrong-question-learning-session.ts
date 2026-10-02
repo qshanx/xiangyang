@@ -57,10 +57,33 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
   }
   function capture() { return { epoch: captureSessionEpoch(), generation } }
   function current(ticket: ReturnType<typeof capture>) { return !disposed && ticket.generation === generation && isSessionEpochCurrent(ticket.epoch) }
-  function stop() { generation++ }
+  const operations = new Set<AbortController>()
+  function stop() { generation++; for (const operation of operations) operation.abort(); operations.clear() }
+  /** A response/progress callback only runs while its conversation identity is current. */
+  async function perform<T, P = never>(task: (signal: AbortSignal, publish: (progress: P) => void) => Promise<T>, hooks: {
+    complete: (value: T) => void | Promise<void>; progress?: (value: P) => void
+    failed?: (error: any) => void | Promise<void>; settled?: () => void | Promise<void>; replace?: boolean
+  }) {
+    if (disposed) return false
+    if (hooks.replace) stop()
+    const ticket = capture(), controller = new AbortController()
+    operations.add(controller)
+    try {
+      const value = await task(controller.signal, progress => { if (current(ticket) && !controller.signal.aborted) hooks.progress?.(progress) })
+      if (!current(ticket) || controller.signal.aborted) return false
+      await hooks.complete(value)
+      return true
+    } catch (error) {
+      if (current(ticket) && !controller.signal.aborted) await hooks.failed?.(error)
+      return false
+    } finally {
+      operations.delete(controller)
+      if (current(ticket) && !controller.signal.aborted) await hooks.settled?.()
+    }
+  }
   function clear() { stop(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards']) { try { storage.removeItem(key + suffix) } catch {} } }
   return {
-    key, accept, command, capture, current, stop,
+    key, accept, command, perform, capture, current, stop,
     begin: () => { stop(); return capture() },
     draft: (phase: LearningPhase, fallback = '') => drafts[phase] ?? fallback, remember,
     pending: () => pending, keepPending,

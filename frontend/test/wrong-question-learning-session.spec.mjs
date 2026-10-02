@@ -76,3 +76,30 @@ test('multipart persistence restores the same image and cannot write after stop 
   assert.equal(restored.get('file').name,'answer.png');assert.equal(await restored.get('file').text(),'pixels')
  }finally{globalThis.FileReader=originalReader}
 })
+
+for (const target of targets) {
+ test(`${target.kind}: request cancellation hides late progress and responses, retry retains draft`, async () => {
+  const session=createQuestionLearningSession(target,memory())
+  session.accept(snapshot(target));session.remember('practice','未发送的证明')
+  let finish, publish, signal
+  const seen=[]
+  const first=session.perform((input,notify)=>{signal=input;publish=notify;return new Promise(resolve=>finish=resolve)}, {
+   complete:value=>seen.push(value),progress:value=>seen.push(value),failed:()=>seen.push('failed'),settled:()=>seen.push('settled'),
+  })
+  publish('active');session.stop();assert.equal(signal.aborted,true)
+  publish('late');finish('late response');assert.equal(await first,false)
+  assert.deepEqual(seen,['active'])
+  await session.perform(async()=>snapshot(target,'practice',2),{complete:value=>session.accept(value)})
+  assert.equal(session.draft('practice'),'未发送的证明')
+  assert.equal(session.accept(snapshot(target,'guide',1)),undefined)
+ })
+ test(`${target.kind}: identity change suppresses failure UI and later requests can retry`, async () => {
+  const session=createQuestionLearningSession(target,memory());let reject
+  const seen=[]
+  const first=session.perform(()=>new Promise((_resolve,fail)=>reject=fail),{complete:()=>seen.push('complete'),failed:()=>seen.push('failed')})
+  invalidateSessionEpoch();reject(new Error('disconnected'));await first
+  assert.deepEqual(seen,[])
+  await session.perform(async()=>{throw new Error('temporary')},{complete:()=>{},failed:error=>seen.push(error.message)})
+  assert.deepEqual(seen,['temporary'])
+ })
+}

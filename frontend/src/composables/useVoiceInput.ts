@@ -36,6 +36,8 @@ let pendingMicrophoneRequest: Promise<MediaStream> | undefined
 
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
+  const availabilityStatus = ref<'loading' | 'ready' | 'disabled' | 'error'>('loading')
+  let availabilityRevision = 0, mounted = true
   const state = ref<VoiceInputState>('idle')
   const keyboardHeld = ref(false)
   const holdHint = window.matchMedia?.('(pointer: fine)').matches
@@ -50,12 +52,18 @@ export function useVoiceInput(options: VoiceInputOptions) {
   let operation: VoiceOperation | undefined
 
   async function refreshAvailability() {
+    const revision = ++availabilityRevision
+    availabilityStatus.value = 'loading'
     try {
       const response: any = await request.get('/student/voice-input/availability')
+      if (!mounted || revision !== availabilityRevision) return
       const value = response?.data || response
       available.value = value?.enabled === true
+      availabilityStatus.value = available.value ? 'ready' : 'disabled'
     } catch {
+      if (!mounted || revision !== availabilityRevision) return
       available.value = false
+      availabilityStatus.value = 'error'
     }
   }
 
@@ -306,12 +314,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
     window.addEventListener('blur', cancelKeyboard)
   })
   onUnmounted(() => {
+    mounted = false
+    availabilityRevision++
     document.removeEventListener('visibilitychange', cancelWhenHidden)
     window.removeEventListener('pagehide', cancelOnPageHide)
     window.removeEventListener('blur', cancelKeyboard)
     cancel()
   })
-  return { available, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
+  return { available, availabilityStatus, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
 }
 
 async function acquireMicrophone(isActive: () => boolean): Promise<MediaStream | undefined> {

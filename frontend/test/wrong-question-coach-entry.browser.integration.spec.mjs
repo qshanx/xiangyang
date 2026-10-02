@@ -473,7 +473,7 @@ test('快捷提示断网时保留原有文字重试方式',{skip,timeout:20000},
  },{streamFailure:'before'})
 })
 
-async function withPhotoVoice(setupVoice, verify) {
+async function withPhotoVoice(setupVoice, verify, capabilities=false) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...voiceBrowserArgs]})
   try {
@@ -481,14 +481,16 @@ async function withPhotoVoice(setupVoice, verify) {
     await page.setViewport({width:1440,height:900});await setupVoice(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
-    const actions=[]
+    if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
+    const actions=[];let availabilityReads=0
     await page.setRequestInterception(true)
     page.on('request',request=>{
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return void request.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      else if(path==='/api/student/voice-input/availability')data={enabled:true}
+      else if(path==='/api/student/voice-input/availability'){if(capabilities==='recover' && availabilityReads++===0)return void request.respond({status:503,contentType:'application/json',body:'{}'});data={enabled:true}}
+      else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());actions.push(body)
@@ -502,7 +504,8 @@ async function withPhotoVoice(setupVoice, verify) {
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
     await page.waitForSelector('.photo-session-coach textarea')
-    await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
+    if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
+    else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
     await verify(page,actions)
   } finally {await browser.close()}
 }
@@ -556,4 +559,46 @@ test('拍题语音超过4000字保留全文、阻止发送，缩短后恢复',{s
       assert.equal(await page.$('#photo-coach-draft-limit'),null)
     })
   },{text:'语'.repeat(20)})
+})
+
+
+test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保持主操作可见',{skip,timeout:25000},async()=>{
+ await withPhotoVoice(async()=>{},async page=>{
+  await page.waitForSelector('.inline-read-aloud')
+  for(const width of [320,390,430,1024,1440]){
+   await page.setViewport({width,height:900})
+   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1)
+   if(width===390 || width===1440)await page.screenshot({path:`/private/tmp/issue905-five-layout-${width}.png`})
+   assert.ok(await page.$eval('.coach-back',element=>element.getBoundingClientRect().width>=44))
+   assert.ok(await page.$eval('.input-row button[type=submit]',element=>element.getBoundingClientRect().height>=44))
+  }
+  await page.evaluate(()=>{
+   const clipboard=new DataTransfer();clipboard.items.add(new File(['pixels'],'pasted.png',{type:'image/png'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('pasted.png'))
+  await page.evaluate(()=>{
+   const transfer=new DataTransfer();transfer.items.add(new File(['pixels'],'dropped.webp',{type:'image/webp'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('dropped.webp'))
+  await page.evaluate(()=>{
+   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('2MB'))
+  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
+ },true)
+})
+
+
+test('拍题语音连接失败可直接重试恢复，原文字草稿不丢失',{skip,timeout:20000},async()=>{
+ await withPhotoVoice(async()=>{},async page=>{
+  await page.type('.photo-session-coach textarea','保留我的证明')
+  await page.click('.voice-availability button')
+  await page.waitForFunction(()=>!document.querySelector('.voice-availability'))
+  assert.equal(await page.$eval('.photo-session-coach textarea',field=>field.value),'保留我的证明')
+  await page.$eval('.photo-session-coach textarea',field=>{field.value='';field.dispatchEvent(new Event('input',{bubbles:true}))})
+  await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
+ },'recover')
 })

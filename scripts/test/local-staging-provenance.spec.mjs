@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -22,4 +22,30 @@ test('staging identifies the built code and only the snapshot actually recorded 
  writeFileSync(join(runtime,'production-newer.dump'),'not restored')
  assert.deepEqual(stagingIdentity(root,runtime).snapshot,snapshot)
  assert.doesNotMatch(formatIdentity(stagingIdentity(root,runtime)),/postgresql:|PASSWORD/)
+})
+
+
+test('staging manages gateway launch, loopback health and stop without copying credentials',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'staging-gateway-'));t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const source=readFileSync(new URL('../local-staging.sh',import.meta.url),'utf8').split('case "${1:-}" in')[0]
+ const output=execFileSync('bash',['-c',source+`
+root="${dir}"; staging="${dir}"; runtime="${dir}"; label=fixture; domain=gui/fixture
+ gateway_managed(){ return 0; }
+ remote_config(){ :; }; need(){ :; }; lsof(){ return 1; }
+ launchctl(){ printf 'launch %s\\n' "$*" >> "$runtime/launch.log"; }
+ wait_url(){ printf 'ready %s\\n' "$*"; }
+ status_url(){ printf 'status %s\\n' "$*"; }
+ gateway_start; gateway_status; stop
+ gateway_managed(){ return 1; }
+ gateway_start; gateway_status
+ `],{encoding:'utf8',cwd:dir})
+ const launches=readFileSync(join(dir,'launch.log'),'utf8')
+ assert.match(launches,/launch bootstrap gui\/fixture/)
+ assert.match(output,/ready gateway http:\/\/127\.0\.0\.1:33107\/health/)
+ assert.match(launches,/launch bootout gui\/fixture\/fixture.gateway/)
+ assert.match(output,/gateway: independent/)
+ const plist=readFileSync(join(dir,'com.xiangyang.local-staging.gateway.plist'),'utf8')
+ assert.match(plist,/<key>KeepAlive<\/key><true\/>/)
+ assert.match(plist,/<string>gateway-serve<\/string>/)
+ assert.doesNotMatch(plist,/PASSWORD|SECRET/)
 })

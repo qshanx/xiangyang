@@ -452,3 +452,17 @@ test('active microphone AbortError is shown rather than silently ignored', async
   assert.match(fixture.errors[0], /申请麦克风.*AbortError/)
   assert.equal(fixture.voice.state.value, 'idle')
 })
+
+test('availability distinguishes a temporary connection failure, retry and configured disablement', async () => {
+ let fail=true,enabled=true
+ const {voice}=createVoiceInput({transport:{get:async()=>{if(fail)throw new Error('offline');return {data:{enabled}}}}})
+ await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'error');assert.equal(voice.available.value,false)
+ fail=false;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'ready');assert.equal(voice.available.value,true)
+ enabled=false;await voice.refreshAvailability();assert.equal(voice.availabilityStatus.value,'disabled');assert.equal(voice.available.value,false)
+})
+test('an older availability response cannot hide a recovered connection', async () => {
+ const old=deferred();let calls=0
+ const {voice}=createVoiceInput({transport:{get:()=>++calls===1?old.promise:Promise.resolve({enabled:true})}})
+ const first=voice.refreshAvailability();await voice.refreshAvailability();old.resolve({enabled:false});await first
+ assert.equal(voice.available.value,true);assert.equal(voice.availabilityStatus.value,'ready')
+})
