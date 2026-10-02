@@ -94,3 +94,13 @@ worktree 的 `.local-staging` 可以是指向固定根的符号链接。判断�
 无数据库课时的原书回顾保持独立教师私有侧车 `offline-<sectionCode>.json`，不造Chapter/KnowledgePoint。当前受控代码1-6/2-5/3-4/5-4；同课程当前绑定只作原件/版本锚，显式course_source_anchor，不代表该回顾已有小节绑定。教师API校验课程、KB权限、锚归属及当前来源；旧知识点审批与学生来源均不引用它。
 
 固定私有导入器支持34绑定+4离线回顾原子文件CAS与备份，中断撤回识别已应用/未改/第三态。`--rollback-dry-run`只检查可恢复性，不能报告已实际撤回。`verify-textbook-structure-local.ts --source-root <actual-root> --semantic --wholebook`读回全部节点；实际运行源码/环境/数据库sync变化后必须重验。原页预览与真实裁图分别统计，原例/有原解活动/练习分别计数；缺原解或仅部分原解保持不可评分。
+
+
+### 八上数学原书候选（关联 #993）
+
+- 同册来源政策在 `backend/scripts/policies/grade8-math-wholebook/`，覆盖物理3–188的186正文页；33节点中18已有课时绑定、15为原书独立内容，不建立假课时。封面/版权未包含在188页原件，出版信息仅按现有登记，保留身份缺口。
+- 编译入口：`node backend/scripts/compile-grade8-math-wholebook.js <version6规范页文本JSON> <候选JSON> <裁图目录> <200dpi整页PNG目录> <规范清单输出>`。裁图按原页区域无损保存；整页320px预览仅辅助对照，清晰原PDF另存。独立逐页政策、语义点及图文关系仍需人工确认。
+- 导入沿用私有侧车入口，加 `--book grade8-math`；必须明确 `--source-root <实际运行私有根>`。默认七上行为保留；原子导入、CAS冲突检查、备份及撤回不改变数据库。八上可信模式 `sourceMode=registered_pdf` 要求同KB原PDF登记、当前ready内容版本的PDF哈希和实际绑定版本一致；规范清单单独校验并保存，不拿清单哈希冒称当前PDF来源哈希。
+- 15独立节点由同册有效课时提供原书身份锚，保存 `bindingScope=course_source_anchor`，页面明确“本节点无课时绑定”，不将它称为该锚课时的内容。该册白名单与七上4回顾分开，不开放任意课程/路径。
+- 例题原分析保留 `analysisBlockKeys`，原解保留 `solutionBlockKeys`；原书留空证明保持 `original_partial`，不因存在解答段落就提升为完整解。※选做父题和仅子问选做分别保存。跨节旧图保持实际原物理页，不重挂为当前页。
+- 读验入口：`ts-node --project backend/tsconfig.json backend/scripts/verify-textbook-structure-local.ts --book grade8-math --source-root <实际运行根>`，验证33私有候选、18原绑定PDF可读、15独立节点及原页、零共享正文写入；这是service专项，不能代替固定5181真实浏览器验收。完整证据和当前状态保留在本册固定批次与 `docs/textbook-ingestion/2026-10-02-grade8-math-wholebook-private-review.md`。

@@ -1,0 +1,31 @@
+{
+  "state": "AI_checked_needs_human_review",
+  "humanApproval": false,
+  "physicalPages": [
+    3,
+    54
+  ],
+  "pageCount": 52,
+  "blockCount": 271,
+  "figureCount": 22,
+  "corePointCount": 24,
+  "exampleCount": 28,
+  "workedActivityCount": 1,
+  "sourceEditorialIssues": [
+    {
+      "physicalPage": 11,
+      "slug": "homework1",
+      "issue": "原PDF习题1.2.2第1题（6）两个式组之间未见运算符；保留原式排列，不擅补减号，待人工核查原书。"
+    }
+  ],
+  "checks": [
+    "continuous pages",
+    "unique page slugs",
+    "all knowledge references resolve",
+    "all figure owners resolve both ways",
+    "all original examples have original solution links",
+    "all core references resolve within section",
+    "all crops rendered and reviewed; physical4 right margin recropped"
+  ],
+  "publication": false
+}
