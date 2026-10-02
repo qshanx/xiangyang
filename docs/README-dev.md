@@ -1,6 +1,6 @@
 # 向阳学力 — 开发环境标准化手册
 
-> 版本: V1.0 | 更新: 2026-06-26
+> 更新: 2026-10-02
 
 ---
 
@@ -19,21 +19,11 @@
 
 ---
 
-## 二、默认开发 Shell
+## 二、开发与本地验收平台
 
-**macOS / Linux / Git Bash（Windows 环境）**
+单组件构建和测试使用 POSIX Shell。整套本地 staging 入口目前依赖 macOS 的 launchctl；Windows bat 入口拒绝直启，Linux/Git Bash 不能绕过 staging 另启整套环境。
 
-选择原因：
-1. 项目构建工具链（Node/npm/Prisma）原生支持 POSIX 路径风格，Git Bash 提供一致的 Unix 命令行体验
-2. npm scripts 中大量使用 Unix 命令（`&&`、`|`、`sed`、`grep`），CMD 中需要改写
-3. 团队在 Git Bash 中可以使用同一套 `.sh` 启动脚本
-4. 兼容 Windows 和类 Unix 环境的生产部署
-
-**禁止混用规则：**
-- `.bat` 脚本：在 CMD/双击运行时使用（Windows 原生入口）
-- `.sh` 脚本：在 Git Bash 中运行（**默认推荐**）
-- 禁止在 Git Bash 中执行 `.bat` 指令语法（如 `//F` 双斜杠参数）
-- 禁止在 CMD 中执行 `.sh` 指令语法（如 `$VAR` 变量引用）
+本地部署只使用第四节的 local-staging 入口，兼容 start/stop/restart 脚本转发到它。
 
 ---
 
@@ -42,14 +32,15 @@
 ```
 xiangyang/
 ├── scripts/               # 开发脚本（统一入口）
-│   ├── start-dev.bat      # 启动（CMD版）
-│   ├── stop-dev.bat       # 停止（CMD版）
-│   ├── restart-dev.bat    # 重启（CMD版）
+│   ├── local-staging.sh  # 本地部署唯一入口
+│   ├── start-dev.bat      # 拒绝绕过 staging 直启
+│   ├── stop-dev.bat       # Windows 兼容入口
+│   ├── restart-dev.bat    # 拒绝绕过 staging 直启
 │   ├── check-env.bat      # 环境检查（CMD版）
 │   ├── health-check.bat   # 健康检查（CMD版）
-│   ├── start-dev.sh       # 启动（Git Bash版）
-│   ├── stop-dev.sh        # 停止（Git Bash版）
-│   ├── restart-dev.sh     # 重启（Git Bash版）
+│   ├── start-dev.sh       # 转发 staging start
+│   ├── stop-dev.sh        # 转发 staging stop
+│   ├── restart-dev.sh     # 转发 staging start
 │   ├── check-env.sh       # 环境检查（Git Bash版）
 │   └── health-check.sh    # 健康检查（Git Bash版）
 ├── backend/               # NestJS 后端
