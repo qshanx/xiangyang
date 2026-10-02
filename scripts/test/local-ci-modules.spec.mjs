@@ -8,7 +8,29 @@ import { moduleComponent, moduleTests, moduleOverreach } from '../local-ci-modul
 import { classify } from '../local-ci-plan.mjs'
 
 test('textbook changes select a nonempty textbook suite while shared services retain backend coverage', () => {
+  assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/SKILL.md', 'skills/xiangyang-textbook-rag-ingestion/references/project-entrypoints.md']), 'docs')
+  assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/scripts/unknown.py']), 'full')
   for (const file of [
+    'backend/src/courses-admin/textbook-structure-candidate-storage.ts',
+    'backend/src/courses-admin/textbook-structured-content.ts',
+    'backend/src/courses-admin/textbook-knowledge-review.controller.ts',
+    'backend/src/courses-admin/textbook-knowledge-review.service.ts',
+    'backend/scripts/compile-grade8-math-wholebook.js',
+    'backend/scripts/policies/grade8-math-wholebook/chapter3-source.json',
+    'backend/scripts/policies/grade8-math-wholebook/semantic-points.json',
+    'backend/scripts/build-grade7-math-structure.js',
+    'backend/scripts/enrich-grade7-math-structure.js',
+    'backend/scripts/policies/grade7-math-1-1-structure.js',
+    'backend/scripts/policies/grade7-math-1-1-editorial.json',
+    'backend/scripts/policies/grade7-math-1-1-figure-regions.json',
+    'backend/scripts/policies/grade7-math-book-editorial.json',
+    'backend/scripts/policies/grade7-math-book-semantic.js',
+    'backend/scripts/policies/grade7-math-semantic-source-corrections.js',
+    'backend/test/grade8-math-course-bootstrap.spec.ts',
+    'backend/scripts/import-textbook-structure-candidates.ts',
+    'backend/scripts/lib/build-textbook-structure.js',
+    'backend/scripts/policies/grade7-math-1-4-structure.js',
+    'backend/scripts/verify-textbook-structure-local.ts',
     'backend/src/courses-admin/reviewed-lesson-knowledge-point-catalog.ts',
     'backend/src/courses-admin/grade8-math-course-bootstrap.ts',
     'backend/scripts/apply-reviewed-lesson-knowledge-point-catalog.ts',
@@ -24,7 +46,7 @@ test('textbook changes select a nonempty textbook suite while shared services re
   }
   assert.equal(classify(['backend/scripts/new-textbook-runner.ts']), 'full')
   const tests = moduleTests('backend-textbook')
-  for (const file of ['reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
+  for (const file of ['grade8-math-course-bootstrap.spec.ts', 'reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
   assert.ok(!tests.includes('test/rag-schema-cutover.postgres.integration.spec.ts'))
   const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {

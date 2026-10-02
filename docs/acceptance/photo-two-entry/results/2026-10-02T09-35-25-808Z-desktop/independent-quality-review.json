@@ -1,0 +1,106 @@
+{
+  "scope": "V2 first recognition-only smoke; driver wait failure, teaching/collection/restoration not executed",
+  "independentFieldReview": [
+    {
+      "unitId": "A-Q1",
+      "stem": "matches source mathematical meaning",
+      "options": "match authored truth",
+      "studentAnswer": "matches authored printed answer",
+      "referenceAnswer": "matches independent arithmetic truth",
+      "answerStatus": "match",
+      "particularCheck": null
+    },
+    {
+      "unitId": "A-Q2",
+      "stem": "matches source mathematical meaning",
+      "options": "match authored truth",
+      "studentAnswer": "matches authored printed answer",
+      "referenceAnswer": "matches independent arithmetic truth",
+      "answerStatus": "match",
+      "particularCheck": "multiple-choice reference A,C complete and ready after fix"
+    },
+    {
+      "unitId": "A-Q3",
+      "stem": "matches source mathematical meaning",
+      "options": "match authored truth",
+      "studentAnswer": "blank represented as 未填写; review-needed",
+      "referenceAnswer": "matches independent arithmetic truth",
+      "answerStatus": "mismatch: observed blank recorded not_provided",
+      "particularCheck": null
+    },
+    {
+      "unitId": "A-Q4",
+      "stem": "matches source mathematical meaning",
+      "options": "match authored truth",
+      "studentAnswer": "matches authored printed answer",
+      "referenceAnswer": "matches independent arithmetic truth",
+      "answerStatus": "match",
+      "particularCheck": "student x=4 remains separate from reference x=5"
+    }
+  ],
+  "runtimeModelIdentity": {
+    "events": [
+      {
+        "event": "wrong_question_ai_attempt",
+        "operation": "recognition",
+        "traceId": "f4e6334a-1847-4633-9153-4b9df01cd432",
+        "attempt": 1,
+        "modelId": 19,
+        "modelCode": null,
+        "elapsedMs": 3518,
+        "outcome": "success",
+        "upstreamStatus": null
+      },
+      {
+        "event": "wrong_question_ai_attempt",
+        "operation": "recognition",
+        "traceId": "da981adc-3eb8-47f8-aa32-7b1d74472e61",
+        "attempt": 1,
+        "modelId": 19,
+        "modelCode": null,
+        "elapsedMs": 3854,
+        "outcome": "success",
+        "upstreamStatus": null
+      },
+      {
+        "event": "wrong_question_ai_attempt",
+        "operation": "recognition",
+        "traceId": "75b3962e-5d46-43d7-bb52-0d673947dfd4",
+        "attempt": 1,
+        "modelId": 19,
+        "modelCode": null,
+        "elapsedMs": 3853,
+        "outcome": "success",
+        "upstreamStatus": null
+      },
+      {
+        "event": "wrong_question_ai_attempt",
+        "operation": "recognition",
+        "traceId": "54b9f0e4-5d52-4fd8-b6af-b7cc2cb481ea",
+        "attempt": 1,
+        "modelId": 19,
+        "modelCode": null,
+        "elapsedMs": 8002,
+        "outcome": "success",
+        "upstreamStatus": null
+      },
+      {
+        "event": "wrong_question_ai_attempt",
+        "operation": "recognition",
+        "traceId": "ee662acc-4f3a-49d0-a738-cf729948e6a1",
+        "attempt": 1,
+        "modelId": 19,
+        "modelCode": null,
+        "elapsedMs": 3954,
+        "outcome": "success",
+        "upstreamStatus": null
+      }
+    ],
+    "observedModelId": 19,
+    "operation": "recognition used by locate and candidate extraction method",
+    "providerModelCode": "not exposed in candidate HTTP responses nor selected runtime attempt log; root must attach safe model identity projection, do not infer fallback configuration",
+    "tokenUsage": "not exposed",
+    "monetaryCost": "not exposed; no estimate"
+  },
+  "failureBoundary": "driver incorrectly waited on permanent model-budget status caption; fixed waiting predicate. No second model attempt authorized or executed here."
+}

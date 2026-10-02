@@ -140,6 +140,14 @@ export class QuestionCoachingService {
   }
 
   async learningAction(userId: number, id: CoachTarget, body: any, stream?: ConversationStream) {
+    // All callers cross this Interface. The legacy wire format is handled by
+    // its persistence Adapter; linked photo targets cannot write legacy history.
+    if (typeof body?.action === 'string' && body.action.startsWith('conversation_')) {
+      const row = await this.ownedQuestion(userId, id)
+      if (row.target.kind !== 'wrong-question' || !row.runConversationAction) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
+      await row.runConversationAction(body, stream)
+      return this.coaching(userId, id)
+    }
     learningCommand(body)
     if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'dialogue_cancel', 'navigate'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
@@ -361,6 +369,17 @@ function recordedMapContext(state: CoachingState): string {
     if (typeof source.correctAnswer === 'string') return JSON.stringify([source.correctAnswer, source.analysis || ''])
   } catch { /* Older maps without an identifiable original context must be refreshed. */ }
   return 'unverified'
+}
+/** Adding a missing reference explanation must not discard a map made for the same checked answer. */
+export function preservePhotoMapAfterReferenceEnrichment(state: CoachingState, previous: UploadedWrongQuestionCard, current: UploadedWrongQuestionCard): CoachingState | null {
+  if (!state?.learningMap?.content?.trim() || previous.analysis?.trim() || recordedMapContext(state) !== JSON.stringify([previous.correctAnswer, previous.analysis || ''])) return null
+  let sameAnswer = previous.correctAnswer === current.correctAnswer
+  if (!sameAnswer && previous.type === current.type && ['choice', 'single_choice', 'multiple_choice'].includes(previous.type)) {
+    const labels = (answer: string) => answer.toUpperCase().split(/[,，、\s]+/).filter(Boolean).sort()
+    const oldLabels = labels(previous.correctAnswer), nextLabels = labels(current.correctAnswer)
+    sameAnswer = oldLabels.length > 0 && new Set(oldLabels).size === oldLabels.length && oldLabels.every(label => previous.options.some(option => option.label.toUpperCase() === label)) && JSON.stringify(oldLabels) === JSON.stringify(nextLabels)
+  }
+  return sameAnswer ? { ...state, learningMapContext: JSON.stringify([current.correctAnswer, current.analysis || '']) } : null
 }
 function isStalePhotoMap(row: any, state: CoachingState): boolean {
   return !!state.learningMap && (row.photoStudyOrigin || row.target.kind === 'photo-session') && recordedMapContext(state) !== mapContext(row)

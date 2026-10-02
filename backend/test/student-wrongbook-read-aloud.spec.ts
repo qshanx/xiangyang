@@ -52,3 +52,27 @@ test('wrongbook rejects changed content and invalid block/source types before sy
   await assert.rejects(() => service.synthesizeWrongQuestion(7, 12, { ...body, sourceType: 'assistant_message' }), status(400))
   assert.equal(calls.length, 0)
 })
+
+test('photo learning reads only the linked owned saved assistant and validates changed content', async () => {
+ const sessionId='11111111-1111-4111-8111-111111111111'
+ const photo={coachingState:{learningMap:{content:'She goes home.'},messages:[{role:'assistant',content:'He goes to school.'},{role:'user',content:'My private recording.'}]}}
+ const calls: any[]=[], queries: any[]=[]
+ const service=new StudentReadAloudService({
+  wrongQuestion:{findFirst:async({where}:any)=>where.id===12&&where.userId===7?{coachingState:{}}:null},
+  photoStudySession:{findFirst:async(query:any)=>{queries.push(query);return query.where.id===sessionId&&query.where.userId===7&&query.where.candidate.wrongQuestionId===12?photo:null}},
+ },{synthesize:async request=>{calls.push(request);return {audio:new Uint8Array([1]),contentType:'audio/mpeg'}}})
+ await assert.rejects(()=>service.wrongQuestionBlocks(7,12,'photo:------------------------------------:learning-map'),status(400))
+ const ref=`photo:${sessionId}:message:0`
+ const blocks=await service.wrongQuestionBlocks(7,12,ref)
+ assert.deepEqual(blocks.blocks.map(item=>item.text),['He goes to school.'])
+ assert.deepEqual(queries[0].where,{id:sessionId,userId:7,candidate:{wrongQuestionId:12,batch:{userId:7}}})
+ const body={sourceType:'wrong_question',sourceRef:ref,contentVersion:blocks.contentVersion,readableBlockRef:blocks.blocks[0].id}
+ await service.synthesizeWrongQuestion(7,12,body);assert.equal(calls[0].text,'He goes to school.')
+ photo.coachingState.messages[0].content='Updated saved sentence.'
+ await assert.rejects(()=>service.synthesizeWrongQuestion(7,12,body),status(409))
+ await assert.rejects(()=>service.wrongQuestionBlocks(8,12,ref),status(404))
+ await assert.rejects(()=>service.wrongQuestionBlocks(7,12,`photo:${sessionId}:message:1`),status(404))
+ await assert.rejects(()=>service.wrongQuestionBlocks(7,12,`photo:${sessionId}:message:999`),status(404))
+ await assert.rejects(()=>service.wrongQuestionBlocks(7,12,'photo:22222222-2222-4222-8222-222222222222:learning-map'),status(404))
+ assert.equal(calls.length,1)
+})

@@ -6,7 +6,9 @@ import { moduleComponent } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'scripts/test/core-learning-runner.spec.mjs',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
@@ -127,6 +129,7 @@ const coachPromptFiles = new Set([
 const backendTestRunners = new Set([
   'backend/scripts/test-with-isolated-postgres.sh',
   'backend/scripts/test-learning-report-postgres.sh',
+  'backend/scripts/test-photo-study-postgres.sh',
   'backend/scripts/lib/textbook-rag-quality.js',
 ])
 export function isCritical(file) {
@@ -135,6 +138,11 @@ export function isCritical(file) {
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
+  if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints)\.md)$/.test(file)) return []
+  if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
+  if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']
+  if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
+  if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) return []
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
@@ -259,7 +267,7 @@ export function plan() {
       git('merge-base', '--is-ancestor', localMain, 'HEAD')
       reference = localMain
     } catch { reference = git('merge-base', 'HEAD', 'origin/main') }
-    if (reference === git('rev-parse', 'HEAD')) reference = git('rev-parse', 'HEAD^')
+    if (reference === git('rev-parse', 'HEAD') && !git('status', '--porcelain')) reference = git('rev-parse', 'HEAD^')
     const candidate = requireFailedScope(changes(reference, 'unverified'))
     if (candidate.scope === 'full') return requireExplicitFull(candidate)
     // Standing user policy: known task changes may certify only their components.

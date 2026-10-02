@@ -78,9 +78,22 @@ export class StudentReadAloudService {
 
   private async ownedWrongQuestionContent(userId: number, id: number, sourceRef: unknown): Promise<string> {
     const reference = this.text(sourceRef, 200)
-    if (!reference || (reference !== 'learning-map' && !/^message:[A-Za-z0-9_-]+$/.test(reference))) throw new BadRequestException('朗读来源无效')
+    const photoRef = reference?.match(/^photo:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(learning-map|message:(0|[1-9][0-9]{0,5}))$/i)
+    if (!reference || (!photoRef && reference !== 'learning-map' && !/^message:[A-Za-z0-9_-]+$/.test(reference))) throw new BadRequestException('朗读来源无效')
     const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: { coachingState: true } })
     if (!row) throw new NotFoundException('可朗读内容不存在')
+    if (photoRef) {
+      const session = await this.prisma.photoStudySession.findFirst({
+        where: { id: photoRef[1], userId, candidate: { wrongQuestionId: id, batch: { userId } } },
+        select: { coachingState: true },
+      })
+      const state = session?.coachingState
+      const message = Array.isArray(state?.messages) ? state.messages[Number(photoRef[3])] : undefined
+      const content = photoRef[2] === 'learning-map' ? state?.learningMap?.content
+        : message?.role === 'assistant' ? message.content : undefined
+      if (typeof content !== 'string' || !content.trim()) throw new NotFoundException('可朗读内容不存在')
+      return content.replace(/\\n(?![A-Za-z])/g, '\n')
+    }
     const state = row.coachingState
     const messages = Array.isArray(state?.conversation?.messages) ? state.conversation.messages : []
     const message = messages.find((item: any) => item.id === reference.slice('message:'.length))

@@ -1,0 +1,7 @@
+{
+  "classification": "interrupted_partial",
+  "reason": "Turn interrupted; no driver process remains. Only saved A-solve is pass; A-recognize screenshots without completed receipts are not accepted.",
+  "originalResultSha256": "afffb2dcd7cd84444ac7a52d34f6264580c123916a17b232bd96ac2a28c58647",
+  "originalStatus": "running",
+  "originalResultNotModified": true
+}

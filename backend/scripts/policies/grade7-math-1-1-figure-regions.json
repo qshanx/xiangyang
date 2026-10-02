@@ -1,0 +1,257 @@
+{
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "regions": [
+    {
+      "slug": "fig1-1",
+      "pageNumber": 9,
+      "caption": "图1-1",
+      "normalizedLTRB": [
+        0.3383838383838384,
+        0.34285714285714286,
+        0.6717171717171717,
+        0.47785714285714287
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-2",
+      "pageNumber": 9,
+      "caption": "图1-2",
+      "normalizedLTRB": [
+        0.18181818181818182,
+        0.6535714285714286,
+        0.5151515151515151,
+        0.7857142857142857
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-3",
+      "pageNumber": 9,
+      "caption": "图1-3",
+      "normalizedLTRB": [
+        0.6212121212121212,
+        0.65,
+        0.8535353535353535,
+        0.7857142857142857
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-4",
+      "pageNumber": 10,
+      "caption": "图1-4",
+      "normalizedLTRB": [
+        0.24646464646464647,
+        0.21,
+        0.43434343434343436,
+        0.335
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-5",
+      "pageNumber": 10,
+      "caption": "图1-5",
+      "normalizedLTRB": [
+        0.51010101010101,
+        0.205,
+        0.7606060606060606,
+        0.3357142857142857
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-6",
+      "pageNumber": 10,
+      "caption": "图1-6",
+      "normalizedLTRB": [
+        0.6212121212121212,
+        0.6285714285714286,
+        0.8808080808080808,
+        0.7428571428571429
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-7",
+      "pageNumber": 12,
+      "caption": "图1-7",
+      "normalizedLTRB": [
+        0.11212121212121212,
+        0.37285714285714283,
+        0.5060606060606061,
+        0.535
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-8",
+      "pageNumber": 12,
+      "caption": "图1-8",
+      "normalizedLTRB": [
+        0.5585858585858586,
+        0.36,
+        0.8929292929292929,
+        0.5342857142857143
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "angle-classification-table",
+      "pageNumber": 12,
+      "caption": "按角分类示意表（原书无独立图号）",
+      "normalizedLTRB": [
+        0.10707070707070707,
+        0.6385714285714286,
+        0.8919191919191919,
+        0.8035714285714286
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-9",
+      "pageNumber": 12,
+      "caption": "图1-9",
+      "normalizedLTRB": [
+        0.6565656565656566,
+        0.7964285714285714,
+        0.9,
+        0.9285714285714286
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-11",
+      "pageNumber": 15,
+      "caption": "图1-11",
+      "normalizedLTRB": [
+        0.15656565656565657,
+        0.15642857142857142,
+        0.45555555555555555,
+        0.31857142857142856
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-12",
+      "pageNumber": 15,
+      "caption": "图1-12",
+      "normalizedLTRB": [
+        0.502020202020202,
+        0.15714285714285714,
+        0.6565656565656566,
+        0.32
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-13",
+      "pageNumber": 15,
+      "caption": "图1-13",
+      "normalizedLTRB": [
+        0.5868686868686869,
+        0.4707142857142857,
+        0.8939393939393939,
+        0.5907142857142857
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-14",
+      "pageNumber": 15,
+      "caption": "图1-14",
+      "normalizedLTRB": [
+        0.23232323232323232,
+        0.7921428571428571,
+        0.8292929292929293,
+        0.9278571428571428
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-15",
+      "pageNumber": 16,
+      "caption": "图1-15",
+      "normalizedLTRB": [
+        0.6191919191919192,
+        0.23785714285714285,
+        0.895959595959596,
+        0.36714285714285716
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-18",
+      "pageNumber": 18,
+      "caption": "图1-18",
+      "normalizedLTRB": [
+        0.19292929292929292,
+        0.29928571428571427,
+        0.4444444444444444,
+        0.4307142857142857
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-19",
+      "pageNumber": 18,
+      "caption": "图1-19",
+      "normalizedLTRB": [
+        0.5464646464646464,
+        0.2621428571428571,
+        0.8898989898989899,
+        0.435
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-20",
+      "pageNumber": 18,
+      "caption": "图1-20",
+      "normalizedLTRB": [
+        0.7727272727272727,
+        0.5778571428571428,
+        0.9,
+        0.7435714285714285
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "exercise-1-1-4-q4",
+      "pageNumber": 20,
+      "caption": "习题1.1.4第4题配图",
+      "normalizedLTRB": [
+        0.3929292929292929,
+        0.21214285714285713,
+        0.6343434343434343,
+        0.35
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "fig1-21",
+      "pageNumber": 21,
+      "caption": "图1-21",
+      "normalizedLTRB": [
+        0.3888888888888889,
+        0.20142857142857143,
+        0.6565656565656566,
+        0.36428571428571427
+      ],
+      "state": "source_checked"
+    },
+    {
+      "slug": "practice-q1",
+      "pageNumber": 21,
+      "caption": "随堂练习第1题配图",
+      "normalizedLTRB": [
+        0.12727272727272726,
+        0.6871428571428572,
+        0.8939393939393939,
+        0.8857142857142857
+      ],
+      "state": "source_checked"
+    }
+  ]
+}

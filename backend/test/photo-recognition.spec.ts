@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { validateRegions } from '../src/student/photo-study/photo-regions'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
@@ -59,7 +60,7 @@ test('manual candidate creation checks owned pages and batch revision before per
     } },
   }
   const prisma: any = { ...tx, $transaction: async (action: (client: any) => Promise<unknown>) => action(tx) }
-  const service = new PhotoStudyService(prisma, {} as any)
+  const service = new PhotoStudyService(prisma, {} as any, createPrismaPhotoCollectionOwner(prisma))
   const own = [{ pageId, rect: { x: 0, y: 0, width: 1200, height: 1600 } }]
   await assert.rejects(service.createCandidate(8, batchId, own, 2, 'foreign-user'))
   await assert.rejects(service.createCandidate(7, batchId, [{ pageId: foreignPageId, rect: own[0].rect }], 2, 'foreign-page'))

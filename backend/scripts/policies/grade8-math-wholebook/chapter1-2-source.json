@@ -1,0 +1,5002 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+  "checkedBy": "root-original-PDF-page-review",
+  "humanApproval": false,
+  "pages": [
+    {
+      "physicalPage": 3,
+      "printedPage": 1,
+      "sectionCode": "1-1",
+      "items": [
+        {
+          "slug": "chapter-intro",
+          "role": "activity",
+          "text": "你能把99³−99化成几个整数乘积的形式吗？类似地，你能把a³−a化成几个整式乘积的形式吗？\n我们已经学习过整式的乘法运算。本章将学习如何把一个多项式化为几个整式乘积的形式。你将体会这一过程与整式乘法的联系，感受这种变形对解决相关问题的意义，进一步提升思维品质和运算能力。\n在本章学习过程中，你可以持续思考以下问题：\n将一个数或式子写成乘积的形式，在解决什么问题时更方便？\n将一个代数式进行恒等变形，有哪些方法和依据？",
+          "column": "章首导语",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition",
+            "1-1:kp:factorization-product"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 4,
+      "printedPage": 2,
+      "sectionCode": "1-1",
+      "items": [
+        {
+          "slug": "divisibility",
+          "role": "activity",
+          "text": "99³−99能被100整除吗？你是怎样想的？与同伴进行交流。小明是这样做的：",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "question": {
+            "kind": "worked_activity",
+            "originalNumber": "引入",
+            "type": "calculation",
+            "answerState": "original",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "divisibility-solution",
+          "role": "solution",
+          "text": "99³−99\n=99×99²−99×1\n=99×(99²−1)\n=99×(99−1)×(99+1)\n=98×99×100。\n所以，99³−99能被100整除。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "solutionFor": "divisibility"
+        },
+        {
+          "slug": "divisibility-more",
+          "role": "activity",
+          "text": "99³−99还能被哪些正整数整除？",
+          "column": "旁注",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "product-explanation",
+          "role": "explanation",
+          "text": "在这里，解决问题的关键是把算式99³−99化成了几个数乘积的形式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "try",
+          "role": "activity",
+          "text": "你能把a³−a化成几个整式乘积的形式吗？与同伴进行交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "puzzle",
+          "role": "activity",
+          "text": "观察下面拼图过程，写出相应的代数式。等号两边的代数式有什么不同？\n（1）______=______。\n（2）______=______。",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition",
+            "1-1:kp:factorization-product"
+          ],
+          "figures": [
+            "p4-puzzle1",
+            "p4-puzzle2"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p4-puzzle1",
+          "caption": "因式分解拼图（1）",
+          "normalizedLTRB": [
+            0.158,
+            0.71,
+            0.802,
+            0.802
+          ],
+          "belongsTo": "puzzle",
+          "belongsToSectionCode": "1-1",
+          "labels": [
+            "m",
+            "a",
+            "b",
+            "c",
+            "a+b+c"
+          ]
+        },
+        {
+          "slug": "p4-puzzle2",
+          "caption": "因式分解拼图（2）",
+          "normalizedLTRB": [
+            0.158,
+            0.807,
+            0.802,
+            0.932
+          ],
+          "belongsTo": "puzzle",
+          "belongsToSectionCode": "1-1",
+          "labels": [
+            "x",
+            "1",
+            "x+1"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 5,
+      "printedPage": 3,
+      "sectionCode": "1-1",
+      "items": [
+        {
+          "slug": "definition",
+          "role": "explanation",
+          "text": "把一个多项式化成几个整式乘积的形式，这种变形叫作因式分解（factorization）。例如，a³−a=a(a+1)(a−1)，am+bm+cm=m(a+b+c)，x²+2x+1=(x+1)²都是因式分解。因式分解也可称为分解因式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "multiply",
+          "role": "activity",
+          "text": "1.计算下列各式：\n（1）3x(x−1)=______；\n（2）m(a+b−1)=______；\n（3）(m+4)(m−4)=______；\n（4）(y−3)²=______。\n2.根据上面的算式进行因式分解：\n（1）3x²−3x=______；\n（2）ma+mb−m=______；\n（3）m²−16=______；\n（4）y²−6y+9=______。\n3.因式分解与整式乘法有什么关系？请举例说明。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-product"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "用线段连接等号两边，使等式成立。\nx²−y²=；9−25x²=；x²+6x+9=；xy−y²=。\n待连接式：(x+3)²；y(x−y)；(3−5x)(3+5x)；(x+y)(x−y)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [
+            "p5-matching"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "matching",
+            "answerState": "original_partial",
+            "scoreable": false,
+            "originalSolutionText": "图中已给示范连线：x²−y²=(x+y)(x−y)。"
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "下列由左边到右边的变形，哪些是因式分解？为什么？\n（1）(a+3)(a−3)=a²−9；\n（2）m²−4=(m+2)(m−2)；\n（3）a²−b²+1=(a+b)(a−b)+1；\n（4）2mR+2mr=2m(R+r)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p5-matching",
+          "caption": "随堂练习第1题连线图",
+          "normalizedLTRB": [
+            0.258,
+            0.63,
+            0.749,
+            0.766
+          ],
+          "belongsTo": "practice1",
+          "belongsToSectionCode": "1-1",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 6,
+      "printedPage": 4,
+      "sectionCode": "1-1",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "用线段连接等号两边，使等式成立。\nx²+4x+4=；x²−2x+1=；4x²−1=；x²−1=；x²−4=。\n待连接式：(x+2)(x−2)；(x−1)(x+1)；(x−1)²；(x+2)²；(2x−1)(2x+1)。",
+          "column": "习题1.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [
+            "p6-matching"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "matching",
+            "answerState": "original_partial",
+            "scoreable": false,
+            "originalSolutionText": "图中已给示范连线：x²−1=(x−1)(x+1)。"
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "下列由左边到右边的变形，哪些是因式分解？\n（1）a(x+y)=ax+ay；\n（2）10x²−5x=5x(2x−1)；\n（3）y²−4y+4=(y−2)²；\n（4）t²−16+3t=(t+4)(t−4)+3t。",
+          "column": "习题1.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "求IR₁+IR₂+IR₃的值，其中R₁=24.2，R₂=36.4，R₃=39.4，I=2.5。",
+          "column": "习题1.1.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "将下列四个图形拼成一个大长方形，再据此写出一个多项式的因式分解。",
+          "column": "习题1.1.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition",
+            "1-1:kp:factorization-product"
+          ],
+          "figures": [
+            "p6-puzzle"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework5",
+          "role": "exercise",
+          "text": "（1）1999²+1999能被1999整除吗？能被2000整除吗？请说明理由。\n（2）16.9×1/8+15.1×1/8能被4整除吗？请说明理由。",
+          "column": "习题1.1.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p6-matching",
+          "caption": "习题1.1.1第1题连线图",
+          "normalizedLTRB": [
+            0.219,
+            0.267,
+            0.76,
+            0.421
+          ],
+          "belongsTo": "homework1",
+          "belongsToSectionCode": "1-1",
+          "labels": []
+        },
+        {
+          "slug": "p6-puzzle",
+          "caption": "第4题",
+          "normalizedLTRB": [
+            0.272,
+            0.67,
+            0.721,
+            0.821
+          ],
+          "belongsTo": "homework4",
+          "belongsToSectionCode": "1-1",
+          "labels": [
+            "x",
+            "1",
+            "2",
+            "①",
+            "②",
+            "③",
+            "④"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 7,
+      "printedPage": 5,
+      "sectionCode": "1-2",
+      "items": [
+        {
+          "slug": "intro",
+          "role": "activity",
+          "text": "多项式ab+bc各项都含有相同的因式吗？多项式3x²+x呢？多项式mb²+nb−b呢？尝试将这几个多项式分别写成几个因式的乘积，并与同伴进行交流。",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "common-factor-definition",
+          "role": "explanation",
+          "text": "多项式ab+bc的各项都含有相同的因式b。我们把多项式各项都有的相同因式，叫作这个多项式各项的公因式（common factor）。如b就是多项式ab+bc各项的公因式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "try",
+          "role": "activity",
+          "text": "（1）多项式2x²+6x³中各项的公因式是什么？\n（2）你能尝试将多项式2x²+6x³因式分解吗？与同伴交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "common-factor-method",
+          "role": "explanation",
+          "text": "如果一个多项式的各项含有公因式，那么就可以把这个公因式提出来，从而将多项式化成两个因式乘积的形式。这种因式分解的方法叫作提公因式法。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）3x+x³；\n（2）7x³−21x²；\n（3）8a³b²−12ab³c+ab。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "（1）3x+x³=x·3+x·x²=x(3+x²)；\n（2）7x³−21x²=7x²·x−7x²·3=7x²(x−3)；\n（3）8a³b²−12ab³c+ab=ab·8a²b−ab·12b²c+ab·1=ab(8a²b−12b²c+1)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 8,
+      "printedPage": 6,
+      "sectionCode": "1-2",
+      "items": [
+        {
+          "slug": "sign-operation",
+          "role": "activity",
+          "text": "在下列各式的横线上填入“+”或“−”号，使等式成立：\n（1）2−a=____(a−2)；\n（2）y−x=____(x−y)；\n（3）b+a=____(a+b)；\n（4）(b−a)²=____(a−b)²；\n（5）−m−n=____(m+n)；\n（6）−s²+t²=____(s²−t²)。\n你发现了什么规律？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "把−4m³+12m²−6m因式分解。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "−4m³+12m²−6m\n=−(4m³−12m²+6m)\n=−(2m·2m²−2m·6m+2m·3)\n=−2m(2m²−6m+3)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "negative-factor-sign",
+          "role": "explanation",
+          "text": "当多项式第一项的系数是负数时，通常先提出“−”，使括号内第一项的系数成为正数。在提出“−”时，多项式的各项都要变号。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "discuss",
+          "role": "activity",
+          "text": "（1）提公因式法因式分解与单项式乘多项式有什么关系？\n（2）如何确定多项式各项的公因式？与同伴交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）ma+mb；\n（2）5y³+20y²；\n（3）6x−9xy；\n（4）a²b−5ab；\n（5）4m³−6m²；\n（6）a²b−5ab+9b；\n（7）3a²y²−3ay+6ay²；\n（8）10a²x−15a²y+5a²；\n（9）−a²+ab−ac；\n（10）−2x³+4x²+2x。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 9,
+      "printedPage": 7,
+      "sectionCode": "1-2",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）2x²−4x；\n（2）8m²n+2mn；\n（3）a²x²y−axy²；\n（4）3x³−3x²−9x；\n（5）12a²b−9ab²−15a²b²；\n（6）2a²b²c³−4ab²c³+6a²bc³；\n（7）56ax²y+14ax²y²−21a²xy²；\n（8）15x³y³+5x²y²−20x²y³。",
+          "column": "习题1.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）−24x³+12x²−28x；\n（2）−4a³b³+6a²b−2ab；\n（3）−2x²−12xy²+8xy³；\n（4）−3a³m+6a²m−12am。",
+          "column": "习题1.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "（1）利用因式分解进行计算：mR₁²+mR₂²+mR₃²，其中R₁=20，R₂=16，R₃=12，m=3.14。\n（2）求xz−yz的值，其中x=17.8，y=28.8，z=7/11。\n（3）已知ab=7，a+b=6，求a²b+ab²的值。",
+          "column": "习题1.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "下列因式分解是否正确？为什么？\n（1）2n²−nm−n=2n(n−m−1)；\n（2）−ab²+2ab−3b=−b(ab−2a−3)；\n（3）x(x−y)−y(x−y)=(x−y)²；\n（4）a²−a−2=a(a−1)−2。",
+          "column": "习题1.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework5",
+          "role": "exercise",
+          "text": "利用因式分解进行简便计算：\n（1）121×0.13+12.1×0.9−12×1.21；\n（2）2.34×13.2+0.66×13.2−26.4。",
+          "column": "习题1.2.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 10,
+      "printedPage": 8,
+      "sectionCode": "1-2",
+      "items": [
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）a(x−3)+2b(x−3)；\n（2）y(x+1)+y²(x+1)²。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "（1）a(x−3)+2b(x−3)=(x−3)(a+2b)；\n（2）y(x+1)+y²(x+1)²=y(x+1)[1+y(x+1)]=y(x+1)(xy+y+1)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        },
+        {
+          "slug": "example4",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）a(x−y)+b(y−x)；\n（2）6(m−n)³−12(n−m)²。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "text": "（1）a(x−y)+b(y−x)=a(x−y)−b(x−y)=(x−y)(a−b)；\n（2）6(m−n)³−12(n−m)²=6(m−n)³−12(m−n)²=6(m−n)²(m−n−2)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "solutionFor": "example4"
+        },
+        {
+          "slug": "experience",
+          "role": "activity",
+          "text": "利用提公因式法进行因式分解，你积累了哪些经验？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor",
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "cards",
+          "role": "activity",
+          "text": "图1-1是三张不同型号的长方形卡片：\n（1）你能选择其中两张卡片拼成一个长方形吗？\n（2）你能用三张卡片拼成一个长方形吗？\n（3）依据（1）和（2）中的拼图过程和结果，你能写出哪些多项式的因式分解？你是如何想的？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [
+            "p10-fig1"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p10-fig1",
+          "caption": "图1-1",
+          "normalizedLTRB": [
+            0.285,
+            0.756,
+            0.755,
+            0.881
+          ],
+          "belongsTo": "cards",
+          "belongsToSectionCode": "1-2",
+          "labels": [
+            "m",
+            "a",
+            "n",
+            "b",
+            "a+b",
+            "①",
+            "②",
+            "③"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 11,
+      "printedPage": 9,
+      "sectionCode": "1-2",
+      "items": [
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）x(a+b)+y(a+b)；\n（2）3a(x−y)−(x−y)；\n（3）6(p+q)²−12(q+p)；\n（4）a(m−2)+b(2−m)；\n（5）2(y−x)²+3(x−y)；\n（6）mn(m−n)−m(n−m)²。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）7(a−1)+x(a−1)；\n（2）3(a−b)²+6(b−a)；\n（3）2(m−n)²−m(m−n)；\n（4）x(x−y)²−y(y−x)²；\n（5）m(a²+b²)+n(a²+b²)；\n（6）(2a+b)(2a−3b) 3a(2a+b)；\n（7）18(a−b)³−12b(b−a)²；\n（8）x(x+y)(x−y)−x(x+y)²。",
+          "column": "习题1.2.2｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sourceEditorialIssues": [
+            "原PDF习题1.2.2第1题（6）两个式组之间未见运算符；保留原式排列，不擅补减号，待人工核查原书。"
+          ]
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "先因式分解，再求值：\n（1）4x(m−2)−3x(m−2)，其中x=1.5，m=6；\n（2）(a−2)²−6(2−a)，其中a=−2。",
+          "column": "习题1.2.2｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-2:kp:common-factor-sign"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "已知实数a，b满足ab=3，a−b=2，求(2/3)a⁴b³+(2/3)a³b⁴的值。",
+          "column": "习题1.2.2｜问题解决",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "写一个可以进行因式分解的多项式，对它进行因式分解，并用图形解释。",
+          "column": "习题1.2.2｜问题解决",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 12,
+      "printedPage": 10,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "intro",
+          "role": "activity",
+          "text": "观察多项式x²−25，9x²−y²，它们有什么共同特征？尝试将它们分别写成两个因式的乘积，并与同伴交流。",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "difference-squares",
+          "role": "explanation",
+          "text": "事实上，把乘法公式(a+b)(a−b)=a²−b²反过来，就得到\na²−b²=(a+b)(a−b)。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）25−16x²；\n（2）9a²−(1/4)b²。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "（1）25−16x²=5²−(4x)²=(5+4x)(5−4x)；\n（2）9a²−(1/4)b²=(3a)²−((1/2)b)²=(3a+(1/2)b)(3a−(1/2)b)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）2x³−8x；\n（2）9(m+n)²−(m−n)²。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "（1）2x³−8x=2x(x²−4)=2x(x²−2²)=2x(x+2)(x−2)；\n（2）9(m+n)²−(m−n)²=[3(m+n)]²−(m−n)²\n=[3(m+n)+(m−n)][3(m+n)−(m−n)]\n=(3m+3n+m−n)(3m+3n−m+n)\n=(4m+2n)(2m+4n)\n=4(2m+n)(m+2n)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "factorization-strategy",
+          "role": "explanation",
+          "text": "当多项式的各项含有公因式时，通常先提出这个公因式，然后再进一步因式分解。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 13,
+      "printedPage": 11,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "square-cut",
+          "role": "activity",
+          "text": "如图1-2，在一块边长为a cm的正方形纸片的四角，各剪去一个边长为b cm的正方形，求剩余部分的面积。当a=3.6，b=0.8时，剩余部分的面积是多少？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [
+            "p13-fig2"
+          ]
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "判断下列等式是否一定成立：\n（1）x²+y²=(x+y)(x+y)；（____）\n（2）x²−y²=(x+y)(x−y)；（____）\n（3）−x²+y²=(−x+y)(−x−y)；（____）\n（4）−x²−y²=−(x+y)(x−y)。（____）",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "true_false",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）a²b²−m²；\n（2）(m−a)²−(m+b)²；\n（3）a²−(a+b−c)²；\n（4）−16x⁴+81y⁴。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）a²−81；\n（2）36−x²；\n（3）1−16b²；\n（4）m²−9n²；\n（5）0.25a²−121n²；\n（6）169x²−4y²；\n（7）9a²p²−b²q²；\n（8）(49/4)a²−x²y²。",
+          "column": "习题1.3.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）(m+n)²−n²；\n（2）49(a−b)²−16(a+b)²；\n（3）(2x+y)²−(x+2y)²；\n（4）(x²+y²)²−x²y²；\n（5）3ax²−3ay⁴；\n（6）p⁴−1。",
+          "column": "习题1.3.1｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p13-fig2",
+          "caption": "图1-2",
+          "normalizedLTRB": [
+            0.693,
+            0.111,
+            0.882,
+            0.272
+          ],
+          "belongsTo": "square-cut",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 14,
+      "printedPage": 12,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "如图，大圆和小圆的圆心相同，已知它们的半径分别是R cm和r cm，求它们所围成的环形的面积。如果R=8.45，r=3.45呢（π取3.14）？",
+          "column": "习题1.3.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [
+            "p14-ring"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "观察下列各等式，你发现了什么规律？请用代数式表示，并说明其正确性。\n2²−4²=−4×3，\n3²−5²=−4×4，\n4²−6²=−4×5，\n5²−7²=−4×6，\n……",
+          "column": "习题1.3.1｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "perfect-square",
+          "role": "explanation",
+          "text": "分别把乘法公式(a+b)²=a²+2ab+b²，(a−b)²=a²−2ab+b²反过来，就得到\na²+2ab+b²=(a+b)²，a²−2ab+b²=(a−b)²。\n由因式分解与整式乘法的关系可以看出，如果把乘法公式反过来，那么就可以用来把某些多项式因式分解。通常我们把运用乘法公式进行因式分解的方法叫作公式法。\n形如a²±2ab+b²的式子称为完全平方式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）x²+14x+49；\n（2）(m+n)²−6(m+n)+9。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "（1）x²+14x+49=x²+2×7x+7²=(x+7)²；\n（2）(m+n)²−6(m+n)+9=(m+n)²−2×3×(m+n)+3²\n=[(m+n)−3]²=(m+n−3)²。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p14-ring",
+          "caption": "第3题",
+          "normalizedLTRB": [
+            0.746,
+            0.157,
+            0.894,
+            0.279
+          ],
+          "belongsTo": "homework3",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "R",
+            "r"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 15,
+      "printedPage": 13,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "example4",
+          "role": "example",
+          "text": "把下列各式因式分解：\n（1）3ax²+6axy+3ay²；\n（2）−x²−4y²+4xy。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "text": "（1）3ax²+6axy+3ay²=3a(x²+2xy+y²)=3a(x+y)²；\n（2）−x²−4y²+4xy=−(x²+4y²−4xy)\n=−(x²−4xy+4y²)\n=−[x²−2·x·2y+(2y)²]\n=−(x−2y)²。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "solutionFor": "example4"
+        },
+        {
+          "slug": "square-overlap",
+          "role": "activity",
+          "text": "小明把边长分别为a，b（a>b）的两张黄色正方形纸片拼成“L”形图案（如图1-3），然后再拿两张长为a，宽为b的红色长方形纸片来覆盖图案表面（如图1-4）。\n你能用两种方法分别表示图1-4中未被覆盖的黄色图案面积吗？从中你得出了什么结论？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [
+            "p15-fig3",
+            "p15-fig4"
+          ]
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "下列多项式中，哪几个是完全平方式？请把是完全平方式的多项式因式分解：\n（1）x²−x+1/4；\n（2）9a²b²−3ab+1；\n（3）(1/4)m²+3mn+9n²；\n（4）x⁶−10x³−25。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）x²−12xy+36y²；\n（2）16a⁴+24a²b²+9b⁴；\n（3）−2xy−x²−y²；\n（4）4−12(x−y)+9(x−y)²。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p15-fig3",
+          "caption": "图1-3",
+          "normalizedLTRB": [
+            0.315,
+            0.454,
+            0.448,
+            0.603
+          ],
+          "belongsTo": "square-overlap",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "slug": "p15-fig4",
+          "caption": "图1-4",
+          "normalizedLTRB": [
+            0.534,
+            0.437,
+            0.678,
+            0.603
+          ],
+          "belongsTo": "square-overlap",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 16,
+      "printedPage": 14,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）x²y²−2xy+1；\n（2）9−12t+4t²；\n（3）y²+y+1/4；\n（4）25m²−80m+64；\n（5）x²/4+xy+y²；\n（6）4a²b²−28ab+49。",
+          "column": "习题1.3.2｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）(x+y)²+6(x+y)+9；\n（2）a²−2a(b+c)+(b+c)²；\n（3）4xy²−4x²y−y³；\n（4）−a+2a²−a³。",
+          "column": "习题1.3.2｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "已知多项式x²+1与一个单项式的和是一个多项式的平方，请你找出一个满足条件的单项式。",
+          "column": "习题1.3.2｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "证明：任意两个连续奇数的平方差是8的倍数。",
+          "column": "习题1.3.2｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "try",
+          "role": "activity",
+          "text": "多项式x(x+6)+9能因式分解吗？与同伴进行交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example5",
+          "role": "example",
+          "text": "把y(y+4)−4(y+1)因式分解。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example5-solution",
+          "role": "solution",
+          "text": "y(y+4)−4(y+1)\n=y²+4y−4y−4\n=y²−4\n=(y+2)(y−2)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "solutionFor": "example5"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 17,
+      "printedPage": 15,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "example6",
+          "role": "example",
+          "text": "把(x²+1)²−4x²因式分解。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example6-solution",
+          "role": "solution",
+          "text": "(x²+1)²−4x²\n=(x²+1)²−(2x)²\n=(x²+2x+1)(x²−2x+1)\n=(x+1)²(x−1)²。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "solutionFor": "example6"
+        },
+        {
+          "slug": "square-ring",
+          "role": "activity",
+          "text": "正方形两条对角线的交点叫作正方形的中心，中心重合且四边分别平行的两个正方形之间的部分叫作“正方形环”，其相邻两条平行线之间的距离称为“正方形环”的宽。\n如图1-5，若在一个内、外正方形的边长分别为b，a，宽为m，面积为S的“正方形环”内部，再作一个周长为l的正方形（虚线），把这个“正方形环”分成两个宽度相等的“正方形环”，如图1-6。\n（1）请用含a，b的代数式表示m，l和S。\n（2）S与m，l之间具有怎样的等量关系？你能通过剪、拼“正方形环”验证你的猜想吗？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [
+            "p17-fig5",
+            "p17-fig6"
+          ]
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "text": "（1）回顾从整式乘法到因式分解的探索过程，你有哪些感悟？\n（2）在解决哪些问题时，用因式分解的方法更加便利？请举例说明。",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）a(a−2)+1；\n（2）m(m+9)−9(m+1)；\n（3）x(4−x)−4。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）x⁴−2x²+1；\n（2）(y²+9)²−36y²；\n（3）2(x²−1/2)−x⁴。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p17-fig5",
+          "caption": "图1-5",
+          "normalizedLTRB": [
+            0.569,
+            0.292,
+            0.718,
+            0.428
+          ],
+          "belongsTo": "square-ring",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b",
+            "m"
+          ]
+        },
+        {
+          "slug": "p17-fig6",
+          "caption": "图1-6",
+          "normalizedLTRB": [
+            0.736,
+            0.292,
+            0.881,
+            0.428
+          ],
+          "belongsTo": "square-ring",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 18,
+      "printedPage": 16,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "trinomial-rule",
+          "role": "reading",
+          "text": "可化为x²+(a+b)x+ab型的二次三项式的因式分解\n利用多项式的乘法法则，可以得到\n(x+a)(x+b)=x²+(a+b)x+ab。\n反过来，则有\nx²+(a+b)x+ab=(x+a)(x+b)。\n这就是说，对一个二次项系数为1的二次三项式x²+mx+n，如果能够把常数项n分解成两个因数a，b的积，并且a与b的和恰好等于一次项的系数m，那么，这个二次三项式就可以分解成(x+a)与(x+b)的积，即\nx²+mx+n=(x+a)(x+b)。\n其中，ab=n，a+b=m。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "1-3:kp:trinomial-factorization"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "reading-example",
+          "role": "example",
+          "text": "把二次三项式x²−4x−12因式分解。",
+          "column": "阅读·思考｜例",
+          "knowledgePointKeys": [
+            "1-3:kp:trinomial-factorization"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "例",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "reading-example-solution",
+          "role": "solution",
+          "text": "分析：常数项−12可以分解为：\n−12=1×(−12)=(−1)×12\n=2×(−6)=(−2)×6\n=3×(−4)=(−3)×4，\n其中，恰有2+(−6)=−4。\n解：x²−4x−12\n=(x+2)[x+(−6)]\n=(x+2)(x−6)。",
+          "column": "阅读·思考｜分析与解",
+          "knowledgePointKeys": [
+            "1-3:kp:trinomial-factorization"
+          ],
+          "figures": [],
+          "solutionFor": "reading-example"
+        },
+        {
+          "slug": "trinomial-try",
+          "role": "activity",
+          "text": "利用上述方法，可以将部分特殊的二次三项式因式分解。同学们可以仿照上述方法将二次三项式x²+2x−15因式分解。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "1-3:kp:trinomial-factorization"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 19,
+      "printedPage": 17,
+      "sectionCode": "1-3",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）(x+1)²−4x；\n（2）(m+n)³−4(m+n)；\n（3）(x+1)(x−1)−3；\n（4）(x+2)(x+3)+1/4。",
+          "column": "习题1.3.3｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）x⁴−8x²y²+16y⁴；\n（2）(b²+c²)²−4b²c²；\n（3）(x²−2)²−4；\n（4）x⁴−18x²+81。",
+          "column": "习题1.3.3｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "如图，将一张大长方形纸板按图中虚线裁剪成9块，其中有2块是边长为a cm的大正方形，2块是边长为b cm的小正方形，5块长为a cm、宽为b cm的相同的小长方形，且a>b。\n（1）观察图形，可以发现代数式2a²+5ab+2b²可以因式分解为______。\n（2）若图中阴影部分的面积为34 cm²，大长方形纸板的周长为30 cm。\n①求a+b的值；\n②求图中空白部分的面积。",
+          "column": "习题1.3.3｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [
+            "p19-rectangle"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "今有环田，中周九十二步，外周一百二十二步，径五步。问为田几何。（选自《九章算术》）\n题目大意：如图，有一块圆环形田，内圆周长92步，外圆周长122步，两圆半径的差为5步，圆环形田的面积是多少？\n《九章算术》的算法是：两圆周长之和的一半与两圆半径的差的积，即圆环形田的面积。请说明这种算法的道理。",
+          "column": "习题1.3.3｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [
+            "p19-ring"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p19-rectangle",
+          "caption": "第3题",
+          "normalizedLTRB": [
+            0.696,
+            0.44,
+            0.886,
+            0.568
+          ],
+          "belongsTo": "homework3",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "slug": "p19-ring",
+          "caption": "第4题",
+          "normalizedLTRB": [
+            0.664,
+            0.705,
+            0.886,
+            0.853
+          ],
+          "belongsTo": "homework4",
+          "belongsToSectionCode": "1-3",
+          "labels": [
+            "径",
+            "中周",
+            "外周"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 20,
+      "printedPage": 18,
+      "sectionCode": "1-4",
+      "items": [
+        {
+          "slug": "recap",
+          "role": "activity",
+          "text": "1.举例说明什么是因式分解。\n2.因式分解与整式乘法有什么关系？\n3.因式分解常用的方法有哪些？\n4.梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "1-1:kp:factorization-definition",
+            "1-1:kp:factorization-product",
+            "1-2:kp:common-factor-method",
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "review1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）7x²−63；\n（2）a³−a；\n（3）3a²−3b²；\n（4）y²−9(x+y)²；\n（5）a(x−y)−b(y−x)+c(x−y)；\n（6）x(m+n)−y(n+m)+(m+n)；\n（7）(x+y)²−16(x−y)²；\n（8）a²(a−b)²−b²(a−b)²；\n（9）(x+y+z)²−(x−y−z)²；\n（10）(x+y)²−14(x+y)+49。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "1-5"
+        },
+        {
+          "slug": "review2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）a²b²−0.01；\n（2）x²y−2xy²+y³；\n（3）16−(2a+3b)²；\n（4）(a²+4)²−16a²；\n（5）x²−xy+(1/4)y²；\n（6）a²x²+16ax+64；\n（7）a⁴−8a²b²+16b⁴；\n（8）9a²−6a(a+b)+(a+b)²。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "1-5"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 21,
+      "printedPage": 19,
+      "sectionCode": "1-5",
+      "items": [
+        {
+          "slug": "review3",
+          "role": "exercise",
+          "text": "先因式分解，再计算求值：\n（1）9x²+12xy+4y²，其中x=4/3，y=−1/2；\n（2）((a+b)/2)²−((a−b)/2)²，其中a=−1/8，b=2。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review4",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）2x²+2x+1/2；\n（2）(x+1)(x+2)+1/4。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review5",
+          "role": "exercise",
+          "text": "利用因式分解说明：25⁷−5¹²能被120整除。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review6",
+          "role": "exercise",
+          "text": "已知x+y=1，求(1/2)x²+xy+(1/2)y²的值。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review7",
+          "role": "exercise",
+          "text": "利用因式分解计算：\n（1）2²⁰²⁴−2²⁰²³；\n（2）(−2)¹⁰¹+(−2)¹⁰⁰+2⁹⁹。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "7",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review8",
+          "role": "exercise",
+          "text": "如图，在半径为R的圆形钢板上，冲去半径为r的4个小圆，利用因式分解计算当R=7.8 cm，r=1.1 cm时剩余部分的面积（π取3.14）。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [
+            "p21-circles"
+          ],
+          "question": {
+            "originalNumber": "8",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review9",
+          "role": "exercise",
+          "text": "如图，某农场修建一座小型水库，需要一种空心混凝土管道，它的规格是内径d=45 cm，外径D=75 cm，长l=300 cm。利用因式分解计算浇制一节这样的管道约需要多少立方米的混凝土（π取3.14，结果精确到0.01 m³）。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [
+            "p21-pipe"
+          ],
+          "question": {
+            "originalNumber": "9",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review10",
+          "role": "exercise",
+          "text": "已知正方形的面积是9x²+6xy+y²（x>0，y>0），利用因式分解写出表示该正方形边长的代数式。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "10",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review11",
+          "role": "exercise",
+          "text": "※当x取何值时，多项式x²+2x+1取得最小值？",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "11",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review12",
+          "role": "exercise",
+          "text": "※正方形Ⅰ的周长比正方形Ⅱ的周长长96 cm，它们的面积相差960 cm²，求这两个正方形的边长。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "12",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p21-circles",
+          "caption": "第8题",
+          "normalizedLTRB": [
+            0.186,
+            0.524,
+            0.319,
+            0.637
+          ],
+          "belongsTo": "review8",
+          "belongsToSectionCode": "1-5",
+          "labels": []
+        },
+        {
+          "slug": "p21-pipe",
+          "caption": "第9题",
+          "normalizedLTRB": [
+            0.398,
+            0.534,
+            0.802,
+            0.638
+          ],
+          "belongsTo": "review9",
+          "belongsToSectionCode": "1-5",
+          "labels": [
+            "d",
+            "D",
+            "l"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 22,
+      "printedPage": 20,
+      "sectionCode": "1-5",
+      "items": [
+        {
+          "slug": "review13",
+          "role": "exercise",
+          "text": "当k取何值时，100x²−kxy+49y²是一个完全平方式？",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "13",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review14",
+          "role": "exercise",
+          "text": "※计算下列各式：\n（1）1−1/2²=______；\n（2）(1−1/2²)(1−1/3²)=______；\n（3）(1−1/2²)(1−1/3²)(1−1/4²)=______。\n你能根据所学知识找到计算上面算式的简便方法吗？请利用你找到的简便方法计算下面的算式：\n(1−1/2²)(1−1/3²)(1−1/4²)⋯(1−1/9²)(1−1/10²)⋯(1−1/n²)。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "14",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review15",
+          "role": "exercise",
+          "text": "※2⁴⁸−1可以被60和70之间某两个数整除，求这两个数。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "15",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review16",
+          "role": "exercise",
+          "text": "如图，有①②③三种不同型号的卡片若干，其中型号①②卡片分别是边长为a和b的正方形，型号③卡片是长为a、宽为b的长方形。\n（1）请用这些卡片分别拼出面积为2a²+ab，a²+4ab+4b²的长方形，并画出图形。\n※（2）你能拼出面积为3a²+4ab+b²的长方形吗？如果能，请画出图形；如果不能，请说明理由。\n（3）请再提出一个问题，并加以解答。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:perfect-square",
+            "1-3:kp:trinomial-factorization"
+          ],
+          "figures": [
+            "p22-cards"
+          ],
+          "question": {
+            "originalNumber": "16",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false,
+            "parts": [
+              {
+                "label": "（1）",
+                "text": "请用这些卡片分别拼出面积为2a²+ab，a²+4ab+4b²的长方形，并画出图形。"
+              },
+              {
+                "label": "（2）",
+                "text": "你能拼出面积为3a²+4ab+b²的长方形吗？如果能，请画出图形；如果不能，请说明理由。",
+                "optional": true,
+                "sourceMarker": "※"
+              },
+              {
+                "label": "（3）",
+                "text": "请再提出一个问题，并加以解答。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review17",
+          "role": "exercise",
+          "text": "※如果ab=0，那么a=0或b=0。利用所学知识求方程x²−2x=0的解。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "17",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p22-cards",
+          "caption": "第16题",
+          "normalizedLTRB": [
+            0.319,
+            0.667,
+            0.69,
+            0.811
+          ],
+          "belongsTo": "review16",
+          "belongsToSectionCode": "1-5",
+          "labels": [
+            "a",
+            "b",
+            "①",
+            "②",
+            "③"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 23,
+      "printedPage": 21,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "chapter-intro",
+          "role": "activity",
+          "text": "对于m+n，15x²，abc之类的式子，相信你并不陌生；对于类似3/x，a/(m−n)，(3−x)/(x−4)这样的式子，你是否知道它们与之前学过的分数、整式有哪些区别和联系呢？\n本章将学习分式的概念，研究分式的性质和运算。你将进一步体会类比、归纳等方法在数学学习中的作用，感悟数学运算的力量，发展代数推理能力；还将学习分式方程及其解法，并运用分式方程解决一些简单的实际问题，感悟方程模型应用的普遍性，发展运算能力和模型观念。\n在本章学习过程中，你可以持续思考以下问题：\n你是如何得到分式的运算法则的？在这个过程中你有怎样的体会？\n分式方程与之前学过的方程有什么异同？用分式方程解决实际问题的关键是什么？",
+          "column": "章首导语",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 24,
+      "printedPage": 22,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "train-intro",
+          "role": "activity",
+          "text": "2019年12月30日，京张高速铁路开通运营，大大缩短了北京市到张家口市的旅程时间。京张高速铁路正线全长174 km，在这条线路上，甲列车的平均行驶速度是乙列车的2倍。\n设乙列车的平均行驶速度为x km/h，请回答下列问题：\n（1）乙列车从北京市到张家口市的行驶时间是多少？\n（2）甲列车从北京市到张家口市的行驶时间是多少？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [
+            "p24-fig1"
+          ]
+        },
+        {
+          "slug": "applications",
+          "role": "activity",
+          "text": "（1）李叔叔计划用x元购买一批单价为a元/千克的苹果，由于购买量大，现每千克便宜了b元，那么李叔叔现在可以购买多少千克苹果？\n（2）在2022年北京冬奥会期间，某电视台对其中一项赛事进行了连续转播。据统计，这项赛事前a天日均收看人数为m万，后b天日均收看人数为n万，那么这(a+b)天该赛事的日均收看人数为多少万？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "observe",
+          "role": "activity",
+          "text": "上面问题中出现了代数式174/x，174/(2x)，x/(a−b)，(ma+nb)/(a+b)，它们有什么共同特征？它们与整式有什么不同？与同伴进行交流。",
+          "column": "观察·交流",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p24-fig1",
+          "caption": "图2-1",
+          "normalizedLTRB": [
+            0.209,
+            0.272,
+            0.801,
+            0.426
+          ],
+          "belongsTo": "train-intro",
+          "belongsToSectionCode": "2-1",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 25,
+      "printedPage": 23,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "fraction-definition",
+          "role": "explanation",
+          "text": "一般地，用A，B表示两个整式，A÷B可以表示成A/B的形式。如果B中含有字母，那么称A/B为分式（fraction），其中A称为分式的分子，B称为分式的分母。对于任意一个分式，分母都不能为零。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-meaning",
+          "role": "activity",
+          "text": "你能赋予分式b/a，1/(a−b)一些实际意义吗？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "（1）当a=−2时，求分式(a+1)/(2a−1)的值；\n（2）当a取什么值时，分式(a+1)/(2a−1)有意义？\n（3）当a取什么值时，分式(a+1)/(2a−1)的值为零？",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "（1）当a=−2时，(a+1)/(2a−1)=(−2+1)/[2×(−2)−1]=1/5。\n（2）当分母的值等于零时，分式没有意义，除此之外，分式都有意义。\n由分母2a−1=0，得a=1/2。\n所以，当a≠1/2时，分式(a+1)/(2a−1)有意义。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "fraction-zero-condition",
+          "role": "solution",
+          "text": "（3）当分子的值为零、分母的值不为零时，分式的值为零。\n由分子a+1=0，得a=−1，此时分母2a−1≠0。\n所以，当a=−1时，分式(a+1)/(2a−1)的值为零。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "当x取什么值时，下列分式有意义？\n（1）8/(x−1)；\n（2）1/(x²−9)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "当x=0，−2，1/2时，分别求分式(2x−1)/(3x+2)的值。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice3",
+          "role": "exercise",
+          "text": "当x取什么值时，分式(2x−3)/(x+1)的值为零？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice4",
+          "role": "exercise",
+          "text": "把甲、乙两种饮料按质量比x:y混合在一起，可以调制成一种混合饮料。调制1 kg这种混合饮料需多少千克甲种饮料？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 26,
+      "printedPage": 24,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "下列各式中，哪些是整式？哪些是分式？\n（1）b/(2a)；\n（2）(a+b)/2；\n（3）−(x+1)/(4−x)；\n（4）(1/2)xy+x²y。",
+          "column": "习题2.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "classification",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "当x取什么值时，下列分式有意义？\n（1）x/(2x−3)；\n（2）(x−1)/(5x−10)。",
+          "column": "习题2.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "当a=−1，b=2/3时，求分式(a−b)/(4a+3b)的值。",
+          "column": "习题2.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "当x取什么值时，下列分式的值为零？\n（1）(x−2)/(x+3)；\n（2）(2x+3)/(2x−1)。",
+          "column": "习题2.1.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework5",
+          "role": "exercise",
+          "text": "用适当的代数式表示下列问题的结果：\n（1）△ABC的面积为S，AB边的长为c，则AB边上的高是多少？\n（2）水果店购进一箱橘子需要a元，已知橘子与箱子的总质量为m kg，箱子的质量为n kg，为了不亏本，这箱橘子的零售价至少应定为每千克多少元？\n（3）有两块棉田，第一块x hm²，产棉花m kg；第二块y hm²，产棉花n kg。这两块棉田平均每公顷的棉花产量是多少千克？\n（4）一件商品售价x元，利润率为a%（a>0），则这种商品每件的成本是多少元？",
+          "column": "习题2.1.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework6",
+          "role": "exercise",
+          "text": "当x的值分别为0.001，0.01，0.1，1，10，100，1000时，求分式1/x的值，并说一说1/x的值是如何随着x值的变化而变化的。如果x的值分别为−0.001，−0.01，−0.1，−1，−10，−100，−1000呢？",
+          "column": "习题2.1.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 27,
+      "printedPage": 25,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "intro-property",
+          "role": "activity",
+          "text": "我们知道2/4=1/2，你认为a/a²与1/a相等吗？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "property-operation",
+          "role": "activity",
+          "text": "（1）回忆分数的基本性质，你能用符号表示这些性质吗？\n（2）猜一猜，分式有什么性质？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-basic-property",
+          "role": "explanation",
+          "text": "分式的基本性质：分式的分子与分母都乘（或除以）同一个不等于零的整式，分式的值不变。\n这一性质可以用式子表示为：b/a=(b·m)/(a·m)，b/a=(b÷m)/(a÷m)（m≠0）。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "下列等式的右边是怎样从左边得到的？\n（1）b/(2x)=by/(2xy)（y≠0）；\n（2）ax/(bx)=a/b。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "（1）因为y≠0，所以b/(2x)=(b·y)/(2x·y)=by/(2xy)；\n（2）因为x≠0，所以ax/(bx)=(ax÷x)/(bx÷x)=a/b。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "example2-note",
+          "role": "activity",
+          "text": "在例2（2）中，为什么x≠0？",
+          "column": "旁注",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "化简下列分式：\n（1）a²bc/(ab)；\n（2）(x²−1)/(x²−2x+1)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction",
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "（1）a²bc/(ab)=(ab·ac)/(ab)=ac；\n（2）(x²−1)/(x²−2x+1)=[(x−1)(x+1)]/(x−1)²=(x+1)/(x−1)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction",
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        },
+        {
+          "slug": "fraction-reduction",
+          "role": "explanation",
+          "text": "例3中，a²bc/(ab)=ac，即分子、分母同时约去了整式ab；(x²−1)/(x²−2x+1)=(x+1)/(x−1)，即分子、分母同时约去了整式(x−1)。把一个分式的分子和分母的公因式约去，这种变形称为分式的约分（reduction of a fraction）。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 28,
+      "printedPage": 26,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "reduction-compare",
+          "role": "activity",
+          "text": "（1）化简分式：5xy/(20x²y)。\n（2）在化简5xy/(20x²y)时，小宇和小丽的做法分别如下：\n小宇：5xy/(20x²y)=5x/(20x²)。\n小丽：5xy/(20x²y)=5xy/(4x·5xy)=1/(4x)。\n对于两人的做法，你有什么看法？与同伴进行交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [
+            "p28-reduction-comparison"
+          ]
+        },
+        {
+          "slug": "simplest-fraction",
+          "role": "explanation",
+          "text": "在小丽的化简结果中，分子和分母已没有公因式，这样的分式称为最简分式。化简分式时，通常要使结果成为最简分式或整式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-sign",
+          "role": "activity",
+          "text": "（1）(−x)/(−y)与x/y有什么关系？\n（2）(−x)/y，x/(−y)与−x/y有什么关系？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "“？”处应填什么？\n（1）2x/(x−y)=？/[(x−y)(x+y)]（x+y≠0）；\n（2）(y+2)/(y²−4)=1/？。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property",
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "fill_blank",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "化简下列分式：\n（1）(−14mn²k)/(4m²n)；\n（2）(x−y)/(x−y)³；\n（3）(4−x²)/(x²−2x)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p28-reduction-comparison",
+          "caption": "小宇与小丽的约分过程",
+          "normalizedLTRB": [
+            0.119,
+            0.263,
+            0.895,
+            0.411
+          ],
+          "belongsTo": "reduction-compare",
+          "belongsToSectionCode": "2-1",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 29,
+      "printedPage": 27,
+      "sectionCode": "2-1",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "化简下列分式：\n（1）12x²y³/(9x³y²)；\n（2）(x²+x)/(x²−1)；\n（3）(x²−9)/(x²−6x+9)。",
+          "column": "习题2.1.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "求下列各式的值：\n（1）(x²−8x+16)/(x²−16)，其中x=100；\n（2）(x²−2x)/(2y−xy)，其中x=−6，y=28。",
+          "column": "习题2.1.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "下列等式的右边是怎样从左边得到的？\n（1）b/(2b)=1/2；\n（2）b/(x²y)=bx/(x³y)；\n（3）ab/(4a²b)=1/(4a)；\n（4）y/(2x)=aby/(2abx)（ab≠0）。",
+          "column": "习题2.1.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "写一个能够约分的分式，并进行约分。",
+          "column": "习题2.1.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework5",
+          "role": "exercise",
+          "text": "在计算(9x²y−6xy²)/(3xy)时，出现了以下两种解法。\n解法一：(9x²y−6xy²)/(3xy)=[3xy(3x−2y)]/(3xy)=3x−2y；\n解法二：(9x²y−6xy²)/(3xy)=(9x²y−6xy²)÷3xy\n=9x²y÷3xy−6xy²÷3xy\n=3x−2y。\n请你说出这两种解法的道理。",
+          "column": "习题2.1.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction",
+            "2-1:kp:fraction-basic-property"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 30,
+      "printedPage": 28,
+      "sectionCode": "2-2",
+      "items": [
+        {
+          "slug": "fraction-operation-intro",
+          "role": "activity",
+          "text": "回忆分数的乘法和除法法则，请你分别写两个分数的乘法及除法的算式，并算一算。\n(2/3)×(4/5)=(2×4)/(3×5)，(5/7)×(2/9)=(5×2)/(7×9)，\n(2/3)÷(4/5)=(2/3)×(5/4)=(2×5)/(3×4)，(5/7)÷(2/9)=(5/7)×(9/2)=(5×9)/(7×2)。\n猜一猜：(b/a)·(d/c)=？(b/a)÷(d/c)=？与同伴进行交流。",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-multiply",
+          "role": "explanation",
+          "text": "与分数乘法、除法的法则类似，分式乘法、除法的法则是：\n两个分式相乘，把分子相乘的积作为积的分子，把分母相乘的积作为积的分母。\n这一法则可以用式子表示为：(b/a)·(d/c)=bd/(ac)。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-divide",
+          "role": "explanation",
+          "text": "两个分式相除，把除式的分子和分母颠倒位置后再与被除式相乘。\n这一法则可以用式子表示为：(b/a)÷(d/c)=(b/a)·(c/d)=bc/(ad)。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "计算：\n（1）[3a/(4y)]·[2y²/(3a²)]；\n（2）[ab²/(4c)]·[−2c/(3a²b)]。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "（1）[3a/(4y)]·[2y²/(3a²)]=(3a·2y²)/(4y·3a²)=y/(2a)；\n（2）[ab²/(4c)]·[−2c/(3a²b)]=−(ab²·2c)/(4c·3a²b)=−b/(6a)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "fraction-operation-result",
+          "role": "explanation",
+          "text": "进行分式的乘法、除法运算时，结果应当是最简分式或整式。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 31,
+      "printedPage": 29,
+      "sectionCode": "2-2",
+      "items": [
+        {
+          "slug": "power-relation",
+          "role": "activity",
+          "text": "(b/a)ⁿ与bⁿ/aⁿ（n是正整数）有什么关系？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-power"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "计算：\n（1）3xy²÷(6y²/x)；\n（2）(−a²/b)÷(a/b)²；\n（3）(x/y)·(x²/y³)÷(2x/y²)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "（1）3xy²÷(6y²/x)=3xy²·[x/(6y²)]=(3xy²·x)/(6y²)=(1/2)x²；\n（2）(−a²/b)÷(a/b)²=(−a²/b)÷(a²/b²)=(−a²/b)·(b²/a²)=−(a²·b²)/(b·a²)=−b；\n（3）(x/y)·(x²/y³)÷(2x/y²)=(x/y)·(x²/y³)·[y²/(2x)]=x²/(2y²)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "计算：\n（1）(a/b)·(b/a²)；\n（2）8xy²÷(12xy/7)；\n（3）(m/n)²·(n/m)；\n（4）[3y²/(2x)]÷(−3xy)；\n（5）(a²/b)·(2/b)÷(a²/b²)；\n（6）(m/n)²·(n/m)÷(−m/n²)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "计算：\n（1）(bc/a²)·[2a/(b²c)]；\n（2）[a/(2c)]²；\n（3）[4x²y/(−3b)]·[21b/(10xy²)]；\n（4）(m/n)²·[2n²/(3m)]。",
+          "column": "习题2.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 32,
+      "printedPage": 30,
+      "sectionCode": "2-2",
+      "items": [
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "计算：\n（1）[3y/(10x)]÷[6y²/(5x²)]；\n（2）4a²b÷(−2a/b)²；\n（3）(b/a)²÷(−b²)；\n（4）(b²c/a)·(ac/b)÷(c/a)²。",
+          "column": "习题2.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "对于a÷b·(1/b)，小明是这样计算的：a÷b·(1/b)=a÷1=a。他的计算过程正确吗？为什么？",
+          "column": "习题2.2.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-multiply"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "由甲地到乙地的一条铁路全程为s km，火车全程运行时间为a h；由甲地到乙地的一条公路的全程为这条铁路全程的m倍，汽车全程运行时间为b h。那么火车速度是汽车速度的多少倍？",
+          "column": "习题2.2.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "polynomial-operation",
+          "role": "activity",
+          "text": "（1）怎样计算[(a+2)/(a−2)]·[1/(a²+2a)]？\n（2）两个分式相乘时，如果分子或分母是多项式，应当怎样进行？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "计算：\n（1）[(x−y)/(10xy)]·[50x²y²/(x²−y²)]；\n（2）[(a−1)/(a−2)]÷[(a²−1)/(a²−4)]；\n（3）[(x²−4y²)/(x²+2xy+y²)]÷[(x+2y)/(x+y)]²。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sourcePages": [
+            32,
+            33
+          ]
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "（1）[(x−y)/(10xy)]·[50x²y²/(x²−y²)]\n=[(x−y)/(10xy)]·{50x²y²/[(x+y)(x−y)]}\n=5xy/(x+y)；\n（2）[(a−1)/(a−2)]÷[(a²−1)/(a²−4)]\n=[(a−1)/(a−2)]·[(a²−4)/(a²−1)]\n=[(a−1)/(a−2)]·{[(a+2)(a−2)]/[(a+1)(a−1)]}\n=(a+2)/(a+1)；",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 33,
+      "printedPage": 31,
+      "sectionCode": "2-2",
+      "items": [
+        {
+          "slug": "example3-solution-cont",
+          "role": "solution",
+          "text": "（3）[(x²−4y²)/(x²+2xy+y²)]÷[(x+2y)/(x+y)]²\n=[(x²−4y²)/(x²+2xy+y²)]÷[(x+2y)²/(x+y)²]\n={[(x+2y)(x−2y)]/(x+y)²}·[(x+y)²/(x+2y)²]\n=(x−2y)/(x+2y)。",
+          "column": "原书解答（接上页）",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "solutionFor": "example3",
+          "sourcePages": [
+            32,
+            33
+          ]
+        },
+        {
+          "slug": "watermelon",
+          "role": "activity",
+          "text": "购买西瓜时，人们通常希望西瓜瓤占整个西瓜的比例越大越好。假如我们把西瓜看成球形，西瓜的半径为r，并且西瓜瓤的分布是均匀的，西瓜皮的厚度是d。已知球的体积公式为V=(4/3)πR³（其中R为球的半径），那么\n（1）西瓜瓤与整个西瓜的体积分别是多少？\n（2）西瓜瓤与整个西瓜的体积的比是多少？\n（3）你认为买大西瓜合算还是买小西瓜合算？与同伴进行交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "计算：\n（1）[(x²−1)/y²]·[y/(x+1)]；\n（2）(a²−a)·[a/(a−1)]；\n（3）[1/(m²−1)]÷[(1+m)/(1−m)]；\n（4）[(x²−y²)/(xy)]÷[(x+y)/x]²。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "计算：\n（1）[(b²−b)/(a²−9)]·[(a+3)/b]；\n（2）[a/(a−b)]·[(a−b)/a]²；\n（3）[(a²−ab)/(a²−b²)]·[(a+b)/(a−b)]；\n（4）[(x²+4x+4)/(x+2)]·[1/(x²−4)]。",
+          "column": "习题2.2.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-power"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 34,
+      "printedPage": 32,
+      "sectionCode": "2-2",
+      "items": [
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "计算：\n（1）[(x²−9)/(x²−4)]÷[(x+3)/(x−2)]；\n（2）[(x²+xy)/(x−y)]÷[xy/(x−y)]；\n（3）[(ab−a²)/(ab)]÷[(a²−2ab+b²)/b]；\n（4）[(4x²−4xy+y²)/(4x²−y²)]÷(2x−y)；\n（5）[(x−y)³/(x+y)]÷[(x²−2xy+y²)/(2x+2y)]；\n（6）(xy−x²)÷[(x−y)/(xy)]。",
+          "column": "习题2.2.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-divide"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "cycle-intro",
+          "role": "activity",
+          "text": "星期天，小明从家骑车到距家3 km处的新华书店，然后以同样的速度骑车到距新华书店2 km处的姥姥家。设小明骑车的速度是v km/h，那么\n（1）小明从家到新华书店用了多长时间？\n（2）小明从新华书店到姥姥家用了多长时间？\n（3）小明从家到姥姥家在路上骑车一共用了多长时间？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "sectionCode": "2-3"
+        },
+        {
+          "slug": "same-denominator",
+          "role": "activity",
+          "text": "（1）同分母的分数如何加减？\n（2）你会计算3/v+2/v吗？\n（3）你认为，同分母的分式应该如何加减？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "sectionCode": "2-3"
+        },
+        {
+          "slug": "fraction-add-same",
+          "role": "explanation",
+          "text": "与同分母的分数加减法法则类似，同分母的分式加减法法则是：\n同分母的分式相加减，分母不变，把分子相加减。\n这一法则可以用式子表示为：b/a±c/a=(b±c)/a。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "sectionCode": "2-3"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 35,
+      "printedPage": 33,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "计算：\n（1）(a+b)/(ab)−(a−b)/(ab)；\n（2）x²/(x−2)−4/(x−2)；\n（3）(m−2n)/(m+n)−(4m+n)/(m+n)；\n（4）(x−3)/(x+1)+(x+2)/(x+1)−(x−1)/(x+1)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "（1）(a+b)/(ab)−(a−b)/(ab)=[a+b−(a−b)]/(ab)=2b/(ab)=2/a；\n（2）x²/(x−2)−4/(x−2)=(x²−4)/(x−2)=[(x−2)(x+2)]/(x−2)=x+2；\n（3）(m−2n)/(m+n)−(4m+n)/(m+n)=[m−2n−(4m+n)]/(m+n)\n=(−3m−3n)/(m+n)=[−3(m+n)]/(m+n)=−3；\n（4）(x−3)/(x+1)+(x+2)/(x+1)−(x−1)/(x+1)=[x−3+x+2−(x−1)]/(x+1)=x/(x+1)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "simplest-result",
+          "role": "explanation",
+          "text": "结果要化成最简形式！",
+          "column": "旁注",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "计算：\n（1）x/(x−y)+y/(y−x)；\n（2）a²/(a−1)−(1−2a)/(1−a)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "（1）x/(x−y)+y/(y−x)=x/(x−y)−y/(x−y)=(x−y)/(x−y)=1；\n（2）a²/(a−1)−(1−2a)/(1−a)=a²/(a−1)+(1−2a)/(a−1)\n=(a²−2a+1)/(a−1)=(a−1)²/(a−1)=a−1。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "下列计算正确吗？如果不正确，请改正。\n（1）a/m+b/m=(a+b)/(2m)；\n（2）a/(x−y)−a/(y−x)=0；\n（3）1+1/a=2/a；\n（4）x/(x+y)−y/(x+y)=1。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 36,
+      "printedPage": 34,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "计算：\n（1）2/a−5/a；\n（2）3b/x−b/x；\n（3）2a/(2a−b)+b/(b−2a)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "计算：\n（1）(m−1)/x+(n−m)/x；\n（2）1/m+3/m−5/m。",
+          "column": "习题2.3.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "计算：\n（1）a²/(a+b)+(b²+2ab)/(a+b)；\n（2）(x−2y)/(2x−y)−(x+y)/(2x−y)；\n（3）(m+2n)/(n−m)+n/(n−m)−2n/(n−m)；\n（4）(x²−5)/(x−2)−x/(x−2)−(1+x)/(2−x)。",
+          "column": "习题2.3.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "先化简，再求值：\n(x²+1)/(x+1)−2/(x+1)，其中x=1/100。",
+          "column": "习题2.3.1｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "某人用电脑录入汉字文稿的速度相当于手抄的3倍，设他手抄的速度为a字/h，那么他录入3000字文稿比手抄少用多长时间？",
+          "column": "习题2.3.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-same"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 37,
+      "printedPage": 35,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "different-intro",
+          "role": "activity",
+          "text": "我们学习了同分母分式的加减法运算，你认为应该如何进行异分母分式的加减法运算呢？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "common-denominator-comparison",
+          "role": "activity",
+          "text": "在计算3/a+1/(4a)时，小颖和小亮的做法如下：\n小颖：3/a+1/(4a)=(3×4a)/(a·4a)+a/(4a·a)\n=12a/(4a²)+a/(4a²)=13a/(4a²)=13/(4a)。\n小亮：3/a+1/(4a)=(3×4)/(a·4)+1/(4a)\n=12/(4a)+1/(4a)=13/(4a)。\n（1）你明白他们每一步运算的依据是什么吗？\n（2）这两种做法对我们有什么启示？与同伴进行交流。",
+          "column": "观察·交流",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-common-denominator",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [
+            "p37-comparison"
+          ]
+        },
+        {
+          "slug": "common-denominator",
+          "role": "explanation",
+          "text": "根据分式的基本性质，异分母的分式可以化为同分母的分式，这一过程称为分式的通分。为了计算方便，异分母的分式通分时，通常取最简单的公分母（简称最简公分母）作为它们的共同分母。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-add-different",
+          "role": "explanation",
+          "text": "与异分母的分数加减法法则类似，异分母的分式加减法法则是：\n异分母的分式相加减，先通分，化为同分母的分式，然后再按同分母分式的加减法法则进行计算。\n这一法则可以用式子表示为：b/a±d/c=bc/(ac)±ad/(ac)=(bc±ad)/(ac)。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p37-comparison",
+          "caption": "小颖与小亮的通分计算",
+          "normalizedLTRB": [
+            0.242,
+            0.269,
+            0.767,
+            0.587
+          ],
+          "belongsTo": "common-denominator-comparison",
+          "belongsToSectionCode": "2-3",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 38,
+      "printedPage": 36,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "计算：\n（1）3/a+(a−15)/(5a)；\n（2）1/(x−3)−1/(x+3)；\n（3）2a/(a²−4)−1/(a−2)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "（1）3/a+(a−15)/(5a)=15/(5a)+(a−15)/(5a)=(15+a−15)/(5a)=a/(5a)=1/5；\n（2）1/(x−3)−1/(x+3)\n=(x+3)/[(x−3)(x+3)]−(x−3)/[(x−3)(x+3)]\n=[(x+3)−(x−3)]/[(x−3)(x+3)]\n=6/(x²−9)；\n（3）2a/(a²−4)−1/(a−2)\n=2a/[(a−2)(a+2)]−(a+2)/[(a−2)(a+2)]\n=[2a−(a+2)]/[(a−2)(a+2)]\n=(a−2)/[(a−2)(a+2)]\n=1/(a+2)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        },
+        {
+          "slug": "example4",
+          "role": "example",
+          "text": "小刚家和小丽家到学校的路程都是3 km，其中小丽骑车走的是平路，速度是2v km/h。小刚骑车需要走1 km的上坡路、2 km的下坡路，在上坡路上的速度是v km/h，在下坡路上的速度是3v km/h。\n（1）小刚从家到学校需要多长时间？\n（2）小刚和小丽谁在路上花费的时间少？少用多长时间？",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "text": "（1）小刚从家到学校需要1/v+2/(3v)=(3+2)/(3v)=5/(3v)（h）。\n（2）小丽从家到学校需要3/(2v) h。\n因为5/(3v)>3/(2v)，所以小丽在路上花费的时间少。\n小丽在路上花费的时间比小刚少5/(3v)−3/(2v)=(10−9)/(6v)=1/(6v)（h）。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "solutionFor": "example4"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 39,
+      "printedPage": 37,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "将下列各分式通分：\n（1）(x−1)/(3x²)，2/(ax)；\n（2）3a/(2a−b)，−1/(b−2a)；\n（3）1/(a²−9)，2/(a²+6a+9)；\n（4）1/(x²−4)，x/(4−2x)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "计算：\n（1）b/(3a)+a/(2b)；\n（2）1/(a−1)−2/(1−a²)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "计算：\n（1）x/a+y/b；\n（2）1/(a²b)−b/(ab²)；\n（3）(a+b)/(ab)−(b+c)/(bc)；\n（4）3x/(x−3)²−x/(3−x)。",
+          "column": "习题2.3.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-common-denominator"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "甲、乙两地相距50 km，一艘轮船先从甲地顺流航行至乙地，再从乙地逆流返回甲地。已知水流速度为4 km/h，如果轮船在静水中的速度为x km/h，那么该轮船从甲地到乙地所需的时间比从乙地到甲地所需的时间少多少？",
+          "column": "习题2.3.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "一项工程，甲单独做a h完成，乙单独做b h完成，甲、乙两人一起完成这项工程需要多长时间？",
+          "column": "习题2.3.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 40,
+      "printedPage": 38,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "example5",
+          "role": "example",
+          "text": "计算：\n（1）x²/(x+1)−x+1；\n（2）[1/(a+b)+1/(a−b)]÷[a/(a−b)]。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example5-solution",
+          "role": "solution",
+          "text": "（1）x²/(x+1)−x+1=x²/(x+1)−(x−1)\n=x²/(x+1)−[(x−1)(x+1)]/(x+1)\n=[x²−(x−1)(x+1)]/(x+1)\n=[x²−(x²−1)]/(x+1)\n=(x²−x²+1)/(x+1)\n=1/(x+1)；\n（2）[1/(a+b)+1/(a−b)]÷[a/(a−b)]\n=[(a−b+a+b)/((a+b)(a−b))]·[(a−b)/a]\n=2/(a+b)。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "solutionFor": "example5"
+        },
+        {
+          "slug": "example6",
+          "role": "example",
+          "text": "已知x/y=2，求x/(x−y)−y/(x+y)−y²/(x²−y²)的值。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example6-solution",
+          "role": "solution",
+          "text": "x/(x−y)−y/(x+y)−y²/(x²−y²)\n=[x(x+y)−y(x−y)−y²]/[(x−y)(x+y)]\n=(x²+xy−xy+y²−y²)/[(x−y)(x+y)]\n=x²/(x²−y²)。\n因为x/y=2，即x=2y，\n所以，原式=(2y)²/[(2y)²−y²]=4y²/(3y²)=4/3。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "solutionFor": "example6"
+        },
+        {
+          "slug": "other-solution",
+          "role": "activity",
+          "text": "还有其他解法吗？",
+          "column": "旁注",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 41,
+      "printedPage": 39,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "greening",
+          "role": "activity",
+          "text": "“绿水青山就是金山银山。”某工程队承接了60万平方米的荒山绿化任务，雨季即将到来，实际工作时每天的工作效率比原计划提高了25%。假设原计划每天绿化的面积为x万平方米，那么\n（1）原计划完成绿化任务需要多少天？实际完成绿化任务需要多少天？\n（2）实际完成绿化任务比原计划少用多少天？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "text": "回顾分式运算的学习过程，你对代数式的运算有哪些感悟？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "计算：\n（1）1/(a²−a)+(a−3)/(a²−1)；\n（2）1/(x+1)+1/(x−1)−2/x；\n（3）(m+n)/(2m−2n)−n/(m−n)+1/2。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "先化简，再求值：\n（1）已知a=1/10，求(a+1)/(a²−1)−(a+1)/(1−a)的值；\n（2）已知x/y=3，求4xy/(x²−y²)−(x+y)/(x−y)的值。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "计算：\n（1）1/(x+1)+1/(x−1)+1/(x²−2x+1)；\n（2）1+1/(x−3)+(1−x)/(3−x)；\n（3）1/x−2/(3x)+x/(3x−2)；\n（4）m/(m+n)+n/(m+n)+m²/(n²−m²)。",
+          "column": "习题2.3.3｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 42,
+      "printedPage": 40,
+      "sectionCode": "2-3",
+      "items": [
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "先化简，再求值：\n（1）已知r=100，求(2r+2)/(r²+2r+1)+(r−1)/(r+1)+r的值；\n（2）已知m=(1/5)n，求2n/(m+2n)+m/(2n−m)+4mn/(4n²−m²)的值。",
+          "column": "习题2.3.3｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "用两种方法计算：[3x/(x−2)−x/(x+2)]·[(x²−4)/x]。",
+          "column": "习题2.3.3｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "按下列程序计算，把答案填写在表格内，并回答下列问题：\n输入x（x≠0）→平方→+x→÷x²→−1/x→答案。\n（1）由上述计算你发现了什么规律？\n（2）你如何说明（1）中发现的规律是正确的？",
+          "column": "习题2.3.3｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [
+            "p42-procedure"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "table": {
+            "headers": [
+              "输入x",
+              "3",
+              "2",
+              "−2",
+              "1/3",
+              "…"
+            ],
+            "rows": [
+              [
+                "输出答案",
+                "1",
+                "1",
+                "",
+                "",
+                "…"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "homework5",
+          "role": "exercise",
+          "text": "某蓄水池装有A，B两个进水管，每小时可分别进水a m³，b m³。若单独开放A进水管，p h可将该蓄水池注满。如果同时开放A，B两个进水管，那么能提前多长时间将该蓄水池注满？",
+          "column": "习题2.3.3｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework6",
+          "role": "exercise",
+          "text": "※有一杯糖水的含糖量为a/b（a<b），往杯中加入c（c>0）g糖，糖完全溶解后，经验告诉我们现在糖水的含糖量比原来高，请用所学的数学知识解释其中的道理。",
+          "column": "习题2.3.3｜联系拓广",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p42-procedure",
+          "caption": "习题2.3.3第4题计算程序",
+          "normalizedLTRB": [
+            0.115,
+            0.365,
+            0.893,
+            0.45
+          ],
+          "belongsTo": "homework4",
+          "belongsToSectionCode": "2-3",
+          "labels": [
+            "输入x",
+            "x≠0",
+            "平方",
+            "+x",
+            "÷x²",
+            "−1/x",
+            "答案"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 43,
+      "printedPage": 41,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "train-equation",
+          "role": "activity",
+          "text": "京张高速铁路正线全长174 km，在这条线路上，甲列车的平均行驶速度是乙列车的2倍，甲列车从北京市到张家口市的行驶时间比乙列车少5/6 h。\n（1）你能找出这一情境中的所有等量关系吗？\n（2）如果设乙列车的平均行驶速度是x km/h，那么x满足怎样的方程？\n（3）如果设甲列车从北京市到张家口市的行驶时间是y h，那么y满足怎样的方程？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation",
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "cycle-equation",
+          "role": "activity",
+          "text": "甲、乙两名同学在家长陪同下同时从学校出发，骑自行车前往距离学校10 km的郊区公园。已知甲同学比乙同学平均每小时多骑行2 km，甲同学在路上因事耽搁了1/4 h，结果两人同时到达公园。如果设乙同学的骑行速度为x km/h，那么x满足怎样的方程？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation",
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "equations-observe",
+          "role": "activity",
+          "text": "由上面的问题，你得到了哪些方程？观察这些方程，它们有什么共同特点？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "fraction-equation-definition",
+          "role": "explanation",
+          "text": "方程174/x−174/(2x)=5/6，174/y=2×[174/(y+5/6)]，10/x=10/(x+2)+1/4，分母中都含有未知数，像这样的方程叫作分式方程（fractional equation）。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "为了落实“乡村振兴计划”的工作要求，某区政府计划对乡镇道路进行改造，安排甲、乙两个工程队完成。已知乙队比甲队每天少改造20 m，甲队改造400 m的道路与乙队改造300 m的道路所用时间相同。设甲队每天改造x m，那么x满足怎样的方程？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 44,
+      "printedPage": 42,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "为了落实“数字中国”的建设工作，市政府计划对全市中小学多媒体教室进行安装改造，现安排两个安装公司共同完成。已知甲公司安装工效是乙公司安装工效的1.5倍，乙公司安装36间教室比甲公司安装同样数量的教室多用3天。设乙公司每天安装x间教室，请列出关于x的方程。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "有两块面积相同的小麦试验田，第一块使用原品种，第二块使用新品种，分别收获小麦12000 kg和14000 kg，已知第一块试验田每公顷的产量比第二块少2000 kg。如果设第一块试验田每公顷的产量为x kg，那么x满足怎样的方程？",
+          "column": "习题2.4.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "某运输公司需要装运一批货物，由于机械设备没有及时到位，只好先用人工装运，6 h完成了一半任务；后来机械装运和人工装运同时进行，1 h完成了后一半任务。如果设单独采用机械装运x h可以完成后一半任务，那么x满足怎样的方程？",
+          "column": "习题2.4.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "从甲地到乙地有两条公路：一条是全长600 km的普通公路，另一条是全长450 km的高速公路。某客车在高速公路上行驶的平均速度比在普通公路上快30 km/h，从甲地到乙地由高速公路所需的时间是由普通公路所需时间的一半。如果设该客车从甲地到乙地由高速公路所需的时间为x h，那么x满足怎样的方程？",
+          "column": "习题2.4.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "白面四斤，使油一斤相和。今来有面九斤多，六两五钱不错；已用香油和合，二斤十二无讹，再添多少面来和，不会应须要问我。（选自《算法统宗》）\n大意是说：每4斤面粉要用1斤香油和成面，现有9斤6两5钱面粉和2斤12两香油，要和成面还需添加多少面粉？\n如果设还需添加的面粉为x斤，那么x满足怎样的方程？\n注：“斤”“两”“钱”是我国传统质量单位。这里1斤=16两，1两=10钱。而现代1斤=10两。",
+          "column": "习题2.4.1｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "modeling",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 45,
+      "printedPage": 43,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "equation-solving-intro",
+          "role": "activity",
+          "text": "还记得什么是方程的解吗？你能设法求出上一节课列出的分式方程174/x−174/(2x)=5/6的解吗？",
+          "column": "引入",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "text": "解方程：1/(x−2)=3/x。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "text": "因为分式中分母不能为零，所以x≠2，且x≠0。\n方程的两边都乘x(x−2)，得x=3(x−2)。\n解这个方程，得x=3。\n检验：将x=3代入原方程，得左边=1，右边=1，左边=右边。\n所以，x=3是原方程的根。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "equation-solving-method",
+          "role": "explanation",
+          "text": "一般地，解分式方程时，先将方程两边同乘一个适当的整式（通常是各分式的最简公分母），约去分母，从而转化成整式方程，然后再解这个整式方程。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "extraneous-root-try",
+          "role": "activity",
+          "text": "你会解(1−x)/(x−2)=1/(2−x)−2吗？小亮的解法如下：\n方程的两边都乘(x−2)，得1−x=−1−2(x−2)。\n解这个方程，得x=2。\n你认为x=2是原方程的根吗？与同伴进行交流。",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [
+            "p45-work"
+          ]
+        },
+        {
+          "slug": "extraneous-root-definition",
+          "role": "explanation",
+          "text": "在这里，x=2不是原方程的根，因为它使得原分式方程的分母为零。像这样，在方程变形中如果产生了不适合原方程的根，那么我们称它为原方程的增根。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p45-work",
+          "caption": "小亮的去分母求解过程",
+          "normalizedLTRB": [
+            0.207,
+            0.632,
+            0.784,
+            0.773
+          ],
+          "belongsTo": "extraneous-root-try",
+          "belongsToSectionCode": "2-4",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 46,
+      "printedPage": 44,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "equation-check",
+          "role": "explanation",
+          "text": "产生增根的原因是，我们在方程的两边同乘了一个整式，而求出的解恰好使这个整式的值为零。\n因为解分式方程可能产生增根，所以解分式方程必须检验。为了简便，通常只需检验所得的根是否使原方程中分式的分母的值等于零就可以了。如果所得到的是原方程的增根，应当舍去。例1中的检验过程可以简单地写成：“经检验，x=3是原方程的根”。",
+          "column": "知识讲解",
+          "knowledgePointKeys": [
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "text": "解方程：1/(x−1)=2x/(x²−1)。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "text": "方程的两边都乘(x²−1)，得x+1=2x。\n解这个方程，得x=1。\n检验：当x=1时，原方程中分式1/(x−1)和2x/(x²−1)的分母的值为零，\n所以x=1是原方程的增根，应舍去。\n因此，原方程无解。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "text": "你是怎样解分式方程的？解分式方程应注意什么？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "解方程：\n（1）3/(x−1)=4/x；\n（2）x/(2x−3)+5/(3−2x)=4；\n（3）(x−1)/(x+1)=(2x−1)/(3x+3)+1；\n（4）16/(x²−4)+1=(2+x)/(x−2)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 47,
+      "printedPage": 45,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "解方程：\n（1）6/(x+1)=(x+5)/[x(x+1)]；\n（2）(3−x)/(x−4)+1/(4−x)=1；\n（3）(y−2)/(y−3)=2−1/(3−y)；\n（4）(x−1)/(2x−1)=(2−3x)/(1−2x)。",
+          "column": "习题2.4.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "小明解方程(x−2)/(2x−1)+1=1.5/(1−2x)的过程如下：\n方程的两边都乘(2x−1)，得x−2+(2x−1)=−1.5。\n解这个方程，得x=1/2。\n所以x=1/2是原方程的根。\n你认为小明的解法对吗？为什么？",
+          "column": "习题2.4.2｜知识技能",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "已知分式方程2/(x−1)+x/(1−x)=■有解，其中“■”表示一个数。\n（1）若“■”表示的数为4，求分式方程的解；\n（2）小刚回忆说：由于抄题时等号右边的数值抄错，导致计算错误，但可以肯定的是“■”是−1或0，试确定“■”表示的数。",
+          "column": "习题2.4.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "已知关于x的方程(x+1)/(x+2)−x/(x−1)=a/[(x+2)(x−1)]的解是正数，求a的取值范围。",
+          "column": "习题2.4.2｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 48,
+      "printedPage": 46,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "rent-model",
+          "role": "activity",
+          "text": "某单位将沿街的一部分房屋出租。每间房屋的租金第二年比第一年多500元，所有房屋出租的租金第一年为9.6万元，第二年为10.2万元。\n（1）你能找出这一情境中的等量关系吗？\n（2）根据这一情境你能提出哪些问题？\n（3）你能利用方程求出这两年每间房屋的租金各是多少吗？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "text": "师徒两人加工同一种“非遗文化”工艺品，师傅比徒弟每天多加工10个这种工艺品，师傅加工300个这种工艺品所用的时间是徒弟加工120个这种工艺品所用时间的2倍，求师傅和徒弟每天各加工多少个这种工艺品。",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "text": "分析：问题中有怎样的等量关系？如何分别用代数式表示师傅加工300个这种工艺品、徒弟加工120个这种工艺品所用的时间？\n解：设徒弟每天加工这种工艺品x个，则师傅每天加工这种工艺品(x+10)个。根据题意，得\n300/(x+10)=2×120/x。\n解这个方程，得x=40。\n经检验，x=40是所列方程的根。\nx+10=40+10=50。\n所以，师傅每天加工这种工艺品50个、徒弟每天加工这种工艺品40个。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "solutionFor": "example3"
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "质检部门抽取甲、乙两厂相同数量的产品进行质量检测，结果甲厂有48件合格产品，乙厂有45件合格产品，甲厂产品的合格率比乙厂高5%，求甲厂产品的合格率。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 49,
+      "printedPage": 47,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "一艘轮船顺水航行40 km所用的时间与逆水航行30 km所用的时间相同，若水流速度为3 km/h，求轮船在静水中的速度。",
+          "column": "习题2.4.3｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "某商店销售一批服装，每件售价150元，可获利25%，求这种服装的进价。",
+          "column": "习题2.4.3｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "意大利数学家斐波那契曾提出这样一个问题：若干人平分10第纳尔（货币单位），每人得若干；若增加6人，再平分40第纳尔，则每人所得与前面相同。求第一次分钱的人数。",
+          "column": "习题2.4.3｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example4",
+          "role": "example",
+          "text": "甲、乙两人都要走3 km的路，甲的速度是乙的速度的1.2倍，甲比乙少用0.1 h。甲、乙两人的速度各是多少？",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "text": "设乙的速度是x km/h，则甲的速度是1.2x km/h。\n根据题意，得3/x−3/(1.2x)=0.1。\n解这个方程，得x=5。\n经检验，x=5是所列方程的根。\n1.2x=1.2×5=6（km/h）。\n所以，甲、乙两人的速度分别是6 km/h和5 km/h。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "solutionFor": "example4"
+        },
+        {
+          "slug": "example5",
+          "role": "example",
+          "text": "为了落实“健全现代环境治理体系”的精神要求，某市加强污水治理，需要铺设一段全长为3000 m的污水排放管道。为了尽量减少施工对城市交通所造成的影响，实际施工时每天的工效比原计划增加25%，结果提前30天完成这一任务。实际每天铺设多长管道？",
+          "column": "例题",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "example",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sourcePages": [
+            49,
+            50
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 50,
+      "printedPage": 48,
+      "sectionCode": "2-4",
+      "items": [
+        {
+          "slug": "example5-solution",
+          "role": "solution",
+          "text": "设原计划每天铺设管道x m，则实际每天铺设(1+25%)x m。\n根据题意，得3000/x=3000/[(1+25%)x]+30。\n解这个方程，得x=20。\n经检验，x=20是所列方程的根。\n(1+25%)x=(1+25%)×20=25。\n所以，实际每天铺设管道25 m。",
+          "column": "原书解答",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "solutionFor": "example5",
+          "sourcePages": [
+            49,
+            50
+          ]
+        },
+        {
+          "slug": "practice1",
+          "role": "exercise",
+          "text": "甲、乙两个植树队参加植树造林活动。已知乙队每小时比甲队多种10%，甲队种60棵树比乙队种99棵树少用1 h。甲、乙两队每小时各种多少棵树？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "practice2",
+          "role": "exercise",
+          "text": "八年级一班的团员人数与非团员人数之比为2:1，后来又有5名同学加入团组织，班内的团员人数与非团员人数之比变为7:2。求原来班内团员人数。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework1",
+          "role": "exercise",
+          "text": "甲、乙两个火车站相距720 km，火车提速后，行驶速度是原来速度的1.2倍，从甲站到乙站的时间缩短0.5 h，求火车原来的速度。",
+          "column": "习题2.4.4｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework2",
+          "role": "exercise",
+          "text": "小李做90个零件与小王做120个零件所用的时间相同，他俩每小时一共做35个零件。小李、小王每小时各做多少个零件？",
+          "column": "习题2.4.4｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework3",
+          "role": "exercise",
+          "text": "某农场原有水田400 hm²，旱田150 hm²，为了提高产量，准备将部分旱田改为水田，改完之后，旱田的面积是水田面积的10%。应当把多少公顷旱田改为水田？",
+          "column": "习题2.4.4｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "homework4",
+          "role": "exercise",
+          "text": "编制一个能用分式方程解决的问题，并解决这个问题。",
+          "column": "习题2.4.4｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 51,
+      "printedPage": 49,
+      "sectionCode": "2-5",
+      "items": [
+        {
+          "slug": "recap",
+          "role": "activity",
+          "text": "1.实际生活中的一些量可以用分式表示，一些问题可以通过列分式方程解决，请举例说明。\n2.分式的基本性质及有关运算法则与分数有什么异同？分式的基本性质有哪些方面的应用？请举例说明。\n3.如何解分式方程？它与解一元一次方程有何联系与区别？\n4.梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-1:kp:fraction-basic-property",
+            "2-1:kp:fraction-reduction",
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-3:kp:fraction-add-same",
+            "2-3:kp:fraction-add-different",
+            "2-4:kp:fraction-equation",
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root",
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "review1",
+          "role": "exercise",
+          "text": "化简下列分式：\n（1）(−2ac²)/(14a²bc)；\n（2）(4−a²)/(a²−2a)；\n（3）(x²−16)/(2x+8)。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "2-6"
+        },
+        {
+          "slug": "review2",
+          "role": "exercise",
+          "text": "计算：\n（1）(5x/y)·[y/(15x²)]；\n（2）(2a²b/x)÷(−2bx)；\n（3）1/(x−1)+1/(1+x)；\n（4）c/(ab)−a/(bc)；\n（5）a/(a²−1)+(3a+1)/(a²−1)+(2a+3)/(1−a²)。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-2:kp:fraction-multiply",
+            "2-2:kp:fraction-divide",
+            "2-3:kp:fraction-add-same",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "2-6"
+        },
+        {
+          "slug": "review3",
+          "role": "exercise",
+          "text": "先化简，再求值：\n（1）(x²−16)/(8−2x)，其中x=−2；\n（2）(x²−y²)/(x²−2xy+y²)，其中x=110，y=10。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "2-6"
+        },
+        {
+          "slug": "review4",
+          "role": "exercise",
+          "text": "解方程：\n（1）1/(x−1)=1/(x²−1)；\n（2）1/(x−2)+3=(x−1)/(x−2)；\n（3）(2−x)/(3+x)=1/2+1/(x+3)。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "sectionCode": "2-6"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 52,
+      "printedPage": 50,
+      "sectionCode": "2-6",
+      "items": [
+        {
+          "slug": "review5",
+          "role": "exercise",
+          "text": "※（1）已知m/n=5/3，求m/(m+n)+m/(m−n)−n²/(m²−n²)的值；\n（2）已知x+1/x=2，求x²+1/x²的值；\n（3）已知(3x−4)/[(x−1)(x−2)]=A/(x−1)+B/(x−2)，求实数A，B。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed",
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review6",
+          "role": "exercise",
+          "text": "当x取什么值时，下列分式有意义？\n（1）(x+1)/(1−x)；\n（2）2x/(1−x)²；\n（3）ax/x。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review7",
+          "role": "exercise",
+          "text": "“因为x²/x=x，而x取任意实数x都有意义，所以使分式x²/x有意义的条件是x为任意实数。”你认为这种说法对吗？为什么？",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-1:kp:fraction-reduction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "7",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review8",
+          "role": "exercise",
+          "text": "当分式(a−b)/(a+1)的值为零时，实数a，b应满足什么条件？",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-zero"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "8",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review9",
+          "role": "exercise",
+          "text": "根据你的经验，请赋予分式b/(a+1)实际意义。",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "9",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review10",
+          "role": "exercise",
+          "text": "（1）当a取什么整数时，分式3/(a−1)的值为整数？\n（2）当a取什么整数时，分式(a−4)/(a−1)的值为整数？",
+          "column": "复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "10",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review11",
+          "role": "exercise",
+          "text": "（1）如果某商品降价x%后的售价为a元，那么该商品的原价为多少元？\n（2）某人共打靶(m+n)次，其中有m次每次打中a环，有n次每次打中b环，求此人平均每次中靶的环数。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "11",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review12",
+          "role": "exercise",
+          "text": "甲、乙两地相距360 km，新修的高速公路开通后，在甲、乙两地间行驶的长途客车平均车速提高了50%，运行时间缩短了2 h。试确定长途客车原来的平均车速。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "12",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review13",
+          "role": "exercise",
+          "text": "八年级一班学生在老师的带领下乘汽车到某红色教育基地参观学习，该教育基地距学校120 km。一部分师生乘慢车先行，出发0.5 h，另一部分师生乘快车前往，结果他们同时到达教育基地。已知快车的速度是慢车速度的1.2倍，求慢车的速度。",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "13",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 53,
+      "printedPage": 51,
+      "sectionCode": "2-6",
+      "items": [
+        {
+          "slug": "review14",
+          "role": "exercise",
+          "text": "某车间加工1300个零件后，采用了新工艺，工效提升了30%，同样加工1300个零件比原来少用10 h。采用新工艺前、后每小时分别加工多少个零件？",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "14",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review15",
+          "role": "exercise",
+          "text": "一个批发兼零售的文具店规定：凡一次购买铅笔300支以上（不包括300支），可以按批发价付款；购买300支以下（包括300支）只能按零售价付款。某会议会务人员到该店采购铅笔，如果给参会人员每人购买1支，那么只能按零售价付款，需用120元；如果多买60支，那么可以按批发价付款，同样需用120元。\n（1）该会议的参会人员总数在什么范围内？\n（2）如果按批发价购买360支与按零售价购买300支所付款相同，那么该会议的参会人员有多少人？",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "15",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review16",
+          "role": "exercise",
+          "text": "某商户预测一种应季衬衫能畅销市场，就用8万元购进这种衬衫，面市后果然供不应求。该商户又用17.6万元购进了第二批这种衬衫，所购数量是第一批购进量的2倍，但单价贵了4元。该商户销售这种衬衫时每件定价都是58元，最后剩下150件按八折销售，很快售完。在这两笔生意中，该商户共赢利多少元？",
+          "column": "复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "16",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review17",
+          "role": "exercise",
+          "text": "※某观光游船沿河顺流航行l km，到达景点后，载满游客掉头回出发点。设该船在静水中的航行速度为x km/h，水流速度为n km/h。\n（1）求该船来回一趟所需的时间t；\n（2）用含t，x，n的代数式表示l。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "17",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review18",
+          "role": "exercise",
+          "text": "※某商品的标价比成本高p%，当该商品降价出售时，为了不亏本，降价幅度最多为d%，请用p表示d。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "18",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review19",
+          "role": "exercise",
+          "text": "※甲、乙两位采购员同去一家饲料公司购买两次饲料。两次购买饲料的价格有变化，两位采购员的购货方式也不同，其中，甲每次购买1000 kg，乙每次用去800元，而不管购买的饲料量。设两次购买的饲料单价分别为m元/千克和n元/千克（m，n是正数，且m≠n），那么甲、乙所购饲料的平均单价各是多少？哪一个较低？",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "19",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 54,
+      "printedPage": 52,
+      "sectionCode": "2-6",
+      "items": [
+        {
+          "slug": "review20",
+          "role": "exercise",
+          "text": "※已知b>a>0。\n（1）将分式a/b的分子、分母都加1，所得的分式(a+1)/(b+1)的值增大了还是减小了？为什么？\n（2）将分式a/b的分子、分母都加2，结果又怎样呢？\n（3）将分式a/b的分子、分母都加c（c>0），你还能得到什么结论？说说你的理由，也可举实例说明。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different",
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "20",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review21",
+          "role": "exercise",
+          "text": "※结合本章的学习，你对“数”与“式”的关系有什么感悟？请以此为主题写一篇小短文。",
+          "column": "复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-definition",
+            "2-1:kp:fraction-basic-property",
+            "2-3:kp:fraction-mixed"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "21",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": []
+    }
+  ]
+}

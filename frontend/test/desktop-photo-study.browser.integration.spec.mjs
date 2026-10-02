@@ -1,70 +1,75 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-const base=process.env.TEST_BASE_URL,chrome=process.env.CHROME_EXECUTABLE_PATH,skip=!base||!chrome
-const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
-for(const scenario of ['paste','drop','file','retry','navigation-retry','old-batch','mobile']) test(`desktop direct coaching: ${scenario}`,{skip,timeout:25000},async()=>{
- const {default:puppeteer}=await import('puppeteer-core')
- const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
- const uploads=[],maps=[],unexpected=[]
- try{
-  const page=await browser.newPage();page.setDefaultTimeout(8000);page.on('pageerror',e=>console.error(e.message))
-  await page.setViewport({width:scenario==='mobile'?390:1440,height:900})
-  await page.evaluateOnNewDocument(()=>{localStorage.setItem('xy-token','desktop-test');localStorage.setItem('xy-role','student')})
-  const snapshot={wrongQuestionId:42,question:{subject:'数学',title:'合成测试题',userAnswer:'',options:[]},messages:[],conversation:{sessionId:'test',revision:1,stage:'guide',drafts:{},collection:{status:'idle',through:0},messages:[]}}
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
+for (const restored of [false, true]) test(`desktop legacy solve preserves direct answer ${restored ? 'restored v1 batch' : 'new old-link upload'}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const calls = []
+ const candidate = { id: 'c1', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', options: [], userAnswer: '' }, wrongQuestionId: null }
+ const batch = { id: 'old-batch', revision: 1, contractVersion: restored ? 1 : 2, mode: 'solve', status: 'draft', collectionStyle: 'batch', acquisitionStatus: restored ? 'ended' : 'collecting', pages: restored ? [{ id: 'p1', order: 0, width: 1, height: 1 }] : [], candidates: restored ? [candidate] : [] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
-  page.on('request',async request=>{
-   const path=new URL(request.url()).pathname
-   if(!path.startsWith('/api/'))return request.continue()
-   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
-   if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
-   if(path==='/api/student/wrong-question-uploads'){
-    const body=await request.fetchPostData();uploads.push(body.startsWith('--')?body:Buffer.from(body,'base64').toString('utf8'))
-    if(scenario==='retry'&&uploads.length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'测试保存失败'})})
-    return reply({wrongQuestionId:42,startCoaching:true})
-   }
-   if(path.endsWith('/coaching'))return reply(snapshot)
-   if(path.endsWith('/action/stream')){
-    maps.push(JSON.parse(request.postData()))
-    snapshot.learningMap={content:'原题学习地图'};snapshot.conversation.messages.push({id:'map',role:'assistant',stage:'guide',status:'complete',content:'原题学习地图'})
-    return request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`})
-   }
-   if(path.endsWith('/batches/old-batch'))return reply({id:'old-batch',revision:1,mode:'solve',status:'draft',pages:[{id:'old-page',width:1,height:1,order:1}],candidates:[]})
-   if(path.endsWith('/pages/old-page/image'))return request.respond({status:200,contentType:'image/png',body:Buffer.from(png,'base64')})
-   if(path.endsWith('/drafts'))return reply({items:[],nextOffset:null})
-   if(path.includes('/photo-study/')&&request.method()==='POST')unexpected.push(path)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (request.method() === 'POST') calls.push(path)
+   if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(JSON.parse(request.postData()).mode, 'solve'); return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages = [{ id: 'p1', order: 0, width: 1, height: 1 }]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/locate')) { batch.candidates = [{ ...candidate, status: 'located', card: null }]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/recognize')) { batch.candidates = [candidate]; batch.revision++; return reply(candidate) }
+   if (path.endsWith('/presentation')) { batch.revision++; return reply(batch) }
+   if (path.endsWith('/solve')) return reply({ candidateId: 'c1', revision: 1, answer: '2', explanation: '1 加 1 等于 2' })
+   if (path.endsWith('/old-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply([])
   })
-  await page.goto(`${base}/student/photo-study?mode=solve${scenario==='old-batch'?'&batch=old-batch':''}`)
-  if(scenario==='mobile'){
-   await page.waitForSelector('.photo-camera');assert.equal(await page.$('.desktop-photo-study'),null);return
+  await page.goto(`${base}/student/photo-study?mode=solve${restored ? '&batch=old-batch' : ''}`)
+  await page.waitForFunction(() => document.querySelector('.photo-header h1')?.textContent === '直接解答')
+  if (!restored) {
+   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'q.png', { type: 'image/png' })); const input = document.querySelector('.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+   await page.waitForSelector('.capture-pages > button:first-of-type'); await page.click('.capture-pages > button:first-of-type')
   }
-  if(scenario==='old-batch'){
-   await page.waitForSelector('[aria-label="已上传的题图"] button');assert.equal(uploads.length,0)
-   await page.click('[aria-label="已上传的题图"] button')
-  }else{
-   await page.waitForSelector('[role=dialog][aria-label="上传错题"]');assert.equal(await page.$('.desktop-modes'),null)
-   if(scenario==='file')await page.screenshot({path:'/private/tmp/desktop-photo-upload.png'})
-   if(scenario==='navigation-retry')await page.evaluate(async()=>{const router=document.querySelector('#app').__vue_app__.config.globalProperties.$router;const remove=router.beforeEach(to=>{if(to.name==='StudentWrongQuestionCoach'){remove();return false}})})
-   await page.evaluate((scenario,png)=>{
-    const bytes=Uint8Array.from(atob(png),c=>c.charCodeAt(0)),file=new File([bytes],'question.png',{type:'image/png'}),transfer=new DataTransfer();transfer.items.add(file)
-    if(scenario==='file'){
-     const input=document.querySelector('input[aria-label="选择错题图片"]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))
-    }else if(scenario==='drop')document.querySelector('.image-picker').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true}))
-    else document.querySelector('.dialog').dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true}))
-   },scenario,png)
-   if(scenario==='retry'){
-    await page.waitForSelector('.dialog .error');assert.ok(await page.$('.image-picker img'));await page.click('.dialog .primary')
-   }
-  }
-  if(scenario==='navigation-retry'){await page.waitForSelector('.desktop-photo-study [role=alert]');assert.equal(uploads.length,1);await page.click('[aria-label=继续解题] button')}
-  await page.waitForFunction(()=>location.pathname==='/student/ai-teacher/wrong-question/42')
-  await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('原题学习地图'))
-  if(scenario==='file')await page.screenshot({path:'/private/tmp/desktop-photo-coach.png'})
-  assert.equal(uploads.length,scenario==='retry'?2:1);assert.equal(maps.length,1);assert.deepEqual(unexpected,[])
-  if(scenario==='retry'){
-   const id=body=>body.match(/name="requestId"\r\n\r\n([^\r]+)/)?.[1]
-   assert.ok(id(uploads[0]));assert.equal(id(uploads[0]),id(uploads[1]))
-  }
-  if(scenario==='old-batch')assert.match(uploads[0],/desktop-old-page/)
- }finally{await browser.close()}
+  await page.waitForSelector('.verification')
+  await page.$$eval('.verification button', buttons => buttons.find(button => button.textContent === '查看完整答案和过程').click())
+  await page.waitForSelector('[aria-label="直接解答结果"]'); assert.match(await page.$eval('[aria-label="直接解答结果"]', node => node.textContent), /1 加 1 等于 2/)
+  assert.match(await page.$eval('.verification button.primary', node => node.textContent), /转同题四步学习/)
+  assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(batch.candidates[0].wrongQuestionId, null)
+  assert.equal(calls.some(path => /teacher|collect|wrong-question-uploads|conversation/.test(path)), false)
+ } finally { await browser.close() }
+})
+
+for (const mode of ['solve', 'teacher']) test(`batch restore transient failure retries original ${mode}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ let reads = 0, creates = 0
+ const batch = { id: 'recover-batch', revision: 1, contractVersion: 2, mode, status: 'draft', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [{ id: 'c1', revision: 1, selected: false, status: 'ready', regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '保留原题', type: 'short_answer', options: [], userAnswer: '' }, wrongQuestionId: null }] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000)
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/recover-batch')) { if (++reads === 1) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '暂时读取失败' }) }); return reply(batch) }
+   if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply(batch) }
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?mode=${mode}&batch=recover-batch`)
+  await page.waitForSelector('[aria-label="批次读取失败"]'); assert.equal(await page.$('.desktop-upload'), null)
+  assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch')
+  await page.click('[aria-label="批次读取失败"] button:first-of-type')
+  await page.waitForSelector('.candidate-detail textarea'); await page.waitForSelector('.original-panel img')
+  assert.equal(await page.$eval('.candidate-detail textarea', node => node.value), '保留原题')
+  assert.equal(await page.$eval('.photo-header h1', node => node.textContent), mode === 'solve' ? '直接解答' : '解题')
+  assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch'); assert.equal(reads, 2); assert.equal(creates, 0)
+ } finally { await browser.close() }
 })

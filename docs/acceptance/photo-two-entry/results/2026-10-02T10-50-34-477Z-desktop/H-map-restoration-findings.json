@@ -1,0 +1,130 @@
+{
+  "kind": "real_product_restoration_failure_pending_backend_review",
+  "application": "7ce9fbb7101cd56d0b9290acdbf3a493d9df1d47",
+  "driverSha256": "c15472c0b7d334ae6cdf06a98533dd2296b0f51f96e056e22457db23c44eac9d",
+  "applicationArtifactsChanged": false,
+  "provenanceDirty": false,
+  "elapsedMs": 22968,
+  "initialLearningEvidence": "../2026-10-02T09-56-11-674Z-desktop/result.json",
+  "sessionIdPreserved": true,
+  "mapStreamRequests": 0,
+  "scope": "Explicit learn then collect retains same sessionId but GET coaching exposes refresh marker and no original map. No new map generation or hidden mutation. Further H/legacy/mobile stopped.",
+  "receipts": [
+    {
+      "at": "2026-10-02T10:50:39.171Z",
+      "method": "POST",
+      "path": "/api/student/photo-study/batches/31a2f479-8a11-490f-861e-6efc2658265f/collect",
+      "status": 200,
+      "elapsedMs": 1812,
+      "phase": "before_manual_edit",
+      "sourceKind": "persisted_business_state",
+      "request": {
+        "expectedBatchRevision": 31,
+        "targetNotebookId": 33,
+        "candidates": [
+          {
+            "id": "92a56a0d-252d-4ea2-94e1-7261371b2ed1",
+            "expectedRevision": 7
+          }
+        ],
+        "requestId": "e9f81b66-f431-4dea-841d-060c10259a1e"
+      },
+      "response": {
+        "code": 200,
+        "message": "操作成功",
+        "data": [
+          {
+            "candidateId": "92a56a0d-252d-4ea2-94e1-7261371b2ed1",
+            "wrongQuestionId": 266,
+            "error": null
+          }
+        ],
+        "timestamp": "2026-10-02T10:50:39.169Z"
+      }
+    },
+    {
+      "at": "2026-10-02T10:50:39.335Z",
+      "method": "POST",
+      "path": "/api/student/photo-study/candidates/92a56a0d-252d-4ea2-94e1-7261371b2ed1/teacher",
+      "status": 201,
+      "elapsedMs": 24,
+      "phase": "before_manual_edit",
+      "sourceKind": "learning_handoff",
+      "request": {
+        "requestId": "308a6107-1237-4857-8bc5-91f75886e32d",
+        "expectedRevision": 8,
+        "expectedBatchRevision": 33
+      },
+      "response": {
+        "code": 201,
+        "message": "操作成功",
+        "data": {
+          "sessionId": "a43a68c1-a338-4d9e-a128-1e0c1e3c07cb",
+          "wrongQuestionId": 266
+        },
+        "timestamp": "2026-10-02T10:50:39.333Z"
+      }
+    },
+    {
+      "at": "2026-10-02T10:50:39.380Z",
+      "method": "GET",
+      "path": "/api/student/photo-study/sessions/a43a68c1-a338-4d9e-a128-1e0c1e3c07cb/coaching",
+      "status": 200,
+      "elapsedMs": 13,
+      "phase": "before_manual_edit",
+      "sourceKind": "persisted_business_state",
+      "response": {
+        "code": 200,
+        "message": "操作成功",
+        "data": {
+          "wrongQuestionId": 266,
+          "sessionId": "a43a68c1-a338-4d9e-a128-1e0c1e3c07cb",
+          "phase": "guide",
+          "version": 1,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+            }
+          ],
+          "learningMapNeedsRefresh": true,
+          "conversation": null,
+          "manualAdvance": false,
+          "question": {
+            "hasSourceImage": true,
+            "title": "多选题：下列数中，是 18 的因数的是（　）。",
+            "type": "multiple_choice",
+            "subject": "数学",
+            "difficulty": 1,
+            "options": [
+              {
+                "label": "A",
+                "content": "2"
+              },
+              {
+                "label": "B",
+                "content": "4"
+              },
+              {
+                "label": "C",
+                "content": "6"
+              },
+              {
+                "label": "D",
+                "content": "12"
+              }
+            ],
+            "userAnswer": "A、C",
+            "knowledgePoints": [
+              "因数",
+              "找一个数的因数"
+            ]
+          },
+          "training": null,
+          "results": null
+        },
+        "timestamp": "2026-10-02T10:50:39.376Z"
+      }
+    }
+  ]
+}

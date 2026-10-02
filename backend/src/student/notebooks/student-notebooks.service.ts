@@ -22,7 +22,7 @@ export class StudentNotebooksService {
       }
     })
     const books = await this.prisma.studentWrongQuestionNotebook.findMany({ where: { userId }, orderBy: { id: 'asc' }, select: { id: true, name: true } })
-    const counts = await this.prisma.wrongQuestion.groupBy({ by: ['notebookId'], where: { userId, notebookId: { not: null } }, _count: { _all: true } })
+    const counts = await this.prisma.wrongQuestion.groupBy({ by: ['notebookId'], where: { userId, photoSupersededAt: null, notebookId: { not: null } }, _count: { _all: true } })
     const byId = new Map(counts.map(row => [row.notebookId, row._count._all]))
     return books.map(book => ({ ...book, count: byId.get(book.id) ?? 0 }))
   }
