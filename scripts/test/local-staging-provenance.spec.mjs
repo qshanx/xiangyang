@@ -24,6 +24,34 @@ test('staging identifies the built code and only the snapshot actually recorded 
  assert.doesNotMatch(formatIdentity(stagingIdentity(root,runtime)),/postgresql:|PASSWORD/)
 })
 
+test('staging distinguishes frontend startup source from the backend build and records the checkout tree',t=>{
+ const root=mkdtempSync(join(tmpdir(),'staging-startup-'));t.after(()=>rmSync(root,{recursive:true,force:true}))
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim()
+ mkdirSync(join(root,'backend/src'),{recursive:true});writeFileSync(join(root,'backend/src/main.ts'),'backend original')
+ mkdirSync(join(root,'frontend/src'),{recursive:true});writeFileSync(join(root,'frontend/src/App.vue'),'frontend original')
+ writeFileSync(join(root,'frontend/package.json'),'{}');writeFileSync(join(root,'frontend/package-lock.json'),'{}')
+ writeFileSync(join(root,'frontend/vite.config.ts'),'export default {}')
+ writeFileSync(join(root,'.gitignore'),'.local-staging/\n')
+ git('init');git('add','.');git('-c','user.name=fixture','-c','user.email=fixture@example.invalid','commit','-m','fixture')
+ const runtime=join(root,'.local-staging/runtime');mkdirSync(runtime,{recursive:true})
+ const build=recordBuild(root,join(runtime,'backend-build.json'),'2026-10-02T00:00:00Z')
+ assert.equal(build.tree,git('rev-parse','HEAD^{tree}'))
+ assert.equal(stagingIdentity(root,runtime).frontend.startupSourceMatches,true)
+ writeFileSync(join(root,'frontend/src/App.vue'),'frontend changed through HMR')
+ const changed=stagingIdentity(root,runtime)
+ assert.equal(changed.build.sourceMatches,true)
+ assert.equal(changed.frontend.startupSourceMatches,false)
+ assert.match(formatIdentity(changed),/与启动时前端源码不同/)
+ assert.match(formatIdentity(changed),/不代表浏览器验收/)
+ writeFileSync(join(root,'frontend/src/App.vue'),'frontend original')
+ writeFileSync(join(root,'frontend/package-lock.json'),'{"lockfileVersion":3}')
+ assert.equal(stagingIdentity(root,runtime).frontend.startupSourceMatches,false)
+ const legacy={...build};delete legacy.frontendFingerprint;delete legacy.tree
+ writeMetadata(join(runtime,'backend-build.json'),legacy)
+ assert.equal(stagingIdentity(root,runtime).frontend,null)
+ assert.match(formatIdentity(stagingIdentity(root,runtime)),/前端启动来源: 未记录/)
+})
+
 
 test('staging manages gateway launch, loopback health and stop without copying credentials',t=>{
  const dir=mkdtempSync(join(tmpdir(),'staging-gateway-'));t.after(()=>rmSync(dir,{recursive:true,force:true}))

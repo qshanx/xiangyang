@@ -20,6 +20,14 @@ function probeConfig(lease) {
   const label = lease.resources.find(resource => resource.startsWith('launchd:') && !resource.endsWith('.gateway'))?.slice('launchd:'.length)
   return { label, ports: lease.resources.filter(resource => resource.startsWith('port:')).map(resource => Number(resource.slice('port:'.length))), sharedGateway: !lease.resources.includes(`launchd:${label}.gateway`) }
 }
+function gatewayOnlyChange(lease, config) {
+  const gatewayResources = [`launchd:${config.label}.gateway`, 'port:33107']
+  const withoutGateway = values => values.filter(value => !gatewayResources.includes(value))
+  if (config.ports.slice(0, 4).includes(33107) || config.ports.slice(4).some(port => port !== 33107)) return false
+  if (lease.businessPorts && JSON.stringify(lease.businessPorts) !== JSON.stringify(config.ports.slice(0, 4))) return false
+  return JSON.stringify(withoutGateway(lease.resources)) === JSON.stringify(withoutGateway(resources(config)))
+}
+const validSnapshot = value => value && typeof value.snapshot === 'string' && value.snapshot && /^[a-f0-9]{64}$/.test(value.sha256) && Number.isFinite(Date.parse(value.restoredAt))
 const recordPath = (registry, config) => join(registry, createHash('sha256').update(JSON.stringify(resources(config))).digest('hex') + '.json')
 function writeRecord(path, value) {
   const temporary = `${path}.${randomUUID()}.tmp`
@@ -72,15 +80,25 @@ export function beginOperation(config, action, { registry = defaultRegistry, pro
   return transaction(registry, () => {
     const occupancy = readOccupancy(config, { registry }), previous = occupancy.lease
     if (previous && previous.operation && alive(previous.operation.pid)) throw new Error(`持有任务 ${previous.task} 正在执行 ${previous.operation.action}，不能重叠运行`)
-    if (previous && (previous.root !== config.root || previous.staging !== config.staging || JSON.stringify(previous.resources) !== JSON.stringify(resources(config)))) throw new Error(`资源属于任务 ${previous.task || previous.previousTask} 的 ${previous.root}；不能从其他 worktree 抢占或改变实例配置`)
+    const scopeError = () => new Error(`资源属于任务 ${previous.task || previous.previousTask} 的 ${previous.root}；不能从其他 worktree 抢占或改变业务实例配置`)
+    if (previous && (previous.root !== config.root || previous.staging !== config.staging)) throw scopeError()
     if (previous && previous.state !== 'released' && previous.task !== config.task) throw new Error(`资源由任务 ${previous.task} 持有；先由该任务 stop --release 明确释放，禁止抢占`)
     if (previous?.state === 'released' && action !== 'sync' && !inherit) throw new Error('环境已释放且数据库保留；start --inherit 明确继承已记录数据，或由新持有者主动 sync')
-    const active = probe(config)
+    const gatewayChange = previous && JSON.stringify(previous.resources) !== JSON.stringify(resources(config))
+    if (gatewayChange && (previous.state !== 'released' || !['start', 'sync'].includes(action) || !gatewayOnlyChange(previous, config))) throw scopeError()
+    if (gatewayChange) {
+      const current = snapshotIdentity(config)
+      if (!validSnapshot(previous.snapshot) || !current || ['snapshot', 'sha256', 'restoredAt'].some(key => current[key] !== previous.snapshot[key])) throw new Error('gateway 模式交接要求完整且一致的快照身份，保留原环境')
+    }
+    const oldConfig = gatewayChange ? probeConfig(previous) : null
+    if (oldConfig) oldConfig.ports = [...config.ports.slice(0, 4), ...oldConfig.ports.filter(port => !config.ports.slice(0, 4).includes(port))]
+    const active = [...new Set([...probe(config), ...(oldConfig ? probe(oldConfig) : [])])]
     if (!previous && active.length && !claimUnowned) throw new Error(`运行环境未归属（${active.join(', ')}）；先 status 核对，再显式 status --claim-unowned 只登记占用`)
     if (previous?.state === 'released' && active.some(resource => resource !== `port:${config.ports[0]}`)) throw new Error('已释放环境出现新的应用或 gateway 占用，保留环境并先核对来源')
     if (previous?.state === 'released' && action === 'start' && active.length && !previous.snapshot) throw new Error('继承的运行数据库缺少快照身份；请主动 sync，不能直接 start')
     const token = randomUUID(), now = new Date().toISOString()
-    const lease = { ...previous, schema: 1, root: config.root, staging: config.staging, resources: resources(config), sharedGateway: config.sharedGateway, task: config.task, acquiredAt: previous && previous.task === config.task ? previous.acquiredAt : now, updatedAt: now, state: 'operating', operation: { token, pid: process.pid, action, startedAt: now } }
+    const lease = { ...previous, schema: 1, root: config.root, staging: config.staging, resources: resources(config), businessPorts: config.ports.slice(0, 4), sharedGateway: config.sharedGateway, task: config.task, acquiredAt: previous && previous.task === config.task ? previous.acquiredAt : now, updatedAt: now, state: 'operating', operation: { token, pid: process.pid, action, startedAt: now } }
+    if (gatewayChange) lease.gatewayTransition = { fromResources: previous.resources, toResources: lease.resources, authorizedBy: action === 'start' ? 'start --inherit' : 'sync', at: now }
     writeRecord(occupancy.path, lease)
     return { token, lease, path: occupancy.path }
   })
@@ -92,7 +110,7 @@ export function assertOperation(config, action, token, { registry = defaultRegis
 function snapshotIdentity(config) {
   try {
     const value = JSON.parse(readFileSync(join(config.staging, 'runtime/database-snapshot.json'), 'utf8'))
-    if (typeof value.snapshot === 'string' && value.snapshot && /^[a-f0-9]{64}$/.test(value.sha256) && Number.isFinite(Date.parse(value.restoredAt))) return value
+    if (validSnapshot(value)) return value
   } catch { /* An old environment stays explicitly unrecorded. */ }
   return null
 }

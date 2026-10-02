@@ -94,6 +94,43 @@ test('released running database accepts an explicit sync; unexpected app occupat
   assert.equal(sync.lease.task, 'issue:1013'); assert.deepEqual(sync.lease.snapshot, snapshot)
 })
 
+function releasedEnvironment(t, configChange = {}) {
+  const f = fixture(t), config = { ...f.config, sharedGateway: true, ...configChange }
+  writeFileSync(join(config.staging, 'runtime/database-snapshot.json'), JSON.stringify(snapshot))
+  const start = beginOperation(config, 'start', { registry: f.registry, probe: inactive })
+  finishOperation(config, start.token, 'start', 1, { registry: f.registry, probe: postgresOnly })
+  const stop = beginOperation(config, 'stop', { registry: f.registry, probe: postgresOnly })
+  finishOperation(config, stop.token, 'stop', 0, { registry: f.registry, probe: postgresOnly, release: true })
+  return { ...f, config }
+}
+
+test('explicitly released environment can change only gateway mode before inherit or sync without stopping PG', t => {
+  for (const action of ['start', 'sync']) {
+    const f = releasedEnvironment(t), next = { ...f.config, sharedGateway: false }
+    const probed = []
+    const operation = beginOperation(next, action, { registry: f.registry, inherit: action === 'start', probe: config => { probed.push(config); return ['port:55433'] } })
+    assert.equal(operation.lease.sharedGateway, false); assert.deepEqual(operation.lease.snapshot, snapshot)
+    assert.ok(probed.some(config => config.sharedGateway === true)); assert.ok(probed.some(config => config.sharedGateway === false))
+    assertOperation(next, action, operation.token, { registry: f.registry })
+  }
+})
+
+test('gateway mode transfer rejects implicit start, business port changes, other checkout and absent data identity', t => {
+  const f = releasedEnvironment(t), next = { ...f.config, sharedGateway: false }
+  assert.throws(() => beginOperation(next, 'start', { registry: f.registry, probe: postgresOnly }), /--inherit/)
+  for (const changed of [{ ...next, ports: [55441, 3011, 5181, 3091] }, { ...next, ports: [3011, 55433, 5181, 3091] }, { ...next, root: '/different/checkout' }, { ...next, staging: '/different/staging' }, { ...next, label: 'another.label' }]) assert.throws(() => beginOperation(changed, 'start', { registry: f.registry, probe: inactive, inherit: true }), /不能.*(?:抢占|改变)/)
+  rmSync(join(f.config.staging, 'runtime/database-snapshot.json'))
+  assert.throws(() => beginOperation(next, 'sync', { registry: f.registry, probe: postgresOnly }), /快照身份/)
+  assert.equal(readOccupancy(f.config, { registry: f.registry }).lease.state, 'released')
+})
+
+test('gateway mode transfer probes old and new gateway resources and rejects either occupied set', t => {
+  const f = releasedEnvironment(t, { sharedGateway: false, ports: [55433, 3011, 5181, 3091, 33107] }), next = { ...f.config, sharedGateway: true, ports: [55433, 3011, 5181, 3091] }
+  assert.throws(() => beginOperation(next, 'start', { registry: f.registry, inherit: true, probe: config => config.sharedGateway ? ['port:55433'] : ['port:55433', 'port:33107'] }), /出现新的/)
+  const g = releasedEnvironment(t), managed = { ...g.config, sharedGateway: false, ports: [...g.config.ports, 33107] }
+  assert.throws(() => beginOperation(managed, 'sync', { registry: g.registry, probe: config => config.sharedGateway ? ['port:55433'] : ['port:55433', 'launchd:fixture.gateway'] }), /出现新的/)
+})
+
 test('owner and instance resource definitions reject empty identity and ambiguous ports', t => {
   const f = fixture(t)
   assert.throws(() => stagingConfig(f.root, f.config.staging, 'fixture', [55433, 3011, 5181, 3091], '  '), /身份非法/)
