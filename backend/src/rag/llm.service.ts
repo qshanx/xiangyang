@@ -16,7 +16,7 @@ import {
   type ChatCompletionPort,
   type ChatCompletionMessage,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
+import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
   constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
@@ -906,7 +906,7 @@ export class LlmService {
     if (options?.rawConversation) {
       return [
         buildProjectInstructionBlock(options.projectInstruction),
-        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
+        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}` : '',
       ].filter(Boolean).join('\n\n')
     }
     const instructionPrompts = options?.instructionPrompts || []
@@ -919,7 +919,8 @@ export class LlmService {
     if (options?.conversationBackground !== undefined) {
       return `${buildConversationPrompt(context, options)}
 ${RICH_CONTENT_OUTPUT_RULES}
-${MATH_DIAGRAM_OUTPUT_RULES}`
+${MATH_DIAGRAM_OUTPUT_RULES}
+${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
     }
 
     if (options?.promptProfile === 'ai_learning_coach') {
@@ -936,6 +937,8 @@ ${MATH_DIAGRAM_OUTPUT_RULES}`
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
         : AI_LEARNING_COACH_SYSTEM_PROMPT
       return `${instructionBlock}
+
+${instruction ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''}
 
 【当前教学信息】
 ${teachingInfo}

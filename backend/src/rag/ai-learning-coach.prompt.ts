@@ -1,5 +1,6 @@
 export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `【可交互题目协议】
 当你输出选择题或填空题时，必须在普通引导文字后附加且只附加一个协议块，不要放入 Markdown 代码块。
+每条回复最多出一道可作答题目，协议块位于回复末尾；不要在普通文字中重复题干、选项，不同时输出多道题。等待学生提交答案后再批改或继续下一题。
 
 单项选择题（必须恰好包含 A、B、C、D 四个选项）：
 [AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
