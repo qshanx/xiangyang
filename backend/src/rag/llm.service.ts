@@ -16,7 +16,7 @@ import {
   type ChatCompletionPort,
   type ChatCompletionMessage,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
+import { AI_COACH_INTERACTIVE_QUESTION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export class ModelCompletionError extends Error {
   constructor(readonly failure: 'upstream_http' | 'empty_content' | 'model_unconfigured' | 'invalid_provider_response', message: string, readonly upstreamStatus?: number, readonly responseFormat?: 'empty' | 'html' | 'sse' | 'json' | 'other', readonly htmlCategory?: 'challenge' | 'not_found' | 'login' | 'other') {
@@ -584,6 +584,11 @@ export class LlmService {
       }
     }
 
+    // Legacy replies can teach the model a plain-text choice layout. Restate only
+    // the platform format after that history, keeping the student's wording intact.
+    if (systemPrompt?.includes('[AI_COACH_QUESTION]') && messages.some(message => message.role === 'assistant')) {
+      messages.push({ role: 'system', content: '本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。' })
+    }
     messages.push({ role: 'user', content: question });
     return messages;
   }
@@ -906,7 +911,7 @@ export class LlmService {
     if (options?.rawConversation) {
       return [
         buildProjectInstructionBlock(options.projectInstruction),
-        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}` : '',
+        options.richContentOutput ? `${RICH_CONTENT_OUTPUT_RULES}\n\n${MATH_DIAGRAM_OUTPUT_RULES}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}` : '',
       ].filter(Boolean).join('\n\n')
     }
     const instructionPrompts = options?.instructionPrompts || []
@@ -919,7 +924,8 @@ export class LlmService {
     if (options?.conversationBackground !== undefined) {
       return `${buildConversationPrompt(context, options)}
 ${RICH_CONTENT_OUTPUT_RULES}
-${MATH_DIAGRAM_OUTPUT_RULES}`
+${MATH_DIAGRAM_OUTPUT_RULES}
+${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
     }
 
     if (options?.promptProfile === 'ai_learning_coach') {
@@ -936,6 +942,8 @@ ${MATH_DIAGRAM_OUTPUT_RULES}`
           : '可使用通用学科知识和学生提供的学习内容，不能把通用知识说成特定教材原文。'}`
         : AI_LEARNING_COACH_SYSTEM_PROMPT
       return `${instructionBlock}
+
+${instruction ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : ''}
 
 【当前教学信息】
 ${teachingInfo}

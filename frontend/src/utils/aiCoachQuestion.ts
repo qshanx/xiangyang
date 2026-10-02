@@ -59,6 +59,41 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
   return undefined
 }
 
+// Match only a complete copy of the card's stem and all four options.
+// Keep teaching text, diagrams, and any different question untouched.
+function withoutDuplicateChoice(markdown: string, question: AiCoachQuestion): string {
+  if (question.type !== 'single_choice') return markdown
+  const normalize = (value: string) => value.normalize('NFKC')
+    .replace(/\*\*|\$|\\(?:left|right)/g, '')
+    .replace(/\\(?:dfrac|tfrac|frac)\{([A-Za-z0-9]+)\}\{([A-Za-z0-9]+)\}/g, '$1/$2')
+    .replace(/\^\{([A-Za-z0-9]+)\}/g, '^$1')
+    .replace(/\\neq?\b/g, '≠').replace(/−/g, '-').replace(/\s/g, '')
+  const lines = markdown.split('\n')
+  for (let index = 0; index < lines.length; index += 1) {
+    if (normalize(lines[index]) !== normalize(question.stem)) continue
+    let end = index + 1
+    let matches = true
+    for (const option of question.options) {
+      while (end < lines.length && !lines[end].trim()) end += 1
+      const line = lines[end]?.trim().replace(/^[-*]\s+/, '').replace(/\*\*/g, '')
+      const choice = line?.match(/^([A-D])[.．、)）:：]\s*(.*)$/)
+      if (!choice || choice[1] !== option.label || normalize(choice[2]) !== normalize(option.text)) {
+        matches = false
+        break
+      }
+      end += 1
+    }
+    if (!matches) continue
+    let start = index
+    let heading = index - 1
+    while (heading >= 0 && !lines[heading].trim()) heading -= 1
+    if (heading >= 0 && /^题目[:：]?$/.test(lines[heading].replace(/\*\*|^#+\s*/g, '').trim())) start = heading
+    lines.splice(start, end - start)
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  }
+  return markdown
+}
+
 export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion; openQuestion?: true } {
   const start = content.indexOf(QUESTION_START)
   if (start < 0) {
@@ -90,7 +125,7 @@ export function splitAiCoachMessage(content: string): { markdown: string; questi
   } catch {
     question = undefined
   }
-  return { markdown, ...(question ? { question } : {}) }
+  return { markdown: question ? withoutDuplicateChoice(markdown, question) : markdown, ...(question ? { question } : {}) }
 }
 
 export function parseAiCoachAnswer(content: string): AiCoachAnswer | undefined {

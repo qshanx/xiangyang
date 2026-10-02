@@ -158,10 +158,52 @@ test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:2
     await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent?.trim()==='补绘示意图')?.click())
     await page.waitForSelector('.learning-map .geometry-diagram svg')
     assert.equal(diagramRequests(),1)
-  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
+  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram,question:{diagram:learningMapDiagram}})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice}={}) {
+for (const scenario of [
+  {name:'代数题',question:{title:'分解因式：$x^2-6x+9$'},learningMap:{content:'由完全平方公式得到 $(x-3)^2$。'}},
+  {name:'只有对话讲解的几何题',question:{diagram:learningMapDiagram},conversationMap:true},
+  {name:'空白地图的几何题',question:{diagram:learningMapDiagram},learningMap:{content:'   '}},
+]) {
+  test(`${scenario.name}不显示不可用的补绘入口`,{skip,timeout:20000},async()=>{
+    await withConversation('由完全平方公式得到 $(x-3)^2$。',async(page,_requests,{diagramRequests})=>{
+      await page.waitForSelector('.learning-map .rich-copy')
+      assert.equal(await page.$$eval('.learning-map button',buttons=>buttons.some(button=>button.textContent.includes('补绘示意图'))),false)
+      assert.equal(diagramRequests(),0)
+    },{stage:'guide',...scenario})
+  })
+}
+
+test('四步保留右侧下一步，操作区紧凑且桌面手机不溢出',{skip,timeout:25000},async()=>{
+  await withConversation('先对照完全平方公式。',async page=>{
+    for(const stage of ['guide','explain','practice','review']){
+      await page.waitForFunction(stage=>document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes({guide:'学习地图',explain:'费曼',practice:'变式练习',review:'反思回顾'}[stage]),{},stage)
+      assert.equal(await page.$('.stage-continue > span'),null,'顶部导航已显示步骤，底部不重复')
+      const layout=await page.evaluate(()=>{
+        const composer=document.querySelector('.composer').getBoundingClientRect()
+        const next=document.querySelector('.stage-continue button').getBoundingClientRect()
+        const quick=document.querySelector('.quick-actions')?.getBoundingClientRect()
+        const text=document.querySelector('.message.assistant .rich-copy')
+        return {height:composer.height,right:composer.right-next.right,sameRow:!quick||Math.abs(quick.top+quick.height/2-next.top-next.height/2)<2,textWidth:text.getBoundingClientRect().width,font:parseFloat(getComputedStyle(text).fontSize)}
+      })
+      assert.ok(layout.height<140,`操作区不额外占据两行操作栏：${stage} ${JSON.stringify(layout)}`)
+      assert.ok(Math.abs(layout.right)<2,'下一步仍靠右')
+      assert.ok(layout.sameRow,'练习快捷操作与下一步同一行')
+      assert.ok(layout.textWidth<=1001&&layout.font>=17,'限制过长行宽，保留大字号')
+      assert.equal(await page.$eval('.desktop-upload',button=>button.textContent.trim()),'＋ 上传解题过程')
+      if(stage!=='review')await page.click('.stage-continue button')
+    }
+    for(const width of [390,320]){
+      await page.setViewport({width,height:844})
+      await page.waitForSelector('.mobile-step-button')
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      assert.equal(await page.$eval('.input-row',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}),true)
+    }
+  },{stage:'guide',learningMap:{content:'先对照完全平方公式。'}})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -169,7 +211,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await page.setViewport({width:1920,height:1080})
     await setupVoice?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
+    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
     const requests=[]
     let diagramRequestCount=0
     await page.setRequestInterception(true)
@@ -182,10 +224,16 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
-        snapshot.conversation.messages.push({id:'answer-message',role:'user',stage:'practice',status:'complete',content:body.message,requestId:body.requestId})
-        snapshot.conversation.messages.push({id:'reply-message',role:'assistant',stage:'practice',status:'complete',content:'作答已收到',replyTo:'answer-message'})
+        snapshot.conversation.messages.push({id:'answer-message',role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId})
+        snapshot.conversation.messages.push({id:'reply-message',role:'assistant',stage:body.stage,status:'complete',content:'作答已收到',replyTo:'answer-message'})
         snapshot.conversation.revision++
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
+      }
+      else if(path.endsWith('/coaching/action')){
+        const body=JSON.parse(request.postData())
+        if(body.action==='conversation_stage')snapshot.conversation.stage=body.targetStage
+        snapshot.conversation.revision++
+        data=snapshot
       }
       else if(path.endsWith('/coaching/map/diagram')){
         assert.equal(request.method(),'POST')
