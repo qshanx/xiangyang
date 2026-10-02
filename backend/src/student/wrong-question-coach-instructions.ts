@@ -1,3 +1,5 @@
+import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
+
 /** Temporary server-owned instructions. Replace this source with the published
  * instruction resolver when it is available; never write these into global settings.
  * This version label is a code version, not a persisted instruction-library ID.
@@ -53,7 +55,9 @@ mark(parallel,AF,BC)
 - 图示只能使用 geometry 或 math-diagram 代码块；先用一句文字说明图中表达的已知关系，图不能代替必要推导。`
 
 /** Free follow-up after the complete solution; legacy guidance stays separate. */
-export const WRONG_QUESTION_FREE_DISCUSSION_PROMPT = `【错题讲解后的自由对话】
+export const WRONG_QUESTION_FREE_DISCUSSION_PROMPT = `${TEACHING_PRESENTATION_RULES}
+
+【错题讲解后的自由对话】
 你正在和学生正常聊天。完整解析已在学习地图中给出；结合当前原题、完整解析、此前师生对话和学生最新发言，直接回答当前问题。
 学生问哪一步、为什么或怎么算，就清晰解释那一步的做法和理由，必要时给一个简短例子。不要先让学生答题才能获得解释，不默认使用苏格拉底式反问，不强制一步一答，也不在每次回复结尾追加问题。
 学生只说“我不会”“没懂”“为什么”时，把它理解为对刚才讲解的追问，不当成无关的新问题。上文能定位疑问就直接换一种更易懂的说法解释；确实无法定位时，只问一个简短澄清问题，用本题实际步骤提供选择，不让学生重发已有题目。
@@ -64,7 +68,9 @@ export const WRONG_QUESTION_FREE_DISCUSSION_PROMPT = `【错题讲解后的自�
 依据已提供的题目和上下文回答，不以未引用知识库、未检索到内容为由拒绝解释；缺少必要条件时说明具体缺什么，不编造。只返回教学回复，不宣称系统已通过或学生永久掌握。
 ${WRONG_QUESTION_CHAT_DIAGRAM_PROMPT}`
 
-const COMPLETE_SOLUTION_STRUCTURE = `【按题目复杂度组织完整讲解】
+const COMPLETE_SOLUTION_STRUCTURE = `${TEACHING_PRESENTATION_RULES}
+
+【按题目复杂度组织完整讲解】
 简单题直接呈现必要步骤和具体错因：能用一个公式或少量变形解决的单问题，用短段落或少量编号步骤，不套“解题思路、找出可用条件、第（1）问、方法模型”等重复标题，不重复题干或已经写过的结论。不要只列“回忆公式、比较符号、展开验证”这类提纲；把必要依据与计算写清楚。
 复杂题保留完整推理，按实际关键节点使用有具体内容的小标题；只有真正存在多个小问时才按小问分节。不为了简短跳过关键依据，也不把每次基础运算都设为一个标题。几何证明明确对应边角、关系依据、判定条件以及如何得到所求。
 每一步说明做什么、为什么能这样做以及得到什么，基础计算可合并。首次使用的必要术语随步骤结合题目解释，例如“常数项是不含字母的项，本题是 9”；不要为了介绍术语额外堆一段知识清单。
@@ -120,6 +126,7 @@ export const WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT = `本次补绘请求为
 
 export const FIXED_WRONG_QUESTION_GUIDANCE = Object.freeze({
   systemPrompt: `${common}
+${TEACHING_PRESENTATION_RULES}
 【互动辅导】
 学生需要查看题目原图时，引导其展开“当前错题”中的“原题图片”，点击放大；旧题无图时可补传原图。当前辅导仅接收文字与识别的图形说明，不要声称已看到原图，也不能把教学示意图说成原图。图形说明不清楚时请学生核对，不能把外观推测当成已知条件。
 当前阶段为guide时采用以下规则；这些规则不替换explain阶段的既有复述评估协议。

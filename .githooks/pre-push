@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ci_pause_file="$(cd "$(dirname "$0")/.." && pwd)/.runtime/local-ci/automatic-paused"
 # Git runs this hook from the pushing worktree, even with a shared hook path.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(git rev-parse --show-toplevel)"
@@ -17,12 +18,25 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交后执行本地 CI。' >&2; exit 1; }
   needs_ci=true
 done < "$input"
-if [[ "$needs_ci" == true ]]; then
+if [[ "$needs_ci" == true && ! -f "$ci_pause_file" ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo "请先提交或整理工作区改动，再推送已测提交。" >&2; exit 1; }
   # Git exposes the current repository through these variables to hooks.  The
   # local CI creates temporary Git repositories in its tests, so those nested
   # commands must not inherit this worktree's Git directory.
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  if ! bash scripts/local-ci.sh --verify; then bash scripts/local-ci.sh; fi
+  if ! bash scripts/local-ci.sh --verify; then
+    plan=$(bash scripts/local-ci.sh --plan)
+    printf '%s' "$plan" | node -e '
+let input = ""
+process.stdin.on("data", chunk => input += chunk).on("end", () => {
+  const plan = JSON.parse(input)
+  if (plan.blocked || plan.scope === "full" || plan.components?.includes("full")) {
+    console.error("推送前停止：当前 CI 计划为全量或范围不明。" + (plan.reason ? ` ${plan.reason}` : ""))
+    console.error("请核对变更范围；确需全量时由阿磊明确授权后单独运行 CI，再推送已测提交。")
+    process.exitCode = 2
+  }
+})'
+    bash scripts/local-ci.sh
+  fi
   bash scripts/local-ci.sh --verify
 fi

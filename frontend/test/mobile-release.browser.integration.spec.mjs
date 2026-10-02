@@ -287,7 +287,7 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机拍题接入批次上传识别，三模式、原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机拍题接入批次上传识别，解题和教练模式、原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
@@ -357,11 +357,11 @@ test('手机拍题接入批次上传识别，三模式、原图核对与刷新�
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
     assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single')
     assert.equal(await page.$('.mode-switch'), null, '错题本录入保持专用逐题裁剪，不混入解题模式')
-    await page.goto(`${base}/student/photo-study?mode=collect`)
+    await page.goto(`${base}/student/photo-study?mode=solve`)
     await page.waitForSelector('.photo-camera .mode-switch', { visible: true })
     assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
-    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '录错题')
-    for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:3,label:'录错题',mode:'collect'},{index:1,label:'解题',mode:'solve'}]){
+    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '解题')
+    for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:1,label:'解题',mode:'solve'}]){
       await page.click(`.photo-camera .mode-switch button:nth-child(${index})`)
       await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode
         && document.querySelector('.photo-camera .mode-switch button[aria-pressed=true]')?.textContent.trim()===label, {}, {label,mode})

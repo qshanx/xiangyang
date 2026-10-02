@@ -101,7 +101,11 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
       if (!source?.documentId || !source?.fileHash) {
         return { passed: false, reason: '来源缺少 documentId 或 fileHash' }
       }
-      const accessPath = `/api/student/sources/${source.documentId}/access-url?fileHash=${encodeURIComponent(source.fileHash)}`
+      const accessParams = new URLSearchParams({ fileHash: source.fileHash })
+      if (Number.isInteger(source.documentVersionId) && source.documentVersionId > 0) {
+        accessParams.set('documentVersionId', String(source.documentVersionId))
+      }
+      const accessPath = `/api/student/sources/${source.documentId}/access-url?${accessParams.toString()}`
       const access = await authorizedJson(accessPath)
       if (typeof access?.url !== 'string') return { passed: false, reason: 'access-url 未返回 url' }
 

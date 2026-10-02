@@ -17,16 +17,16 @@ if [[ "${1:-}" == --verify ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -106,6 +106,7 @@ step() {
   fi
 }
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
@@ -125,6 +126,24 @@ frontend_checks() {
   install_package frontend
   step frontend npm --prefix frontend run test:ci || true
   step frontend-build npm --prefix frontend run build
+}
+module_checks() {
+  local component="$1" owner="${1%%-*}" selection
+  selection=$(node scripts/local-ci-modules.mjs "$component") || exit 1
+  export LOCAL_CI_TEST_FILES="$selection" LOCAL_CI_BUSINESS_MODULE="${component#*-}"
+  printf '%s\n' "$selection" > "$report/$component-tests.json"
+  install_package "$owner"
+  if [[ "$owner" == backend ]]; then
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+    step backend-build npm --prefix backend run build || true
+  else
+    step "$component" npm --prefix frontend run test:ci || true
+    if step frontend-build npm --prefix frontend run build; then
+      step student-learning-browser bash scripts/run-core-learning-browser.sh browser || true
+    fi
+  fi
+  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
 }
 read_aloud_checks() {
   install_package backend
@@ -151,6 +170,7 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build npm --prefix backend run build || true
     ;;
   read-aloud) read_aloud_checks ;;
+  backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -167,7 +187,8 @@ case "$LOCAL_CI_SCOPE" in
           step backend-build npm --prefix backend run build || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend) backend_checks ;;
+        backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$component" ;;
+  backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;

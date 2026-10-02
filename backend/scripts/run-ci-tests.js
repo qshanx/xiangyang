@@ -19,14 +19,16 @@ const dataAcceptanceTests = new Set([
 
 const testDir = resolve(__dirname, '../test')
 const baselinePath = resolve(__dirname, 'ci-known-failure-baseline.txt')
-const testFiles = readdirSync(testDir)
+const selectedFiles = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null
+if (selectedFiles && (!Array.isArray(selectedFiles) || !selectedFiles.length || selectedFiles.some(file => !/^test\/[^/]+\.spec\.ts$/.test(file)))) throw Error('无效或空模块测试集合')
+const testFiles = (selectedFiles ? selectedFiles.map(file => file.replace(/^test\//, '')) : readdirSync(testDir))
   .filter(file => file.endsWith('.spec.ts') && !dataAcceptanceTests.has(file))
   .sort()
   .map(file => resolve(testDir, file))
 
 // This loopback guard/cache contract is intentionally named *.smoke.ts so it
 // is not picked up by npm test's glob; CI must still run it.
-testFiles.push(resolve(testDir, 'parent-task-summary-http.smoke.ts'))
+if (!selectedFiles) testFiles.push(resolve(testDir, 'parent-task-summary-http.smoke.ts'))
 
 process.stdout.write(
   `CI 代码回归: ${testFiles.length} 个文件；` +

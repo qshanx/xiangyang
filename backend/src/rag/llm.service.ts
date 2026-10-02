@@ -1,3 +1,4 @@
+import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
 import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
@@ -333,7 +334,9 @@ LengthBC = text(2, -0.4, "4")
 - 坐标范围要包含所有图形，标签尽量简短，图形数据必须与题目条件一致。
 - 先用文字说明“图中哪些是已知条件”，不要让图示取代必要推导。`
 
-const RICH_CONTENT_OUTPUT_RULES = `▎富内容输出协议
+const RICH_CONTENT_OUTPUT_RULES = `${TEACHING_PRESENTATION_RULES}
+
+▎富内容输出协议
 平台使用 Markdown、KaTeX 和受控图形组件展示教学内容。必须按内容语义选择格式，不得输出 HTML、SVG 或可执行脚本。
 
 - 普通解释、标题、列表和表格使用标准 Markdown。

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial, textbookIngestionPartial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,7 +20,7 @@ test('read-aloud exception allows only one version literal and retains every oth
   assert.equal(isReadAloudVersionOnly('', newSource), false)
   assert.equal(classify([readAloudPath]), 'backend', 'path alone cannot authorize the exception')
   assert.equal(classify([readAloudPath], true), 'read-aloud')
-  assert.equal(classify([readAloudPath, 'backend/src/auth/auth.service.ts'], true), 'full')
+  assert.equal(classify([readAloudPath, 'backend/src/auth/auth.service.ts'], true), 'partial')
   assert.equal(classify(['backend/test/read-aloud-audio-store.spec.ts']), 'read-aloud')
   assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.domestic.env', 'prototypes/ai-gateway-prototype/.env.example']), 'config')
   assert.equal(classify(['prototypes/ai-gateway-prototype/runtime.unknown.env']), 'full')
@@ -56,12 +56,19 @@ test('documentation and CI configuration avoid business regression', () => {
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
-  for (const path of ['backend/scripts/test-learning-report-postgres.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'backend/scripts/build-verified-textbook-manifest.ts']) {
-    assert.equal(classify([path]), 'backend', path)
+  for (const path of [
+    'backend/scripts/test-learning-report-postgres.sh',
+    'backend/scripts/test-with-isolated-postgres.sh',
+    'backend/scripts/build-verified-textbook-manifest.ts',
+    'backend/scripts/run-textbook-rag-quality.js',
+    'backend/scripts/run-cloud-textbook-api-acceptance.js',
+    'backend/scripts/lib/textbook-rag-quality.js',
+  ]) {
+    assert.equal(classify([path]), path.includes('textbook') && !path.includes('/lib/') ? 'backend-textbook' : 'backend', path)
   }
-  for (const path of ['backend/.env.example', 'docker-compose.yml']) {
-    assert.equal(classify([path]), 'full', path)
-    assert.equal(isCritical(path), true, 'known runtime configuration requires automatic full, not unknown scope')
+  for (const [path, scope] of [['backend/.env.example', 'backend'], ['docker-compose.yml', 'partial']]) {
+    assert.equal(classify([path]), scope, path)
+    assert.equal(isCritical(path), true, 'known runtime configuration retains explicit component mapping')
   }
   for (const path of ['backend/scripts/new-unreviewed-runner.sh', 'backend/.env.production', 'docker-compose.override.yml']) {
     assert.equal(classify([path]), 'full', path)
@@ -113,8 +120,28 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
   }
 })
 
-test('shared, schema, dependency and unknown changes remain full; independent components combine', () => {
-  for (const paths of [['backend/prisma/schema.prisma'], ['frontend/package-lock.json'], ['backend/src/auth/auth.service.ts'], ['frontend/src/modules/auth-session.ts'], ['backend/src/learning-core/public/v1/index.ts'], ['scripts/new-unmapped-script.sh'], ['docs/prompt.txt']]) assert.equal(classify(paths), 'full', paths.join(','))
+test('textbook ingestion maps only textbook scripts, tests and its selected-test runner to textbook plus config CI', () => {
+  const files = [
+    'backend/scripts/reconcile-grade7-upper-math-textbook-review.ts',
+    'backend/src/courses-admin/grade8-math-course-bootstrap.ts',
+    'backend/scripts/import-grade8-upper-english-review-candidate.ts',
+    'backend/test/grade7-upper-math-review-reconciliation.spec.ts',
+    'backend/scripts/test-with-isolated-postgres.sh',
+    'scripts/local-ci-modules.mjs',
+    'scripts/test/local-ci-modules.spec.mjs',
+    'deploy/scripts/deploy-domestic.sh',
+  ]
+  assert.equal(classify(files), 'full')
+  assert.equal(textbookIngestionPartial(files), true)
+  assert.equal(textbookIngestionPartial([...files, 'backend/src/auth/auth.service.ts']), false)
+  assert.equal(textbookIngestionPartial([...files, 'backend/prisma/migrations/example/migration.sql']), false)
+  assert.equal(textbookIngestionPartial([...files, 'frontend/src/views/student/AiTeacher.vue']), false)
+  assert.equal(textbookIngestionPartial(['backend/scripts/new-unreviewed-runner.sh', 'deploy/scripts/deploy-domestic.sh']), false)
+})
+
+test('shared, schema and dependency changes select components; unknown paths block', () => {
+  for (const [path, scope] of [['backend/prisma/schema.prisma', 'backend'], ['backend/prisma/migrations/new/migration.sql', 'backend'], ['frontend/package-lock.json', 'frontend'], ['backend/src/auth/auth.service.ts', 'partial'], ['frontend/src/modules/auth-session.ts', 'partial'], ['backend/src/learning-core/public/v1/index.ts', 'partial'], ['scripts/new-unmapped-script.sh', 'full'], ['docs/prompt.txt', 'full']]) assert.equal(classify([path]), scope, path)
+
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
 
@@ -125,7 +152,7 @@ test('reviewed release probe scripts select configuration without widening unkno
     'deploy/scripts/speech-probe-failure.mjs', 'deploy/scripts/speech-probe-failure.spec.mjs',
   ]
   assert.equal(classify(files), 'config')
-  assert.equal(classify([...files, 'backend/prisma/schema.prisma']), 'full')
+  assert.equal(classify([...files, 'backend/prisma/schema.prisma']), 'partial')
   assert.equal(classify(['deploy/scripts/new-release-command.sh']), 'full')
 })
 
@@ -140,15 +167,15 @@ test('diagram exception checks literal contents, never trusts the service path',
   assert.equal(isDiagramPromptOnly(llmPath, '', after), false)
   assert.equal(isDiagramPromptOnly('backend/src/student/student.service.ts', before, after), false)
   assert.equal(classify([llmPath]), 'backend')
-  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'backend')
+  assert.equal(classify(['backend/src/student/wrong-question-coach-instructions.ts']), 'backend-student-learning')
   assert.equal(classify([llmPath], false, new Set([llmPath])), 'coach-prompts')
-  assert.equal(classify([llmPath, 'backend/src/auth/auth.service.ts'], false, new Set([llmPath])), 'full')
+  assert.equal(classify([llmPath, 'backend/src/auth/auth.service.ts'], false, new Set([llmPath])), 'partial')
 })
 
 test('reviewed chat lifecycle module uses frontend gate without exempting shared contracts', () => {
   assert.equal(classify(['frontend/src/modules/chat-turn.ts', 'frontend/src/views/student/AiTeacher.vue']), 'frontend')
   for (const path of ['frontend/src/modules/auth-session.ts', 'frontend/src/modules/unknown.ts', 'frontend/src/api/student.ts', 'frontend/src/router/index.ts']) {
-    assert.equal(classify(['frontend/src/modules/chat-turn.ts', path]), path.endsWith('auth-session.ts') ? 'full' : 'frontend')
+    assert.equal(classify(['frontend/src/modules/chat-turn.ts', path]), path.endsWith('auth-session.ts') ? 'partial' : 'frontend')
   }
 })
 
@@ -194,24 +221,24 @@ test('planner validates prompt changes against Git, including untracked and dele
 
 
 test('ordinary student, API, router and backend feature changes stay component-scoped', () => {
-  for (const file of ['backend/src/student/student.service.ts', 'backend/src/common/answer-normalization.ts', 'backend/src/learning-core/correction/implementation/wrong-question-book.ts', 'backend/src/vocabulary/vocabulary-learning.service.ts']) {
+  for (const file of ['backend/src/student/student.service.ts', 'backend/src/common/answer-normalization.ts', 'backend/src/vocabulary/vocabulary-learning.service.ts']) {
     assert.equal(classify([file]), 'backend', file)
   }
-  for (const file of ['frontend/src/api/student.ts', 'frontend/src/router/index.ts', 'frontend/src/modules/wrong-question.ts', 'frontend/src/views/student/VocabularyCoach.vue']) {
+  for (const file of ['frontend/src/api/student.ts', 'frontend/src/router/index.ts', 'frontend/src/views/student/VocabularyCoach.vue']) {
     assert.equal(classify([file]), 'frontend', file)
   }
   assert.equal(classify(['frontend/src/api/student.ts', 'backend/src/student/student.service.ts']), 'partial')
 })
 
-test('security and nested public contracts retain the critical gate', () => {
-  for (const file of ['backend/prisma/migrations/new/migration.sql', 'backend/src/common/crypto.util.ts', 'frontend/src/stores/auth.ts', 'backend/src/learning-core/access/implementation/learning-access-handler.ts', 'backend/src/learning-core/content/public/v1/content.interface.ts']) {
-    assert.equal(classify([file]), 'full', file)
+test('security and nested public contracts retain affected component gates', () => {
+  for (const file of [ 'backend/src/common/crypto.util.ts', 'frontend/src/stores/auth.ts', 'backend/src/learning-core/access/implementation/learning-access-handler.ts', 'backend/src/learning-core/content/public/v1/content.interface.ts']) {
+    assert.equal(classify([file]), 'partial', file)
   }
 })
 
-test('RBAC services, controllers and DTOs require full CI', () => {
+test('RBAC services, controllers and DTOs require backend and frontend CI', () => {
   for (const file of ['backend/src/roles/roles.service.ts', 'backend/src/roles/dto/role.dto.ts', 'backend/src/users/users.service.ts', 'backend/src/users/users.controller.ts', 'backend/src/permissions/permissions.controller.ts']) {
-    assert.equal(classify([file]), 'full', file)
+    assert.equal(classify([file]), 'partial', file)
   }
   assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
 })
@@ -259,11 +286,12 @@ test('#911 exact reviewed before/after trees select partial and reject drift or 
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('Pi container and staging configuration require full verification', () => {
+test('Pi container and staging configuration require backend and config checks', () => {
   for (const file of ['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore']) {
     assert.equal(isCritical(file), true)
-    assert.equal(classify([file]), 'full')
+    assert.equal(classify([file]), 'partial')
   }
+  assert.equal(classify(['services/pi-report/package-lock.json']), 'partial')
   assert.equal(classify(['services/pi-report/agent.mjs']), 'backend')
   assert.equal(isCritical('services/unknown/Dockerfile'), false)
 })

@@ -365,8 +365,10 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .message .rich-copy :deep(h4) { border:0; padding:0; color:#29363c; }
 .message .rich-copy :deep(h2) { font-size:1.2em; margin:1.1em 0 .5em; }
 .message .rich-copy :deep(h3) { font-size:1.1em; margin:1em 0 .45em; }
-.message .rich-copy :deep(p) { margin:0 0 .55em; }
-.message .rich-copy :deep(.katex-display) { margin:.5em 0; padding:0; background:transparent; border-radius:0; }
+.message .rich-copy :deep(p) { margin:0 0 .85em; }
+.message .rich-copy :deep(.katex-display) { width:auto; margin:1em 0; padding:.25em 0; background:transparent; border-radius:0; }
+.message .rich-copy :deep(strong) { font-weight:750; }
+.message .rich-copy :deep(blockquote) { margin:1em 0; padding:.8em 1em; border:1px solid #dfe6ea; border-radius:8px; background:#fff; }
 .message .rich-copy :deep(hr) { margin:1.1em 0; border-color:#e0e6e9; }
 .message.user { width:fit-content; max-width:min(77%,640px); padding:14px 20px; border:1px solid #dfe6ea; border-radius:16px 16px 4px 16px; background:#edf1f4; }
 .speaker { color:#70818b; }

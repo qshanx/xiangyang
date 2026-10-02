@@ -57,12 +57,13 @@ test('公开 API 客户端可完成查询、AI 问答和原文链接校验', asy
   await client.selectKnowledgeBase(session.id, 74)
   const raw = await client.queryKnowledgeBase(session.id, '青藏地区')
   const answer = await client.sendQuestion(session.id, '青藏地区')
-  const source = await client.validateSourceAccess({ documentId: 458, fileHash: 'abc123', documentName: '教材.pdf' })
+  const source = await client.validateSourceAccess({ documentId: 458, documentVersionId: 19, fileHash: 'abc123', documentName: '教材.pdf' })
 
   assert.equal(raw.results[0].chunks[0].content, '日照充足')
   assert.equal(answer.assistantMessage.content, '高寒和河谷农业')
   assert.equal(source.passed, true)
   assert.equal(source.sanitizedUrl.includes('secret-ticket'), false)
+  assert.equal(calls.some(call => call.url.includes('/api/student/sources/458/access-url?fileHash=abc123&documentVersionId=19')), true)
   assert.equal(calls.slice(0, 5).every(call => call.authorization === 'Bearer private-token'), true)
 })
 
