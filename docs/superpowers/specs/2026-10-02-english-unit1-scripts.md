@@ -357,7 +357,7 @@ Reiko，Japan：“I'm reading Chinese classics.”
 
 Sandra：来自 Lisbon，正在 Paris 看望一位朋友。镜头中，游客参观博物馆和画廊、乘塞纳河游船；Sandra 和朋友正去埃菲尔铁塔。
 
-英文：“Sandra is visiting Paris with her friends.”
+英文：“Sandra is visiting a friend in Paris.”
 
 Liu Meng：来自 Shanghai，正在 Canada 探访朋友。穿雨衣坐船，看 Niagara Falls。
 
