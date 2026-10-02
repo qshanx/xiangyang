@@ -131,7 +131,7 @@ async function main() {
     const sourceVersionId = course.chapters[0].contentScopeBindings[0].documentVersionId
     if (course.chapters.some((lesson: any) => lesson.contentScopeBindings[0].documentVersionId !== sourceVersionId)) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MULTIPLE_SOURCES')
     const contents = await prisma.documentContent.findMany({
-      where: { documentVersionId: sourceVersionId, pageNumber: { not: null } },
+      where: { documentId: imported.documentId, pageNumber: { not: null } },
       select: { pageNumber: true, sortOrder: true, content: true },
       orderBy: [{ pageNumber: 'asc' }, { sortOrder: 'asc' }],
     })
