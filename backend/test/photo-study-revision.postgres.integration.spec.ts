@@ -39,7 +39,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const card = { title: '选出正确算式', type: 'multiple_choice', subject: '数学', options: [{ label: 'A', content: '2+3=5' }, { label: 'B', content: '2+3=4' }, { label: 'C', content: '3+2=5' }], userAnswer: 'B', correctAnswer: 'AC', analysis: '2+3=5', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
   process.env.ENCRYPTION_KEY ||= 'photo-reference-test-encryption-key-32-characters'
-  let reviewCalls = 0, reviewAnswer = 'AC'
+  let reviewCalls = 0, reviewAnswer = 'AC', recognitionCalls = 0
   const official = 'https://api.deepseek.com/v1/chat/completions'
   const reviewService = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: official, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('photo-reference-test-key') }] }, $executeRaw: async () => 1 } as any,
     { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
@@ -51,7 +51,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
       { rect: { x: 0, y: 0, width: 4, height: 4 }, materialRects: [] },
       { rect: { x: 4, y: 4, width: 4, height: 4 }, materialRects: [] },
     ],
-    recognizePhotoStudyQuestionImage: async () => structuredClone(card),
+    recognizePhotoStudyQuestionImage: async () => ({ ...structuredClone(card), ...(recognitionCalls++ === 0 ? { correctAnswer: 'A、C', analysis: '' } : {}) }),
     reviewUploadedQuestion: async () => { throw new Error('v2 must not regenerate the checked reference through legacy review') },
     reviewPhotoStudyQuestion: reviewService.reviewPhotoStudyQuestion.bind(reviewService),
     learningMap: async () => '原学习地图',
@@ -118,11 +118,13 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const oldEnrollment = await enroll('old-enrollment')
     const retainedLearning = await (await send(`/photo-study/sessions/${oldStart.sessionId}/coaching`)).json() as any
     assert.equal(retainedLearning.sessionId, oldStart.sessionId)
+    assert.equal(originalLearning.learningMapNeedsRefresh, undefined)
+    assert.equal(retainedLearning.learningMapNeedsRefresh, undefined, 'enrollment only enriches the empty reference without invalidating the original map')
     assert.equal(originalLearning.learningMap.content, '原学习地图')
     assert.deepEqual(retainedLearning.learningMap, originalLearning.learningMap)
     assert.equal(retainedLearning.dialoguePractice.draftAnswer, '未提交的学习草稿')
     assert.equal(retainedLearning.version, originalLearning.version)
-    assert.equal(reviewCalls, 0, 'complete checked references are reused without another model request')
+    assert.equal(reviewCalls, 1, 'only the empty reference is enriched; complete checked references are reused')
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptsBeforeEnrollment)
     const retainedCard = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: beforeEnrollmentCandidate.id } })
     assert.equal((retainedCard.card as any).correctAnswer, 'A,C')
@@ -160,7 +162,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     reviewAnswer = 'AC'
     const fallback = await post(`/photo-study/candidates/${fallbackCandidate.id}/solve`, { expectedRevision: fallbackCandidate.revision, requestId: 'fallback-photo-reference' })
     assert.equal(fallback.answer, 'A,C')
-    assert.equal(reviewCalls, 2)
+    assert.equal(reviewCalls, 3)
     const currentEnrollment = await enroll('new-enrollment')
     const effectiveList = await (await send('/wrong-questions')).json() as any[]
     assert.equal(effectiveList.length, 1)
@@ -176,5 +178,34 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const resolved = await oldResolved.json() as any
     assert.equal(resolved.sessionId, currentStart.sessionId)
     assert.equal(resolved.wrongQuestionId, oldEnrollment[0].wrongQuestionId)
+    // Persisted reference changes and already-stale maps must remain fenced at the HTTP boundary.
+    for (const reason of ['different-answer', 'nonempty-analysis', 'already-stale'] as const) {
+      card.analysis = reason === 'nonempty-analysis' ? '既有参考讲解' : ''
+      reviewAnswer = reason === 'different-answer' ? 'B' : 'AC'
+      batch = await post('/photo-study/batches', { mode: 'collect', targetNotebookId: book.id, requestId: `negative-${reason}` })
+      const page = new FormData(); page.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'questions.png'); page.append('requestId', `page-${reason}`)
+      batch = await (await send(`/photo-study/batches/${batch.id}/pages`, { method: 'POST', body: page })).json() as any
+      batch = await post(`/photo-study/batches/${batch.id}/acquisition`, { action: 'end', expectedRevision: batch.revision, requestId: `end-${reason}` })
+      batch = await post(`/photo-study/pages/${batch.pages[0].id}/locate`, { expectedBatchRevision: batch.revision })
+      await verifyAll(); batch = await read()
+      const candidate = batch.candidates[0]
+      const start = await post(`/photo-study/candidates/${candidate.id}/teacher`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId: `start-${reason}` })
+      await post(`/photo-study/sessions/${start.sessionId}/coaching/map`, {})
+      if (reason === 'nonempty-analysis') {
+        // Seed a previously completed reference cache, as can exist in pre-upgrade persisted state.
+        await prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: { solution: { candidateId: candidate.id, revision: candidate.revision, answer: 'A,C', explanation: '不同参考讲解' } } })
+      }
+      if (reason === 'already-stale') {
+        const session = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: start.sessionId } })
+        await prisma.photoStudySession.update({ where: { id: start.sessionId }, data: { coachingState: { ...(session.coachingState as any), learningMapContext: JSON.stringify(['B', '']) } } })
+        assert.equal((await (await send(`/photo-study/sessions/${start.sessionId}/coaching`)).json() as any).learningMapNeedsRefresh, true)
+      }
+      const attempts = await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } })
+      await enroll(`enroll-${reason}`)
+      const unchangedGate = await (await send(`/photo-study/sessions/${start.sessionId}/coaching`)).json() as any
+      assert.equal(unchangedGate.learningMapNeedsRefresh, true, reason)
+      assert.equal(unchangedGate.learningMap, undefined, reason)
+      assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attempts)
+    }
   } finally { await app.close(); await prisma.$disconnect() }
 })

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { createPhotoUploadedContent } from '../student-uploaded-wrong-question.service'
+import { preservePhotoMapAfterReferenceEnrichment, type CoachingState } from '../question-coaching/question-coaching.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
@@ -99,7 +100,7 @@ export class PhotoCollectionService {
         sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, ...(initial.batch.contractVersion >= 2 ? { enrollmentSource: 'user_confirmed', automaticGrading: 'not_performed' } : {}), knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
         solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
-      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)
+      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
       const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId }, select: { selected: true, status: true, regions: true } })
       const pages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true } })
       const processedPages = new Set(remaining.flatMap(item => (item.regions as Region[]).map(region => region.pageId)))
@@ -136,7 +137,7 @@ export class PhotoCollectionService {
       const card = { ...(candidate.card as any), correctAnswer: result.answer, analysis: result.explanation }
       const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card } })
       if (saved.count !== 1) throw new ConflictException('内容已更新，请重新加载')
-      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)
+      await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result } })
       return result
     })
@@ -158,11 +159,15 @@ export class PhotoCollectionService {
     } finally { clearTimeout(timer) }
   }
 
-  private async fenceChangedContext(tx: Prisma.TransactionClient, userId: number, candidateId: string, previous: unknown, current: UploadedWrongQuestionCard) {
+  private async fenceChangedContext(tx: Prisma.TransactionClient, userId: number, candidateId: string, previous: unknown, current: UploadedWrongQuestionCard, contractVersion: number) {
     const old = previous as UploadedWrongQuestionCard
     if (old.correctAnswer !== current.correctAnswer || old.analysis !== current.analysis) {
-      // Invalidate only in-flight model writes; preserve teaching version, requests and all history.
-      await tx.photoStudySession.updateMany({ where: { userId, candidateId }, data: { revision: { increment: 1 } } })
+      const session = contractVersion >= 2 ? await tx.photoStudySession.findFirst({ where: { userId, candidateId } }) : null
+      const preserved = session?.coachingState ? preservePhotoMapAfterReferenceEnrichment(session.coachingState as unknown as CoachingState, old, current) : null
+      // Invalidate in-flight writes; retain a still-current map when only its empty reference was enriched.
+      const saved = await tx.photoStudySession.updateMany({ where: { userId, candidateId, ...(preserved ? { revision: session!.revision, coachingState: { equals: session!.coachingState as Prisma.InputJsonValue } } : {}) },
+        data: { revision: { increment: 1 }, ...(preserved ? { coachingState: preserved as unknown as Prisma.InputJsonValue } : {}) } })
+      if (preserved && saved.count !== 1) throw new ConflictException('学习进度已更新，请同步后再收录')
     }
   }
 
