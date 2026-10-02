@@ -1,3 +1,4 @@
+import type { ConversationStream } from '../wrong-question-conversation'
 import type { CoachingState } from './question-coaching.service'
 
 export type CoachTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string }
@@ -10,6 +11,7 @@ export type CoachingContext = {
   hasSourceImage: boolean
   photoStudyOrigin?: boolean
   coachingRevision?: number
+  runConversationAction?(body: unknown, stream?: ConversationStream): Promise<void>
   readConversation(): Promise<any>
   readTraining(): Promise<any>
   readHistory(): Promise<any[]>

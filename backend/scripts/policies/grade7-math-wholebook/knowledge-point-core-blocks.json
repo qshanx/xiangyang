@@ -1,0 +1,212 @@
+{
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "coreBlockSlugs": {
+    "1-2:kp:congruent-figures": [
+      "definition"
+    ],
+    "1-2:kp:congruent-correspondence": [
+      "properties"
+    ],
+    "1-2:kp:congruent-properties": [
+      "properties"
+    ],
+    "1-3:kp:insufficient-conditions": [
+      "insufficient",
+      "ssa-insufficient"
+    ],
+    "1-3:kp:sss": [
+      "sss"
+    ],
+    "1-3:kp:triangle-rigidity": [
+      "rigidity"
+    ],
+    "1-3:kp:asa": [
+      "asa"
+    ],
+    "1-3:kp:aas": [
+      "aas"
+    ],
+    "1-3:kp:sas": [
+      "sas"
+    ],
+    "1-5:kp:specialization": [
+      "specialization"
+    ],
+    "2-1:kp:axisymmetric-figure": [
+      "definition"
+    ],
+    "2-1:kp:reflection-properties": [
+      "properties"
+    ],
+    "2-1:kp:reflection-pair": [
+      "pair-definition"
+    ],
+    "2-1:kp:construct-reflection": [
+      "example-1-solution"
+    ],
+    "2-2:kp:perpendicular-bisector": [
+      "perpendicular-bisector"
+    ],
+    "2-2:kp:bisector-distance": [
+      "bisector-distance"
+    ],
+    "2-2:kp:construct-perpendicular-bisector": [
+      "example-1-solution"
+    ],
+    "2-2:kp:construct-angle-bisector": [
+      "example-2-solution"
+    ],
+    "2-2:kp:angle-bisector-distance": [
+      "angle-distance"
+    ],
+    "2-2:kp:isosceles-properties": [
+      "isosceles-properties"
+    ],
+    "2-2:kp:equilateral-symmetry": [
+      "equilateral-explore"
+    ],
+    "2-2:kp:isosceles-test": [
+      "isosceles-test"
+    ],
+    "2-2:kp:thirty-degree-triangle": [
+      "thirty-property"
+    ],
+    "2-3:kp:symmetric-design": [
+      "papercut-intro"
+    ],
+    "2-4:kp:transformation-strategy": [
+      "transformation"
+    ],
+    "2-4:kp:reflection-shortest-path": [
+      "original-reasoning"
+    ],
+    "3-1:kp:pythagorean-theorem": [
+      "theorem"
+    ],
+    "3-1:kp:pythagorean-area-proof": [
+      "history-area"
+    ],
+    "3-2:kp:pythagorean-converse": [
+      "converse"
+    ],
+    "3-2:kp:pythagorean-triples": [
+      "triples-definition"
+    ],
+    "3-3:kp:surface-shortest-path": [
+      "cylinder-path"
+    ],
+    "3-3:kp:pythagorean-modeling": [
+      "solution-1"
+    ],
+    "4-1:kp:irrational-definition": [
+      "irrational-definition"
+    ],
+    "4-1:kp:rational-decimals": [
+      "rational-decimal"
+    ],
+    "4-2:kp:arithmetic-square-root": [
+      "arithmetic-definition",
+      "arithmetic-identities"
+    ],
+    "4-2:kp:root-estimation": [
+      "root-estimation-intro"
+    ],
+    "4-2:kp:square-root": [
+      "square-definition",
+      "square-root-properties",
+      "square-root-notation"
+    ],
+    "4-2:kp:cube-root": [
+      "cube-definition",
+      "cube-notation",
+      "cube-sign"
+    ],
+    "4-3:kp:calculator-roots": [
+      "calculator-operations"
+    ],
+    "4-4:kp:real-definition": [
+      "real-definition"
+    ],
+    "4-4:kp:real-opposites": [
+      "real-opposites"
+    ],
+    "4-4:kp:real-arithmetic": [
+      "real-arithmetic"
+    ],
+    "4-4:kp:real-number-line": [
+      "real-number-line"
+    ],
+    "5-1:kp:ordered-location": [
+      "position-two-data"
+    ],
+    "5-1:kp:bearing-distance": [
+      "example1-solution"
+    ],
+    "5-2:kp:cartesian-system": [
+      "cartesian-definition"
+    ],
+    "5-2:kp:point-coordinates": [
+      "coordinate-definition",
+      "origin-coordinates",
+      "coordinate-bijection"
+    ],
+    "5-2:kp:choose-coordinate-system": [
+      "example3-solution"
+    ],
+    "5-2:kp:quadrants": [
+      "quadrant-definition",
+      "quadrant-signs"
+    ],
+    "5-2:kp:axis-parallel-coordinates": [
+      "example2-solution"
+    ],
+    "5-3:kp:x-reflection": [
+      "x-reflection-definition"
+    ],
+    "5-3:kp:y-reflection": [
+      "y-reflection-definition"
+    ],
+    "6-1:kp:function-definition": [
+      "function-definition"
+    ],
+    "6-1:kp:function-representations": [
+      "function-representations"
+    ],
+    "6-1:kp:function-value-range": [
+      "function-value"
+    ],
+    "6-2:kp:uniform-change": [
+      "uniform-change-definition"
+    ],
+    "6-2:kp:linear-function": [
+      "linear-function-definition"
+    ],
+    "6-2:kp:proportional-function": [
+      "linear-function-definition"
+    ],
+    "6-3:kp:plot-function": [
+      "function-graph-definition",
+      "plot-method-note"
+    ],
+    "6-3:kp:proportional-graph": [
+      "proportional-graph-definition"
+    ],
+    "6-3:kp:linear-monotonicity": [
+      "linear-graph-properties"
+    ],
+    "6-3:kp:linear-graph": [
+      "linear-graph-line",
+      "linear-graph-properties"
+    ],
+    "6-4:kp:determine-linear-expression": [
+      "example1-solution"
+    ],
+    "6-4:kp:linear-equation-link": [
+      "equation-function-link"
+    ],
+    "6-4:kp:compare-linear-models": [
+      "example3-solution"
+    ]
+  }
+}

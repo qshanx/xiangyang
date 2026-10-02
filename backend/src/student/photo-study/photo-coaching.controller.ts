@@ -15,7 +15,7 @@ export class PhotoCoachingController {
 
   @Post('candidates/:id/teacher')
   @Header('Cache-Control', 'private, no-store')
-  start(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.photos.startTeaching(req.user.id, id, body?.requestId) }
+  start(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.photos.startTeaching(req.user.id, id, body?.requestId, body?.expectedRevision, body?.expectedBatchRevision) }
 
   @Get('sessions/:id/coaching')
   @Header('Cache-Control', 'private, no-store')

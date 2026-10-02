@@ -91,7 +91,7 @@ const mobile = ref(mobileQuery.matches)
 function entryPage() { return mobile.value && ['home', 'chat', 'wrong', 'profile'].includes(String(route.query.tab)) ? String(route.query.tab) : 'chat' }
 const role = ref<'student' | 'teacher'>('student'), page = ref(entryPage())
 const publicNavigation = computed(() => [
-  { to:'/?tab=chat', label:'AI 教练', icon:ChatDotRound },
+  { to:'/?tab=chat', label:'学习教练', icon:ChatDotRound },
   { to: auth.isLoggedIn ? '/student/wrong-book' : '/?tab=wrong', label:'错题本', icon:Reading },
   { to: auth.isLoggedIn ? '/student/mobile-tools' : '/?tab=home', label:'工具', icon:Grid },
   { to: auth.isLoggedIn ? '/student/profile' : '/?tab=profile', label:'我的', icon:User },

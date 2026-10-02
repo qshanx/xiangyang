@@ -8,6 +8,24 @@ const chrome = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chrome ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 const card = '[aria-label="练习题卡"]'
 
+test('错题教练去除折行改写的旧题，保留提示且可作答', {skip, timeout:25000}, async () => {
+  const question = {id:'wrapped', type:'single_choice', stem:'下列方程中，是一元二次方程的是（ ）', options:['x+1=0','x^2-1=0','x^2+y=0','1/x=2'].map((text,i)=>({label:'ABCD'[i],text}))}
+  const body = '讲解保留。\n\n题目：\n以下方程中，\n哪一个属于一元二次方程？\nA. x+1=0    B. x^2-1=0    C. x^2+y=0    D. 1/x=2\n\n提示：关注未知数次数。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]'
+  await withConversation(body, async (page) => {
+    await page.waitForSelector(card)
+    const text = await page.$eval('.conversation', e=>e.innerText)
+    assert.doesNotMatch(text,/以下方程中|哪一个属于/)
+    assert.match(text,/讲解保留/)
+    assert.match(text,/提示：关注未知数次数/)
+    assert.equal(await page.$eval('.message.assistant > .rich-copy', e=>e.innerText.includes('A.')),false)
+    await page.click(`${card} input[value=B]`)
+    await page.click(`${card} button`)
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    await page.reload(); await page.waitForSelector(card)
+    assert.equal(await page.$eval(`${card} input[value=B]`, e=>e.checked && e.matches(':disabled')),true)
+  })
+})
+
 for (const type of ['single_choice', 'fill_blank']) {
   test(`错题本 ${type} 题卡可操作，草稿与提交结果刷新不丢失`, {skip, timeout: 25000}, async () => {
     const question = type === 'single_choice'
@@ -158,18 +176,119 @@ test('历史纯文字学习地图可补绘标准几何示意图',{skip,timeout:2
     await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent?.trim()==='补绘示意图')?.click())
     await page.waitForSelector('.learning-map .geometry-diagram svg')
     assert.equal(diagramRequests(),1)
-  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram})
+  },{stage:'guide',learningMap:{content:'这是历史保存的学习地图。',recordedAt:'2026-09-15T00:00:00.000Z'},backfillDiagram:learningMapDiagram,question:{diagram:learningMapDiagram}})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice}={}) {
+for (const scenario of [
+  {name:'代数题',question:{title:'分解因式：$x^2-6x+9$'},learningMap:{content:'由完全平方公式得到 $(x-3)^2$。'}},
+  {name:'只有对话讲解的几何题',question:{diagram:learningMapDiagram},conversationMap:true},
+  {name:'空白地图的几何题',question:{diagram:learningMapDiagram},learningMap:{content:'   '}},
+]) {
+  test(`${scenario.name}不显示不可用的补绘入口`,{skip,timeout:20000},async()=>{
+    await withConversation('由完全平方公式得到 $(x-3)^2$。',async(page,_requests,{diagramRequests})=>{
+      await page.waitForSelector('.learning-map .rich-copy')
+      assert.equal(await page.$$eval('.learning-map button',buttons=>buttons.some(button=>button.textContent.includes('补绘示意图'))),false)
+      assert.equal(diagramRequests(),0)
+    },{stage:'guide',...scenario})
+  })
+}
+
+test('四步保留右侧下一步，操作区紧凑且桌面手机不溢出',{skip,timeout:25000},async()=>{
+  await withConversation('先对照完全平方公式。',async page=>{
+    for(const stage of ['guide','explain','practice','review']){
+      await page.waitForFunction(stage=>document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes({guide:'学习地图',explain:'费曼',practice:'变式练习',review:'反思回顾'}[stage]),{},stage)
+      assert.equal(await page.$('.stage-continue > span'),null,'顶部导航已显示步骤，底部不重复')
+      const layout=await page.evaluate(()=>{
+        const composer=document.querySelector('.composer').getBoundingClientRect()
+        const next=document.querySelector('.stage-continue button').getBoundingClientRect()
+        const quick=document.querySelector('.quick-actions')?.getBoundingClientRect()
+        const text=document.querySelector('.message.assistant .rich-copy')
+        return {height:composer.height,right:composer.right-next.right,sameRow:!quick||Math.abs(quick.top+quick.height/2-next.top-next.height/2)<2,textWidth:text.getBoundingClientRect().width,font:parseFloat(getComputedStyle(text).fontSize)}
+      })
+      assert.ok(layout.height<140,`操作区不额外占据两行操作栏：${stage} ${JSON.stringify(layout)}`)
+      assert.ok(Math.abs(layout.right)<2,'下一步仍靠右')
+      assert.ok(layout.sameRow,'练习快捷操作与下一步同一行')
+      assert.ok(layout.textWidth<=1001&&layout.font>=17,'限制过长行宽，保留大字号')
+      assert.equal(await page.$eval('.desktop-upload',button=>button.textContent.trim()),'＋ 上传解题过程')
+      if(stage!=='review')await page.click('.stage-continue button')
+    }
+    for(const width of [390,320]){
+      await page.setViewport({width,height:844})
+      await page.waitForSelector('.mobile-step-button')
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      assert.equal(await page.$eval('.input-row',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}),true)
+    }
+  },{stage:'guide',learningMap:{content:'先对照完全平方公式。'}})
+})
+
+const entryQuestion = (id, stem) => `请作答。\n[AI_COACH_QUESTION]${JSON.stringify({id,type:'single_choice',stem,options:['4','9','16','25'].map((text,index)=>({label:'ABCD'[index],text}))})}[/AI_COACH_QUESTION]`
+
+test('进入费曼主动开场，原讲解与未发送草稿仍可恢复',{skip,timeout:20000},async()=>{
+ await withConversation('原来的讲解记录',async(page,requests)=>{
+  const input='textarea[aria-label="给教练的消息"]'
+  await page.waitForSelector(input)
+  await page.type(input,'尚未发送的解题想法')
+  await page.click('.phase-steps button:nth-child(2)')
+  await page.waitForFunction(()=>document.querySelector('.message.assistant')?.parentElement.textContent.includes('请用自己的话讲讲关键理由'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].stage,'explain')
+  assert.equal(requests[0].message,'我想用自己的话讲解这道题，请听我说。')
+  await page.click('.phase-steps button:first-child')
+  await page.waitForFunction(s=>document.querySelector(s)?.value==='尚未发送的解题想法',{},input)
+  await page.reload()
+  await page.waitForFunction(s=>document.querySelector(s)?.value==='尚未发送的解题想法',{},input)
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的讲解记录/)
+  assert.equal(requests.length,1)
+ },{stage:'guide',learningMap:{content:'已保存的完整学习地图'},streamReply:()=> '请用自己的话讲讲关键理由。'})
+})
+
+for(const failedHistory of [false,true])test(`首次进入变式直接出题${failedHistory?'，失败请求历史不能阻断':''}`,{skip,timeout:20000},async()=>{
+ const history=[{id:'old-guide',role:'assistant',stage:'guide',status:'complete',content:'原来的讲解记录'},...(failedHistory?[{id:'old-request',role:'user',stage:'practice',status:'complete',content:'请出题'},{id:'old-failed',role:'assistant',stage:'practice',status:'failed',content:''}]:[])]
+ await withConversation('',async(page,requests)=>{
+  await page.waitForSelector('.phase-steps')
+  await page.click('.phase-steps button:nth-child(3)')
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].stage,'practice')
+  assert.match(requests[0].message,/出一道条件完整的变式题/)
+  await page.reload()
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的讲解记录/)
+  assert.equal(requests.length,1,'刷新不重复出题')
+ },{stage:'explain',initialMessages:history,streamReply:()=>entryQuestion('entry-1','新变式：2的平方是多少？')})
+})
+
+test('返回已有变式不重复出题，再练一道沿用换题且保留旧题',{skip,timeout:20000},async()=>{
+ await withConversation(entryQuestion('old-1','原来的变式题'),async(page,requests)=>{
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  await page.click('.phase-steps button:first-child')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button:first-child')?.getAttribute('aria-current')==='step')
+  await page.click('.phase-steps button:nth-child(3)')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button:nth-child(3)')?.getAttribute('aria-current')==='step')
+  assert.equal(requests.length,0,'恢复原题，不自动换题')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.quick-actions button')].some(el=>el.textContent==='再练一道'))
+  for(const button of await page.$$('.quick-actions button'))if(await button.evaluate(el=>el.textContent==='再练一道'))await button.click()
+
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('下一道变式题'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].message,'换一道','沿用原换题请求')
+  await page.reload()
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('下一道变式题'))
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的变式题/)
+  assert.equal(requests.length,1)
+ },{learningMap:{content:'原学习地图'},streamReply:()=>entryQuestion('next-1','下一道变式题')})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
     await page.setViewport({width:1920,height:1080})
     await setupVoice?.(page)
+    await setupDraft?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[]},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
+    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
     let diagramRequestCount=0
     await page.setRequestInterception(true)
@@ -182,10 +301,23 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
-        snapshot.conversation.messages.push({id:'answer-message',role:'user',stage:'practice',status:'complete',content:body.message,requestId:body.requestId})
-        snapshot.conversation.messages.push({id:'reply-message',role:'assistant',stage:'practice',status:'complete',content:'作答已收到',replyTo:'answer-message'})
+        if(streamFailure==='before'&&requests.length===1)return request.abort('failed')
+        const existing=snapshot.conversation.messages.find(message=>message.requestId===body.requestId)
+        const userId=existing?.id||'answer-message-'+requests.length,replyId='reply-message-'+requests.length
+        if(!existing)snapshot.conversation.messages.push({id:userId,role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId})
+        snapshot.conversation.messages.push({id:replyId,role:'assistant',stage:body.stage,status:'complete',content:streamReply?.(body) || '作答已收到',replyTo:userId})
         snapshot.conversation.revision++
+        if(streamFailure==='after'&&requests.length===1){
+          snapshot.conversation.messages.at(-1).status='failed'
+          return request.respond({status:200,contentType:'text/event-stream',body:'event: accepted\ndata: '+JSON.stringify({conversation:snapshot.conversation})+'\n\nevent: error\ndata: '+JSON.stringify({message:'连接中断，已经收到的内容已保留。'})+'\n\n'})
+        }
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
+      }
+      else if(path.endsWith('/coaching/action')){
+        const body=JSON.parse(request.postData())
+        if(body.action==='conversation_stage')snapshot.conversation.stage=body.targetStage
+        snapshot.conversation.revision++
+        data=snapshot
       }
       else if(path.endsWith('/coaching/map/diagram')){
         assert.equal(request.method(),'POST')
@@ -279,4 +411,195 @@ test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { ski
       assert.equal(requests.length, 0, '触摸录音回填草稿后不自动发送')
     }, { setupVoice })
   })
+})
+
+
+for(const failure of ['before','after'])for(const draft of ['', '还没发出的解题想法'])test(`题卡提交${failure==='before'?'接收前断网':'接收后中断'}保留答案与${draft?'原文字草稿':'空输入框'}，刷新可重试`,{skip,timeout:25000},async()=>{
+ const selector='textarea[aria-label="给教练的消息"]'
+ await withConversation(entryQuestion('retry-question','请选择正确的结果'),async(page,requests)=>{
+  await page.waitForSelector(card)
+  if(draft)await page.type(selector,draft)
+  await page.click(`${card} input[value=A]`)
+  await page.click(`${card} button.primary`)
+  await page.waitForSelector('.error-bar')
+  await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(await page.$eval(selector,e=>e.value),draft,'internal card protocol never becomes a text draft')
+  assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
+  if(failure==='before')assert.doesNotMatch(await page.$eval('.error-bar',e=>e.textContent),/Failed to fetch|NetworkError/)
+  await page.reload();await page.waitForSelector(card)
+  assert.equal(await page.$eval(selector,e=>e.value),draft,'reload preserves only the student text draft')
+  assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
+  if(failure==='after')await page.click('.incomplete button')
+  else await page.click(`${card} button.primary`)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,2)
+  assert.equal(requests[0].requestId,requests[1].requestId,'retry retains the original idempotent request id')
+  assert.equal(requests[0].message,requests[1].message,'retry keeps the exact selected answer')
+  assert.equal(await page.$$eval('.messages .message.user',els=>els.length),1,'only one saved answer')
+  assert.doesNotMatch(await page.$eval(selector,e=>e.value),/AI_COACH_ANSWER|questionMessageId/)
+ },{streamFailure:failure})
+})
+
+test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄露',{skip,timeout:20000},async()=>{
+ const protocol='我的选择：A\n\n[AI_COACH_ANSWER]'+JSON.stringify({questionId:'retry-question',questionType:'single_choice',answer:'A',questionMessageId:'question-message'})+'[/AI_COACH_ANSWER]'
+ await withConversation(entryQuestion('retry-question','保留已有题目'),async page=>{
+  await page.waitForSelector(card)
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'')
+  assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
+  await page.reload();await page.waitForSelector(card)
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'')
+  await page.click('.phase-steps button:nth-child(4)')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button[aria-current=step]')?.textContent.includes('反思回顾'))
+  await page.click('.phase-steps button:nth-child(3)')
+  await page.waitForSelector(card)
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'')
+ },{setupDraft:page=>page.evaluateOnNewDocument(protocol=>{
+  if(sessionStorage.getItem('legacy-seeded'))return
+  sessionStorage.setItem('legacy-seeded','1');sessionStorage.setItem('wrong-question-draft-session','legacy-session')
+  sessionStorage.setItem('wrong-question-draft:legacy-session:1',JSON.stringify({practice:protocol}))
+  sessionStorage.setItem('wrong-question-draft:legacy-session:1:cards',JSON.stringify({'question-message':'A'}))
+  sessionStorage.setItem('wrong-question-draft:legacy-session:1:pending',JSON.stringify({requestId:'card-question-message',message:protocol,stage:'practice'}))
+ },protocol)})
+})
+
+
+test('快捷提示断网时保留原有文字重试方式',{skip,timeout:20000},async()=>{
+ await withConversation(entryQuestion('prompt-retry','请选择结果'),async page=>{
+  await page.waitForSelector(card)
+  await page.$$eval('.quick-actions button',buttons=>buttons.find(button=>button.textContent==='给点提示').click())
+  await page.waitForSelector('.error-bar')
+  await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'给点提示','ordinary quick text remains recoverable')
+ },{streamFailure:'before'})
+})
+
+async function withPhotoVoice(setupVoice, verify, capabilities=false) {
+  const {default:puppeteer}=await import('puppeteer-core')
+  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...voiceBrowserArgs]})
+  try {
+    const page=await browser.newPage();page.setDefaultTimeout(8000)
+    await page.setViewport({width:1440,height:900});await setupVoice(page)
+    await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
+    const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
+    if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
+    const actions=[];let gatewayAvailable=capabilities!=='recover'
+    await page.setRequestInterception(true)
+    page.on('request',request=>{
+      const path=new URL(request.url()).pathname
+      if(!path.startsWith('/api/'))return void request.continue()
+      let data=[]
+      if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      else if(path==='/api/student/voice-input/availability'){data=gatewayAvailable?{enabled:true}:{enabled:false,reason:'temporarily_unavailable'}}
+      else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
+      else if(path.endsWith('/coaching'))data=snapshot
+      else if(path.endsWith('/action')||path.endsWith('/action/stream')){
+        const body=JSON.parse(request.postData());actions.push(body)
+        if(body.action==='navigate')snapshot.viewPhase=body.viewPhase
+        if(body.action==='chat')snapshot.messages.push({role:'user',content:body.message})
+        snapshot.version++
+        if(path.endsWith('/stream'))return void request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
+        data=snapshot
+      }
+      void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
+    await page.waitForSelector('.photo-session-coach textarea')
+    if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
+    else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
+    await verify(page,actions,()=>{gatewayAvailable=true})
+  } finally {await browser.close()}
+}
+
+test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'photo_session','11111111-1111-4111-8111-111111111111')
+      assert.equal(actions.length,0,'转写不能自动提交学习请求')
+      const draft=await page.$eval('textarea',e=>e.value)
+      await page.click('.input-row .primary')
+      await page.waitForFunction(()=>document.querySelector('textarea')?.value==='')
+      assert.equal(actions.length,1);assert.equal(actions[0].message,draft.trim());assert.equal(actions[0].action,'chat')
+    })
+  })
+})
+
+test('拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿',{skip,timeout:20000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      await page.setViewport({width:390,height:844})
+      const selector='textarea[aria-label="给教练的消息"]'
+      const box=await page.$eval(selector,e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})
+      await page.mouse.move(box.x,box.y);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+      await page.waitForFunction(s=>document.querySelector(s)?.value==='音频已接收',{},selector)
+      assert.equal(received.length,1);assert.equal(actions.length,0)
+      await page.focus(selector);await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback')
+      await page.click('.phase-steps button:nth-child(2)');await page.keyboard.up('Space')
+      await page.waitForFunction(()=>document.querySelector('[aria-current=step]')?.textContent.includes('费曼'))
+      assert.equal(await page.$('.voice-recording-feedback'),null);assert.equal(await page.$eval(selector,e=>e.value),'')
+      assert.equal(received.length,1,'阶段切换取消录音，不上传旧阶段音频')
+      await page.click('.phase-steps button:nth-child(1)')
+      await page.waitForFunction(s=>document.querySelector(s)?.value==='音频已接收',{},selector)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    })
+  })
+})
+
+test('拍题语音超过4000字保留全文、阻止发送，缩短后恢复',{skip,timeout:20000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      const selector='textarea[aria-label="给教练的消息"]'
+      await page.$eval(selector,e=>{e.value='字'.repeat(3995);e.dispatchEvent(new Event('input',{bubbles:true}));e.focus();e.setSelectionRange(3995,3995)})
+      await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback');await page.keyboard.up('Space')
+      await page.waitForFunction(s=>document.querySelector(s)?.value.length===4015,{},selector)
+      assert.equal(received.length,1);await page.waitForSelector('#photo-coach-draft-limit')
+      assert.equal(await page.$eval('.input-row .primary',e=>e.disabled),true)
+      await page.keyboard.press('Enter');assert.equal(actions.length,0)
+      await page.$eval(selector,e=>{e.value=e.value.slice(0,4000);e.dispatchEvent(new Event('input',{bubbles:true}))})
+      await page.waitForFunction(()=>!document.querySelector('.input-row .primary')?.disabled)
+      assert.equal(await page.$('#photo-coach-draft-limit'),null)
+    })
+  },{text:'语'.repeat(20)})
+})
+
+
+test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保持主操作可见',{skip,timeout:25000},async()=>{
+ await withPhotoVoice(async()=>{},async page=>{
+  await page.waitForSelector('.inline-read-aloud')
+  for(const width of [320,390,430,1024,1440]){
+   await page.setViewport({width,height:900})
+   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1)
+   if(width===390 || width===1440)await page.screenshot({path:`/private/tmp/issue905-five-layout-${width}.png`})
+   assert.ok(await page.$eval('.coach-back',element=>element.getBoundingClientRect().width>=44))
+   assert.ok(await page.$eval('.input-row button[type=submit]',element=>element.getBoundingClientRect().height>=44))
+  }
+  await page.evaluate(()=>{
+   const clipboard=new DataTransfer();clipboard.items.add(new File(['pixels'],'pasted.png',{type:'image/png'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('pasted.png'))
+  await page.evaluate(()=>{
+   const transfer=new DataTransfer();transfer.items.add(new File(['pixels'],'dropped.webp',{type:'image/webp'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('dropped.webp'))
+  await page.evaluate(()=>{
+   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
+   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+  })
+  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('2MB')))
+  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
+ },true)
+})
+
+
+test('拍题语音连接失败可直接重试恢复，原文字草稿不丢失',{skip,timeout:20000},async()=>{
+ await withPhotoVoice(async()=>{},async (page,_actions,recoverGateway)=>{
+  await page.type('.photo-session-coach textarea','保留我的证明')
+  recoverGateway()
+  await page.click('.voice-availability button')
+  await page.waitForFunction(()=>!document.querySelector('.voice-availability'))
+  assert.equal(await page.$eval('.photo-session-coach textarea',field=>field.value),'保留我的证明')
+  await page.$eval('.photo-session-coach textarea',field=>{field.value='';field.dispatchEvent(new Event('input',{bubbles:true}))})
+  await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
+ },'recover')
 })

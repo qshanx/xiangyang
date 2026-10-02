@@ -39,7 +39,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const name = process.argv[2]
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
   if (process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning' && name === 'browser') {
-    suites[name] = moduleTests('frontend-student-learning', root).filter(file => file.includes('.browser.integration.'))
+    const selected = new Set(moduleTests('frontend-student-learning', root))
+    suites[name] = suites[name].filter(file => selected.has(file))
     if (!suites[name].length) throw Error('模块缺少真实浏览器验收')
   }
   const backend = name === 'backend' || name === 'postgres'

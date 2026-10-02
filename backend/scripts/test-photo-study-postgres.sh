@@ -15,14 +15,21 @@ export JWT_SECRET='photo-study-isolated-secret'
 "$pg_bin/initdb" -D "$test_root/data" -U codex --auth-local=trust --auth-host=trust >/dev/null
 "$pg_bin/pg_ctl" -D "$test_root/data" -l "$test_root/server.log" -o "-h 127.0.0.1 -p $port -k $test_root" -w start >/dev/null
 "$pg_bin/createdb" -h 127.0.0.1 -p "$port" -U codex photo_study_test
-# Pin the merged main schema, including vocabulary migrations, before adding collection_style.
-git show deeec6c103b9f399eb414156c87576a9c21519e1:backend/prisma/schema.prisma > "$test_root/pre-task.prisma"
+# Pin the approved main baseline before applying the phase A migration.
+git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma > "$test_root/pre-task.prisma"
 ./node_modules/.bin/prisma db push --schema "$test_root/pre-task.prisma" --skip-generate >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel "$test_root/pre-task.prisma" > "$test_root/baseline-diff.txt"
-"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20260927000000_manual_photo_collection/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002000000_photo_question_confirmation/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002001000_photo_recognition_evidence/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002002000_photo_structure_lineage/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002003000_photo_group_presentation/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002004000_photo_effective_enrollment/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002005000_photo_group_view_state/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-direct-map.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-coaching.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-collection.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-manual-real-http.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-study-revision.postgres.integration.spec.ts

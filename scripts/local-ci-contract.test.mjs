@@ -28,6 +28,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
     put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\n')
     put('scripts/local-ci-plan.mjs', 'import {pathToFileURL} from "node:url";export function changes(){const scope=process.env.FIXTURE_SCOPE||"full";return {scope,base:"HEAD",reviewedScopeException:process.env.FIXTURE_EXCEPTION,components:JSON.parse(process.env.FIXTURE_COMPONENTS||`["${scope}"]`)}};if(import.meta.url===pathToFileURL(process.argv[1]).href)console.log(JSON.stringify(changes()))\n')
+    put('scripts/local-ci-modules.mjs', 'console.log(JSON.stringify(["test/chat-completion-port.spec.ts"]))\n')
     put('scripts/local-ci-install.mjs', 'import {execFileSync} from "node:child_process";execFileSync("npm",["ci"],{stdio:"inherit"})\n')
     for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/run-core-learning-ci.sh', 'scripts/local-ci-browser.sh']) put(path, 'exit 0\n')
     put('backend/scripts/test-test-center-postgres.sh', 'if [ "${FAIL_TEST_CENTER:-}" = 1 ]; then exit 1; fi\nexit 0\n')
@@ -54,6 +55,27 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim(), 'partial')
     assert.equal(readFileSync(join(root, '.runtime/photo-migration'), 'utf8').trim().split('\n').length, 2)
     rmSync(join(root, '.runtime/local-ci/success')); rmSync(join(root, '.runtime/local-ci/scope'))
+    let migrationRuns = 2
+    for (const component of ['backend', 'backend-student-learning']) {
+      // Each component case owns a fresh fixture proof boundary at this synthetic HEAD.
+      rmSync(join(root, '.git/local-ci-proofs', `${git('rev-parse', 'HEAD')}.json`), { force: true })
+      const ordinary = { FIXTURE_SCOPE: 'partial', FIXTURE_COMPONENTS: JSON.stringify([component]) }
+      const blocked = run('bash', ['scripts/local-ci.sh'], { ...ordinary, FAIL_PHOTO_MIGRATION: '1' })
+      assert.equal(blocked.status, 1, `${component} must enforce the independent photo PostgreSQL path`)
+      assert.match(blocked.stdout, /FAIL photo-study-migration/)
+      assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+      assert.equal(readFileSync(join(root, '.runtime/photo-migration'), 'utf8').trim().split('\n').length, ++migrationRuns)
+      const passed = run('bash', ['scripts/local-ci.sh'], { ...ordinary, FIXTURE_EXCEPTION: photoEnv.FIXTURE_EXCEPTION })
+      assert.equal(passed.status, 0, passed.stdout + passed.stderr)
+      assert.match(passed.stdout, /PASS photo-study-migration/)
+      assert.equal(readFileSync(join(root, '.runtime/photo-migration'), 'utf8').trim().split('\n').length, ++migrationRuns, 'backend/module plus reviewed exception must run photo once')
+      assert.equal(readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim(), 'partial')
+      const proof = JSON.parse(readFileSync(join(root, '.git/local-ci-proofs', `${git('rev-parse', 'HEAD')}.json`), 'utf8'))
+      assert.deepEqual(proof.components, [component])
+      rmSync(join(root, '.runtime/local-ci/success')); rmSync(join(root, '.runtime/local-ci/scope'))
+      rmSync(join(root, '.runtime/local-ci/coverage.json'), { force: true })
+      rmSync(join(root, '.git/local-ci-proofs', `${git('rev-parse', 'HEAD')}.json`), { force: true })
+    }
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway'], { FAIL_CI: '1' }).status, 1)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway']).status, 0)
     const readAloud = run('bash', ['scripts/local-ci.sh', '--check', 'read-aloud'])

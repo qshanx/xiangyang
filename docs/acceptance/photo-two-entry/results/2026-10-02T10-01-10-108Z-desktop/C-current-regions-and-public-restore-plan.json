@@ -1,0 +1,160 @@
+{
+  "applicationCommit": "6aedc71b0540486da6c3d147ccba750475a2ae4e",
+  "provenanceDirty": false,
+  "sourceResult": "results/2026-10-02T10-01-10-108Z-desktop/result.json",
+  "sourceResultSha256": "1ed9e81fbbef3678328f0bf636c0c4c86358b5b41f12f2bd9a34c531853d2d1f",
+  "batchId": "18331169-1027-4991-a45a-d799f52b23e8",
+  "batchRevision": 22,
+  "currentObservedCandidates": [
+    {
+      "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+      "revision": 3,
+      "regions": [
+        {
+          "rect": {
+            "x": 64,
+            "y": 264,
+            "width": 1472,
+            "height": 330
+          },
+          "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+        },
+        {
+          "rect": {
+            "x": 64,
+            "y": 946,
+            "width": 1472,
+            "height": 176
+          },
+          "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+        }
+      ],
+      "status": "ready",
+      "card": {
+        "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "未填写"
+      },
+      "rawCard": {
+        "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "未填写"
+      },
+      "recognitionEvidence": {
+        "source": "image",
+        "missing": [],
+        "complete": true,
+        "answerStatus": "not_provided"
+      },
+      "sessionId": null,
+      "wrongQuestionId": null
+    },
+    {
+      "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+      "revision": 10,
+      "regions": [
+        {
+          "rect": {
+            "x": 64,
+            "y": 637,
+            "width": 1430,
+            "height": 170
+          },
+          "role": "material",
+          "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+        },
+        {
+          "rect": {
+            "x": 85,
+            "y": 638,
+            "width": 1472,
+            "height": 1056
+          },
+          "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+        }
+      ],
+      "status": "needs_review",
+      "card": {
+        "title": "题干未拍到，请补拍",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+      },
+      "rawCard": {
+        "title": "题干未拍到，请补拍",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+      },
+      "recognitionEvidence": {
+        "source": "image",
+        "missing": [
+          "模型未提供完整性依据"
+        ],
+        "complete": false,
+        "answerStatus": "unreadable"
+      },
+      "sessionId": null,
+      "wrongQuestionId": null
+    },
+    {
+      "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+      "revision": 1,
+      "regions": [
+        {
+          "rect": {
+            "x": 64,
+            "y": 1276,
+            "width": 1472,
+            "height": 374
+          },
+          "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+        },
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1600,
+            "height": 2200
+          },
+          "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+        }
+      ],
+      "status": "located",
+      "card": null,
+      "rawCard": null,
+      "recognitionEvidence": null,
+      "sessionId": null,
+      "wrongQuestionId": null
+    }
+  ],
+  "defect": "After region2 x-save, next y-save mutated region1; no further model calls authorized until UI fix.",
+  "restoreViaPublicUIAfterFix": {
+    "candidateId": "5664ca34-4046-4ee6-a2d4-154524997df2",
+    "materialRegion1": {
+      "rect": {
+        "x": 64,
+        "y": 264,
+        "width": 1472,
+        "height": 330
+      },
+      "role": "material"
+    },
+    "Q1StemRegion2": {
+      "rect": {
+        "x": 85,
+        "y": 637,
+        "width": 1430,
+        "height": 170
+      },
+      "role": "stem"
+    }
+  },
+  "originalModelQuality": "Initial broad Q1 region combined 3 independent units; Q2 blank misread as not_provided. Preserve original failure separately from later human repair."
+}

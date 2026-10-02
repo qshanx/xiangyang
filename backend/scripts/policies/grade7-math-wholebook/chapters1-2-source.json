@@ -1,0 +1,6898 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "checkedBy": "parent-original-PDF-page-review",
+  "humanApproval": false,
+  "pages": [
+    {
+      "physicalPage": 23,
+      "printedPage": 16,
+      "sectionCode": "1-2",
+      "figures": [
+        {
+          "caption": "图1-22",
+          "normalizedLTRB": [
+            0.17,
+            0.275,
+            0.84,
+            0.81
+          ],
+          "labels": [],
+          "belongsTo": "observe",
+          "slug": "p23-fig1",
+          "belongsToSectionCode": "1-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "observe",
+          "role": "activity",
+          "column": "观察全等图形",
+          "text": "观察图1-22中的几组图形：这些图形中，有些是完全一样的。如果把它们叠在一起，它们就能够完全重合。你能分别从图中找出完全一样的图形吗？",
+          "figures": [
+            "p23-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-figures"
+          ]
+        },
+        {
+          "slug": "definition",
+          "role": "explanation",
+          "column": "全等图形",
+          "text": "能够完全重合的两个图形称为全等图形（congruent figures）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-figures"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 24,
+      "printedPage": 17,
+      "sectionCode": "1-2",
+      "figures": [
+        {
+          "caption": "图1-23",
+          "normalizedLTRB": [
+            0.11,
+            0.24,
+            0.87,
+            0.369
+          ],
+          "labels": [],
+          "belongsTo": "discuss",
+          "slug": "p24-fig1",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "图1-24",
+          "normalizedLTRB": [
+            0.11,
+            0.6,
+            0.87,
+            0.732
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "A(D)",
+            "B(E)",
+            "C(F)"
+          ],
+          "belongsTo": "properties",
+          "slug": "p24-fig2",
+          "belongsToSectionCode": "1-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "discuss",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）你能说出生活中全等图形的例子吗？\n（2）观察图1-23中的三组图形，它们是不是全等图形？为什么？与同伴进行交流。\n（3）如果两个图形全等，它们的形状和大小一定都相同吗？",
+          "figures": [
+            "p24-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-figures"
+          ]
+        },
+        {
+          "slug": "properties",
+          "role": "explanation",
+          "column": "全等图形与全等三角形",
+          "text": "全等图形的形状和大小都相同。\n能够完全重合的两个三角形叫作全等三角形。例如，在图1-24中，△ABC与△DEF能够完全重合，它们是全等的。其中，顶点A，D重合，它们是对应顶点；边AB与边DE重合，它们是对应边；∠A与∠D重合，它们是对应角。\n你还能在图1-24中找出其他的对应顶点、对应边和对应角吗？\n全等三角形的对应边相等，对应角相等。\n△ABC与△DEF全等，我们把它记作“△ABC≌△DEF”。记两个三角形全等时，通常把表示对应顶点的字母写在对应的位置上。",
+          "figures": [
+            "p24-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence",
+            "1-2:kp:congruent-properties"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 25,
+      "printedPage": 18,
+      "sectionCode": "1-2",
+      "figures": [
+        {
+          "caption": "图1-25",
+          "normalizedLTRB": [
+            0.63,
+            0.115,
+            0.89,
+            0.23
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "example-1",
+          "slug": "p25-fig1",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "随堂练习第1题",
+          "normalizedLTRB": [
+            0.26,
+            0.34,
+            0.45,
+            0.479
+          ],
+          "labels": [],
+          "belongsTo": "class-1",
+          "slug": "p25-fig2",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "随堂练习第2题",
+          "normalizedLTRB": [
+            0.51,
+            0.36,
+            0.75,
+            0.477
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "E"
+          ],
+          "belongsTo": "class-2",
+          "slug": "p25-fig3",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "习题1.2.1第1题",
+          "normalizedLTRB": [
+            0.12,
+            0.719,
+            0.88,
+            0.918
+          ],
+          "labels": [],
+          "belongsTo": "ex-1",
+          "slug": "p25-fig4",
+          "belongsToSectionCode": "1-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "如图1-25，△ABC≌△BAD，说出它们的对应边和对应角。",
+          "figures": [
+            "p25-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-1-solution",
+          "role": "solution",
+          "column": "例1原解",
+          "text": "解：AC与BD，BC与AD，AB与BA是对应边。∠ABC与∠BAD，∠BAC与∠ABD，∠C与∠D是对应角。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "在图中找出两对全等的三角形，并指出其中的对应角和对应边。",
+          "figures": [
+            "p25-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，已知△ABC≌△AEC，∠B=30°，∠ACB=85°，求出△AEC各内角的度数。",
+          "figures": [
+            "p25-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-1",
+          "role": "exercise",
+          "column": "习题1.2.1",
+          "text": "下面图形中有哪些是全等的？",
+          "figures": [
+            "p25-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-figures"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 26,
+      "printedPage": 19,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.2.1第2题",
+          "normalizedLTRB": [
+            0.665,
+            0.115,
+            0.87,
+            0.242
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A'",
+            "B'",
+            "C'"
+          ],
+          "belongsTo": "congruence-ex-2",
+          "slug": "p26-fig1",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "习题1.2.1第3题",
+          "normalizedLTRB": [
+            0.235,
+            0.354,
+            0.44,
+            0.52
+          ],
+          "labels": [],
+          "belongsTo": "congruence-ex-3",
+          "slug": "p26-fig2",
+          "belongsToSectionCode": "1-2"
+        },
+        {
+          "caption": "习题1.2.1第4题",
+          "normalizedLTRB": [
+            0.58,
+            0.405,
+            0.75,
+            0.521
+          ],
+          "labels": [],
+          "belongsTo": "congruence-ex-4",
+          "slug": "p26-fig3",
+          "belongsToSectionCode": "1-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "congruence-ex-2",
+          "role": "exercise",
+          "column": "习题1.2.1",
+          "text": "如图，△ABC≌△A′B′C′，∠C=25°，BC=6 cm，你能得出△A′B′C′中哪些角的大小？哪些边的长度？",
+          "figures": [
+            "p26-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "2",
+          "sectionCode": "1-2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "congruence-ex-3",
+          "role": "exercise",
+          "column": "习题1.2.1",
+          "text": "一个风筝如图所示，请在风筝图中找出3对全等三角形，并指出它们的对应边和对应角（可以在图中标注字母）。",
+          "figures": [
+            "p26-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence"
+          ],
+          "originalNumber": "3",
+          "sectionCode": "1-2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "congruence-ex-4",
+          "role": "exercise",
+          "column": "习题1.2.1",
+          "text": "用三种方法将图中的图形划分为两个全等的图形。",
+          "figures": [
+            "p26-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence"
+          ],
+          "originalNumber": "4",
+          "sectionCode": "1-2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "intro",
+          "role": "explanation",
+          "column": "探究条件",
+          "text": "要画一个三角形与小明画的三角形全等，需要几个与边或角的大小有关的条件呢？一个条件、两个条件、三个条件……",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "one-two-conditions",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "1. 只给一个条件（一条边或一个角）画三角形时，大家画出的三角形一定全等吗？\n2. 给出两个条件画三角形时，有哪几种可能的情况？每种情况下画出的三角形一定全等吗？分别按照下面的条件作一作。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 27,
+      "printedPage": 20,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "图1-26",
+          "normalizedLTRB": [
+            0.17,
+            0.113,
+            0.84,
+            0.21
+          ],
+          "labels": [
+            "α",
+            "β",
+            "a",
+            "b"
+          ],
+          "belongsTo": "one-two-conditions-cont",
+          "slug": "p27-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-27",
+          "normalizedLTRB": [
+            0.3,
+            0.875,
+            0.71,
+            0.916
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "sss-construction-intro",
+          "slug": "p27-fig2",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "one-two-conditions-cont",
+          "role": "activity",
+          "column": "尝试·思考续",
+          "text": "（1）三角形的一个内角为∠α，一条边为a；\n（2）三角形的两个内角分别为∠α，∠β；\n（3）三角形的两边分别为a，b。",
+          "figures": [
+            "p27-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "insufficient",
+          "role": "explanation",
+          "column": "条件限制",
+          "text": "只给出一个条件或两个条件时，都不能保证所画出的三角形一定全等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "three-conditions",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "给出三个条件画三角形时，有哪几种可能的情况？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "sss-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）已知一个三角形的三个内角分别为40°，60°和80°，你能画出这个三角形吗？把你画的三角形与同伴画的进行比较，它们一定全等吗？\n（2）已知一个三角形的三条边分别为4 cm，5 cm和7 cm，你能画出这个三角形吗？把你画的三角形与同伴画的进行比较，它们一定全等吗？\n（3）小组合作，选择三条线段作三角形的三条边，并用尺规作出这个三角形。把你作的三角形与同伴作的进行比较，它们一定全等吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "sss",
+          "role": "explanation",
+          "column": "边边边",
+          "text": "三边分别相等的两个三角形全等，简写为“边边边”或“SSS”。\n三个内角分别相等的两个三角形不一定全等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "sss-construction-intro",
+          "role": "activity",
+          "column": "尺规作图",
+          "text": "通过刚才的探究过程，我们可以总结出“已知三角形的三边，用尺规作这个三角形”的方法和步骤。\n如图1-27，已知线段a，b，c，用尺规作△ABC，使AB=c，AC=b，BC=a。",
+          "figures": [
+            "p27-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 28,
+      "printedPage": 21,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "三边尺规作图步骤表",
+          "normalizedLTRB": [
+            0.11,
+            0.15,
+            0.87,
+            0.415
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "sss-construction",
+          "slug": "p28-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-28",
+          "normalizedLTRB": [
+            0.26,
+            0.573,
+            0.44,
+            0.685
+          ],
+          "labels": [],
+          "belongsTo": "rigidity",
+          "slug": "p28-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-29",
+          "normalizedLTRB": [
+            0.55,
+            0.57,
+            0.73,
+            0.685
+          ],
+          "labels": [],
+          "belongsTo": "rigidity",
+          "slug": "p28-fig3",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-30",
+          "normalizedLTRB": [
+            0.19,
+            0.74,
+            0.8,
+            0.875
+          ],
+          "labels": [],
+          "belongsTo": "rigidity",
+          "slug": "p28-fig4",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "sss-construction",
+          "role": "activity",
+          "column": "作法与示范",
+          "text": "（1）作一条线段BC=a。\n（2）分别以点B，C为圆心，以c，b的长为半径作弧，两弧交于点A。\n（3）连接AB，AC。\n△ABC就是所要作的三角形。",
+          "figures": [
+            "p28-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ]
+        },
+        {
+          "slug": "rigidity",
+          "role": "explanation",
+          "column": "三角形的稳定性",
+          "text": "由上面的结论可知，只要三角形三边的长度确定了，这个三角形的形状和大小就完全确定了。图1-28是用三根木条钉成的一个三角形框架，它的大小和形状是固定不变的，三角形的这个性质叫作三角形的稳定性。图1-29是用四根木条钉成的一个四边形框架，它的形状是可以改变的，因此，四边形具有不稳定性。\n在生活中，我们经常会看到应用三角形稳定性的例子（如图1-30）。你还能举出一些其他的例子吗？",
+          "figures": [
+            "p28-fig2",
+            "p28-fig3",
+            "p28-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:triangle-rigidity"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 29,
+      "printedPage": 22,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "图1-31",
+          "normalizedLTRB": [
+            0.65,
+            0.116,
+            0.87,
+            0.281
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "example-1",
+          "slug": "p29-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "随堂练习第1题",
+          "normalizedLTRB": [
+            0.65,
+            0.36,
+            0.88,
+            0.478
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "sss-class-1",
+          "slug": "p29-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-32",
+          "normalizedLTRB": [
+            0.165,
+            0.628,
+            0.837,
+            0.823
+          ],
+          "labels": [],
+          "belongsTo": "kneeling",
+          "slug": "p29-fig3",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "如图1-31，在△ABC中，AB=AC，AD是中线。△ABD与△ACD全等吗？为什么？",
+          "figures": [
+            "p29-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-1-solution",
+          "role": "solution",
+          "column": "例1原解",
+          "text": "解：△ABD≌△ACD。理由如下：\n在△ABD与△ACD中，因为AD是△ABC的中线，所以BD=CD。又因为AB=AC，AD=AD，根据SSS，所以△ABD≌△ACD。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "sss-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，B，D，C，F四点在同一直线上，AB=EF，AC=ED，BD=FC，△ABC与△EFD是否全等？为什么？",
+          "figures": [
+            "p29-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "kneeling",
+          "role": "explanation",
+          "column": "阅读·欣赏｜跪姿射击的稳定性",
+          "text": "图1-32是跪姿射击的情形。我们可以看到，跪姿射击的动作构成了三个三角形：\n1. 由右脚尖、右膝、左脚构成的三角形支撑面，它可以使射击者在射击过程中保持稳定。当然，射击者的体型不同，他所选择的支撑面形状也可能不同。",
+          "figures": [
+            "p29-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:triangle-rigidity"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 30,
+      "printedPage": 23,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.3.1第1题",
+          "normalizedLTRB": [
+            0.42,
+            0.482,
+            0.56,
+            0.546
+          ],
+          "labels": [
+            "a"
+          ],
+          "belongsTo": "sss-ex-1",
+          "slug": "p30-fig1",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "kneeling-cont",
+          "role": "explanation",
+          "column": "阅读·欣赏续",
+          "text": "2. 由左手、左肘、左肩构成的托枪三角形，以及由左手、左肩、右肩所构成的近乎水平的三角形。这两个三角形可以使射击者在射击过程中保持枪的稳定性。\n正是这样三个三角形，使射击者保持了姿势的稳定和枪的稳定。当然，要想射击准确，好的射姿只是一个方面，除此之外，射击者的技术水平、心理素质等也都是极为重要的因素。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:triangle-rigidity"
+          ]
+        },
+        {
+          "slug": "sss-ex-1",
+          "role": "exercise",
+          "column": "习题1.3.1",
+          "text": "如图，已知线段a，用尺规作△ABC，使AB=a，BC=AC=2a。",
+          "figures": [
+            "p30-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sss-ex-2",
+          "role": "exercise",
+          "column": "习题1.3.1",
+          "text": "准备几根硬纸条。\n（1）取出三根硬纸条钉成一个三角形，你能拉动其中两边，使这个三角形的形状发生变化吗？\n（2）取出四根硬纸条钉成一个四边形，拉动其中两边，这个四边形的形状改变了吗？钉成一个五边形，又会怎样？\n（3）上面的现象说明了什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:triangle-rigidity"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sss-ex-3",
+          "role": "exercise",
+          "column": "习题1.3.1",
+          "text": "两个锐角分别相等的两个直角三角形全等吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sss-ex-4",
+          "role": "exercise",
+          "column": "习题1.3.1",
+          "text": "如图，仪器ABCD可以用来平分一个角，其中AB=AD，BC=DC，将仪器上的点A与∠PRQ的顶点R重合，调整AB和AD，使它们落在角的两边上，沿AC画一条射线AE，AE就是∠PRQ的平分线。你认为这样合理吗？为什么？",
+          "figures": [
+            "p31-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "4",
+          "sourcePages": [
+            30,
+            31
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 31,
+      "printedPage": 24,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.3.1第4题",
+          "normalizedLTRB": [
+            0.4,
+            0.15,
+            0.6,
+            0.319
+          ],
+          "labels": [
+            "A(R)",
+            "B",
+            "C",
+            "D",
+            "E",
+            "P",
+            "Q"
+          ],
+          "belongsTo": "sss-ex-4",
+          "slug": "p31-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-33",
+          "normalizedLTRB": [
+            0.24,
+            0.823,
+            0.775,
+            0.916
+          ],
+          "labels": [
+            "α",
+            "β",
+            "c"
+          ],
+          "belongsTo": "asa-construction-intro",
+          "slug": "p31-fig2",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "sss-ex-5",
+          "role": "exercise",
+          "column": "习题1.3.1",
+          "text": "列举生活中运用三角形稳定性的案例。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:triangle-rigidity"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "asa-intro",
+          "role": "explanation",
+          "column": "两角及一边",
+          "text": "由前面的讨论我们知道，如果给出一个三角形三条边的长度，那么由此得到的三角形都是全等的。如果已知一个三角形的两角及一边，那么有几种可能的情况呢？每种情况下得到的三角形都全等吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "asa-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如果“两角及一边”条件中的边是两角所夹的边，情况会怎样呢？小组合作，选择两个角和一条线段作三角形的两个内角及其夹边，并用尺规作出这个三角形。你作的三角形与同伴作的一定全等吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ]
+        },
+        {
+          "slug": "asa",
+          "role": "explanation",
+          "column": "角边角",
+          "text": "两角及其夹边分别相等的两个三角形全等，简写为“角边角”或“ASA”。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ]
+        },
+        {
+          "slug": "asa-construction-intro",
+          "role": "activity",
+          "column": "尺规作图",
+          "text": "回顾上述作图过程，请你总结“已知三角形的两角及其夹边，用尺规作这个三角形”的方法和步骤。\n如图1-33，已知∠α，∠β，线段c，用尺规作△ABC，使∠A=∠α，∠B=∠β，AB=c。",
+          "figures": [
+            "p31-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 32,
+      "printedPage": 25,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "ASA尺规作图步骤表",
+          "normalizedLTRB": [
+            0.11,
+            0.15,
+            0.87,
+            0.346
+          ],
+          "labels": [],
+          "belongsTo": "asa-construction",
+          "slug": "p32-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-34",
+          "normalizedLTRB": [
+            0.665,
+            0.657,
+            0.88,
+            0.769
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "example-2",
+          "slug": "p32-fig2",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "asa-construction",
+          "role": "activity",
+          "column": "作法与图形",
+          "text": "请按照给出的作法作出相应的图形：\n（1）作∠DAF=∠α。\n（2）在射线AF上截取线段AB=c。\n（3）以点B为顶点，以BA为一边，作∠ABE=∠β，BE交AD于点C。\n△ABC就是所要作的三角形。",
+          "figures": [
+            "p32-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ]
+        },
+        {
+          "slug": "aas-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "如果“两角及一边”条件中的边是其中一角的对边，情况会怎么样呢？你能将它转化为“尝试·思考”中的条件吗？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "aas",
+          "role": "explanation",
+          "column": "角角边",
+          "text": "两角分别相等且其中一组等角的对边相等的两个三角形全等，简写为“角角边”或“AAS”。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "column": "例2",
+          "text": "如图1-34，AB与CD相交于点O，O是AB的中点，∠A=∠B，△AOC与△BOD全等吗？为什么？",
+          "figures": [
+            "p32-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-2-solution",
+          "role": "solution",
+          "column": "例2原解",
+          "text": "解：△AOC≌△BOD。理由如下：\n在△AOC与△BOD中，因为点O是AB的中点，所以OA=OB。又已知∠A=∠B，且∠AOC=∠BOD，根据ASA，所以△AOC≌△BOD。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "asa-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "两个直角三角形中，斜边和一个锐角分别相等，这两个直角三角形全等吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 33,
+      "printedPage": 26,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.3.2第1题",
+          "normalizedLTRB": [
+            0.26,
+            0.225,
+            0.46,
+            0.342
+          ],
+          "labels": [
+            "35°",
+            "110°"
+          ],
+          "belongsTo": "asa-ex-1",
+          "slug": "p33-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.2第2题",
+          "normalizedLTRB": [
+            0.51,
+            0.235,
+            0.75,
+            0.342
+          ],
+          "labels": [
+            "6",
+            "66°",
+            "25°",
+            "89°"
+          ],
+          "belongsTo": "asa-ex-2",
+          "slug": "p33-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.2第3题",
+          "normalizedLTRB": [
+            0.255,
+            0.438,
+            0.405,
+            0.585
+          ],
+          "labels": [
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "asa-ex-3",
+          "slug": "p33-fig3",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.2第4题",
+          "normalizedLTRB": [
+            0.5,
+            0.511,
+            0.755,
+            0.585
+          ],
+          "labels": [
+            "α",
+            "a"
+          ],
+          "belongsTo": "asa-ex-4",
+          "slug": "p33-fig4",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.2第5题",
+          "normalizedLTRB": [
+            0.66,
+            0.726,
+            0.895,
+            0.808
+          ],
+          "labels": [],
+          "belongsTo": "asa-ex-5",
+          "slug": "p33-fig5",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "asa-ex-1",
+          "role": "exercise",
+          "column": "习题1.3.2",
+          "text": "图中的两个三角形全等吗？请说明理由。",
+          "figures": [
+            "p33-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "asa-ex-2",
+          "role": "exercise",
+          "column": "习题1.3.2",
+          "text": "图中的两个三角形有几对相等的角？这两个三角形全等吗？请说明理由。",
+          "figures": [
+            "p33-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "asa-ex-3",
+          "role": "exercise",
+          "column": "习题1.3.2",
+          "text": "如图，D是线段BE的中点，∠C=∠F，∠B=∠E。请在图中找出两对全等三角形，并说明理由。",
+          "figures": [
+            "p33-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "asa-ex-4",
+          "role": "exercise",
+          "column": "习题1.3.2",
+          "text": "如图，已知∠α和线段a，用尺规作一个三角形，使它的一个内角等于∠α，另一个内角等于2∠α，且这两内角的夹边等于a。",
+          "figures": [
+            "p33-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "asa-ex-5",
+          "role": "exercise",
+          "column": "习题1.3.2",
+          "text": "如图，小明不慎将一块三角形模具打碎成两块，他是否可以只带其中的一块碎片到商店去，就能配一块与原来一样的三角形模具呢？如果可以，带哪块去合适？为什么？",
+          "figures": [
+            "p33-fig5"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 34,
+      "printedPage": 27,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "图1-35",
+          "normalizedLTRB": [
+            0.255,
+            0.52,
+            0.732,
+            0.61
+          ],
+          "labels": [
+            "a",
+            "c",
+            "α"
+          ],
+          "belongsTo": "sas-construction",
+          "slug": "p34-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "SAS尺规作图步骤表",
+          "normalizedLTRB": [
+            0.11,
+            0.665,
+            0.87,
+            0.878
+          ],
+          "labels": [],
+          "belongsTo": "sas-construction",
+          "slug": "p34-fig2",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "sas-intro",
+          "role": "explanation",
+          "column": "两边及一角",
+          "text": "如果已知一个三角形的两边及一角，那么有几种可能的情况呢？每种情况下得到的三角形都全等吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "sas-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如果“两边及一角”条件中的角是两边的夹角，情况会怎样呢？小组合作，选择两条线段和一个角作三角形的两边及其夹角，并用尺规作出这个三角形。你作的三角形与同伴作的一定全等吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ]
+        },
+        {
+          "slug": "sas",
+          "role": "explanation",
+          "column": "边角边",
+          "text": "两边及其夹角分别相等的两个三角形全等，简写为“边角边”或“SAS”。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ]
+        },
+        {
+          "slug": "sas-construction",
+          "role": "activity",
+          "column": "尺规作图",
+          "text": "回顾上述作图过程，请你总结“已知三角形的两边及其夹角，用尺规作这个三角形”的方法和步骤。\n如图1-35，已知线段a，c，∠α，用尺规作△ABC，使BC=a，AB=c，∠ABC=∠α。\n请按照给出的作法作出相应的图形：\n（1）作一条线段BC=a。\n（2）以点B为顶点，以BC为一边，作∠DBC=∠α。\n（3）在射线BD上截取线段BA=c。\n（4）连接AC。\n△ABC就是所要作的三角形。",
+          "figures": [
+            "p34-fig1",
+            "p34-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 35,
+      "printedPage": 28,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "图1-36",
+          "normalizedLTRB": [
+            0.56,
+            0.155,
+            0.855,
+            0.29
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "example-3",
+          "slug": "p35-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-37",
+          "normalizedLTRB": [
+            0.34,
+            0.55,
+            0.675,
+            0.667
+          ],
+          "labels": [
+            "A",
+            "B",
+            "l"
+          ],
+          "belongsTo": "ssa-explore",
+          "slug": "p35-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "SAS随堂练习第1题",
+          "normalizedLTRB": [
+            0.2,
+            0.767,
+            0.77,
+            0.9
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "40°"
+          ],
+          "belongsTo": "sas-class-1",
+          "slug": "p35-fig3",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-3",
+          "role": "example",
+          "column": "例3",
+          "text": "如图1-36，已知AB与CD相交于点O，OA=OB，OD=OC。△AOD与△BOC全等吗？请说明理由。",
+          "figures": [
+            "p35-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-3-solution",
+          "role": "solution",
+          "column": "例3原解",
+          "text": "解：△AOD≌△BOC。理由如下：\n在△AOD与△BOC中，因为∠AOD与∠BOC是对顶角，所以∠AOD=∠BOC。又因为OA=OB，OD=OC，根据SAS，所以△AOD≌△BOC。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "solutionFor": "example-3"
+        },
+        {
+          "slug": "ssa-explore",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "如果“两边及一角”条件中的角是其中一边的对角，情况会怎样呢？\n如图1-37，已知△ABC的AB边和边长为l的AC边，以及AC边的对角∠B，你能用尺规确定顶点C的位置吗？把你作的三角形与同伴作的进行比较，由此你发现了什么？与同伴进行交流。",
+          "figures": [
+            "p35-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "ssa-insufficient",
+          "role": "explanation",
+          "column": "条件限制",
+          "text": "两边分别相等且其中一组等边的对角相等的两个三角形不一定全等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "sas-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "分别找出各图中的全等三角形，并说明理由。",
+          "figures": [
+            "p35-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "1",
+          "sourcePages": [
+            35,
+            36
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 36,
+      "printedPage": 29,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "SAS随堂练习第2题",
+          "normalizedLTRB": [
+            0.74,
+            0.12,
+            0.87,
+            0.294
+          ],
+          "labels": [
+            "D",
+            "E",
+            "F",
+            "H"
+          ],
+          "belongsTo": "sas-class-2",
+          "slug": "p36-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.3第1题",
+          "normalizedLTRB": [
+            0.19,
+            0.53,
+            0.385,
+            0.637
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "sas-ex-1",
+          "slug": "p36-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.3第2题",
+          "normalizedLTRB": [
+            0.435,
+            0.54,
+            0.79,
+            0.637
+          ],
+          "labels": [
+            "a",
+            "b"
+          ],
+          "belongsTo": "sas-ex-2",
+          "slug": "p36-fig3",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.3第3题",
+          "normalizedLTRB": [
+            0.266,
+            0.7,
+            0.43,
+            0.813
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "sas-ex-3",
+          "slug": "p36-fig4",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.3第4题",
+          "normalizedLTRB": [
+            0.6,
+            0.7,
+            0.716,
+            0.813
+          ],
+          "labels": [],
+          "belongsTo": "sas-ex-4",
+          "slug": "p36-fig5",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "sas-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "小明做了一个如图所示的风筝，其中∠EDH=∠FDH，ED=FD。将上述条件标注在图中，小明不用测量就能知道EH=FH吗？请说明理由。",
+          "figures": [
+            "p36-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sas-ex-1",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "如图，点E在AB上，AC=AD，∠CAB=∠DAB，△ACE与△ADE全等吗？△ACB与△ADB呢？请说明理由。",
+          "figures": [
+            "p36-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sas-ex-2",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "如图，你能用尺规作一个直角三角形，使它的两条直角边分别等于已知线段a，b吗？",
+          "figures": [
+            "p36-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sas-ex-3",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "如图，AB=AD，AC=AE，∠BAC=∠DAE，∠B与∠D相等吗？请说明理由。",
+          "figures": [
+            "p36-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sas-ex-4",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "如图，小颖作业本上画的三角形被污染，她想重新画出一个与原来完全一样的三角形，她该怎么办？请帮助小颖想出一个办法，并说明你的理由。",
+          "figures": [
+            "p36-fig5"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:asa"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 37,
+      "printedPage": 30,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.3.3第6题",
+          "normalizedLTRB": [
+            0.7,
+            0.16,
+            0.895,
+            0.311
+          ],
+          "labels": [
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J"
+          ],
+          "belongsTo": "sas-ex-6",
+          "slug": "p37-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-38",
+          "normalizedLTRB": [
+            0.285,
+            0.451,
+            0.72,
+            0.575
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "conditions-explore",
+          "slug": "p37-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "图1-39",
+          "normalizedLTRB": [
+            0.238,
+            0.768,
+            0.784,
+            0.918
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A₁",
+            "B₁",
+            "C₁",
+            "D₁"
+          ],
+          "belongsTo": "example-4",
+          "slug": "p37-fig3",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "sas-ex-5",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "先画一个△ABC，然后选择△ABC中适当的边和角，用尺规作出与△ABC全等的三角形（在所作的三角形中标出用到的条件）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sas-ex-6",
+          "role": "exercise",
+          "column": "习题1.3.3",
+          "text": "如图，△EFG的三条边相等，三个内角也相等，点H，I，J分别在△EFG的三边上，且EH=FI=GJ，找出图中一对全等三角形，并说明理由。",
+          "figures": [
+            "p37-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "6",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "conditions-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "如图1-38，在△ABC与△DEF中，已知∠A=∠D，AB=DE，再增加一个什么条件就可以判定这两个三角形全等？\n如果增加条件BC=EF，能判定△ABC≌△DEF吗？为什么？与同伴进行交流。",
+          "figures": [
+            "p37-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas",
+            "1-3:kp:insufficient-conditions"
+          ]
+        },
+        {
+          "slug": "example-4",
+          "role": "example",
+          "column": "例4",
+          "text": "如图1-39，已知△ABC≌△A₁B₁C₁，D与D₁分别是BC，B₁C₁上的一点，且BD=B₁D₁。AD与A₁D₁相等吗？为什么？",
+          "figures": [
+            "p37-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "example",
+            "originalNumber": "4",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 38,
+      "printedPage": 31,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "全等性质随堂练习第1题",
+          "normalizedLTRB": [
+            0.26,
+            0.575,
+            0.443,
+            0.716
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "applications-class-1",
+          "slug": "p38-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "全等性质随堂练习第2题",
+          "normalizedLTRB": [
+            0.55,
+            0.576,
+            0.743,
+            0.716
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "applications-class-2",
+          "slug": "p38-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "全等性质随堂练习第3题",
+          "normalizedLTRB": [
+            0.65,
+            0.785,
+            0.87,
+            0.906
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "applications-class-3",
+          "slug": "p38-fig3",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-4-solution",
+          "role": "solution",
+          "column": "例4原解",
+          "text": "解：AD=A₁D₁。理由如下：\n因为△ABC≌△A₁B₁C₁，所以AB=A₁B₁，∠B=∠B₁。又因为BD=B₁D₁，根据SAS，所以△ABD≌△A₁B₁D₁。所以AD=A₁D₁。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-2:kp:congruent-properties"
+          ],
+          "solutionFor": "example-4"
+        },
+        {
+          "slug": "corresponding-elements",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "全等三角形对应角的平分线是否相等？对应中线呢？对应高呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-properties",
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "reflection",
+          "role": "activity",
+          "column": "回顾·反思",
+          "text": "说明一个结论正确与否时，需要给出充分的理由，你是如何找到说理思路的？对此你积累了哪些经验？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "applications-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，已知AB=AD，要使△ABC与△ADC全等，还需要增加一个什么条件？",
+          "figures": [
+            "p38-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "applications-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，AC与BD相交于点O，∠A=∠D，要使△AOB与△DOC全等，还需要增加一个什么条件？",
+          "figures": [
+            "p38-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "applications-class-3",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，已知∠CAB=∠DBA，∠CBA=∠DAB，找出图中与AC相等的线段，与∠C相等的角，并说明理由。",
+          "figures": [
+            "p38-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 39,
+      "printedPage": 32,
+      "sectionCode": "1-3",
+      "figures": [
+        {
+          "caption": "习题1.3.4第1(1)题",
+          "normalizedLTRB": [
+            0.22,
+            0.264,
+            0.6,
+            0.393
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "applications-ex-1",
+          "slug": "p39-fig1",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.4第1(2)题",
+          "normalizedLTRB": [
+            0.695,
+            0.264,
+            0.833,
+            0.393
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "applications-ex-1",
+          "slug": "p39-fig2",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.4第2题",
+          "normalizedLTRB": [
+            0.24,
+            0.515,
+            0.49,
+            0.643
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "applications-ex-2",
+          "slug": "p39-fig3",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.4第3题",
+          "normalizedLTRB": [
+            0.6,
+            0.51,
+            0.769,
+            0.643
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O"
+          ],
+          "belongsTo": "applications-ex-3",
+          "slug": "p39-fig4",
+          "belongsToSectionCode": "1-3"
+        },
+        {
+          "caption": "习题1.3.4第4题",
+          "normalizedLTRB": [
+            0.65,
+            0.793,
+            0.908,
+            0.925
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "applications-ex-4",
+          "slug": "p39-fig5",
+          "belongsToSectionCode": "1-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "applications-ex-1",
+          "role": "exercise",
+          "column": "习题1.3.4",
+          "text": "（1）如图，已知AB=DE，AC=DF，要使△ABC与△DEF全等，还需要增加一个条件：______或______。\n（2）如图，AB与CD相交于点O，∠D=∠B=90°，要使△AOD与△COB全等，还需要增加一个什么条件？",
+          "figures": [
+            "p39-fig1",
+            "p39-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "applications-ex-2",
+          "role": "exercise",
+          "column": "习题1.3.4",
+          "text": "如图，已知点D，B在线段AE上，AD=BE，AC=DF，AC∥DF。△ABC与△DEF全等吗？请说明理由。",
+          "figures": [
+            "p39-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "applications-ex-3",
+          "role": "exercise",
+          "column": "习题1.3.4",
+          "text": "如图，已知D，E分别是AC，AB上的点，AB=AC。\n（1）要使△ABD与△ACE全等，只需增加一个什么条件？为什么？\n（2）如果已知△ABD≌△ACE，你还能找到几对全等三角形？请说明理由。",
+          "figures": [
+            "p39-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:sss",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "applications-ex-4",
+          "role": "exercise",
+          "column": "习题1.3.4",
+          "text": "如图，AC与BD相交于点O，且OA=OB，OC=OD。\n（1）△AOD与△BOC全等吗？请说明理由。\n（2）△ADC与△BCD全等吗？为什么？",
+          "figures": [
+            "p39-fig5"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 43,
+      "printedPage": 36,
+      "sectionCode": "1-5",
+      "figures": [
+        {
+          "caption": "图1-43",
+          "normalizedLTRB": [
+            0.34,
+            0.48,
+            0.677,
+            0.687
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "M",
+            "N"
+          ],
+          "belongsTo": "problem",
+          "slug": "p43-fig1",
+          "belongsToSectionCode": "1-5"
+        }
+      ],
+      "items": [
+        {
+          "slug": "specialization",
+          "role": "explanation",
+          "column": "特殊化策略",
+          "text": "面对一般性的问题时，可以先考虑特殊情形，借助特殊情形下获得的结论或方法解决一般性的问题，这就是特殊化策略。特殊情形下，问题变得具体、简单、易于解决；同时，它与一般性问题关系密切，特殊问题的解决经验有可能推广到一般性问题的解决中。因此，从特殊情形出发，有助于我们发现解决问题的思路。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        },
+        {
+          "slug": "problem",
+          "role": "activity",
+          "column": "问题",
+          "text": "如图1-43，有两个边长为1的正方形，其中正方形EFGH的顶点E与正方形ABCD的中心重合。在正方形EFGH绕点E旋转的过程中，两个正方形重叠部分的面积是多少？",
+          "figures": [
+            "p43-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ],
+          "question": {
+            "kind": "worked_activity",
+            "originalNumber": "活动问题",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "understand",
+          "role": "activity",
+          "column": "理解问题",
+          "text": "（1）在旋转过程中，两个正方形的重叠部分会呈现出哪些情形？\n（2）对于这些不同情形，如何求两个正方形重叠部分的面积？你遇到的困难是什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        },
+        {
+          "slug": "plan",
+          "role": "activity",
+          "column": "拟订计划",
+          "text": "（1）哪些特殊情形下，两个正方形重叠部分的面积容易求出？\n（2）其他情形能转化为容易求解的特殊情形吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 44,
+      "printedPage": 37,
+      "sectionCode": "1-5",
+      "figures": [
+        {
+          "caption": "图1-44",
+          "normalizedLTRB": [
+            0.207,
+            0.3,
+            0.486,
+            0.477
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ],
+          "belongsTo": "original-reasoning",
+          "slug": "p44-fig1",
+          "belongsToSectionCode": "1-5"
+        },
+        {
+          "caption": "图1-45",
+          "normalizedLTRB": [
+            0.545,
+            0.305,
+            0.776,
+            0.477
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "M",
+            "N"
+          ],
+          "belongsTo": "original-reasoning",
+          "slug": "p44-fig2",
+          "belongsToSectionCode": "1-5"
+        },
+        {
+          "caption": "图1-46",
+          "normalizedLTRB": [
+            0.53,
+            0.493,
+            0.856,
+            0.698
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "M",
+            "N"
+          ],
+          "belongsTo": "original-reasoning",
+          "slug": "p44-fig3",
+          "belongsToSectionCode": "1-5"
+        }
+      ],
+      "items": [
+        {
+          "slug": "implement",
+          "role": "activity",
+          "column": "实施计划",
+          "text": "写出你的解决方案，并说明道理。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        },
+        {
+          "slug": "original-reasoning",
+          "role": "solution",
+          "column": "实施计划｜原书思考",
+          "text": "小明是这样思考的：\n（1）先考虑特殊情形。如图1-44、图1-45，这两种情形下，重叠部分的面积容易求出，都是1/4。\n（2）将一般情形转化为特殊情形。如图1-46，连接EB，EC，两个正方形重叠部分的面积记作S重叠，则S重叠=S△BEC+S△CEN−S△BEM。可以发现，△BEM≌△CEN，这时，图1-46的情形就转化为图1-44的情形，S重叠=S△BEC=1/4。因此，一般情形下，重叠部分的面积也是1/4。",
+          "figures": [
+            "p44-fig1",
+            "p44-fig2",
+            "p44-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization",
+            "1-3:kp:sas"
+          ],
+          "solutionFor": "problem"
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "column": "回顾反思",
+          "text": "（1）回顾本题的解决过程，你有哪些感悟？\n（2）具有什么特点的问题，可以从特殊情形入手？如何寻找特殊情形？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 45,
+      "printedPage": 38,
+      "sectionCode": "1-5",
+      "figures": [
+        {
+          "caption": "特殊化习题第1题",
+          "normalizedLTRB": [
+            0.215,
+            0.42,
+            0.425,
+            0.583
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "P"
+          ],
+          "belongsTo": "ex-1",
+          "slug": "p45-fig1",
+          "belongsToSectionCode": "1-5"
+        },
+        {
+          "caption": "特殊化习题第2题",
+          "normalizedLTRB": [
+            0.578,
+            0.44,
+            0.835,
+            0.583
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M",
+            "N",
+            "P",
+            "Q",
+            "O"
+          ],
+          "belongsTo": "ex-2",
+          "slug": "p45-fig2",
+          "belongsToSectionCode": "1-5"
+        }
+      ],
+      "items": [
+        {
+          "slug": "summary",
+          "role": "explanation",
+          "column": "特殊化策略总结",
+          "text": "在这个问题中，正方形EFGH的位置是变化的，所求重叠部分的面积有很多情形，因此，小明尝试从特殊情形入手，并借助特殊情形的经验解决了一般情形下的问题。因为某些因素（如形状、位置或数值等）不确定，使得问题有多种情形时，可以限制这个引起变化的因素，考虑最为特殊的情形，采用从特殊情形入手的策略解决问题。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ]
+        },
+        {
+          "slug": "ex-1",
+          "role": "exercise",
+          "column": "习题",
+          "text": "如图，点P是等边三角形ABC内的任意一点，过点P向三边作垂线，垂足分别为D，E，F。小颖从特殊情形入手，认为PD+PE+PF等于△ABC的高，AF+BD+CE等于△ABC周长的1/2。请说明她的思路。",
+          "figures": [
+            "p45-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-2",
+          "role": "exercise",
+          "column": "习题",
+          "text": "如图，四边形ABCD的面积是16，各边中点分别为M，N，P，Q，MP与NQ相交于点O，求图中阴影部分的面积。",
+          "figures": [
+            "p45-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-3",
+          "role": "exercise",
+          "column": "习题",
+          "text": "甲、乙两人轮流在一张圆桌上放置同样大小的硬币，每人每次只能放置一枚硬币，且放置过程中不允许重叠与倾斜，硬币不能超出桌面的边界。规定谁在桌上放下最后一枚硬币，谁就获胜。你知道获胜的策略吗？请说明理由。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-4",
+          "role": "exercise",
+          "column": "习题",
+          "text": "一个三位数除以它的各位数字之和，商最大是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-5:kp:specialization"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 46,
+      "printedPage": 39,
+      "sectionCode": "1-7",
+      "figures": [
+        {
+          "caption": "第一章复习第3题",
+          "normalizedLTRB": [
+            0.398,
+            0.777,
+            0.59,
+            0.885
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "review-3",
+          "slug": "p46-fig1",
+          "belongsToSectionCode": "1-7"
+        }
+      ],
+      "items": [
+        {
+          "slug": "chapter-review",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 请举出生活中包含三角形的例子。\n2. 三角形各边之间及各角之间分别有怎样的关系？\n3. 举例说明怎样判定两个三角形全等。\n4. 举例说明三角形全等在生活中的应用。\n5. 利用尺规，你能用几种方法作一个三角形与已知三角形全等？\n6. 本章在研究三角形的过程中用到了哪些方法？\n7. 用自己的方式梳理本章的知识结构，你是怎样想的？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [],
+          "sectionCode": "1-6"
+        },
+        {
+          "slug": "review-1",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "一个三角形可以有两个直角吗？一个三角形的三个角能都大于70°吗？能都小于50°吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-2",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "在一个直角三角形中，两个锐角相等，求这两个锐角的度数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:right-triangle-complementary-acute-angles"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-3",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，△ABD≌△EBD，△EBD≌△ECD，B，E，C在一条直线上。\n（1）BD是∠ABE的平分线吗？为什么？\n（2）DE与BC垂直吗？为什么？\n（3）点E平分线段BC吗？为什么？",
+          "figures": [
+            "p46-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 47,
+      "printedPage": 40,
+      "sectionCode": "1-7",
+      "figures": [
+        {
+          "caption": "第一章复习第4题",
+          "normalizedLTRB": [
+            0.24,
+            0.19,
+            0.46,
+            0.334
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-4",
+          "slug": "p47-fig1",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第5题",
+          "normalizedLTRB": [
+            0.53,
+            0.233,
+            0.77,
+            0.334
+          ],
+          "labels": [
+            "a",
+            "α"
+          ],
+          "belongsTo": "review-5",
+          "slug": "p47-fig2",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第6题",
+          "normalizedLTRB": [
+            0.27,
+            0.515,
+            0.45,
+            0.642
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-6",
+          "slug": "p47-fig3",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第7题",
+          "normalizedLTRB": [
+            0.561,
+            0.498,
+            0.757,
+            0.642
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "review-7",
+          "slug": "p47-fig4",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第9题",
+          "normalizedLTRB": [
+            0.693,
+            0.71,
+            0.884,
+            0.82
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "review-9",
+          "slug": "p47-fig5",
+          "belongsToSectionCode": "1-7"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-4",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，BE⊥AE，CF⊥AE，垂足分别为E，F，BC与EF相交于点D且D是EF的中点，△BED与△CFD全等吗？为什么？",
+          "figures": [
+            "p47-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-5",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，已知线段a和∠α，请用尺规完成下列作图：\n（1）作一个△ABC，使AB=3a，BC=4a，AC=5a；\n（2）作一个△ABC，使BC=a，AC=2a，∠BCA=∠α。",
+          "figures": [
+            "p47-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-6",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，AB=DF，AC=DE，BE=FC，BC与FE相等吗？你能找到一对全等三角形吗？请说明你的理由。",
+          "figures": [
+            "p47-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "6",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-7",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，AB=AD，AC=AE，∠BAE=∠DAC，△ABC与△ADE全等吗？为什么？",
+          "figures": [
+            "p47-fig4"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas"
+          ],
+          "originalNumber": "7",
+          "optional": true,
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true
+          }
+        },
+        {
+          "slug": "review-8",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "面积相等的三角形一定全等吗？请举例说明。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:insufficient-conditions"
+          ],
+          "originalNumber": "8",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-9",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，已知∠ABC=∠DCB，要使△ABC≌△DCB，只需添加一个条件______。",
+          "figures": [
+            "p47-fig5"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "9",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-10",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "有四根细木棒，长度分别为3 cm，5 cm，7 cm，9 cm，哪三根木棒可以摆成一个三角形？有几种可能的情况？实际摆一摆，验证你的结论。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-side-inequalities"
+          ],
+          "originalNumber": "10",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 48,
+      "printedPage": 41,
+      "sectionCode": "1-7",
+      "figures": [
+        {
+          "caption": "第一章复习第11题",
+          "normalizedLTRB": [
+            0.66,
+            0.114,
+            0.86,
+            0.258
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-11",
+          "slug": "p48-fig1",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第12题",
+          "normalizedLTRB": [
+            0.41,
+            0.508,
+            0.697,
+            0.581
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "C",
+            "D",
+            "O′",
+            "A′",
+            "B′",
+            "C′",
+            "D′"
+          ],
+          "belongsTo": "review-12",
+          "slug": "p48-fig2",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第13题",
+          "normalizedLTRB": [
+            0.695,
+            0.777,
+            0.88,
+            0.913
+          ],
+          "labels": [],
+          "belongsTo": "review-13",
+          "slug": "p48-fig3",
+          "belongsToSectionCode": "1-7"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-11",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，△ABC≌△EFD，你能从图中找出几组平行线？\n小颖的思考过程如下：\n因为△ABC≌△EFD，所以∠ACB=∠EDF。所以AC∥DE。\n你能说明小颖每一步的理由吗？",
+          "figures": [
+            "p48-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "11",
+          "answerState": "partial_original_solution",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "answerState": "original_partial",
+            "scoreable": false,
+            "originalSolutionText": "因为△ABC≌△EFD，所以∠ACB=∠EDF。所以AC∥DE。"
+          }
+        },
+        {
+          "slug": "review-12",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "你还记得怎样用尺规作一个角等于已知角吗？你能说明其中的道理吗？小明回顾了作图的过程，并进行了如下思考：\n连接CD，C′D′。由尺规作图可知，OC=O′C′，OD=O′D′，CD=C′D′。所以△OCD≌△O′C′D′。所以∠DOC=∠D′O′C′。\n你能说明小明每一步的理由吗？",
+          "figures": [
+            "p48-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "12",
+          "answerState": "partial_original_solution",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "answerState": "original_partial",
+            "scoreable": false,
+            "originalSolutionText": "连接CD，C′D′。由尺规作图可知，OC=O′C′，OD=O′D′，CD=C′D′。所以△OCD≌△O′C′D′。所以∠DOC=∠D′O′C′。"
+          }
+        },
+        {
+          "slug": "review-13",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，在一张等边三角形纸片中取三边的中点，以虚线为折痕折叠纸片，你认为图中阴影部分的面积是整个图形面积的几分之几？你是怎么知道的？",
+          "figures": [
+            "p48-fig3"
+          ],
+          "knowledgePointKeys": [
+            "1-1:kp:equilateral-triangle-definition",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "13",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "13",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 49,
+      "printedPage": 42,
+      "sectionCode": "1-7",
+      "figures": [
+        {
+          "caption": "第一章复习第14题",
+          "normalizedLTRB": [
+            0.756,
+            0.115,
+            0.89,
+            0.23
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "review-14",
+          "slug": "p49-fig1",
+          "belongsToSectionCode": "1-7"
+        },
+        {
+          "caption": "第一章复习第15题",
+          "normalizedLTRB": [
+            0.348,
+            0.265,
+            0.65,
+            0.413
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A′",
+            "B′",
+            "C′"
+          ],
+          "belongsTo": "review-15",
+          "slug": "p49-fig2",
+          "belongsToSectionCode": "1-7"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-14",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "一个零件的形状如图所示，按规定∠A应等于90°，∠B，∠D应分别是20°和30°。李叔叔量得∠BCD=142°，就断定这个零件不合格，你能说出其中的道理吗？",
+          "figures": [
+            "p49-fig1"
+          ],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "14",
+          "optional": true,
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true
+          }
+        },
+        {
+          "slug": "review-15",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如图，太阳光线AC与A′C′是平行的，同一时刻两根高度相同的木杆在太阳光照射下的影子一样长吗？说说你的理由。",
+          "figures": [
+            "p49-fig2"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-2:kp:congruent-properties"
+          ],
+          "originalNumber": "15",
+          "optional": true,
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "15",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true
+          }
+        },
+        {
+          "slug": "review-16",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "如何计算四边形、五边形的内角和？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "16",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "16",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-17",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "你对三角形全等的判定条件的探究过程及方法有怎样的感悟？还能找出运用这种思考问题的方法的例子吗？把你的感想和案例记录下来，并以此为主题写一篇小短文。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-3:kp:sss",
+            "1-3:kp:sas",
+            "1-3:kp:asa",
+            "1-3:kp:aas"
+          ],
+          "originalNumber": "17",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-18",
+          "role": "exercise",
+          "column": "复习题",
+          "text": "请查阅资料收集一些运用三角形全等测距离的趣闻或故事。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-4:kp:distance-congruence"
+          ],
+          "originalNumber": "18",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 51,
+      "printedPage": 44,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "图2-1",
+          "normalizedLTRB": [
+            0.115,
+            0.3,
+            0.886,
+            0.552
+          ],
+          "labels": [],
+          "belongsTo": "intro",
+          "slug": "p51-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "图2-2",
+          "normalizedLTRB": [
+            0.35,
+            0.758,
+            0.668,
+            0.913
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A′",
+            "B′",
+            "l"
+          ],
+          "belongsTo": "correspondence",
+          "slug": "p51-fig2",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "intro",
+          "role": "activity",
+          "column": "观察轴对称",
+          "text": "观察图2-1中的几组图片和图形，它们有什么共同特点？你还能举出一些类似的例子吗？与同伴进行交流。",
+          "figures": [
+            "p51-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ]
+        },
+        {
+          "slug": "definition",
+          "role": "explanation",
+          "column": "轴对称图形",
+          "text": "如果一个平面图形沿一条直线折叠后，直线两旁的部分能够互相重合，那么这个图形叫作轴对称图形（a figure has reflectional symmetry），这条直线叫作对称轴（axis of symmetry）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ]
+        },
+        {
+          "slug": "correspondence",
+          "role": "explanation",
+          "column": "对应点、线段与角",
+          "text": "图2-2是一个轴对称图形，直线l是它的对称轴，沿对称轴折叠后，点A与点A′重合，称点A关于对称轴的对应点是点A′。类似地，线段AB关于对称轴的对应线段是线段A′B′，∠B关于对称轴的对应角是∠B′。\n你还能在图2-2中找出其他的对应点、对应线段和对应角吗？",
+          "figures": [
+            "p51-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 52,
+      "printedPage": 45,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "图2-3",
+          "normalizedLTRB": [
+            0.375,
+            0.36,
+            0.61,
+            0.552
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "l",
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "belongsTo": "observe",
+          "slug": "p52-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "图2-4",
+          "normalizedLTRB": [
+            0.105,
+            0.672,
+            0.88,
+            0.803
+          ],
+          "labels": [],
+          "belongsTo": "pair-observe",
+          "slug": "p52-fig2",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "observe",
+          "role": "activity",
+          "column": "观察·思考",
+          "text": "图2-3是一个轴对称图形，直线l是它的对称轴。观察这个图形，回答下列问题：\n（1）在图中任意选一组对应线段，这两条线段之间有什么关系？为什么？\n（2）在图中任意选一组对应角，这两个角之间有什么关系？说说你的理由。\n（3）连接对应点A与点A′，线段AA′与对称轴之间有什么关系？连接其他任意一组对应点再试一试。",
+          "figures": [
+            "p52-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ]
+        },
+        {
+          "slug": "pair-observe",
+          "role": "activity",
+          "column": "观察·交流",
+          "text": "观察图2-4中的每组图案，你发现了什么？与同伴进行交流。",
+          "figures": [
+            "p52-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair"
+          ]
+        },
+        {
+          "slug": "pair-definition",
+          "role": "explanation",
+          "column": "两个图形成轴对称",
+          "text": "如果两个平面图形沿一条直线折叠后能够完全重合，那么称这两个图形成轴对称，这条直线叫作这两个图形的对称轴。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 53,
+      "printedPage": 46,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "图2-5",
+          "normalizedLTRB": [
+            0.195,
+            0.22,
+            0.82,
+            0.402
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "E′",
+            "F′",
+            "l",
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "belongsTo": "piercing",
+          "slug": "p53-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "图2-6",
+          "normalizedLTRB": [
+            0.285,
+            0.723,
+            0.43,
+            0.907
+          ],
+          "labels": [
+            "A",
+            "B",
+            "M",
+            "N",
+            "O",
+            "P"
+          ],
+          "belongsTo": "example-1",
+          "slug": "p53-fig2",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "图2-7",
+          "normalizedLTRB": [
+            0.493,
+            0.723,
+            0.722,
+            0.907
+          ],
+          "labels": [
+            "A",
+            "B",
+            "A′",
+            "B′",
+            "M",
+            "N",
+            "O",
+            "P"
+          ],
+          "belongsTo": "example-1-solution",
+          "slug": "p53-fig3",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "piercing",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "如图2-5，将一张长方形纸对折，然后用笔尖扎出数字“14”，再将纸打开后铺平。\n在铺平的图中：\n（1）两个“14”之间有什么关系？\n（2）对应线段之间有什么关系？对应角之间有什么关系？连接对应点的线段与对称轴l之间有什么关系？请举例说明。",
+          "figures": [
+            "p53-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties",
+            "2-1:kp:reflection-pair"
+          ]
+        },
+        {
+          "slug": "properties",
+          "role": "explanation",
+          "column": "轴对称的性质",
+          "text": "在轴对称图形或两个成轴对称的图形中，对应点所连的线段被对称轴垂直平分，对应线段相等，对应角相等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ]
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "图2-6是一个轴对称图形的一半，直线MN是这个轴对称图形的对称轴，请画出这个图形的另一半。",
+          "figures": [
+            "p53-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:construct-reflection"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 54,
+      "printedPage": 47,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "2-1随堂练习第1题",
+          "normalizedLTRB": [
+            0.125,
+            0.313,
+            0.9,
+            0.51
+          ],
+          "labels": [],
+          "belongsTo": "class-1",
+          "slug": "p54-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "2-1随堂练习第2题",
+          "normalizedLTRB": [
+            0.351,
+            0.55,
+            0.662,
+            0.676
+          ],
+          "labels": [
+            "W"
+          ],
+          "belongsTo": "class-2",
+          "slug": "p54-fig2",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "2-1随堂练习第3题",
+          "normalizedLTRB": [
+            0.262,
+            0.78,
+            0.718,
+            0.91
+          ],
+          "labels": [
+            "l"
+          ],
+          "belongsTo": "class-3",
+          "slug": "p54-fig3",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-1-solution",
+          "role": "solution",
+          "column": "例1原解",
+          "text": "解：如图2-7，延长AO至A′，使OA′=OA；延长BN至B′，使NB′=NB；依次连接MA′，MB′，A′B′，A′P，B′P。这样画出的图形就是这个图形的另一半。",
+          "figures": [
+            "p53-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:construct-reflection"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "下面的图形都是轴对称图形或成轴对称的图形，请分别找出它们的对称轴。",
+          "figures": [
+            "p54-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure",
+            "2-1:kp:reflection-pair"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "用笔尖扎对折的纸可以得到下面成轴对称的两个图案。\n（1）找出它的两组对应点、两条对应线段和两个对应角；\n（2）说明你找到的对应点所连线段分别被对称轴垂直平分。",
+          "figures": [
+            "p54-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "class-3",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "分别以图中直线l为对称轴，画出图形的另一半。先猜一猜，再画一画。",
+          "figures": [
+            "p54-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:construct-reflection"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 55,
+      "printedPage": 48,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "图2-8",
+          "normalizedLTRB": [
+            0.257,
+            0.286,
+            0.466,
+            0.442
+          ],
+          "labels": [],
+          "belongsTo": "art",
+          "slug": "p55-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "图2-9",
+          "normalizedLTRB": [
+            0.511,
+            0.286,
+            0.747,
+            0.442
+          ],
+          "labels": [],
+          "belongsTo": "art",
+          "slug": "p55-fig2",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "习题2.1.1第1题",
+          "normalizedLTRB": [
+            0.32,
+            0.708,
+            0.729,
+            0.752
+          ],
+          "labels": [
+            "草",
+            "木",
+            "水",
+            "中"
+          ],
+          "belongsTo": "ex-1",
+          "slug": "p55-fig3",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "习题2.1.1第2题",
+          "normalizedLTRB": [
+            0.215,
+            0.793,
+            0.791,
+            0.915
+          ],
+          "labels": [],
+          "belongsTo": "ex-2",
+          "slug": "p55-fig4",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "art",
+          "role": "explanation",
+          "column": "阅读·欣赏｜艺术作品中的对称",
+          "text": "法国画家V.瓦萨雷利（Victor Vasarely，1908—1997）于1969年创作了《委加·派尔》（如图2-8），画中仅仅用了“圆”形图案，就形成了一幅动态的轴对称图形！\n在我国，大量的剪纸作品都具有轴对称的特点（如图2-9）。\n实际上，在从古至今的艺术创作中，很多艺术家都会运用轴对称的手法。请你查阅资料，了解更多艺术作品中的轴对称。",
+          "figures": [
+            "p55-fig1",
+            "p55-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ]
+        },
+        {
+          "slug": "ex-1",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "下列汉字中，哪些可以看成轴对称图形？你能再找出几个类似的汉字吗？",
+          "figures": [
+            "p55-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-2",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "在下列图形中，找出轴对称图形，并找出它的两组对应点。",
+          "figures": [
+            "p55-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure",
+            "2-1:kp:reflection-properties"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 56,
+      "printedPage": 49,
+      "sectionCode": "2-1",
+      "figures": [
+        {
+          "caption": "习题2.1.1第3题",
+          "normalizedLTRB": [
+            0.221,
+            0.18,
+            0.432,
+            0.348
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "A′",
+            "B′"
+          ],
+          "belongsTo": "ex-3",
+          "slug": "p56-fig1",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "习题2.1.1第4题",
+          "normalizedLTRB": [
+            0.565,
+            0.252,
+            0.767,
+            0.348
+          ],
+          "labels": [],
+          "belongsTo": "ex-4",
+          "slug": "p56-fig2",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "习题2.1.1第5题",
+          "normalizedLTRB": [
+            0.4,
+            0.55,
+            0.59,
+            0.716
+          ],
+          "labels": [
+            "A",
+            "B",
+            "M",
+            "N",
+            "O",
+            "P"
+          ],
+          "belongsTo": "ex-5",
+          "slug": "p56-fig3",
+          "belongsToSectionCode": "2-1"
+        },
+        {
+          "caption": "习题2.1.1第6题原字符等式",
+          "normalizedLTRB": [
+            0.638,
+            0.775,
+            0.738,
+            0.8
+          ],
+          "labels": [
+            "2＋3＝8"
+          ],
+          "belongsTo": "ex-6",
+          "slug": "p56-fig4",
+          "belongsToSectionCode": "2-1"
+        }
+      ],
+      "items": [
+        {
+          "slug": "ex-3",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "如图，将长方形纸片ABCD沿EF折叠，点A，B分别落在点A′，B′处。如果∠EFB′=70°，那么∠CFB′是多少度？",
+          "figures": [
+            "p56-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-4",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "如图所示的图形是由一张纸对折后（两部分完全重合）得到的，展开折纸，你能得到什么样的图形？",
+          "figures": [
+            "p56-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-5",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "一个轴对称图形的一半如图所示，直线MN是这个轴对称图形的对称轴，请画出这个图形的另一半。",
+          "figures": [
+            "p56-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:construct-reflection"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-6",
+          "role": "exercise",
+          "column": "习题2.1.1",
+          "text": "（1）一次晚会上，主持人出了一道题目：“如何把2＋3＝8变成一个真正的等式？”很长时间没人答出。小兰仅仅拿了一面镜子，就很快解决了这个问题。你知道她是怎么做的吗？\n（2）你能编一道与（1）类似的题目吗？",
+          "figures": [
+            "p56-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair"
+          ],
+          "originalNumber": "6",
+          "optional": true,
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 57,
+      "printedPage": 50,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-10",
+          "normalizedLTRB": [
+            0.66,
+            0.234,
+            0.87,
+            0.278
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "segment-observe",
+          "slug": "p57-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-11",
+          "normalizedLTRB": [
+            0.65,
+            0.5,
+            0.887,
+            0.632
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "D′",
+            "l"
+          ],
+          "belongsTo": "distance-explore",
+          "slug": "p57-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-12",
+          "normalizedLTRB": [
+            0.72,
+            0.84,
+            0.895,
+            0.89
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "construction-explore",
+          "slug": "p57-fig3",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "segment-observe",
+          "role": "activity",
+          "column": "观察线段",
+          "text": "线段（如图2-10）是轴对称图形吗？如果是，请描述它的对称轴的特点。",
+          "figures": [
+            "p57-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:perpendicular-bisector"
+          ]
+        },
+        {
+          "slug": "perpendicular-bisector",
+          "role": "explanation",
+          "column": "垂直平分线",
+          "text": "线段是轴对称图形，垂直并且平分线段的直线是它的一条对称轴。\n垂直于一条线段，并且平分这条线段的直线，叫作这条线段的垂直平分线（perpendicular bisector），简称中垂线。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:perpendicular-bisector"
+          ]
+        },
+        {
+          "slug": "distance-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图2-11，直线l是线段AB的垂直平分线，点C是l上的任意一点。在线段AB上画出以直线l为对称轴的一组对应点D和D′，连接CD和CD′。\n（1）你认为线段CD和CD′之间有什么关系？说说你的理由。\n（2）特别地，当点D与点A重合时，点D′位于什么位置？此时，线段CD和CD′之间还有（1）中的关系吗？由此你能得到一个什么结论？",
+          "figures": [
+            "p57-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance"
+          ]
+        },
+        {
+          "slug": "bisector-distance",
+          "role": "explanation",
+          "column": "中垂线性质",
+          "text": "线段垂直平分线上的点到这条线段两个端点的距离相等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance"
+          ]
+        },
+        {
+          "slug": "construction-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "如图2-12，已知线段AB，如何作出它的垂直平分线？\n假设线段AB的垂直平分线已作出，那么\n（1）这条直线有什么特征？\n（2）如何确定这条直线上的两个点？用三角板、量角器、圆规等工具试一试。如果只用尺规呢？与同伴进行交流。",
+          "figures": [
+            "p57-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ],
+          "sourcePages": [
+            57,
+            58
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 58,
+      "printedPage": 51,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-13",
+          "normalizedLTRB": [
+            0.264,
+            0.508,
+            0.44,
+            0.559
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "example-1",
+          "slug": "p58-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-14",
+          "normalizedLTRB": [
+            0.55,
+            0.4,
+            0.737,
+            0.558
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "example-1-solution",
+          "slug": "p58-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-15",
+          "normalizedLTRB": [
+            0.685,
+            0.638,
+            0.88,
+            0.69
+          ],
+          "labels": [
+            "l",
+            "P"
+          ],
+          "belongsTo": "perpendicular",
+          "slug": "p58-fig3",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-16",
+          "normalizedLTRB": [
+            0.63,
+            0.74,
+            0.889,
+            0.875
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "kite",
+          "slug": "p58-fig4",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "construction-note",
+          "role": "explanation",
+          "column": "原书提示",
+          "text": "需要确定的点是线段对称轴上的点，因此应当从线段两端进行“对称”的操作。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ]
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "如图2-13，已知线段AB，请用尺规作线段AB的垂直平分线。",
+          "figures": [
+            "p58-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-1-solution",
+          "role": "solution",
+          "column": "例1作法",
+          "text": "作法：\n（1）分别以点A和点B为圆心，以大于(1/2)AB的长为半径作弧，两弧相交于点C和D（如图2-14）。\n（2）作直线CD。\n直线CD就是线段AB的垂直平分线。\n请你说说这样作图的道理。",
+          "figures": [
+            "p58-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "perpendicular",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "如图2-15，已知直线l和l上的一点P，如何用尺规作l的垂线，使它经过点P？能说明你的作法的道理吗？",
+          "figures": [
+            "p58-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ]
+        },
+        {
+          "slug": "kite",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "（1）利用尺规作如图2-16所示的图形，其中AB=CB=CD=AD。你是怎样作的？\n（2）在问题（1）中，如果改变条件AB=CB，AD=CD，AB≠AD，请作出符合条件的图形，并与同伴进行交流。",
+          "figures": [
+            "p58-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector",
+            "2-2:kp:bisector-distance"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 59,
+      "printedPage": 52,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "中垂线随堂练习第1题",
+          "normalizedLTRB": [
+            0.65,
+            0.15,
+            0.88,
+            0.282
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "segment-class-1",
+          "slug": "p59-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.1第3题",
+          "normalizedLTRB": [
+            0.665,
+            0.532,
+            0.89,
+            0.674
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "segment-ex-3",
+          "slug": "p59-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.1第4题",
+          "normalizedLTRB": [
+            0.655,
+            0.736,
+            0.875,
+            0.863
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "segment-ex-4",
+          "slug": "p59-fig3",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "segment-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，已知AB是线段CD的垂直平分线，E是AB上的一点。如果EC=7 cm，那么ED的长是多少？",
+          "figures": [
+            "p59-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "请用尺规作图把线段AB分成四等份。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-ex-1",
+          "role": "exercise",
+          "column": "习题2.2.1",
+          "text": "画一个△ABC，请用尺规作出它的重心。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector",
+            "1-1:kp:triangle-medians-centroid"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-ex-2",
+          "role": "exercise",
+          "column": "习题2.2.1",
+          "text": "任意画一个三角形，用尺规作三角形三条边的垂直平分线，观察这三条垂直平分线的位置关系，你发现了什么？再换一个三角形试一试。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-ex-3",
+          "role": "exercise",
+          "column": "习题2.2.1",
+          "text": "如图，在△ABC中，AC=6 cm。将△ABC折叠，使点C与点A重合，得折痕DE。若△ABE的周长为9 cm，试求△ABC的周长。",
+          "figures": [
+            "p59-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-ex-4",
+          "role": "exercise",
+          "column": "习题2.2.1",
+          "text": "如图，一张纸上有A，B，C，D四个点，请用尺规找出一点M，使得MA=MB，MC=MD。",
+          "figures": [
+            "p59-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector",
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "segment-ex-5",
+          "role": "exercise",
+          "column": "习题2.2.1",
+          "text": "在线段AB的垂直平分线上任取两个不同的点M，N，则∠MAN和∠MBN之间有什么关系？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance",
+            "1-3:kp:sss"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 60,
+      "printedPage": 53,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-17",
+          "normalizedLTRB": [
+            0.276,
+            0.204,
+            0.443,
+            0.307
+          ],
+          "labels": [],
+          "belongsTo": "angle-observe",
+          "slug": "p60-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-18",
+          "normalizedLTRB": [
+            0.54,
+            0.205,
+            0.75,
+            0.307
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B"
+          ],
+          "belongsTo": "angle-observe",
+          "slug": "p60-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-19",
+          "normalizedLTRB": [
+            0.268,
+            0.567,
+            0.463,
+            0.675
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "C",
+            "D",
+            "D′",
+            "P"
+          ],
+          "belongsTo": "angle-distance-explore",
+          "slug": "p60-fig3",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-20",
+          "normalizedLTRB": [
+            0.525,
+            0.567,
+            0.718,
+            0.675
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "C",
+            "D",
+            "D′",
+            "P"
+          ],
+          "belongsTo": "angle-distance-explore",
+          "slug": "p60-fig4",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "angle-observe",
+          "role": "activity",
+          "column": "观察角",
+          "text": "角（如图2-17、图2-18）是生活中常见的图形。角是轴对称图形吗？如果是，请指出它的对称轴。",
+          "figures": [
+            "p60-fig1",
+            "p60-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ]
+        },
+        {
+          "slug": "angle-axis",
+          "role": "explanation",
+          "column": "角的对称轴",
+          "text": "角是轴对称图形，角平分线所在的直线是它的对称轴。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ]
+        },
+        {
+          "slug": "angle-distance-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图2-19，OP是∠AOB的平分线，点C是OP上的任意一点。在∠AOB中画出以OP所在直线为对称轴的一组对应点D和D′，连接CD和CD′。\n（1）你认为线段CD和CD′之间有什么关系？说说你的理由。\n（2）特别地，当CD⊥OA时（如图2-20），CD′与OB有怎样的位置关系？为什么？此时，线段CD和CD′之间还有（1）中的关系吗？由此你能得到一个什么结论？",
+          "figures": [
+            "p60-fig3",
+            "p60-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ]
+        },
+        {
+          "slug": "angle-distance",
+          "role": "explanation",
+          "column": "角平分线性质",
+          "text": "角平分线上的点到这个角的两边的距离相等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 61,
+      "printedPage": 54,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-21",
+          "normalizedLTRB": [
+            0.41,
+            0.208,
+            0.6,
+            0.326
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B"
+          ],
+          "belongsTo": "angle-construction-explore",
+          "slug": "p61-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-22",
+          "normalizedLTRB": [
+            0.707,
+            0.54,
+            0.89,
+            0.664
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B"
+          ],
+          "belongsTo": "example-2",
+          "slug": "p61-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-23",
+          "normalizedLTRB": [
+            0.254,
+            0.736,
+            0.43,
+            0.864
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "example-2-solution",
+          "slug": "p61-fig3",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "angle-construction-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "如图2-21，已知∠AOB，如何作出它的平分线？\n假设∠AOB的平分线已作出，那么\n（1）这条射线有什么特征？\n（2）如何确定这条射线上除端点之外的一个点？用三角板、量角器、圆规等工具试一试。如果只用尺规呢？与同伴进行交流。",
+          "figures": [
+            "p61-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ]
+        },
+        {
+          "slug": "angle-construction-note",
+          "role": "explanation",
+          "column": "原书提示",
+          "text": "需要确定的点是角的对称轴上的点，因此应当从角两边进行“对称”的操作。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ]
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "column": "例2",
+          "text": "如图2-22，已知∠AOB，请用尺规作∠AOB的平分线。",
+          "figures": [
+            "p61-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-2-solution",
+          "role": "solution",
+          "column": "例2作法",
+          "text": "作法：\n（1）在OA和OB上分别截取OD，OE，使OD=OE（如图2-23）。\n（2）分别以点D和点E为圆心，以大于(1/2)DE的长为半径作弧，两弧在∠AOB内相交于点C。\n（3）作射线OC。\n射线OC就是∠AOB的平分线。\n请你说说这样作图的道理。",
+          "figures": [
+            "p61-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ],
+          "solutionFor": "example-2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 62,
+      "printedPage": 55,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-24",
+          "normalizedLTRB": [
+            0.649,
+            0.145,
+            0.87,
+            0.28
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "angle-property-use",
+          "slug": "p62-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "角平分线随堂练习第2题",
+          "normalizedLTRB": [
+            0.624,
+            0.45,
+            0.84,
+            0.592
+          ],
+          "labels": [
+            "O",
+            "M",
+            "N",
+            "P",
+            "Q",
+            "A"
+          ],
+          "belongsTo": "angle-class-2",
+          "slug": "p62-fig2",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "angle-property-use",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图2-24，在Rt△ABC中，∠C=90°，BD是∠ABC的平分线，DE⊥AB，垂足为E。DE与DC相等吗？为什么？",
+          "figures": [
+            "p62-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ]
+        },
+        {
+          "slug": "perpendicular-method",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "过直线上一点作已知直线的垂线与作一个平角的平分线，这两种尺规作图的方法有什么共同点？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ]
+        },
+        {
+          "slug": "angle-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "任意画一个角，利用尺规将它四等分。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "angle-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，OP平分∠MON，PA⊥ON，垂足为A，点Q是射线OM上的一个动点。若PA=2，则线段PQ长度的最小值为多少？请说明理由。",
+          "figures": [
+            "p62-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "angle-ex-1",
+          "role": "exercise",
+          "column": "习题2.2.2",
+          "text": "任意画一个三角形，用尺规作三角形的三个内角的平分线。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "angle-ex-2",
+          "role": "exercise",
+          "column": "习题2.2.2",
+          "text": "校园一角的形状如图（1）所示，其中AB，BC，CD表示围墙。如图（2）所示，小亮通过作角平分线在图示的区域中找到了一点P，使得点P到三面墙的距离都相等。请解释他这样做的道理。",
+          "figures": [
+            "p63-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ],
+          "originalNumber": "2",
+          "sourcePages": [
+            62,
+            63
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 63,
+      "printedPage": 56,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "习题2.2.2第2题",
+          "normalizedLTRB": [
+            0.171,
+            0.154,
+            0.496,
+            0.385
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "P"
+          ],
+          "belongsTo": "angle-ex-2",
+          "slug": "p63-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.2第3题",
+          "normalizedLTRB": [
+            0.549,
+            0.22,
+            0.865,
+            0.385
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M"
+          ],
+          "belongsTo": "angle-ex-3",
+          "slug": "p63-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-25",
+          "normalizedLTRB": [
+            0.762,
+            0.545,
+            0.889,
+            0.705
+          ],
+          "labels": [
+            "腰",
+            "顶角",
+            "底角",
+            "底边"
+          ],
+          "belongsTo": "isosceles-intro",
+          "slug": "p63-fig3",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "angle-ex-3",
+          "role": "exercise",
+          "column": "习题2.2.2",
+          "text": "把两个同样大小的含30°角的三角板按如图所示那样放置，其中M是AD与BC的交点，这时MC的长度就等于点M到AB的距离。你知道这是为什么吗？说说你的理由。",
+          "figures": [
+            "p63-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:angle-bisector-distance"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-intro",
+          "role": "activity",
+          "column": "观察等腰三角形",
+          "text": "等腰三角形（如图2-25）是比较常见的图形。你有哪些办法可以得到一个等腰三角形？与同伴进行交流。",
+          "figures": [
+            "p63-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties"
+          ]
+        },
+        {
+          "slug": "isosceles-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）等腰三角形是轴对称图形吗？如果是，沿它的对称轴折叠，你能发现哪些相等的线段和相等的角？\n（2）等腰三角形的对称轴是一条怎样的直线？你是如何描述的？\n（3）你认为等腰三角形有哪些特征？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties"
+          ]
+        },
+        {
+          "slug": "isosceles-properties",
+          "role": "explanation",
+          "column": "等腰三角形的性质",
+          "text": "等腰三角形是轴对称图形。\n等腰三角形顶角的平分线、底边上的中线、底边上的高重合（也称“三线合一”），它们所在的直线是等腰三角形的对称轴。\n等腰三角形的两个底角相等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 64,
+      "printedPage": 57,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-26",
+          "normalizedLTRB": [
+            0.393,
+            0.464,
+            0.592,
+            0.65
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "l"
+          ],
+          "belongsTo": "isosceles-correspondence",
+          "slug": "p64-fig1",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "example-3",
+          "role": "example",
+          "column": "例3",
+          "text": "已知一个等腰三角形的底角是顶角的2倍，求它的各个内角的度数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example-3-solution",
+          "role": "solution",
+          "column": "例3原解",
+          "text": "解：设这个等腰三角形顶角的度数为x°，则底角的度数为2x°。\n根据“三角形三个内角的和等于180°”，得x+2x+2x=180，解得x=36。\n2×36=72。\n所以，这个三角形的三个内角分别是36°，72°，72°。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "solutionFor": "example-3"
+        },
+        {
+          "slug": "isosceles-correspondence",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图2-26，△ABC是一个等腰三角形，直线l是它的对称轴。请在△ABC中画出以直线l为对称轴的一组对应点、一组对应线段和一组对应角，你能发现哪些相等的线段、相等的角，以及形状、大小完全相同的图形？",
+          "figures": [
+            "p64-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties"
+          ]
+        },
+        {
+          "slug": "equilateral-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）等边三角形有几条对称轴？\n（2）你能发现它的哪些特征？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:equilateral-symmetry"
+          ]
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "column": "回顾·反思",
+          "text": "回顾探究线段、角、等腰三角形的性质的过程，你运用了哪些方法？积累了哪些经验？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:perpendicular-bisector",
+            "2-2:kp:angle-bisector-distance",
+            "2-2:kp:isosceles-properties"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 65,
+      "printedPage": 58,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "等腰性质随堂练习第1题",
+          "normalizedLTRB": [
+            0.31,
+            0.185,
+            0.438,
+            0.283
+          ],
+          "labels": [],
+          "belongsTo": "isosceles-class-1",
+          "slug": "p65-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "等腰性质随堂练习第2题",
+          "normalizedLTRB": [
+            0.51,
+            0.19,
+            0.709,
+            0.283
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "isosceles-class-2",
+          "slug": "p65-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "等腰性质随堂练习第3题",
+          "normalizedLTRB": [
+            0.224,
+            0.45,
+            0.8,
+            0.594
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "60°",
+            "120°"
+          ],
+          "belongsTo": "isosceles-class-3",
+          "slug": "p65-fig3",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.3第1题",
+          "normalizedLTRB": [
+            0.11,
+            0.745,
+            0.892,
+            0.895
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "isosceles-ex-1",
+          "slug": "p65-fig4",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "isosceles-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "下面是由大小不同的等边三角形组成的图案，请找出它的对称轴。",
+          "figures": [
+            "p65-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:equilateral-symmetry"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "墙上钉了一根木条，小明想检验这根木条是否水平。他拿来一个如图所示的测平仪，在这个测平仪中，AB=AC，BC边的中点D处挂了一个重锤。小明将BC边与木条重合，观察此时铅垂线是否通过点A。如果铅垂线过点A，那么这根木条就是水平的。请说明其中的道理。",
+          "figures": [
+            "p65-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-class-3",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，在下面的等腰三角形中，∠A是顶角，分别求出它们的底角的度数。",
+          "figures": [
+            "p65-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-ex-1",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "分别找出图中各个图形的对称轴。",
+          "figures": [
+            "p65-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "2-2:kp:equilateral-symmetry"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-ex-2",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "一个等腰三角形的底角是顶角的4倍，求它的各个内角的度数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 66,
+      "printedPage": 59,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "习题2.2.3第5题",
+          "normalizedLTRB": [
+            0.66,
+            0.25,
+            0.89,
+            0.394
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "M",
+            "P"
+          ],
+          "belongsTo": "isosceles-ex-5",
+          "slug": "p66-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-27",
+          "normalizedLTRB": [
+            0.726,
+            0.491,
+            0.866,
+            0.636
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "isosceles-test-explore",
+          "slug": "p66-fig2",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "isosceles-ex-3",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "等腰三角形的底角可能是锐角吗？可能是直角吗？可能是钝角吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-ex-4",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "在等腰三角形ABC中，已知∠A=100°，你知道这个等腰三角形的底角是多少度吗？如果∠A=30°呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-ex-5",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "如图，在△ABC中，AB≠AC，线段AM是它的一条中线，点P是线段AM上的一点，你认为PB与PC相等吗？如果AB=AC呢？为什么？",
+          "figures": [
+            "p66-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-ex-6",
+          "role": "exercise",
+          "column": "习题2.2.3",
+          "text": "扇形是轴对称图形吗？设计一个方案验证自己的猜测。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "6",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "isosceles-test-explore",
+          "role": "activity",
+          "column": "等角对等边探究",
+          "text": "如果一个三角形有两条边相等，那么这两条边所对的角也相等。反过来，如果一个三角形有两个角相等，那么这两个角所对的边也相等吗？\n如图2-27，在△ABC中，如果∠B=∠C，AD是BC边上的高，那么△ABD与△ACD全等吗？边AB和AC相等吗？与同伴进行交流。",
+          "figures": [
+            "p66-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "1-3:kp:aas"
+          ]
+        },
+        {
+          "slug": "isosceles-test",
+          "role": "explanation",
+          "column": "等角对等边",
+          "text": "如果一个三角形有两个角相等，那么它们所对的边也相等。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test"
+          ]
+        },
+        {
+          "slug": "equilateral-test",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）如果三角形的三个内角都相等，那么这个三角形是什么三角形？为什么？\n（2）如果一个等腰三角形有一个角为60°，那么这个三角形是什么三角形？为什么？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "2-2:kp:equilateral-symmetry"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 67,
+      "printedPage": 60,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "图2-28",
+          "normalizedLTRB": [
+            0.703,
+            0.156,
+            0.886,
+            0.3
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "thirty-explore",
+          "slug": "p67-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "图2-29",
+          "normalizedLTRB": [
+            0.68,
+            0.457,
+            0.89,
+            0.543
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "parallel-bisector",
+          "slug": "p67-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "等腰判定随堂练习第2题",
+          "normalizedLTRB": [
+            0.252,
+            0.72,
+            0.405,
+            0.834
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "test-class-2",
+          "slug": "p67-fig3",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "等腰判定随堂练习第3题",
+          "normalizedLTRB": [
+            0.505,
+            0.725,
+            0.747,
+            0.834
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "test-class-3",
+          "slug": "p67-fig4",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "thirty-explore",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "如图2-28，将两个大小相同的含30°角的三角板摆放在一起，所拼成的△ABD是什么三角形？你能借助这个图形，找到Rt△ABC的直角边BC与斜边AB之间的数量关系吗？把你的结论与同伴进行交流。",
+          "figures": [
+            "p67-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:thirty-degree-triangle"
+          ]
+        },
+        {
+          "slug": "thirty-property",
+          "role": "explanation",
+          "column": "30°直角三角形性质",
+          "text": "在直角三角形中，如果一个锐角等于30°，那么它所对的直角边等于斜边的一半。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:thirty-degree-triangle"
+          ]
+        },
+        {
+          "slug": "parallel-bisector",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "如图2-29，已知AD∥BC，BD是∠ABC的平分线，那么△ABD是等腰三角形吗？为什么？",
+          "figures": [
+            "p67-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test"
+          ]
+        },
+        {
+          "slug": "test-class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如果三角形的两个角都是60°，那么这个三角形是什么三角形？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "2-2:kp:equilateral-symmetry"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-class-2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，已知∠A=∠B，DE∥CB。△ADE是等腰三角形吗？说说你的理由。",
+          "figures": [
+            "p67-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-class-3",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "如图，在△ABC中，∠B=30°，ED垂直平分BC，ED=3。求CE的长。",
+          "figures": [
+            "p67-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:thirty-degree-triangle",
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 68,
+      "printedPage": 61,
+      "sectionCode": "2-2",
+      "figures": [
+        {
+          "caption": "习题2.2.4第2题",
+          "normalizedLTRB": [
+            0.76,
+            0.263,
+            0.89,
+            0.394
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "test-ex-2",
+          "slug": "p68-fig1",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.4第3题",
+          "normalizedLTRB": [
+            0.23,
+            0.435,
+            0.47,
+            0.543
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "15°"
+          ],
+          "belongsTo": "test-ex-3",
+          "slug": "p68-fig2",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.4第4题",
+          "normalizedLTRB": [
+            0.582,
+            0.405,
+            0.764,
+            0.543
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "test-ex-4",
+          "slug": "p68-fig3",
+          "belongsToSectionCode": "2-2"
+        },
+        {
+          "caption": "习题2.2.4第5题",
+          "normalizedLTRB": [
+            0.44,
+            0.75,
+            0.55,
+            0.9
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "test-ex-5",
+          "slug": "p68-fig4",
+          "belongsToSectionCode": "2-2"
+        }
+      ],
+      "items": [
+        {
+          "slug": "test-ex-1",
+          "role": "exercise",
+          "column": "习题2.2.4",
+          "text": "如果直角三角形的一个锐角是45°，那么这个三角形是等腰三角形吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-ex-2",
+          "role": "exercise",
+          "column": "习题2.2.4",
+          "text": "如图，在△ABC中，AB=AC。点D为AB上任意一点，过点D作DE∥AC，交BC于点E。△DBE是等腰三角形吗？说说你的理由。",
+          "figures": [
+            "p68-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "2-2:kp:isosceles-properties"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-ex-3",
+          "role": "exercise",
+          "column": "习题2.2.4",
+          "text": "如图，在△ABC中，∠ABC=90°，D是BC延长线上的一点，且CD=CA，∠ADC=15°，试说明AB与CD的大小关系。",
+          "figures": [
+            "p68-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:thirty-degree-triangle",
+            "2-2:kp:isosceles-properties"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-ex-4",
+          "role": "exercise",
+          "column": "习题2.2.4",
+          "text": "如图，在△ABC中，AB=AC，BD平分∠ABC，CD平分∠ACB。△BCD是等腰三角形吗？说明你的理由。",
+          "figures": [
+            "p68-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "2-2:kp:isosceles-properties"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "test-ex-5",
+          "role": "exercise",
+          "column": "习题2.2.4",
+          "text": "如图，在△ABC中，∠A=36°，∠C=72°，BD为∠ABC的平分线，试找出图中所有的等腰三角形，并说明理由。",
+          "figures": [
+            "p68-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-test",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 69,
+      "printedPage": 62,
+      "sectionCode": "2-3",
+      "figures": [
+        {
+          "caption": "图2-30",
+          "normalizedLTRB": [
+            0.234,
+            0.313,
+            0.804,
+            0.452
+          ],
+          "labels": [],
+          "belongsTo": "papercut-intro",
+          "slug": "p69-fig1",
+          "belongsToSectionCode": "2-3"
+        },
+        {
+          "caption": "图2-31",
+          "normalizedLTRB": [
+            0.255,
+            0.625,
+            0.75,
+            0.72
+          ],
+          "labels": [
+            "E"
+          ],
+          "belongsTo": "accordion",
+          "slug": "p69-fig2",
+          "belongsToSectionCode": "2-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "papercut-intro",
+          "role": "explanation",
+          "column": "剪纸与轴对称",
+          "text": "剪纸是我国的一种传统民间艺术。逢年过节人们把美丽鲜艳的剪纸贴在墙上或窗户上，烘托出浓郁的喜庆气氛。许多剪纸作品都是利用轴对称进行设计的。",
+          "figures": [
+            "p69-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "accordion",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "1. 取一张长30 cm、宽6 cm的纸条，将它每3 cm一段，一反一正像“手风琴”那样折叠起来。在折叠好的纸上画出字母E，并用小刀把画出的字母E挖去。拉开“手风琴”纸条，你就可以得到一条以字母E为图案的花边，如图2-31。\n2. 在上面的活动中，如果先把纸条纵向对折，再折成“手风琴”，然后继续上面的步骤，此时会得到怎样的花边？它是轴对称图形吗？先猜一猜，再动手试一试。",
+          "figures": [
+            "p69-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "fold-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图2-32所示，取一张薄的正方形纸，沿对角线对折后，得到一个等腰直角三角形，再沿底边上的高线对折。将得到的三角形纸沿图中的黑色线剪开，去掉含90°角的部分。打开折叠的纸，并将其铺平。\n（1）你会得到一个怎样的图案？先想想、猜一猜、画一画，再动手试一试。\n（2）你所得到的图案是轴对称图形吗？如果是，它有几条对称轴？\n（3）如果将正方形纸按上面的方式对折3次（如图2-33），然后沿圆弧剪开，去掉较小部分，展开后结果又会怎样？为什么？\n（4）将纸对折2次后，剪出的图案至少有几条对称轴？3次呢？你能说说其中的道理吗？",
+          "figures": [
+            "p70-fig1",
+            "p70-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "sourcePages": [
+            69,
+            70
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 70,
+      "printedPage": 63,
+      "sectionCode": "2-3",
+      "figures": [
+        {
+          "caption": "图2-32",
+          "normalizedLTRB": [
+            0.131,
+            0.15,
+            0.65,
+            0.258
+          ],
+          "labels": [],
+          "belongsTo": "fold-explore",
+          "slug": "p70-fig1",
+          "belongsToSectionCode": "2-3"
+        },
+        {
+          "caption": "图2-33",
+          "normalizedLTRB": [
+            0.74,
+            0.185,
+            0.86,
+            0.258
+          ],
+          "labels": [],
+          "belongsTo": "fold-explore",
+          "slug": "p70-fig2",
+          "belongsToSectionCode": "2-3"
+        },
+        {
+          "caption": "图2-34",
+          "normalizedLTRB": [
+            0.16,
+            0.52,
+            0.83,
+            0.613
+          ],
+          "labels": [],
+          "belongsTo": "design-explore",
+          "slug": "p70-fig3",
+          "belongsToSectionCode": "2-3"
+        },
+        {
+          "caption": "设计随堂练习第1题",
+          "normalizedLTRB": [
+            0.262,
+            0.824,
+            0.743,
+            0.909
+          ],
+          "labels": [],
+          "belongsTo": "class-1",
+          "slug": "p70-fig4",
+          "belongsToSectionCode": "2-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "design-explore",
+          "role": "activity",
+          "column": "观察·交流",
+          "text": "生活中还有很多具有轴对称性质的图案，例如：\n（1）你知道这些图案的含义吗？\n（2）请你再搜集一些这样的图案，并说明每个图案的寓意。\n（3）请设计一个轴对称图案，并用简短的文字说明你的设计意图。",
+          "figures": [
+            "p70-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "class-1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "你知道下面的数字图案是怎样剪出的吗？你能剪出类似的图案吗？把你的作品与同伴进行交流。",
+          "figures": [
+            "p70-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 71,
+      "printedPage": 64,
+      "sectionCode": "2-3",
+      "figures": [
+        {
+          "caption": "习题2.3.1第2题",
+          "normalizedLTRB": [
+            0.169,
+            0.444,
+            0.842,
+            0.597
+          ],
+          "labels": [],
+          "belongsTo": "ex-2",
+          "slug": "p71-fig1",
+          "belongsToSectionCode": "2-3"
+        },
+        {
+          "caption": "习题2.3.1第3题",
+          "normalizedLTRB": [
+            0.405,
+            0.665,
+            0.61,
+            0.915
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "U",
+            "V",
+            "W",
+            "X"
+          ],
+          "belongsTo": "ex-3",
+          "slug": "p71-fig2",
+          "belongsToSectionCode": "2-3"
+        }
+      ],
+      "items": [
+        {
+          "slug": "ex-1",
+          "role": "exercise",
+          "column": "习题2.3.1",
+          "text": "利用一条线段、一个圆、一个正三角形设计一个轴对称图案，并说明所表达的意思。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-2",
+          "role": "exercise",
+          "column": "习题2.3.1",
+          "text": "请按如下方法动手试一试：\n（1）如图所示折纸；\n（2）用针尖扎出或用复写纸画出一个图案（动手前先预想一下图案的形状），要尽量使图案有一部分延续到纸的边沿；\n（3）将纸打开。你得到了一个什么样的图案？它和你预想的一样吗？\n（4）利用上面的方法，设计并制作一个镶边或剪纸图案。",
+          "figures": [
+            "p71-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-3",
+          "role": "exercise",
+          "column": "习题2.3.1",
+          "text": "下图是小马甲的一半，请画出它的另一半。",
+          "figures": [
+            "p71-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 72,
+      "printedPage": 65,
+      "sectionCode": "2-4",
+      "figures": [
+        {
+          "caption": "图2-35",
+          "normalizedLTRB": [
+            0.305,
+            0.42,
+            0.68,
+            0.521
+          ],
+          "labels": [
+            "甲居民楼",
+            "乙居民楼",
+            "道路"
+          ],
+          "belongsTo": "problem",
+          "slug": "p72-fig1",
+          "belongsToSectionCode": "2-4"
+        },
+        {
+          "caption": "图2-36",
+          "normalizedLTRB": [
+            0.383,
+            0.809,
+            0.616,
+            0.913
+          ],
+          "labels": [
+            "A",
+            "B",
+            "l"
+          ],
+          "belongsTo": "plan",
+          "slug": "p72-fig2",
+          "belongsToSectionCode": "2-4"
+        }
+      ],
+      "items": [
+        {
+          "slug": "transformation",
+          "role": "explanation",
+          "column": "转化策略",
+          "text": "数学学习中，常常会将新研究的问题转化为以前研究过的熟悉的问题。转化是解决数学问题的一种重要策略。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ]
+        },
+        {
+          "slug": "problem",
+          "role": "activity",
+          "column": "问题",
+          "text": "如图2-35，甲、乙两个居民楼在一条道路的同一侧，要在道路旁建一个快递自助取货柜。你认为自助取货柜应建在什么地方，才能使甲、乙两个居民楼到它的距离之和最短？",
+          "figures": [
+            "p72-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:reflection-shortest-path"
+          ],
+          "question": {
+            "kind": "worked_activity",
+            "originalNumber": "活动问题",
+            "answerState": "original_complete",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "understand",
+          "role": "activity",
+          "column": "理解问题",
+          "text": "如果把两个居民楼和自助取货柜所在的位置都看作点，道路看作一条直线，那么上述问题可以抽象成怎样的数学问题？试着写一写、画一画。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy",
+            "2-4:kp:reflection-shortest-path"
+          ]
+        },
+        {
+          "slug": "plan",
+          "role": "activity",
+          "column": "拟订计划",
+          "text": "（1）你以前遇到过类似的问题吗？关于“最短”，你有哪些认识？\n（2）相信你能解决以下问题：如图2-36，直线l的两侧分别有A，B两点，在直线l上确定一个点C，使AC+CB最短。原问题与图2-36这个问题有什么区别和联系？你能将原问题转化为图2-36这样的问题吗？说说你的想法。",
+          "figures": [
+            "p72-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:reflection-shortest-path",
+            "2-4:kp:transformation-strategy"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 73,
+      "printedPage": 66,
+      "sectionCode": "2-4",
+      "figures": [
+        {
+          "caption": "图2-37",
+          "normalizedLTRB": [
+            0.385,
+            0.405,
+            0.621,
+            0.521
+          ],
+          "labels": [
+            "A",
+            "B",
+            "B′",
+            "C",
+            "l"
+          ],
+          "belongsTo": "original-reasoning",
+          "slug": "p73-fig1",
+          "belongsToSectionCode": "2-4"
+        }
+      ],
+      "items": [
+        {
+          "slug": "implement",
+          "role": "activity",
+          "column": "实施计划",
+          "text": "写出你的解决方案，并说明道理。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:reflection-shortest-path"
+          ]
+        },
+        {
+          "slug": "original-reasoning",
+          "role": "solution",
+          "column": "实施计划｜原书思考",
+          "text": "小明是这样思考的：\n如图2-37，作点B关于l的对称点B′，根据轴对称的性质，对于l上任意一点C，都有BC=B′C，因此AC+BC=AC+B′C，问题转化为：在直线l上确定一个点C，使AC+B′C最短。\n根据“两点之间线段最短”，连接AB′，与l交于点C，点C就是所要确定的点。",
+          "figures": [
+            "p73-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:reflection-shortest-path",
+            "2-4:kp:transformation-strategy"
+          ],
+          "solutionFor": "problem"
+        },
+        {
+          "slug": "reflect",
+          "role": "activity",
+          "column": "回顾反思",
+          "text": "（1）回顾本题的解决过程，你有哪些感悟？\n（2）利用转化策略解决问题时，需要注意些什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ]
+        },
+        {
+          "slug": "summary",
+          "role": "explanation",
+          "column": "转化策略总结",
+          "text": "在这个问题中，小明利用轴对称，将两点位于直线l同一侧的问题，转化为两点分别位于直线l两侧的问题，从而使问题得以解决。通过转化，可以把一个问题转化为与它等价的问题，达到化繁为简、化难为易、化不熟悉为熟悉的目的。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 74,
+      "printedPage": 67,
+      "sectionCode": "2-4",
+      "figures": [
+        {
+          "caption": "转化习题第1题",
+          "normalizedLTRB": [
+            0.733,
+            0.175,
+            0.883,
+            0.302
+          ],
+          "labels": [],
+          "belongsTo": "ex-1",
+          "slug": "p74-fig1",
+          "belongsToSectionCode": "2-4"
+        },
+        {
+          "caption": "转化习题第2题",
+          "normalizedLTRB": [
+            0.34,
+            0.32,
+            0.59,
+            0.453
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "ex-2",
+          "slug": "p74-fig2",
+          "belongsToSectionCode": "2-4"
+        },
+        {
+          "caption": "转化习题第4题",
+          "normalizedLTRB": [
+            0.38,
+            0.641,
+            0.579,
+            0.764
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "P"
+          ],
+          "belongsTo": "ex-4",
+          "slug": "p74-fig3",
+          "belongsToSectionCode": "2-4"
+        }
+      ],
+      "items": [
+        {
+          "slug": "ex-1",
+          "role": "exercise",
+          "column": "习题",
+          "text": "如图，正方形的边长为1，以各边为直径在正方形内画半圆，求图中阴影部分的面积。",
+          "figures": [
+            "p74-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-2",
+          "role": "exercise",
+          "column": "习题",
+          "text": "如图，四边形ABCD和四边形BEFC都是边长为2的正方形。以点B为圆心、AB的长为半径的圆与正方形ABCD交于A，C两点，连接AF。求图中阴影部分的面积。",
+          "figures": [
+            "p74-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-3",
+          "role": "exercise",
+          "column": "习题",
+          "text": "（1）有两堆数量相等的棋子，甲、乙两人轮流在其中任意一堆里取，每次取的棋子数量不限，但不能不取。规定取得最后一枚者获胜。你认为获胜的策略是什么？\n（2）如果两堆棋子的数量不等，获胜的策略又是什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-4:kp:transformation-strategy"
+          ],
+          "originalNumber": "3",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "ex-4",
+          "role": "exercise",
+          "column": "习题",
+          "text": "如图，定点P位于∠AOB的内部，在射线OA和OB上分别确定点M，N，使得△PMN的周长最小。",
+          "figures": [
+            "p74-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-4:kp:reflection-shortest-path"
+          ],
+          "originalNumber": "4",
+          "optional": true,
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 75,
+      "printedPage": 68,
+      "sectionCode": "2-6",
+      "figures": [
+        {
+          "caption": "第二章复习第1题",
+          "normalizedLTRB": [
+            0.115,
+            0.615,
+            0.902,
+            0.758
+          ],
+          "labels": [],
+          "belongsTo": "review-1",
+          "slug": "p75-fig1",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第3题",
+          "normalizedLTRB": [
+            0.795,
+            0.83,
+            0.88,
+            0.916
+          ],
+          "labels": [],
+          "belongsTo": "review-3",
+          "slug": "p75-fig2",
+          "belongsToSectionCode": "2-6"
+        }
+      ],
+      "items": [
+        {
+          "slug": "chapter-review",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 举例说明轴对称及其性质。\n2. 等腰三角形、线段、角分别有哪些性质？你能从轴对称的角度解释这些性质吗？\n3. 本章学习了哪些尺规作图方法？如何说明每种作图方法的正确性？\n4. 关注一个图形经过轴对称后的不变量，对研究图形的性质有什么作用？通过本章学习，你对轴对称有什么新的认识？\n5. 请你用图表形式梳理本章及以前已学过的与线段、角、等腰三角形有关的内容，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [],
+          "sectionCode": "2-5"
+        },
+        {
+          "slug": "review-1",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "找出下列图形中的轴对称图形，并画出它们的对称轴。",
+          "figures": [
+            "p75-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "1",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-2",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "将一张彩色正方形纸沿对角线对折，再沿等腰三角形底边上的高对折。用剪刀在折好的纸上剪一个图案，并将纸打开。你的图案中有几条对称轴？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "2",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-3",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "取一张长30 cm、宽6 cm的纸条，将它每3 cm一段，一反一正像“手风琴”那样折叠起来（如图）。在折叠好的纸的中央画出一朵“小花”，并用小刀把画出的“小花”挖去。拉开“手风琴”纸条，你会得到一条什么样的花边？在这条花边中，相邻的“小花”之间有什么关系？",
+          "figures": [
+            "p75-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "3",
+          "sourcePages": [
+            75,
+            76
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 76,
+      "printedPage": 69,
+      "sectionCode": "2-6",
+      "figures": [
+        {
+          "caption": "第二章复习第4题",
+          "normalizedLTRB": [
+            0.145,
+            0.214,
+            0.845,
+            0.301
+          ],
+          "labels": [],
+          "belongsTo": "review-4",
+          "slug": "p76-fig1",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第5题",
+          "normalizedLTRB": [
+            0.145,
+            0.38,
+            0.657,
+            0.485
+          ],
+          "labels": [],
+          "belongsTo": "review-5",
+          "slug": "p76-fig2",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第6题",
+          "normalizedLTRB": [
+            0.665,
+            0.35,
+            0.891,
+            0.485
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-6",
+          "slug": "p76-fig3",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第7题步骤1–8",
+          "normalizedLTRB": [
+            0.132,
+            0.6,
+            0.872,
+            0.901
+          ],
+          "labels": [],
+          "belongsTo": "review-7",
+          "slug": "p76-fig4",
+          "belongsToSectionCode": "2-6"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-4",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "找出下面图形中的轴对称图形，并画出它们的对称轴。",
+          "figures": [
+            "p76-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "4",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-5",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "分别画出如图所示图形的对称轴。",
+          "figures": [
+            "p76-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "5",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-6",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，已知AB是线段CD的垂直平分线，E是AB上的一点，F为垂足。如果EC=7 cm，CF=4 cm，那么△CDE的周长为多少？",
+          "figures": [
+            "p76-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:bisector-distance"
+          ],
+          "originalNumber": "6",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-7",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "按照下面的步骤，你会折出一朵漂亮的纸花。动手做一做。\n（1）将正方形对折；\n（2）再对折；\n（3）把得到的两个等腰直角三角形分别折成正方形；\n（4）将正方形的边隆起，折成一个等腰三角形；\n（5）其他三边也重复同样的步骤；\n（6）将尖角向内折；\n（7）折成直角；\n（8）将尾部向内折；\n（9）打开；\n（10）纸花做成了。\n将纸花铺平，观察折痕中是否有线段的垂直平分线和角的平分线。分别有几条呢？",
+          "figures": [
+            "p76-fig4",
+            "p77-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:perpendicular-bisector",
+            "2-2:kp:construct-angle-bisector",
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "7",
+          "sourcePages": [
+            76,
+            77
+          ],
+          "numberedItemsRole": "procedure_steps",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 77,
+      "printedPage": 70,
+      "sectionCode": "2-6",
+      "figures": [
+        {
+          "caption": "第二章复习第7题步骤9–10",
+          "normalizedLTRB": [
+            0.156,
+            0.115,
+            0.547,
+            0.239
+          ],
+          "labels": [],
+          "belongsTo": "review-7",
+          "slug": "p77-fig1",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第10题",
+          "normalizedLTRB": [
+            0.704,
+            0.395,
+            0.891,
+            0.575
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "C′",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-10",
+          "slug": "p77-fig2",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第12题",
+          "normalizedLTRB": [
+            0.145,
+            0.708,
+            0.3,
+            0.803
+          ],
+          "labels": [
+            "O"
+          ],
+          "belongsTo": "review-12",
+          "slug": "p77-fig3",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第13题",
+          "normalizedLTRB": [
+            0.391,
+            0.689,
+            0.598,
+            0.795
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "review-13",
+          "slug": "p77-fig4",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第14题",
+          "normalizedLTRB": [
+            0.724,
+            0.689,
+            0.891,
+            0.795
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "B′"
+          ],
+          "belongsTo": "review-14",
+          "slug": "p77-fig5",
+          "belongsToSectionCode": "2-6"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-8",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "请找出一些具有轴对称性的汉字图案。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "8",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-9",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "（1）如果两个三角形关于某条直线对称，那么它们是否一定全等？\n（2）如果两个三角形全等，那么它们是否一定关于某条直线对称？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "1-2:kp:congruent-correspondence"
+          ],
+          "originalNumber": "9",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-10",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，将直角三角形纸片ABC的直角C沿EF折叠，点C落到纸片内部的点C′处。如果∠FEC′=40°，那么∠BFC′等于多少度？",
+          "figures": [
+            "p77-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "10",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-11",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "（1）在等腰三角形ABC中，已知∠A=100°，你知道∠B等于多少度吗？如果∠A=30°呢？\n（2）在等腰三角形中，已知一个角的度数，另外两个角的度数能唯一确定吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "11",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-12",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，已知一个点O，请用尺规作一个以点O为顶点的直角。",
+          "figures": [
+            "p77-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-perpendicular-bisector",
+            "2-2:kp:construct-angle-bisector"
+          ],
+          "originalNumber": "12",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-13",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，在△ABC中，∠C=90°，∠B=60°，请用尺规在边AC上作一点D，使△BCD的三个内角分别是30°，60°，90°。",
+          "figures": [
+            "p77-fig4"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:construct-angle-bisector",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "13",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "13",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-14",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，将直角三角形纸片ABC的角B沿CD折叠，点B落到纸片边缘AC的点B′处。如果∠A=30°，那么∠CDB′等于多少度？",
+          "figures": [
+            "p77-fig5"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties",
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "originalNumber": "14",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 78,
+      "printedPage": 71,
+      "sectionCode": "2-6",
+      "figures": [
+        {
+          "caption": "第二章复习第15题",
+          "normalizedLTRB": [
+            0.39,
+            0.202,
+            0.591,
+            0.359
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "A′",
+            "D′"
+          ],
+          "belongsTo": "review-15",
+          "slug": "p78-fig1",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第16题",
+          "normalizedLTRB": [
+            0.201,
+            0.556,
+            0.523,
+            0.737
+          ],
+          "labels": [],
+          "belongsTo": "review-16",
+          "slug": "p78-fig2",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第17题",
+          "normalizedLTRB": [
+            0.64,
+            0.573,
+            0.784,
+            0.737
+          ],
+          "labels": [],
+          "belongsTo": "review-17",
+          "slug": "p78-fig3",
+          "belongsToSectionCode": "2-6"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-15",
+          "role": "exercise",
+          "column": "复习题｜知识技能",
+          "text": "如图，将长方形纸片ABCD沿EF折叠，点A，D分别落到纸片外部的点A′，D′处。如果这张长方形纸片的周长为24 cm，那么阴影部分图形的周长之和是多少？",
+          "figures": [
+            "p78-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-properties"
+          ],
+          "originalNumber": "15",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "15",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-16",
+          "role": "exercise",
+          "column": "复习题｜问题解决",
+          "text": "（1）如图（1），将一张正六边形纸沿虚线折叠3次，得到一个多层的60°角形纸。用剪刀在折叠好的纸上随意剪出一条线，如图（2）。猜一猜，将纸打开后，你会得到怎样的图形？这个图形有几条对称轴？\n（2）如果想得到一个含五条对称轴的图形，那么应该选择什么形状的纸？应该如何折叠？",
+          "figures": [
+            "p78-fig2"
+          ],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "16",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "16",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-17",
+          "role": "exercise",
+          "column": "复习题｜问题解决",
+          "text": "用两个等边三角形组成如图所示的图形，它是轴对称图形吗？如果不是，请移动其中一个三角形，使它与另一个三角形一起组成轴对称图形。怎样移动，才能使所构成的图形具有尽可能多的对称轴？",
+          "figures": [
+            "p78-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-2:kp:equilateral-symmetry",
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "17",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    },
+    {
+      "physicalPage": 79,
+      "printedPage": 72,
+      "sectionCode": "2-6",
+      "figures": [
+        {
+          "caption": "第二章复习第18题",
+          "normalizedLTRB": [
+            0.285,
+            0.143,
+            0.725,
+            0.349
+          ],
+          "labels": [],
+          "belongsTo": "review-18",
+          "slug": "p79-fig1",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第20题六个正多边形",
+          "normalizedLTRB": [
+            0.119,
+            0.509,
+            0.895,
+            0.603
+          ],
+          "labels": [],
+          "belongsTo": "review-20",
+          "slug": "p79-fig2",
+          "belongsToSectionCode": "2-6"
+        },
+        {
+          "caption": "第二章复习第20题原表",
+          "normalizedLTRB": [
+            0.119,
+            0.614,
+            0.895,
+            0.688
+          ],
+          "labels": [
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "belongsTo": "review-20",
+          "slug": "p79-fig3",
+          "belongsToSectionCode": "2-6"
+        }
+      ],
+      "items": [
+        {
+          "slug": "review-18",
+          "role": "exercise",
+          "column": "复习题｜问题解决",
+          "text": "分别以虚线为对称轴画出各图的另一半。",
+          "figures": [
+            "p79-fig1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:construct-reflection"
+          ],
+          "originalNumber": "18",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-19",
+          "role": "exercise",
+          "column": "复习题｜问题解决",
+          "text": "利用一个点、一条线段、一个正三角形、一个正方形设计一个轴对称图案，并说明你希望表达的含义。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "19",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "19",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-20",
+          "role": "exercise",
+          "column": "复习题｜联系拓广",
+          "text": "试找出如图所示的每个正多边形对称轴的条数，并填入表格中。\n根据上表，请就一个正n边形对称轴的条数作一个猜想。",
+          "figures": [
+            "p79-fig2",
+            "p79-fig3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "20",
+          "table": {
+            "columns": [
+              "正多边形的边数",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8"
+            ],
+            "rows": [
+              [
+                "对称轴的条数",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ],
+            "answerCellsState": "original_blank"
+          },
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "20",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-21",
+          "role": "exercise",
+          "column": "复习题｜联系拓广",
+          "text": "请运用轴对称的知识设计一个你认为有意义的图案，并说明你的设计意图。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-3:kp:symmetric-design"
+          ],
+          "originalNumber": "21",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "21",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-22",
+          "role": "exercise",
+          "column": "复习题｜联系拓广",
+          "text": "组成学习小组，以“中国传统文化中的轴对称”为主题，分专题搜集一些我国传统建筑和艺术作品中的轴对称，并以适当形式进行展示交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure"
+          ],
+          "originalNumber": "22",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "22",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-23",
+          "role": "exercise",
+          "column": "复习题｜联系拓广",
+          "text": "通过本章的学习，你对轴对称及其作用的认识有怎样的提升？请以此主题写一篇小短文。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure",
+            "2-1:kp:reflection-pair"
+          ],
+          "originalNumber": "23",
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "23",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ]
+    }
+  ]
+}
