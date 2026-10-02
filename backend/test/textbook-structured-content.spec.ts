@@ -67,3 +67,23 @@ test('offline recap sidecars are distinct from bound lessons and validate their 
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path'),crypto=await import('node:crypto');const {readPrivateOfflineStructureCandidate,readPrivateStructureCandidate}=await import('../src/courses-admin/textbook-structure-candidate-storage');const root=await fs.mkdtemp(path.join(os.tmpdir(),'recap-private-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root;
  try{const payload:any=value().textbookStructure;payload.sectionCode='1-6';payload.source.bindingScope='course_source_anchor';const dir=path.join(root,'teacher-structure-candidates','62');await fs.mkdir(dir,{recursive:true});const envelope={schemaVersion:1,courseId:62,lessonId:null,sectionCode:'1-6',anchorLessonId:693,payloadHash:crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload};const file=path.join(dir,'offline-1-6.json');await fs.writeFile(file,JSON.stringify(envelope));assert.ok(await readPrivateOfflineStructureCandidate(62,'1-6'));assert.equal(await readPrivateOfflineStructureCandidate(70,'1-6'),null);assert.equal(await readPrivateOfflineStructureCandidate(62,'../../outside'),null);await fs.writeFile(path.join(dir,'693.json'),JSON.stringify({...envelope,lessonId:693}));assert.equal(await readPrivateStructureCandidate(62,693,source),null);await fs.writeFile(file,JSON.stringify({...envelope,payloadHash:'bad'}));assert.equal(await readPrivateOfflineStructureCandidate(62,'1-6'),null)}finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await fs.rm(root,{recursive:true,force:true})}
 })
+
+
+test('registered PDF source mode requires trusted current PDF hash and the same binding version',()=>{
+ const candidate:any=value().textbookStructure;candidate.source.sourceMode='registered_pdf';candidate.source.contentDocumentVersionRef=source.documentVersionRef
+ const original={id:397,knowledgeBaseId:56,fileType:'pdf',fileHash:'a'.repeat(64)},version={id:6,versionRef:source.documentVersionRef,sourceFileType:'pdf',sourceFileHash:'a'.repeat(64),status:'ready',document:{knowledgeBaseId:56,currentReadyVersionId:6}}
+ assert.equal(structuredSourceIdentityMatches(candidate,56,original,version),true)
+ for(const wrong of [{...version,sourceFileType:'json'},{...version,sourceFileHash:'b'.repeat(64)},{...version,document:{knowledgeBaseId:55,currentReadyVersionId:6}},{...version,document:{knowledgeBaseId:56,currentReadyVersionId:7}}])assert.equal(structuredSourceIdentityMatches(candidate,56,original,wrong),false)
+ candidate.source.bindingDocumentVersionRef='stale';assert.equal(structuredSourceIdentityMatches(candidate,56,original,version),false)
+})
+test('example analysis, optional subquestion and two original tables keep distinct bounded references',()=>{
+ const fixture:any=value(),s=fixture.textbookStructure,q=s.questions[0];s.blocks.push({...s.blocks[0],key:'analysis',figureKeys:[],role:'explanation'});q.analysisBlockKeys=['analysis'];q.parts=[{key:'q:part:1',label:'1',text:'必做'},{key:'q:part:2',label:'2',text:'选做',optional:true,sourceMarker:'※'}];s.blocks[0].tables=[{headers:['x','y'],rows:[['','']]},{headers:['x','y'],rows:[['','']]}]
+ assert.ok(readTextbookStructure(fixture,source));q.analysisBlockKeys=['missing'];assert.equal(readTextbookStructure(fixture,source),null);q.analysisBlockKeys=['analysis'];q.parts[1].sourceMarker='fake';assert.equal(readTextbookStructure(fixture,source),null);q.parts[1].sourceMarker='※';s.blocks[0].tables[1].rows=[[null,'']];assert.equal(readTextbookStructure(fixture,source),null)
+})
+test('grade-eight offline whitelist covers independent book nodes without accepting another course',async()=>{
+ const {offlineStructureCodes}=await import('../src/courses-admin/textbook-structure-candidate-storage');assert.equal(offlineStructureCodes(58).length,15);assert.ok(offlineStructureCodes(58).includes('TOTAL-1'));assert.ok(offlineStructureCodes(58).includes('P1-2'));assert.deepEqual(offlineStructureCodes(70),[]);assert.equal(offlineStructureCodes(62).length,4)
+})
+
+test('cross-section original diagram keeps its actual earlier page',()=>{
+ const fixture:any=value();fixture.textbookStructure.sectionCode='3-2';fixture.textbookStructure.blocks[0].pageNumber=82;fixture.textbookStructure.figures[0].key='3-1:figure:3-1';fixture.textbookStructure.figures[0].pageNumber=57;fixture.textbookStructure.blocks[0].figureKeys=['3-1:figure:3-1'];assert.ok(readTextbookStructure(fixture,source))
+})

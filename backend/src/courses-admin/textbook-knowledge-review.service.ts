@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
-import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineRecapCodes } from './textbook-structure-candidate-storage'
+import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineStructureCodes } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -154,13 +154,13 @@ export class TextbookKnowledgeReviewService {
 
   async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
     this.positive(courseId,'courseId');this.positive(actorId,'actorId')
-    if(!offlineRecapCodes.includes(sectionCode as any))throw new NotFoundException('未建课时的回顾节点不存在')
+    if(!offlineStructureCodes(courseId).includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
     return (this.prisma as any).$transaction(async(tx:any)=>{
       const course=await tx.course.findUnique({where:{id:courseId}})
       if(!course)throw new NotFoundException('教材不存在')
       await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
       const stored=await readPrivateOfflineStructureCandidate(courseId,sectionCode)
-      if(!stored)throw new NotFoundException('回顾候选不存在或已损坏')
+      if(!stored)throw new NotFoundException('独立原书候选不存在或已损坏')
       const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
       if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
       const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
@@ -285,7 +285,7 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineRecapCodes.map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes(course.id).map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
   }

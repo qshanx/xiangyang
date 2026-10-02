@@ -1,0 +1,1219 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+  "checkedBy": "root-original-PDF-page-review",
+  "humanApproval": false,
+  "state": "needs_review",
+  "pages": [
+    {
+      "physicalPage": 180,
+      "printedPage": 178,
+      "sectionCode": "P1-1",
+      "items": [
+        {
+          "slug": "heat-intro",
+          "role": "activity",
+          "text": "我国幅员辽阔，不同地方的气温差异较大。组成合作小组，在你们了解的城市中，选择两个城市，运用所学的知识比较哪个城市夏天更热。",
+          "column": "哪个城市夏天更热",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "heat-design",
+          "role": "activity",
+          "text": "1.影响人体冷热感觉的主要因素有哪些？\n2.如何制订适当的标准来比较两个城市的炎热程度？\n3.你们小组准备收集哪些数据？根据你们的标准，准备如何处理数据？\n4.确定小组成员的分工，以及收集和分析数据的方法。",
+          "column": "设计方案",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "heat-implement",
+          "role": "activity",
+          "text": "1.制订城市炎热程度的评价标准。\n2.根据分工，小组成员收集相关数据并对数据进行整理。\n3.根据本组制订的评价标准，对数据进行处理和分析。\n4.整理研究过程和结果，初步完成本小组的研究报告（内容可包括研究目的、数据收集、数据处理、研究结果、进一步拓展的问题等）。",
+          "column": "实施方案",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "heat-reflect",
+          "role": "activity",
+          "text": "1.回顾本组的研究方案和研究过程，还有哪些地方可以进一步完善？\n2.生活中有很多问题都需要制订标准、收集信息、分析数据。运用以上研究过程和方法，你认为还可以解决哪些问题？",
+          "column": "评估反思",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 181,
+      "printedPage": 179,
+      "sectionCode": "P1-1",
+      "items": [
+        {
+          "slug": "heat-show",
+          "role": "activity",
+          "text": "1.各小组在班级内交流研究过程和研究结果。\n2.根据各方面反馈的意见，各小组对研究报告进行修改完善，形成最终的关于哪个城市夏天更热的研究报告。",
+          "column": "成果展示",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "tessellation-intro",
+          "role": "activity",
+          "text": "图1和图2是荷兰艺术家埃舍尔（M.C.Escher）运用镶嵌创造的两幅令人印象深刻的艺术作品。图3是一位学生模仿埃舍尔绘画作品设计出来的，你能看懂他是如何设计的吗？\n请组成合作小组，一起探究埃舍尔作品中图形镶嵌的奥秘，并设计独特的镶嵌图案吧。",
+          "column": "设计美丽的镶嵌图案",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "p181-fig1",
+            "p181-fig2",
+            "p181-fig3"
+          ],
+          "sectionCode": "P1-2"
+        },
+        {
+          "slug": "tessellation-design",
+          "role": "activity",
+          "text": "1.查阅并欣赏埃舍尔运用镶嵌设计的一些作品，说说这些作品中的图案是如何形成的，其中运用了哪些数学原理。\n2.小组合作，讨论设计镶嵌图案的步骤与分工，制订研究方案。",
+          "column": "设计方案",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [],
+          "sectionCode": "P1-2"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p181-fig1",
+          "caption": "图1",
+          "normalizedLTRB": [
+            0.132,
+            0.475,
+            0.367,
+            0.655
+          ],
+          "belongsTo": "tessellation-intro",
+          "belongsToSectionCode": "P1-2",
+          "labels": []
+        },
+        {
+          "slug": "p181-fig2",
+          "caption": "图2",
+          "normalizedLTRB": [
+            0.381,
+            0.475,
+            0.592,
+            0.655
+          ],
+          "belongsTo": "tessellation-intro",
+          "belongsToSectionCode": "P1-2",
+          "labels": []
+        },
+        {
+          "slug": "p181-fig3",
+          "caption": "图3",
+          "normalizedLTRB": [
+            0.598,
+            0.475,
+            0.858,
+            0.655
+          ],
+          "belongsTo": "tessellation-intro",
+          "belongsToSectionCode": "P1-2",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 182,
+      "printedPage": 180,
+      "sectionCode": "P1-2",
+      "items": [
+        {
+          "slug": "tessellation-implement",
+          "role": "activity",
+          "text": "1.观察图3中学生设计的作品，你有哪些发现？如果把其中一个“水兵”对应的图形看作基本图形，那么这个基本图形如何由正方形演变而成（如图4）？\n2.确定图1和图2中的基本图形，并说明基本图形的形成过程。在构图方式上，两幅图之间有哪些差异？\n3.绘制镶嵌图案的方法还有很多。小组合作，仿照埃舍尔的方法，设计一个镶嵌图案。",
+          "column": "实施方案",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "p182-fig4"
+          ]
+        },
+        {
+          "slug": "tessellation-reflect",
+          "role": "activity",
+          "text": "1.回顾研究过程，你们遇到了哪些困难？是怎样克服的？积累了哪些经验？\n2.在设计镶嵌图案的过程中，怎样使自己设计的镶嵌图案独特且美观？数学知识发挥了什么作用？",
+          "column": "评估反思",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "tessellation-show",
+          "role": "activity",
+          "text": "1.在班级内展示并交流设计的镶嵌图案，说明图案的形成过程及所运用的数学知识。\n2.查阅资料，了解更多镶嵌图案，撰写一篇镶嵌图案形成过程的分析报告。",
+          "column": "成果展示",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p182-fig4",
+          "caption": "图4",
+          "normalizedLTRB": [
+            0.285,
+            0.253,
+            0.727,
+            0.38
+          ],
+          "belongsTo": "tessellation-implement",
+          "belongsToSectionCode": "P1-2",
+          "labels": [
+            "（1）",
+            "（2）",
+            "（3）"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 183,
+      "printedPage": 181,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "term-reflection",
+          "role": "activity",
+          "text": "整理本学期学过的数学内容，你能用一张图把它们表示出来吗？与同伴进行交流。\n在自己经历过的解决问题活动中，选择一个最具有挑战性的问题，写出解决它的过程，包括遇到的困难、克服困难的方法与过程及所获得的体会，并解释选择这个问题的原因。\n通过本学期的数学学习，你有哪些收获？有哪些需要改进的地方？",
+          "column": "学期回顾",
+          "knowledgePointKeys": [],
+          "figures": []
+        },
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）xy(x−y)−x(x−y)²；\n（2）−a²+1.96b²；\n（3）−12xy+x²+36y²；\n（4）1/4+a²+a⁴；\n（5）a²−8ab+16b²。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）(a²+b²)²−4a²b²；\n（2）((1/36)a−1/3)a+1。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "text": "把下列各式因式分解：\n（1）2(a−1)²−12(a−1)+18；\n（2）(x²−2xy+y²)+(−2x+2y)+1。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-2:kp:common-factor-method",
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "text": "已知：x+y=0.2，x+3y=1，求3x²+12xy+12y²的值。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square",
+            "1-3:kp:factorization-strategy"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "text": "先化简，再求值：\n（1）[(x+2)(x²−6x+9)]/(x²−4)，其中x=3；\n（2）(x²−4x)/(x²−8x+16)，其中x=5。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-1:kp:fraction-reduction",
+            "1-2:kp:common-factor-method",
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 184,
+      "printedPage": 182,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "text": "解方程：\n（1）1/(x−4)=4/(x²−16)；\n（2）3/(x−1)−(x+2)/[x(x−1)]=0；\n（3）(2−x)/(x−3)+1/(3−x)=1。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-solving",
+            "2-4:kp:extraneous-root"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "text": "某公司员工的月工资统计如下：\n求该公司员工月工资的平均数、中位数和众数。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-2:kp:median",
+            "3-1:kp:mode"
+          ],
+          "figures": [
+            "p184-q7-table"
+          ],
+          "question": {
+            "originalNumber": "7",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "table": {
+            "headers": [
+              "月工资/元",
+              "8000",
+              "7000",
+              "5000",
+              "4000",
+              "3800",
+              "3500"
+            ],
+            "rows": [
+              [
+                "人数",
+                "1",
+                "2",
+                "5",
+                "12",
+                "30",
+                "6"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "text": "某超市招聘收银员一名，对三名申请人进行了三项素质测试。三名候选人的素质测试成绩如下表：\n公司根据实际需要，对计算机、语言、商品知识三项测试成绩分别赋予权4，3，2，这三人中谁将被录用？",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "p184-q8-table"
+          ],
+          "question": {
+            "originalNumber": "8",
+            "kind": "exercise",
+            "type": "application",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "table": {
+            "headers": [
+              "素质测试",
+              "小赵",
+              "小钱",
+              "小孙"
+            ],
+            "rows": [
+              [
+                "计算机",
+                "70",
+                "90",
+                "65"
+              ],
+              [
+                "语言",
+                "50",
+                "75",
+                "55"
+              ],
+              [
+                "商品知识",
+                "80",
+                "35",
+                "80"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "text": "某农科所在我国8个不同的地方对2个小麦新品种进行种植试验。连续几年试种的平均产量（单位：kg/hm²）见下表：\n你认为哪个品种的小麦对气候等条件的适应性较强？说说你的理由。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "p184-q9-table"
+          ],
+          "question": {
+            "originalNumber": "9",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "table": {
+            "headers": [
+              "品种",
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H"
+            ],
+            "rows": [
+              [
+                "甲",
+                "4900",
+                "5300",
+                "4700",
+                "6100",
+                "6500",
+                "4800",
+                "5000",
+                "5200"
+              ],
+              [
+                "乙",
+                "5300",
+                "5400",
+                "4900",
+                "5600",
+                "5500",
+                "5800",
+                "5400",
+                "5300"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p184-q7-table",
+          "caption": "第7题月工资统计表",
+          "normalizedLTRB": [
+            0.151,
+            0.253,
+            0.889,
+            0.333
+          ],
+          "belongsTo": "review-q7",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        },
+        {
+          "slug": "p184-q8-table",
+          "caption": "第8题测试成绩",
+          "normalizedLTRB": [
+            0.151,
+            0.419,
+            0.895,
+            0.591
+          ],
+          "belongsTo": "review-q8",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        },
+        {
+          "slug": "p184-q9-table",
+          "caption": "第9题试验区产量",
+          "normalizedLTRB": [
+            0.151,
+            0.706,
+            0.891,
+            0.835
+          ],
+          "belongsTo": "review-q9",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 185,
+      "printedPage": 183,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "text": "八年级某小组的8名同学每分钟跳绳的个数分别为165，182，136，112，145，171，155，93。求这组数据的四分位数。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "10",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "text": "甲、乙两组学生的数学测试成绩如下。\n甲：91，96，70，89，60，70，100，80，92，98；\n乙：92，93，70，88，82，75，96，80，92，95。\n（1）求甲组数据的四分位数；\n（2）根据四分位数可绘制如下的箱线图，观察图中乙组的箱线图，绘制甲组的箱线图。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles",
+            "3-2:kp:boxplot"
+          ],
+          "figures": [
+            "p185-q11"
+          ],
+          "question": {
+            "originalNumber": "11",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "text": "已知一个直角三角形的两条直角边长分别为2 cm，4 cm，将这个三角形绕直角顶点按逆时针方向连续旋转三次，每次都旋转90°。\n（1）试画出每次旋转前后的三角形；\n（2）将所得的所有三角形看成一个图形，你将得到怎样的图形？",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "12",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "text": "（1）在平面直角坐标系中，描出点(9，1)，(11，6)，(16，8)，(11，10)，(9，15)，(7，10)，(2，8)，(7，6)，(9，1)，并将各点用线段依次连接起来，观察这组点组成的图形，你觉得它像什么？它是轴对称图形吗？是中心对称图形吗？\n（2）如果将（1）中各点的横坐标分别变为原来的相反数，纵坐标保持不变呢？\n（3）如果将（1）中各点的横坐标、纵坐标都分别变为原来的相反数呢？\n（4）如果将（1）中各点的横坐标分别减2，纵坐标分别减1呢？",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-properties",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "13",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p185-q11",
+          "caption": "第11题",
+          "normalizedLTRB": [
+            0.304,
+            0.35,
+            0.696,
+            0.558
+          ],
+          "belongsTo": "review-q11",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "甲组",
+            "乙组",
+            "60",
+            "70",
+            "80",
+            "90",
+            "93",
+            "96",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 186,
+      "printedPage": 184,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "text": "图（1）（2）中各有两个图形，其中一个图形是另一个图形经过某种简单的变化得到的，在图（1）（2）中各选择三对对应点，寻找每对对应点之间的坐标关系。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-properties",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "p186-q14"
+          ],
+          "question": {
+            "originalNumber": "14",
+            "kind": "exercise",
+            "type": "short_answer",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "text": "如图，直线l₁∥l₂，AB⊥l₁，CD⊥l₂，垂足分别为B，D，AE，DF分别交l₁于点E，F，且AE∥DF。BE与CF相等吗？为什么？",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "p186-q15"
+          ],
+          "question": {
+            "originalNumber": "15",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "text": "已知：如图，在▱ABCD中，AB=2AD，M为AB的中点，连接DM，MC。\n求证：DM⊥MC。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "p186-q16"
+          ],
+          "question": {
+            "originalNumber": "16",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "text": "已知：如图，在△ABC中，M，N分别是边AB，AC的中点，D是边BC延长线上的一点，且CD=(1/2)BC，连接CM，DN。\n（1）求证：四边形MCDN是平行四边形；\n（2）若△AMN的面积等于5，求梯形MBDN的面积。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "p186-q17"
+          ],
+          "question": {
+            "originalNumber": "17",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "text": "求证：当n为自然数时，(n+7)²−(n−5)²能被24整除。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "1-3:kp:difference-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "18",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p186-q14",
+          "caption": "第14题",
+          "normalizedLTRB": [
+            0.164,
+            0.21,
+            0.847,
+            0.422
+          ],
+          "belongsTo": "review-q14",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "x",
+            "y",
+            "O",
+            "（1）",
+            "（2）"
+          ]
+        },
+        {
+          "slug": "p186-q15",
+          "caption": "第15题",
+          "normalizedLTRB": [
+            0.243,
+            0.505,
+            0.449,
+            0.619
+          ],
+          "belongsTo": "review-q15",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "l₁",
+            "l₂"
+          ]
+        },
+        {
+          "slug": "p186-q16",
+          "caption": "第16题",
+          "normalizedLTRB": [
+            0.554,
+            0.512,
+            0.781,
+            0.619
+          ],
+          "belongsTo": "review-q16",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M"
+          ]
+        },
+        {
+          "slug": "p186-q17",
+          "caption": "第17题",
+          "normalizedLTRB": [
+            0.72,
+            0.695,
+            0.895,
+            0.806
+          ],
+          "belongsTo": "review-q17",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M",
+            "N"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 187,
+      "printedPage": 185,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "text": "已知四边形ABCD四条边相等，它的两个顶点坐标分别为A(3，3)，B(1，2)，对角线的交点为M(3，2)。将四边形ABCD平移后，顶点A的对应点是A′(7，6)，请写出点B，C，D，M对应点的坐标。",
+          "column": "总复习题｜知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-properties",
+            "4-1:kp:translation-properties",
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "19",
+            "kind": "exercise",
+            "type": "calculation",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "text": "某工厂储存了t天用的煤m t，要使储存的煤比预定的时间多用d天，每天应节约用煤多少吨？",
+          "column": "总复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-3:kp:fraction-add-different"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "20",
+            "kind": "exercise",
+            "type": "application",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q21",
+          "role": "exercise",
+          "text": "为了大力弘扬中华优秀传统文化，某校决定开展“四大名著”阅读活动。图书管理员用3600元购买若干套后，发现仍不能满足学生的阅读需求，决定追加购买。此时正赶上图书城八折销售活动，用2400元购买的数量比第一次仅少4套。求第二次购买时每套图书的价格。",
+          "column": "总复习题｜问题解决",
+          "knowledgePointKeys": [
+            "2-4:kp:fraction-equation-model"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "21",
+            "kind": "exercise",
+            "type": "application",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q22",
+          "role": "exercise",
+          "text": "在平面直角坐标系中描出点O(0，0)，A(1，2)，B(2，4)，C(3，2)，D(4，0)。先用线段依次连接点O，A，B，C，D，然后再用线段连接A，C两点。\n（1）你得到了一个什么图形？\n（2）填写表1，在平面直角坐标系中描出点O₁，A₁，B₁，C₁，D₁，并按同样的方式连接各点。这样得到的图形与（1）中的图形相比有什么变化？\n（3）如果把表1换成表2呢？",
+          "column": "总复习题｜问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "p187-q22-table1",
+            "p187-q22-table2"
+          ],
+          "question": {
+            "originalNumber": "22",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          },
+          "table": {
+            "headers": [
+              "(x，y)",
+              "O(0，0)",
+              "A(1，2)",
+              "B(2，4)",
+              "C(3，2)",
+              "D(4，0)"
+            ],
+            "rows": [
+              [
+                "表1｜(−y，x)",
+                "O₁（ ， ）",
+                "A₁（ ， ）",
+                "B₁（ ， ）",
+                "C₁（ ， ）",
+                "D₁（ ， ）"
+              ],
+              [
+                "表2｜(y，−x)",
+                "O₂（ ， ）",
+                "A₂（ ， ）",
+                "B₂（ ， ）",
+                "C₂（ ， ）",
+                "D₂（ ， ）"
+              ]
+            ],
+            "sourceCaptions": [
+              "表1",
+              "表2"
+            ]
+          },
+          "tables": [
+            {
+              "caption": "表1",
+              "headers": [
+                "(x，y)",
+                "O(0，0)",
+                "A(1，2)",
+                "B(2，4)",
+                "C(3，2)",
+                "D(4，0)"
+              ],
+              "rows": [
+                [
+                  "(−y，x)",
+                  "O₁（ ， ）",
+                  "A₁（ ， ）",
+                  "B₁（ ， ）",
+                  "C₁（ ， ）",
+                  "D₁（ ， ）"
+                ]
+              ]
+            },
+            {
+              "caption": "表2",
+              "headers": [
+                "(x，y)",
+                "O(0，0)",
+                "A(1，2)",
+                "B(2，4)",
+                "C(3，2)",
+                "D(4，0)"
+              ],
+              "rows": [
+                [
+                  "(y，−x)",
+                  "O₂（ ， ）",
+                  "A₂（ ， ）",
+                  "B₂（ ， ）",
+                  "C₂（ ， ）",
+                  "D₂（ ， ）"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "slug": "review-q23",
+          "role": "exercise",
+          "text": "在平面直角坐标系中将点(3，0)，(3，2)，(2，3)，(2，5)，(3，4)，(4，5)，(4，3)，(3，2)用线段依次连接起来，可以得到一个图形。把这些点的横坐标、纵坐标都乘−1，再将所得的各个点用线段依次连接起来，所得的图形与原图形相比有什么变化？",
+          "column": "总复习题｜问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "23",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false,
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p187-q22-table1",
+          "caption": "表1",
+          "normalizedLTRB": [
+            0.14,
+            0.602,
+            0.887,
+            0.708
+          ],
+          "belongsTo": "review-q22",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        },
+        {
+          "slug": "p187-q22-table2",
+          "caption": "表2",
+          "normalizedLTRB": [
+            0.14,
+            0.711,
+            0.887,
+            0.813
+          ],
+          "belongsTo": "review-q22",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 188,
+      "printedPage": 186,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "review-q24",
+          "role": "exercise",
+          "text": "现有如图所示两种瓷砖，请用其中4块瓷砖（可以重复），设计出美丽的“基本图案”，然后利用“基本图案”，通过平移、旋转或轴对称，设计出更加美丽、更大的图案。",
+          "column": "总复习题｜问题解决",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design",
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "p188-q24"
+          ],
+          "question": {
+            "originalNumber": "24",
+            "kind": "exercise",
+            "type": "drawing",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q25",
+          "role": "exercise",
+          "text": "已知：a，b，c是三角形的三边，且满足(a+b+c)²=3(a²+b²+c²)。\n求证：这个三角形是等边三角形。",
+          "column": "总复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "1-3:kp:perfect-square"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "25",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q26",
+          "role": "exercise",
+          "text": "先判断下列命题的真假，然后写出它们的逆命题，并判断逆命题的真假。\n（1）平行四边形相邻的两个角都相等；\n（2）一组对边平行，另一组对边相等的四边形是平行四边形。",
+          "column": "总复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "5-2:kp:inverse-proposition",
+            "5-1:kp:parallelogram-opposite-angles",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "26",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q27",
+          "role": "exercise",
+          "text": "已知：如图，将平行四边形纸片ABCD折叠，使得点C落在点A的位置，折痕为EF，连接AF，CE。\n求证：四边形AFCE为平行四边形。",
+          "column": "总复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "p188-q27"
+          ],
+          "question": {
+            "originalNumber": "27",
+            "kind": "exercise",
+            "type": "proof",
+            "answerState": "missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q28",
+          "role": "exercise",
+          "text": "下表记录了我国10个省份2020年人均GDP数据，数据表明，这10个省份的人均GDP是有区别的。\n如果要把这10个省份依据人均GDP的多少分为两个组，你认为应当如何划分，并说出划分的道理。",
+          "column": "总复习题｜联系拓广",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": [
+            "p188-q28-table"
+          ],
+          "question": {
+            "originalNumber": "28",
+            "kind": "exercise",
+            "type": "exploration",
+            "answerState": "missing",
+            "scoreable": false
+          },
+          "table": {
+            "headers": [
+              "省份序号",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10"
+            ],
+            "rows": [
+              [
+                "人均GDP/万元",
+                "15.68",
+                "6.24",
+                "10.11",
+                "7.18",
+                "16.42",
+                "12.13",
+                "7.37",
+                "10.07",
+                "8.85",
+                "7.16"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p188-q24",
+          "caption": "第24题",
+          "normalizedLTRB": [
+            0.337,
+            0.197,
+            0.648,
+            0.312
+          ],
+          "belongsTo": "review-q24",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        },
+        {
+          "slug": "p188-q27",
+          "caption": "第27题",
+          "normalizedLTRB": [
+            0.676,
+            0.519,
+            0.89,
+            0.641
+          ],
+          "belongsTo": "review-q27",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "p188-q28-table",
+          "caption": "10个省份2020年人均GDP数据",
+          "normalizedLTRB": [
+            0.129,
+            0.707,
+            0.885,
+            0.808
+          ],
+          "belongsTo": "review-q28",
+          "belongsToSectionCode": "TOTAL-1",
+          "labels": []
+        }
+      ]
+    }
+  ]
+}

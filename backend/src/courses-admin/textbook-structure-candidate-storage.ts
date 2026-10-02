@@ -26,9 +26,14 @@ export function candidateRecoveryState(currentHash: string | null, appliedHash: 
 }
 
 export const offlineRecapCodes = ['1-6','2-5','3-4','5-4'] as const
+export function offlineStructureCodes(courseId: number): readonly string[] {
+  if(courseId===62)return offlineRecapCodes
+  if(courseId===58)return ['1-4','1-5','2-5','2-6','3-4','3-5','4-4','4-5','4-6','5-6','5-7','5-8','P1-1','P1-2','TOTAL-1']
+  return []
+}
 /** No database lesson is fabricated. A course binding only anchors the original-book identity. */
 export async function readPrivateOfflineStructureCandidate(courseId: number, sectionCode: string) {
-  if(!process.env.DOCUMENT_VERSION_SOURCE_ROOT || !Number.isSafeInteger(courseId) || courseId<1 || !offlineRecapCodes.includes(sectionCode as any))return null
+  if(!process.env.DOCUMENT_VERSION_SOURCE_ROOT || !Number.isSafeInteger(courseId) || courseId<1 || !offlineStructureCodes(courseId).includes(sectionCode))return null
   try {
     const root=await realpath(resolve(process.env.DOCUMENT_VERSION_SOURCE_ROOT,'teacher-structure-candidates'))
     const target=resolve(root,String(courseId),`offline-${sectionCode}.json`), stat=await lstat(target)

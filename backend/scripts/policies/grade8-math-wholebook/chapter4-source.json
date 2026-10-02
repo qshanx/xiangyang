@@ -1,0 +1,4773 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+  "humanApproval": false,
+  "state": "source_checked_by_ai",
+  "pages": [
+    {
+      "physicalPage": 93,
+      "printedPage": 91,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "chapter-introduction",
+          "role": "activity",
+          "text": "第四章图形的平移与旋转\n\n旋转的摩天轮、荡起的秋千、开动的火车、上下的电梯、转动的风扇……这些现象中蕴含着怎样的运动和变化形式?\n\n我们已经学习过图形的轴对称。除了轴对称，平面内的图形运动还有其他不同的形式。本章将进一步学习图形的平移和旋转，探究它们的性质和应用，以及图形变化与坐标变化之间的关系，建立形与数的联系，构建数学问题的直观模型。在学习过程中，你除了要关注图形运动的过程，更要关注在图形运动变化过程中不变的量，想象并表达物体的空间方位和相互之间的位置关系，感知并描述图形的运动和变化规律，发展空间观念等。\n\n在本章学习过程中，你可以持续思考以下问题：\n\n借助平移或旋转研究图形，对认识图形特征有哪些帮助？\n\n在平面图形的平移、旋转和轴对称过程中，有哪些量是不变的？为什么要关注这些不变量？",
+          "column": "章首导语",
+          "knowledgePointKeys": [],
+          "figures": [
+            "chapter-ferris-wheel"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "chapter-ferris-wheel",
+          "caption": "章首摩天轮照片",
+          "normalizedLTRB": [
+            0.226,
+            0.706,
+            0.99,
+            0.99
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 94,
+      "printedPage": 92,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "translation-observation",
+          "role": "activity",
+          "text": "图4-1反映的是日常生活中物体运动的一些场景，这些物体的运动有什么共同特点？你还能举出一些类似的例子吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-definition"
+          ],
+          "figures": [
+            "4-1"
+          ]
+        },
+        {
+          "slug": "translation-definition",
+          "role": "definition",
+          "text": "在平面内，将一个图形沿某个方向移动一定的距离，这样的图形运动称为平移（translation)。由于一个图形和它经过平移所得到的图形是全等形，因此平移不改变图形的形状和大小。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "translation-correspondence",
+          "role": "explanation",
+          "text": "如图4-2，四边形ABCD沿直线AE的方向平移，平移的距离为线段AE的长，得到四边形EFGH。点A，B，C，D分别平移到了点E，F，G，H。A与E是一组对应点；AB与EF是一组对应线段；$\\angle BAD$与$\\angle FEH$是一组对应角。\n你还能从图4-2中找出其他的对应点、对应线段和对应角吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-correspondence"
+          ],
+          "figures": [
+            "4-2"
+          ]
+        },
+        {
+          "slug": "translation-properties-observation",
+          "role": "activity",
+          "text": "(1)从图4-2中任意选一组对应线段，这两条线段之间有怎样的关系？\n\n（2）从图4-2中任意选一组对应角，这两个角之间有怎样的关系？\n\n(3)在图4-2中，线段AE，BF，CG，DH分别是对应点所连成的线段，它们之间有怎样的关系？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "4-2"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-1",
+          "caption": "图4-1 日常平移场景三图",
+          "normalizedLTRB": [
+            0.118,
+            0.323,
+            0.895,
+            0.467
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-2",
+          "caption": "图4-2 四边形平移及对应点",
+          "normalizedLTRB": [
+            0.627,
+            0.582,
+            0.897,
+            0.724
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 95,
+      "printedPage": 93,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "translation-points-thinking",
+          "role": "activity",
+          "text": "(1)若点P，Q是边AD上的两点(P与Q不重合)，你能在图4-2中确定四边形ABCD经过平移后所得到的对应点P'，Q'的位置吗？你是怎样确定的？\n\n（2）连接$PP′$，$QQ′$，你发现$PP′$与$QQ′$之间有怎样的关系？由此你得到什么结论？\n（3）如果将四边形ABCD沿直线BC的方向向右平移，平移后得到四边形EFGH，其中对应线段BC与FG有怎样的关系？由此你又得到什么结论？",
+          "column": "尝试·交流",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "4-2"
+          ]
+        },
+        {
+          "slug": "translation-properties",
+          "role": "theorem",
+          "text": "一般地，我们可以得到：\n\n一个图形和它经过平移所得的图形中，对应点所连的线段平行（或在同一条直线上）且相等；对应线段平行（或在同一条直线上）且相等，对应角相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1如图4-3所示， $\\triangle A B C$沿射线XY的方向平移一定距离， $\\triangle D E F$为平移后的图形。找出图中三组平行且相等的线段和一组全等三角形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties",
+            "4-1:kp:translation-correspondence"
+          ],
+          "figures": [
+            "4-3"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：如图4-3，点A，B，C的对应点分别为点D，E，F，因为经过平移，对应线段平行（或在同一条直线上）且相等，所以$AB∥DE$，$BC∥EF$，$AC∥DF$，且$AB=DE$，$BC=EF$，$AC=DF$。\n由于平移不改变图形的形状和大小，所以$\\triangle ABC\\cong\\triangle DEF$。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties",
+            "4-1:kp:translation-correspondence"
+          ],
+          "figures": [
+            "4-3"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "example-1-reflection",
+          "role": "activity",
+          "text": "图4-3中还有哪些平行且相等的线段？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "4-3"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-3",
+          "caption": "图4-3 三角形沿射线XY平移",
+          "normalizedLTRB": [
+            0.609,
+            0.523,
+            0.887,
+            0.709
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "X",
+            "Y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 96,
+      "printedPage": 94,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 举出现实生活中平移的一些实例。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，$\\triangle DEF$是$\\triangle ABC$经过平移得到的，$\\angle ABC=33°$，$\\angle ACB=70°$，求$\\triangle DEF$各角的度数。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，点A，B，C，D，E，F都在方格纸的格点上，你能平移线段AB，使得AB与CD重合吗？你能平移线段AB，使得AB与 $E F$重合吗？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "inclass-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 如图，五边形A'B'C'D'E'是五边形ABCDE平移后的图形，请指出对应点对应线段、对应角及平移的方向，并量出平移的距离。\n\n",
+          "column": "习题4.1.1·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-correspondence"
+          ],
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，六边形的三条对角线将该六边形分成六个全等的三角形，找出$\\Delta A B D$经过平移后能够得到的三角形，并说出平移的方向和距离。",
+          "column": "习题4.1.1·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-correspondence"
+          ],
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 两三角形",
+          "normalizedLTRB": [
+            0.216,
+            0.304,
+            0.55,
+            0.407
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "inclass-1-q3",
+          "caption": "随堂练习第3题 方格线段图",
+          "normalizedLTRB": [
+            0.607,
+            0.24,
+            0.811,
+            0.407
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题4.1.1第1题 五边形平移",
+          "normalizedLTRB": [
+            0.173,
+            0.714,
+            0.524,
+            0.839
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "E′"
+          ]
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题4.1.1第2题 六边形",
+          "normalizedLTRB": [
+            0.631,
+            0.721,
+            0.841,
+            0.839
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A′",
+            "B′",
+            "C′"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 97,
+      "printedPage": 95,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 小明挪动家里的桌子，对应的四条腿移动的距离分别是10.8 cm，11.1 cm，\n\n11.1 cm，11.2 cm，这样的移动是平移吗？为什么？",
+          "column": "习题4.1.1·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4. 如图所示的图案可以看作是由一个正方形和两个等边三角形组成的“基本图形”经过怎样的平移得到的？在图中标出平移的方向，并量出平移的距离。",
+          "column": "习题4.1.1·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-definition"
+          ],
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "translation-construction-context",
+          "role": "activity",
+          "text": "前面我们已经学习了平移的概念和性质，那么，给定一个图形，怎样才能按照一定条件画出平移后的图形呢？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "segment-translation-thinking",
+          "role": "activity",
+          "text": "如图4-4，经过平移，线段AB的端点A移到了点D，你能画出线段AB平移后的图形吗？与同伴进行交流。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-4"
+          ]
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2如图4-5，将△ABC进行平移，使它的顶点A平移到点D，画出平移后的三角形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-5"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "example-2-analysis",
+          "role": "explanation",
+          "text": "分析：设顶点B，C分别平移到了点E，F，根据“经过平移，对应点所连的线段平行（或在同一条直线上）且相等”，可知线段BE，CF与AD平行且相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-5",
+            "4-6"
+          ],
+          "exampleFor": "example-2"
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "解：如图4-6，过点B，C分别作线段BE，CF，使$BE∥CF∥AD$，$BE=CF=AD$，连接DE，DF，EF，$\\triangle DEF$就是$\\triangle ABC$平移后的图形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-6"
+          ],
+          "solutionFor": "example-2"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题4.1.1第4题 图案",
+          "normalizedLTRB": [
+            0.702,
+            0.194,
+            0.877,
+            0.315
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-4",
+          "caption": "图4-4 线段AB与点D",
+          "normalizedLTRB": [
+            0.677,
+            0.463,
+            0.865,
+            0.566
+          ],
+          "labels": [
+            "A",
+            "B",
+            "D"
+          ]
+        },
+        {
+          "slug": "4-5",
+          "caption": "图4-5 三角形ABC与点D",
+          "normalizedLTRB": [
+            0.244,
+            0.742,
+            0.44,
+            0.849
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "4-6",
+          "caption": "图4-6 三角形平移作图",
+          "normalizedLTRB": [
+            0.54,
+            0.739,
+            0.775,
+            0.849
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 98,
+      "printedPage": 96,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "construction-discussion",
+          "role": "activity",
+          "text": "(1)在例2中，还有其他方法画出平移后的三角形吗？与同伴进行交流。\n\n(2）确定一个图形平移后的位置，除需要原来的位置外，还需要什么条件？",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-3",
+          "role": "example",
+          "text": "例3如图4-7，将字母“A”按箭头所指的方向平移3cm，画出平移后的图形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-7"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-3",
+          "role": "solution",
+          "text": "解：在字母“A”上找出关键的5个点（如图4-8所示），分别过这5个点按箭头所指的方向画5条长3cm的线段，将所画线段的另5个端点按原来的方式连接，即可得到字母“A”平移后的图形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "4-8"
+          ],
+          "solutionFor": "example-3"
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 如图，将△ABC进行平移，使它的边AB平移到EF，画出平移后的三角形。你有几种画法？\n\n\n\n",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 将图中的字母“N”按水平方向向右平移4cm，画出平移后的图形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-7",
+          "caption": "图4-7 字母A与平移方向",
+          "normalizedLTRB": [
+            0.28,
+            0.317,
+            0.39,
+            0.419
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-8",
+          "caption": "图4-8 字母A平移作图",
+          "normalizedLTRB": [
+            0.495,
+            0.309,
+            0.731,
+            0.419
+          ],
+          "labels": [
+            "3cm"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第1题 三角形ABC与线段EF",
+          "normalizedLTRB": [
+            0.231,
+            0.65,
+            0.536,
+            0.753
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第2题 字母N",
+          "normalizedLTRB": [
+            0.599,
+            0.645,
+            0.731,
+            0.753
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 99,
+      "printedPage": 97,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 如图，经过平移，五边形的顶点A移到了点F。画出平移后的五边形。",
+          "column": "习题4.1.2·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 平移 $\\triangle A B C$，使得边AB移到DE的位置。如图是小刚的作业，他的做法完全正确，可由于不小心他的作业本被污染了，请设法帮小刚补全平移前后的 $\\triangle A B C$和 $\\triangle D E F ,$你有几种方法？",
+          "column": "习题4.1.2·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "point-coordinate-translation",
+          "role": "activity",
+          "text": "在如图4-9所示的平面直角坐标系中，点A的坐标为（-2，1)。\n\n(1)将点A的横坐标加3，纵坐标保持不变，得到点 $A _ { 1 }$，点 $A _ { 1 }$与点A相比有什么变化？\n\n(2)将点A沿y轴方向向下平移3个单位长度，点A的横坐标、纵坐标分别有什么变化？写出平移后得到的点 $A _ { 2 }$的坐标。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-9"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题4.1.2第1题 五边形与点F",
+          "normalizedLTRB": [
+            0.176,
+            0.244,
+            0.452,
+            0.387
+          ],
+          "labels": [
+            "A",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题4.1.2第2题 被污染的平移作业",
+          "normalizedLTRB": [
+            0.54,
+            0.233,
+            0.775,
+            0.387
+          ],
+          "labels": [
+            "A",
+            "B",
+            "D",
+            "F"
+          ]
+        },
+        {
+          "slug": "4-9",
+          "caption": "图4-9 点A直角坐标图",
+          "normalizedLTRB": [
+            0.528,
+            0.678,
+            0.882,
+            0.882
+          ],
+          "labels": [
+            "A",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 100,
+      "printedPage": 98,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "coordinate-translation-discussion",
+          "role": "activity",
+          "text": "（1）将平面直角坐标系中的点沿x轴方向向右（或向左）平移 $h \\ ( \\ h > 0 )$个单位长度，平移后的点的坐标有什么变化？\n\n（2）将平面直角坐标系中的点沿y轴方向向上（或向下）平移k $( k > 0 )$个单位长度，平移后的点的坐标有什么变化？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-4",
+          "role": "example",
+          "text": "例4如图4-10，点A的坐标为(-3，4)，点B的坐标为(3，2)，将线段AB沿x轴方向向左平移4个单位长度，得到线段 $A ^ { \\prime } B ^ { \\prime }$，分别求点A'与 $B ^ { \\prime }$的坐标，并画出线段A'B'。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-10"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-4",
+          "role": "solution",
+          "text": "解：将线段AB沿x轴方向向左平移4个单位长度，得到线段A′B′。点A′，B′的坐标分别为A′（−3−4，4），B′（3−4，2），即A′（−7，4），B′（−1，2）。作出点A′（−7，4），B′（−1，2），连接A′B′（如图4-11）。线段A′B′就是要求画的线段。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-11"
+          ],
+          "solutionFor": "example-4"
+        },
+        {
+          "slug": "triangle-coordinate-activity",
+          "role": "activity",
+          "text": "如图4-12，在平面直角坐标系中，$\\triangle ABC$经过平移后得到$\\triangle DEF$和$\\triangle MNG$。已知点A，B，C，F，N的坐标分别为（−3，5），（−5，2），（−1，3），（4，3），（−5，−3），求点D，E，M，G的坐标，并画出$\\triangle DEF$和$\\triangle MNG$。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-12"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-10",
+          "caption": "图4-10 线段AB坐标图",
+          "normalizedLTRB": [
+            0.118,
+            0.368,
+            0.49,
+            0.581
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "4-11",
+          "caption": "图4-11 线段AB向左平移4个单位",
+          "normalizedLTRB": [
+            0.524,
+            0.368,
+            0.894,
+            0.581
+          ],
+          "labels": [
+            "A",
+            "B",
+            "A′",
+            "B′",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "4-12",
+          "caption": "图4-12 三角形ABC坐标图",
+          "normalizedLTRB": [
+            0.597,
+            0.683,
+            0.894,
+            0.919
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 101,
+      "printedPage": 99,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "text": "1. 在平面直角坐标系中，已知A，B两点的坐标分别为A（3，−2），B（−1，−3）。\n（1）写出点A向右平移6个单位长度后所得点A′的坐标；\n（2）写出点B向下平移3.5个单位长度后所得点B′的坐标。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，点A，B 的坐标分别为$( - 3 , - 2 ) , ( - 1 , 2 )$\n\n(1) 将线段AB 沿 x 轴方向向右平移4个单位长度得到线段$C D ,$分别求点C，D的坐标，并在该平面直角坐标系中画出线段CD;\n\n\n\n(2)将线段AB沿y轴方向向下平移2个单位长度得到线段EF，分别求点E，F的坐标，并在该平面直角坐标系中画出线段EF。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "text": "1. 图中的“鱼”是将坐标为(0，0)，(5,4)，(3,0)，(5,1)，(5，-1)，(3，0)，(5，-2)，(0，0)的点用线段依次连接而成的。\n\n(1)如果图中“鱼”的每个“顶点”的横坐标保持不变，纵坐标分别减3.\n所得的图案与原图案相比有什么变化？\n\n(2)如果图中“鱼”的每个“顶点”的横坐标分别加5，纵坐标保持不变，\n\n所得的图案与原图案相比有什么变化？",
+          "column": "习题4.1.3·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "exercise-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            101,
+            102
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第2题 线段AB坐标图",
+          "normalizedLTRB": [
+            0.527,
+            0.256,
+            0.88,
+            0.457
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "exercise-3-q1",
+          "caption": "习题4.1.3第1题 鱼坐标图",
+          "normalizedLTRB": [
+            0.321,
+            0.676,
+            0.673,
+            0.878
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 102,
+      "printedPage": 100,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，铅笔图案的五个顶点的坐标分别是(0,1),(4,1),(5,1.5),(4,2),(0，2)。将铅笔图案中各个点的横坐标保持不变，纵坐标分别减2，所得图案与原图案相比有什么变化？",
+          "column": "习题4.1.3·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "exercise-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "text": "3. 四边形的顶点坐标分别为A（1，8），B（0，6），C（3，4），D（3，7）。将四边形ABCD平移后得到的四个对应顶点的坐标可能分别是A′（1，5），B′（0，3），C′（3，1），D′（3，4）吗？可能分别是A′（8，8），B′（7，6），C′（9，4），D′（3，7）吗？为什么？",
+          "column": "习题4.1.3·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "text": "4. 如图，在平面直角坐标系中，正方形ABCD的顶点A与原点O重合，点B的坐标是(4，0)；正方形EFGH的边长为2，顶点E与D重合，点H在y轴上。\n\n(1)将正方形ABCD沿坐标轴方向平移，当点A与点E重合时，正方形ABCD平移的距离是多少？这时点C到达点 $C _ { 1 }$处，点 $C _ { 1 }$的坐标是什么？\n\n(2)将正方形EFGH沿坐标轴方向平移，当点F与点C重合时，正方形EFGH平移的距离是多少？点G到达点 $G _ { 1 }$处，点 $G _ { 1 }$的坐标是什么？",
+          "column": "习题4.1.3·联系拓广",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "exercise-3-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q2",
+          "caption": "习题4.1.3第2题 铅笔坐标图",
+          "normalizedLTRB": [
+            0.629,
+            0.172,
+            0.9,
+            0.33
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "(5,1.5)"
+          ]
+        },
+        {
+          "slug": "exercise-3-q4",
+          "caption": "习题4.1.3第4题 两正方形",
+          "normalizedLTRB": [
+            0.711,
+            0.487,
+            0.9,
+            0.655
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 103,
+      "printedPage": 101,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "successive-translations-activity",
+          "role": "activity",
+          "text": "图4-13中的“鱼”Ⅰ是将坐标为(0，0)，(5，4)，(3，0)，(5，1)，(5，-1)，(3，0)，(4，-2)，(0，0)的点用线段依次连接而成的。\n\n先将图中的“鱼”Ⅰ向下平移2个单位长度，再向右平移3个单位长度，得到新“鱼”Ⅱ。\n\n(1)在图4-13所示的平面直角坐标系中画出“鱼”Ⅱ。\n\n(2）能否将“鱼”Ⅱ看成是“鱼”Ⅰ经过一次平移得到的？如果能，请指出平移的方向和平移的距离，并与同伴进行交流。\n\n(3)在“鱼”Ⅰ和“鱼”Ⅱ中，对应点的坐标之间有什么关系？\n\n改变“鱼”Ⅰ最初的平移方向（仍沿坐标轴方向）和平移距离，再试一试，并与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-13"
+          ]
+        },
+        {
+          "slug": "fish-coordinate-thinking",
+          "role": "activity",
+          "text": "先将图4-13中“鱼”Ⅰ的每个“顶点”的横坐标分别加2，纵坐标保持不变，得到“鱼”Ⅲ；再将“鱼”Ⅲ的每个“顶点”的横坐标保持不变，纵坐标分别减3，得到“鱼”Ⅳ。“鱼”Ⅳ与原来的“鱼”Ⅰ相比有什么变化？能否将“鱼”Ⅳ看成是原来的“鱼”Ⅰ经过一次平移得到的？\n\n如果将“鱼”Ⅰ的每个“顶点”的横坐标分别加2，纵坐标分别减3，得到的“鱼”与“鱼”Ⅳ相比，你发现了什么？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-13"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-13",
+          "caption": "图4-13 鱼Ⅰ坐标图",
+          "normalizedLTRB": [
+            0.338,
+            0.181,
+            0.649,
+            0.391
+          ],
+          "labels": [
+            "Ⅰ",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 104,
+      "printedPage": 102,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "successive-translations-discussion",
+          "role": "activity",
+          "text": "一个图形依次沿x轴方向、y轴方向平移后所得图形与原来的图形相比，位置有什么变化？它们对应点的坐标之间有怎样的关系？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "successive-translations-conclusion",
+          "role": "theorem",
+          "text": "一个图形依次沿x轴方向、y轴方向平移后所得图形，可以看成是由原来的图形经过一次平移得到的。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-5",
+          "role": "example",
+          "text": "例5 如图4-14，四边形ABCD各顶点的坐标分别为A（−3，5），B（−4，3），C（−1，1），D（−1，4），将四边形ABCD先向上平移3个单位长度，再向右平移4个单位长度，得到四边形A′B′C′D′。\n（1）四边形A′B′C′D′与四边形ABCD对应点的横坐标有什么关系？纵坐标呢？分别写出点A′，B′，C′，D′的坐标。\n（2）如果将四边形A′B′C′D′看成是由四边形ABCD经过一次平移得到的，那么请指出这一平移的平移方向，并求出平移距离。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-14"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-5",
+          "role": "solution",
+          "text": "解：（1）四边形A′B′C′D′与四边形ABCD相比，对应点的横坐标分别增加了4，纵坐标分别增加了3；A′（1，8），B′（0，6），C′（3，4），D′（3，7）。\n（2）如图4-15，连接AA′，由图可知，$AA′=\\sqrt{4^2+3^2}=5$。因此，如果将四边形A′B′C′D′看成是由四边形ABCD经过一次平移得到的，那么这一平移的平移方向是由A到A′的方向，平移距离是5个单位长度。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-15"
+          ],
+          "solutionFor": "example-5"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-14",
+          "caption": "图4-14 四边形两次平移",
+          "normalizedLTRB": [
+            0.625,
+            0.45,
+            0.898,
+            0.635
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "4-15",
+          "caption": "图4-15 平移距离AA′",
+          "normalizedLTRB": [
+            0.625,
+            0.671,
+            0.898,
+            0.857
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 105,
+      "printedPage": 103,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "composite-pattern-activity",
+          "role": "activity",
+          "text": "图4-16中的图案是从一个正方形中挖去一个半圆和一个等腰直角三角形得到的。已知这个图案上的点M（0，3)经过平移后的对应点是 M′（5，0）。\n\n(1)分别写出点A, $B , \\ C , \\ D$平移后得到的点A'， $B ^ { \\prime } , C ^ { \\prime } , D ^ { \\prime }$的坐标；\n\n(2)画出该图案平移后的图案；\n\n(3)上述图案是通过怎样的平移得到的？计算平移的距离，并与同伴进行交流。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "4-16"
+          ]
+        },
+        {
+          "slug": "inclass-4-q1",
+          "role": "exercise",
+          "text": "1. （1）在平面直角坐标系中描出点 $A \\left( 6 , \\ 0 \\right) , \\ B \\left( \\ 1 0 , \\ 3 \\right) , \\ C \\left( \\ 9 , \\ 1 \\right)$$D \\left( 1 2 , \\ 0 \\right) , \\ E \\left( \\ 9 , \\ - 1 \\right) , \\ F \\left( \\ 1 0 , \\ - 3 \\right)$然后用线段依次连接$A , B , C , D , E , F ,$A各点。\n\n(2)将（1）中所画图形先向左平移12个单位长度，再向上平移5个单位长度，画出第二次平移后的图形。\n\n（3）如何将（1）中所画图形经过一次平移得到（2）中所画图形？平移前后对应点的横坐标有什么关系？纵坐标呢？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-4-q2",
+          "role": "exercise",
+          "text": "2. 已知$\\triangle AOC$的顶点坐标分别为A（−3，0），O（0，0），C（−1，3），将$\\triangle AOC$平移后顶点A的对应点是A′（0，−1），分别写出其他对应顶点的坐标。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-16",
+          "caption": "图4-16 正方形挖去半圆和等腰直角三角形图案",
+          "normalizedLTRB": [
+            0.359,
+            0.218,
+            0.637,
+            0.401
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 106,
+      "printedPage": 104,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-4-q1",
+          "role": "exercise",
+          "text": "1.(1)在平面直角坐标系中描出点A(-8，7)，B(-7，3)，C(-6，7)，D(-5，3)，E(-4，7)，并将它们用线段依次连接起来。\n\n(2)将（1)中所画图形先向右平移5个单位长度，再向下平移5个单位长度，画出第二次平移后的图形。\n\n(3）如何将（1）中所画图形经过一次平移得到（2)中所画图形？平移前后对应点的横坐标有什么关系？纵坐标呢？",
+          "column": "习题4.1.4·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q2",
+          "role": "exercise",
+          "text": "2. 四边形ABCD的顶点坐标分别为A(-5,-1)，B(-1,-1)，C(-3，-4)，D(-7，-4)，将四边形ABCD先向上平移5个单位长度，再向右平移8个单位长度，请直接写出第二次平移后四个对应顶点的坐标。",
+          "column": "习题4.1.4·知识技能",
+          "knowledgePointKeys": [
+            "4-1:kp:successive-translations",
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q3",
+          "role": "exercise",
+          "text": "3.（1）把图（1）中的图形平移后，“顶点”A（4，4）的对应点是A'(4，0)，写出另外六个“顶点”的对应点的坐标。\n\n(2)图(2)与图（1)对应“顶点”的坐标之间有什么样的关系？它可以由图（1）如何变化而来？\n\n(3)图(3)与图(1)对应“顶点”的坐标之间有什么样的关系？它可以由图（1）如何变化而来？",
+          "column": "习题4.1.4·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "exercise-4-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-4-q3",
+          "caption": "习题4.1.4第3题 三个房屋坐标图",
+          "normalizedLTRB": [
+            0.144,
+            0.71,
+            0.892,
+            0.896
+          ],
+          "labels": [
+            "A",
+            "O",
+            "x",
+            "y",
+            "(1)",
+            "(2)",
+            "(3)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 107,
+      "printedPage": 105,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-4-q4",
+          "role": "exercise",
+          "text": "4. 如图，图Ⅰ与图Ⅱ对应“顶点”的坐标之间有什么关系？图Ⅱ可以由图Ⅰ如何变化而来？",
+          "column": "习题4.1.4·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [
+            "exercise-4-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q5",
+          "role": "exercise",
+          "text": "5. 五边形ABCDE的顶点坐标分别为A(0，6)，B(-3，-3)，C(-1，0)，D(1，0)，E(3，3)。将五边形ABCDE进行一次平移后顶点A的对应点是A'(8，12)，请你写出其他对应顶点的坐标，并求出这一平移的平移距离。",
+          "column": "习题4.1.4·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q6",
+          "role": "exercise",
+          "text": "6. $\\triangle ABC$三个顶点的坐标分别为A（0，3），B（−1，0），C（1，0）。小红把$\\triangle ABC$平移后得到了$\\triangle A′B′C′$，并写出了它的三个顶点的坐标A′（0，0），B′（−2，−3），C′（2，−3）。\n（1）你认为小红所写的三个顶点的坐标正确吗？请说明理由。\n（2）如果小红所写的三个顶点的纵坐标都正确，三个顶点的横坐标中只有一个正确，请你帮小红正确写出三个顶点的坐标。",
+          "column": "习题4.1.4·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-4-q4",
+          "caption": "习题4.1.4第4题 T形坐标图Ⅰ与Ⅱ",
+          "normalizedLTRB": [
+            0.359,
+            0.184,
+            0.631,
+            0.383
+          ],
+          "labels": [
+            "Ⅰ",
+            "Ⅱ",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 108,
+      "printedPage": 106,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "rotation-observation",
+          "role": "activity",
+          "text": "图4-17反映的是日常生活中物体运动的一些场景，这些物体的运动有什么共同特点？你还能举出一些类似的例子吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-definition"
+          ],
+          "figures": [
+            "4-17"
+          ]
+        },
+        {
+          "slug": "rotation-definition",
+          "role": "definition",
+          "text": "在平面内，将一个图形绕一个定点按某个方向转动一个角度，这样的图形运动称为旋转(rotation)，这个定点称为旋转中心，转动的角称为旋转角。因为一个图形和它经过旋转所得到的图形是全等形，因此旋转不改变图形的形状和大小。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "rotation-correspondence",
+          "role": "explanation",
+          "text": "如图4-18，$\\triangle ABC$绕点O按顺时针方向旋转一个角度，得到$\\triangle DEF$，点A，B，C分别旋转到了点D，E，F。点A与点D是一组对应点，线段AB与线段DE是一组对应线段，$\\angle BAC$与$\\angle EDF$是一组对应角。在这一旋转过程中，点O是旋转中心，$\\angle AOD$，$\\angle BOE$，$\\angle COF$都是旋转角。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "4-18"
+          ]
+        },
+        {
+          "slug": "rotation-transparent-paper",
+          "role": "activity",
+          "text": "如图4-19，两张透明纸上的四边形ABCD和四边形EFGH完全重合，在纸上选取旋转中心O，并将其固定，把其中一张纸片绕点旋转一定角度(如图4-20)。\n（1）观察图4-20中的两个四边形，你能发现哪些相等的线段和相等的角？\n\n(2)连接AO，BO，CO，DO，EO，FO，GO，HO，你又能发现哪些相等的线段和相等的角？\n\n(3)在图4-20中再取一些对应点，画出它们与旋转中心所连成的线段，你又能发现什么？\n\n也可以用数学软件进行探索。\n\n改变透明纸上所画图形的形状，再试一试。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "4-19",
+            "4-20"
+          ],
+          "sourcePages": [
+            108,
+            109
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-17",
+          "caption": "图4-17 风车钟表摩天轮三图",
+          "normalizedLTRB": [
+            0.2,
+            0.318,
+            0.814,
+            0.494
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-18",
+          "caption": "图4-18 三角形绕点O旋转",
+          "normalizedLTRB": [
+            0.676,
+            0.499,
+            0.887,
+            0.735
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 109,
+      "printedPage": 107,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "rotation-properties",
+          "role": "theorem",
+          "text": "一个图形和它经过旋转所得的图形中，对应点到旋转中心的距离相等；任意一组对应点与旋转中心的连线所成的角都等于旋转角；对应线段相等，对应角相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1如图4-21所示，如果把钟表的时针看作四边形AOBC，它绕点O按顺时针方向旋转得到四边形 DOEF。在这个旋转过程中：\n\n(1)写出它的旋转中心和旋转角；\n\n(2)经过旋转，点A，C，B分别到达什么位置？\n\n(3)AO与DO的长有什么关系？你还能在图4-21中找出相等的线段吗？说明理由。\n\n(4) $\\angle A O D$与 $\\angle B O E$有什么大小关系？你还能在图4-21中找出相等的角吗？说明理由。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties",
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "4-21"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "example"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-19",
+          "caption": "图4-19 透明纸四边形重合",
+          "normalizedLTRB": [
+            0.225,
+            0.119,
+            0.451,
+            0.281
+          ],
+          "labels": [
+            "A(E)",
+            "B(F)",
+            "C(G)",
+            "D(H)",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-20",
+          "caption": "图4-20 透明纸四边形旋转",
+          "normalizedLTRB": [
+            0.458,
+            0.119,
+            0.759,
+            0.281
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-21",
+          "caption": "图4-21 钟表时针旋转",
+          "normalizedLTRB": [
+            0.703,
+            0.648,
+            0.875,
+            0.774
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 110,
+      "printedPage": 108,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：（1）旋转中心是点O，旋转角是$\\angle AOD$。\n（2）点A，C，B分别旋转到点D，F，E。\n（3）$AO=DO$，$BO=EO$，$AC=DF$，$CB=FE$。\n（4）$\\angle AOD=\\angle BOE$，$\\angle A=\\angle D$，$\\angle C=\\angle F$，$\\angle B=\\angle E$，$\\angle AOB=\\angle DOE$。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties",
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "4-21"
+          ],
+          "solutionFor": "example-1",
+          "sourcePages": [
+            109,
+            110
+          ]
+        },
+        {
+          "slug": "translation-rotation-comparison",
+          "role": "activity",
+          "text": "在图4-22（1）~（4）的四个三角形中，哪个不能由 $\\triangle A B C$经过平移或旋转得到？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "4-22"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 钟表的分针旋转一周需要60min。\n\n（1）指出它的旋转中心；\n\n(2)经过20min，分针旋转了多少度？时针呢？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-definition"
+          ],
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，四边形ABCD经过旋转后与四边形ADEF重合。\n\n(1）指出这一旋转的旋转中心和旋转角；\n\n(2)写出图中相等的线段和相等的角。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties",
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，你能绕点O旋转，使得线段AB与线段CD重合吗？为什么？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "inclass-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-22",
+          "caption": "图4-22 五个方格三角形",
+          "normalizedLTRB": [
+            0.151,
+            0.334,
+            0.863,
+            0.502
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "(1)",
+            "(2)",
+            "(3)",
+            "(4)"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第1题 钟表",
+          "normalizedLTRB": [
+            0.744,
+            0.543,
+            0.885,
+            0.675
+          ],
+          "labels": []
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 四边形旋转",
+          "normalizedLTRB": [
+            0.23,
+            0.716,
+            0.444,
+            0.882
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "inclass-1-q3",
+          "caption": "随堂练习第3题 方格线段",
+          "normalizedLTRB": [
+            0.576,
+            0.703,
+            0.777,
+            0.882
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 111,
+      "printedPage": 109,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 如图， $\\triangle A B C$按逆时针方向旋转得到 $\\triangle ADE。$\n\n(1)指出图中的旋转中心；\n\n(2)指出 $\\triangle A B C$与 $\\triangle A D E$的对应边；\n\n(3)说出图中哪些角等于旋转角。\n\n",
+          "column": "习题4.2.1·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，图案（1）进行怎样的运动变化，可以与图案（2）重合？写出你的操作过程。",
+          "column": "习题4.2.1·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-definition"
+          ],
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，四边形ABCD是正方形，E为BC边上的一点，延长BA至F，使 $AF=CE$，连接 $DE，DF。$\n\n(1) $\\triangle D A F$可以看作是 $\\triangle D C E$通过旋转得到的吗？如果是，旋转中心是哪一点？旋转角是多少度？\n\n(2)指出图中相等的线段、相等的角。",
+          "column": "习题4.2.1·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "※4. 如图，P是等边三角形ABC内的一点，且PA=6，PB=8，PC=10。若将$\\triangle PAC$绕点A按逆时针方向旋转后，得到$\\triangle P′AB$，则点P与点P′之间的距离为________，$\\angle APB=$________°。",
+          "column": "习题4.2.1·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "fill_blank",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题4.2.1第1题 三角形旋转",
+          "normalizedLTRB": [
+            0.63,
+            0.209,
+            0.868,
+            0.319
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题4.2.1第2题 两运动图案",
+          "normalizedLTRB": [
+            0.316,
+            0.382,
+            0.676,
+            0.546
+          ],
+          "labels": [
+            "A",
+            "B",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题4.2.1第3题 正方形及延长线",
+          "normalizedLTRB": [
+            0.671,
+            0.568,
+            0.871,
+            0.71
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题4.2.1第4题 等边三角形内点",
+          "normalizedLTRB": [
+            0.726,
+            0.752,
+            0.889,
+            0.877
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "P",
+            "P′"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 112,
+      "printedPage": 110,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "rotation-construction-context",
+          "role": "explanation",
+          "text": "我们已经学习了旋转的概念和性质，怎样才能画出一个图形按一定条件旋转后的图形呢？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2如图4-23，已知线段AB和线段AB所在直线外的一点O，画出线段AB绕点O按逆时针方向旋转 $4 5 ^ { \\circ }$后的线段。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-23"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "解：（1）连接OA，OB；\n（2）以OA为一边在OA边的下方画$\\angle AOC=45°$，并在OC上截取OM=OA；\n（3）以OB为一边在OB边的左侧画$\\angle BOD=45°$，并在OD上截取ON=OB；\n（4）连接MN。\n线段MN就是线段AB绕点O按逆时针方向旋转45°后的线段，如图4-24。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-24"
+          ],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "example-3",
+          "role": "example",
+          "text": "例3 如图4-25，$\\triangle ABC$绕点C旋转后，顶点A的对应点为点D。试画出顶点B的对应点，以及旋转后的三角形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-25"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "example-3-analysis",
+          "role": "explanation",
+          "text": "分析：因为点C为旋转中心，点A与点D是对应点，所以$\\angle ACD$是旋转角。假设顶点B的对应点为点E，则$\\angle BCE=\\angle ACD$，且CE=CB。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-25"
+          ],
+          "exampleFor": "example-3"
+        },
+        {
+          "slug": "solution-3",
+          "role": "solution",
+          "text": "解：（1）连接CD；\n（2）以CB为一边画$\\angle BCF$，使得$\\angle BCF=\\angle ACD$；\n（3）在射线CF上截取CE=CB；\n（4）连接DE。\n点E就是顶点B的对应点，$\\triangle DEC$就是$\\triangle ABC$绕点C旋转后的三角形，如图4-26。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-26"
+          ],
+          "solutionFor": "example-3",
+          "sourcePages": [
+            112,
+            113
+          ]
+        },
+        {
+          "slug": "example-3-reflection",
+          "role": "activity",
+          "text": "你还能用其他方法画出旋转后的$\\triangle DEC$吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-26"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-23",
+          "caption": "图4-23 线段AB与旋转中心O",
+          "normalizedLTRB": [
+            0.27,
+            0.335,
+            0.451,
+            0.43
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-24",
+          "caption": "图4-24 逆时针45°作图",
+          "normalizedLTRB": [
+            0.554,
+            0.259,
+            0.743,
+            0.43
+          ],
+          "labels": [
+            "A",
+            "B",
+            "M",
+            "N",
+            "C",
+            "D",
+            "O",
+            "45°"
+          ]
+        },
+        {
+          "slug": "4-25",
+          "caption": "图4-25 三角形ABC与对应点D",
+          "normalizedLTRB": [
+            0.68,
+            0.64,
+            0.886,
+            0.756
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 113,
+      "printedPage": 111,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "tree-pattern-thinking",
+          "role": "activity",
+          "text": "观察图4-27，甲图案进行怎样的运动变化，可以与乙图案重合？说出你的操作过程。",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "4-27"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 如图，线段AB绕点O旋转后，点A旋转到点A′。画出线段AB绕点O旋转后所得的线段。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2.如图，画出 $\\triangle A B C$绕边AB的中点O旋转 $1 8 0 ^ { \\circ }$后的图形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 将一个等边三角形绕它的一个顶点按逆时针方向旋转，分别画出旋转 $3 0 ^ { \\circ } ,$$6 0 ^ { \\circ } , 9 0 ^ { \\circ } , 1 2 0 ^ { \\circ }$后的图形。",
+          "column": "习题4.2.2·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-26",
+          "caption": "图4-26 三角形旋转作图",
+          "normalizedLTRB": [
+            0.692,
+            0.118,
+            0.884,
+            0.246
+          ],
+          "labels": [
+            "F",
+            "E",
+            "D",
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        {
+          "slug": "4-27",
+          "caption": "图4-27 树形图案甲与乙",
+          "normalizedLTRB": [
+            0.343,
+            0.302,
+            0.643,
+            0.425
+          ],
+          "labels": [
+            "A",
+            "B",
+            "甲",
+            "乙"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第1题 线段旋转",
+          "normalizedLTRB": [
+            0.246,
+            0.553,
+            0.51,
+            0.669
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "A′"
+          ]
+        },
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第2题 三角形180°旋转",
+          "normalizedLTRB": [
+            0.575,
+            0.551,
+            0.773,
+            0.669
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 114,
+      "printedPage": 112,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 如图，四边形ABCD绕点D旋转，边AD旋转到了ED的位置，画出旋转后的四边形。",
+          "column": "习题4.2.2·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 将如图所示的图案绕点O按顺时针方向旋转 $9 0 ^ { \\circ }$，画出旋转后的图形。",
+          "column": "习题4.2.2·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "※4. 如图，在平面直角坐标系中， $\\triangle A B C$的顶点坐标分别为A(-1,0)，B(0,-2)，C(-3，-3)。将 $\\triangle A B C$绕原点O按逆时针方向旋转 $9 0 ^ { \\circ } 。$\n\n(1)写出旋转后三角形各顶点的坐标；\n\n(2)画出旋转后的图形。",
+          "column": "习题4.2.2·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "hexagon-rotation-thinking",
+          "role": "activity",
+          "text": "1. 如图4-28，正六边形ABCDEF，它可以看作是由线段AB绕某一点按同一方向旋转5次所得到的图形。\n\n(1) 你能画出旋转中心吗？\n\n(2)每次旋转的旋转角分别是多少度？与同伴进行交流。",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "4-28"
+          ]
+        },
+        {
+          "slug": "chord-diagram-thinking",
+          "role": "activity",
+          "text": "2.如图4-29所示的“弦图”，如果将 $\\operatorname { R t } \\triangle A C B$看作是一个“基本图形”，你能说出这个图形是通过怎样的旋转形成的吗？你能画出它的旋转中心吗？旋转角分别是多少度？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "4-29"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题4.2.2第2题 四边形旋转",
+          "normalizedLTRB": [
+            0.289,
+            0.156,
+            0.465,
+            0.286
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题4.2.2第3题 图案旋转",
+          "normalizedLTRB": [
+            0.599,
+            0.154,
+            0.723,
+            0.285
+          ],
+          "labels": [
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题4.2.2第4题 坐标三角形",
+          "normalizedLTRB": [
+            0.624,
+            0.353,
+            0.869,
+            0.519
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "4-28",
+          "caption": "图4-28 正六边形",
+          "normalizedLTRB": [
+            0.271,
+            0.706,
+            0.423,
+            0.835
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "4-29",
+          "caption": "图4-29 弦图",
+          "normalizedLTRB": [
+            0.559,
+            0.695,
+            0.736,
+            0.835
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 115,
+      "printedPage": 113,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "example-4",
+          "role": "example",
+          "text": "例4画一个腰长等于3的等腰直角三角形 $A B C$，取一个锐角为 $4 5 ^ { \\circ }$的三角板，把三角板的直角顶点放在Rt△ABC的斜边BC的中点O处，并使三角板的一条直角边经过点A，另一条直角边经过点B[如图4-30（1)]。将三角板绕点O按顺时针方向旋转一个角度，记三角板的两腰与 $\\mathrm { R t } \\triangle A B C$的两腰AB，AC的交点分别为E，F[如图4-30（2)]。在三角板按图4-30所示的方式绕点O旋转的过程中，线段AE与CF的长度有什么关系？OE与OF的长度有什么关系？证明你的结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "4-30"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-4",
+          "role": "solution",
+          "text": "解：AE=CF，OE=OF。\n证明如下：连接AO，在$\\triangle AEO$和$\\triangle CFO$中，\n$\\because\\triangle ABC$是等腰直角三角形，$AO\\perp BC$，垂足为点O，\n$\\therefore\\angle EAO=\\angle C=45°$，AO=OC，$\\angle EOA=\\angle COF=90°-\\angle AOF$。\n$\\therefore\\triangle AEO\\cong\\triangle CFO$（ASA）。\n$\\therefore AE=CF$，OE=OF。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "4-30"
+          ],
+          "solutionFor": "example-4"
+        },
+        {
+          "slug": "triangle-rotation-operation",
+          "role": "activity",
+          "text": "如图4-31， $\\triangle A B C$绕点O按逆时针方向旋转后，顶点A旋转到了点 $D。$\n\n(1)指出这一旋转的旋转角；\n\n(2)画出旋转后的三角形；\n\n(3)与同伴交流你的画法，你们的画法都一样吗？还有其他画法吗？",
+          "column": "操作·交流",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "4-31"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-30",
+          "caption": "图4-30 三角板绕斜边中点旋转两图",
+          "normalizedLTRB": [
+            0.254,
+            0.356,
+            0.752,
+            0.501
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "E",
+            "F",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "4-31",
+          "caption": "图4-31 三角形旋转",
+          "normalizedLTRB": [
+            0.691,
+            0.742,
+            0.882,
+            0.881
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 116,
+      "printedPage": 114,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "rotation-condition-discussion",
+          "role": "activity",
+          "text": "确定一个图形旋转后的位置，需要哪些条件？你的依据是什么？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "text": "1. 如图所示的图案可以看作是一个四边形通过几次旋转得到的？每次需要旋转多少度？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "inclass-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，如果将 $\\triangle A B C$看作“基本图形”，分析这个图案是通过怎样的旋转形成的，并画出它的旋转中心。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "text": "1. 如图，正方形ABCD与正方形 $E F G H$的边长相等。对于这个图案：\n\n(1)能否看成是由 $\\triangle A M N$经过几次旋转得到的？若能，每次最少旋转多少度？旋转几次后，便能得到整个图案？\n\n(2)能否看成是由线段AD经过几次旋转得到的呢？",
+          "column": "习题4.2.3·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "exercise-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q1",
+          "caption": "随堂练习第1题 星形图案",
+          "normalizedLTRB": [
+            0.303,
+            0.374,
+            0.402,
+            0.477
+          ],
+          "labels": []
+        },
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第2题 正六边形图案",
+          "normalizedLTRB": [
+            0.498,
+            0.32,
+            0.711,
+            0.477
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-3-q1",
+          "caption": "习题4.2.3第1题 两正方形",
+          "normalizedLTRB": [
+            0.698,
+            0.714,
+            0.885,
+            0.867
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "M",
+            "N",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 117,
+      "printedPage": 115,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "text": "2. 如图， $\\triangle A D E$是由 $\\triangle C B F$经过一次旋转得到的，请找出它的旋转中心，并求出旋转角。",
+          "column": "习题4.2.3·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-correspondence"
+          ],
+          "figures": [
+            "exercise-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "text": "3. 敦煌莫高窟中有如图所示的三兔造型。如果图中的一只“兔子”经过旋转能够与相邻的“兔子”重合，那么请指出旋转中心，并写出旋转的方向和角度。",
+          "column": "习题4.2.3·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-pattern"
+          ],
+          "figures": [
+            "exercise-3-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "text": "4. 如图，P是正方形ABCD内一点，将△ABP绕点B按顺时针方向旋转到$\\triangle C B P ^ { \\prime }$的位置， $P B { = } 1$，求 $P P ^ { \\prime }$的长。",
+          "column": "习题4.2.3·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "exercise-3-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "half-turn-observation",
+          "role": "activity",
+          "text": "观察图4-32，图（1）经过怎样的运动变化就可以与图（2）重合？观察图4-33，再试一试。你还能举出一些类似的例子吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-definition"
+          ],
+          "figures": [
+            "4-32",
+            "4-33"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q2",
+          "caption": "习题4.2.3第2题 三角形旋转",
+          "normalizedLTRB": [
+            0.611,
+            0.119,
+            0.887,
+            0.235
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-3-q3",
+          "caption": "习题4.2.3第3题 三兔造型",
+          "normalizedLTRB": [
+            0.27,
+            0.369,
+            0.456,
+            0.512
+          ],
+          "labels": []
+        },
+        {
+          "slug": "exercise-3-q4",
+          "caption": "习题4.2.3第4题 正方形内点旋转",
+          "normalizedLTRB": [
+            0.572,
+            0.37,
+            0.723,
+            0.512
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "P",
+            "P′"
+          ]
+        },
+        {
+          "slug": "4-32",
+          "caption": "图4-32 两图案",
+          "normalizedLTRB": [
+            0.223,
+            0.784,
+            0.445,
+            0.918
+          ],
+          "labels": [
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "4-33",
+          "caption": "图4-33 两图案",
+          "normalizedLTRB": [
+            0.545,
+            0.786,
+            0.744,
+            0.918
+          ],
+          "labels": [
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 118,
+      "printedPage": 116,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "central-symmetry-definition",
+          "role": "definition",
+          "text": "在平面内，如果把一个图形绕着某一点旋转 $1 8 0 ^ { \\circ }$，它能够与另一个图形重合，那么就说这两个图形关于这个点对称或成中心对称（central symmetry），这个点叫作它们的对称中心(centre of symmetry)。如图4-34， $\\triangle A B C$与$\\triangle A ^ { \\prime } B ^ { \\prime } C ^ { \\prime }$成中心对称，点O是它们的对称中心。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-definition"
+          ],
+          "figures": [
+            "4-34"
+          ]
+        },
+        {
+          "slug": "central-symmetry-operation",
+          "role": "activity",
+          "text": "（1）任意画一个图形，选取一个旋转中心，把所画的图形绕旋转中心旋转 $1 8 0 ^ { \\circ }$\n\n（2)连接旋转前后一组对应点，你发现了什么？再选几组对应点试一试。\n\n也可以利用数学软件进行操作，请你试一试。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "central-symmetry-properties",
+          "role": "theorem",
+          "text": "成中心对称的两个图形中，对应点所连线段经过对称中心，且被对称中心平分。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-5",
+          "role": "example",
+          "text": "例5 如图4-35，已知四边形ABCD和点O，画出四边形$A ^ { \\prime } B ^ { \\prime } C ^ { \\prime } D ^ { \\prime }$，使它与四边形ABCD关于点O成中心对称。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "4-35"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-5",
+          "role": "solution",
+          "text": "解：（1）连接AO，BO，CO，DO；\n（2）分别延长AO到A′，BO到B′，CO到C′，DO到D′，使OA′=OA，OB′=OB，OC′=OC，OD′=OD；\n（3）顺次连接点A′，B′，C′，D′。\n四边形A′B′C′D′就是所求的四边形，如图4-36。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "4-36"
+          ],
+          "solutionFor": "example-5",
+          "sourcePages": [
+            118,
+            119
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-34",
+          "caption": "图4-34 两三角形成中心对称",
+          "normalizedLTRB": [
+            0.329,
+            0.25,
+            0.691,
+            0.453
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A′",
+            "B′",
+            "C′",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-35",
+          "caption": "图4-35 四边形与点O",
+          "normalizedLTRB": [
+            0.75,
+            0.787,
+            0.891,
+            0.895
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 119,
+      "printedPage": 117,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "inclass-4-q1",
+          "role": "exercise",
+          "text": "1. 如图，画出 $\\triangle A B C$关于点O成中心对称的三角形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "inclass-4-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-4-q2",
+          "role": "exercise",
+          "text": "2. 如图是由四个等腰直角三角形构成的图形，画出这个图形关于点O成中心对称的图形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "inclass-4-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q1",
+          "role": "exercise",
+          "text": "1. 按下列要求，画出线段AB关于点O成中心对称的线段。\n\n(1)点O在线段AB上；\n\n(2)点O在线段AB所在的直线外；\n\n(3)点O在线段AB外但在线段AB所在的直线上。",
+          "column": "习题4.2.4·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q2",
+          "role": "exercise",
+          "text": "2. 如图， $A O = D O$，画出这个图形关于点O成中心对称的图形。",
+          "column": "习题4.2.4·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "exercise-4-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-36",
+          "caption": "图4-36 中心对称作图",
+          "normalizedLTRB": [
+            0.699,
+            0.117,
+            0.885,
+            0.278
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "O"
+          ]
+        },
+        {
+          "slug": "inclass-4-q1",
+          "caption": "随堂练习第1题 三角形与点O",
+          "normalizedLTRB": [
+            0.283,
+            0.358,
+            0.421,
+            0.51
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O"
+          ]
+        },
+        {
+          "slug": "inclass-4-q2",
+          "caption": "随堂练习第2题 四个等腰直角三角形",
+          "normalizedLTRB": [
+            0.594,
+            0.358,
+            0.711,
+            0.51
+          ],
+          "labels": [
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-4-q2",
+          "caption": "习题4.2.4第2题 多边形与点O",
+          "normalizedLTRB": [
+            0.762,
+            0.738,
+            0.885,
+            0.892
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 120,
+      "printedPage": 118,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-4-q3",
+          "role": "exercise",
+          "text": "3. 如图，A，B两点的坐标分别为(3，2)，(-4，1)，画出线段AB和它关于坐标原点O成中心对称的线段A'B'。",
+          "column": "习题4.2.4·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "exercise-4-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "central-symmetric-observation",
+          "role": "activity",
+          "text": "观察图4-37，这些图形有什么共同特征？你还能举出一些类似的图形吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "4-37"
+          ]
+        },
+        {
+          "slug": "central-symmetric-figure",
+          "role": "definition",
+          "text": "把一个图形绕某个点旋转 $1 8 0 ^ { \\circ }$，如果旋转后的图形能与原来的图形重合，那么这个图形叫作中心对称图形，这个点叫作它的对称中心。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "central-symmetric-point-operation",
+          "role": "activity",
+          "text": "图4-38是一个以点O为对称中心的中心对称图形，在该图形上任取一点A，你能画出点A关于点O成中心对称的点吗？由此你发现了什么？与同伴进行交流。",
+          "column": "操作·交流",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "4-38"
+          ]
+        },
+        {
+          "slug": "central-symmetric-point-property",
+          "role": "theorem",
+          "text": "中心对称图形上的每一组对应点所连成的线段都被对称中心平分。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-4-q3",
+          "caption": "习题4.2.4第3题 坐标线段",
+          "normalizedLTRB": [
+            0.392,
+            0.183,
+            0.651,
+            0.365
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "4-37",
+          "caption": "图4-37 中心对称图形四例",
+          "normalizedLTRB": [
+            0.28,
+            0.52,
+            0.733,
+            0.605
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-38",
+          "caption": "图4-38 中心对称图形点A",
+          "normalizedLTRB": [
+            0.731,
+            0.714,
+            0.894,
+            0.845
+          ],
+          "labels": [
+            "A",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 121,
+      "printedPage": 119,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "segment-central-symmetry",
+          "role": "explanation",
+          "text": "如图4-39，当线段AB绕它的中点O旋转 $1 8 0 ^ { \\circ }$时，它的两个端点A与B互换了位置，旋转后的线段与原线段重合，因此，线段是中心对称图形，线段的中点是它的对称中心。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "4-39"
+          ]
+        },
+        {
+          "slug": "example-6",
+          "role": "example",
+          "text": "例6 如图4-40，点O是线段AE的中点，以点O为对称中心，画出与五边形ABCDE成中心对称的图形EB′C′D′A。图形ABCDEB′C′D′是中心对称图形吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure",
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "4-40"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "construction",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-6",
+          "role": "solution",
+          "text": "解：如图4-41，连接BO并延长至B′，使得OB′=OB；\n连接CO并延长至C′，使得OC′=OC；\n连接DO并延长至D′，使得OD′=OD；\n顺次连接E，B′，C′，D′，A。\n图形EB′C′D′A就是以点O为对称中心、与五边形ABCDE成中心对称的图形。图形ABCDEB′C′D′是中心对称图形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure",
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "4-41"
+          ],
+          "solutionFor": "example-6"
+        },
+        {
+          "slug": "symmetry-comparison",
+          "role": "activity",
+          "text": "图形的轴对称与图形的中心对称有什么相同点和不同点？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-5-q1",
+          "role": "exercise",
+          "text": "1. 下面哪些图形是中心对称图形？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "inclass-5-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "classification",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-39",
+          "caption": "图4-39 线段中心对称",
+          "normalizedLTRB": [
+            0.35,
+            0.202,
+            0.603,
+            0.249
+          ],
+          "labels": [
+            "A(B′)",
+            "B(A′)",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-40",
+          "caption": "图4-40 五边形ABCDE",
+          "normalizedLTRB": [
+            0.637,
+            0.266,
+            0.877,
+            0.387
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O"
+          ]
+        },
+        {
+          "slug": "4-41",
+          "caption": "图4-41 五边形中心对称作图",
+          "normalizedLTRB": [
+            0.609,
+            0.403,
+            0.881,
+            0.575
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "B′",
+            "C′",
+            "D′",
+            "O"
+          ]
+        },
+        {
+          "slug": "inclass-5-q1",
+          "caption": "随堂练习第1题 四图案",
+          "normalizedLTRB": [
+            0.245,
+            0.773,
+            0.743,
+            0.897
+          ],
+          "labels": [
+            "(1)",
+            "(2)",
+            "(3)",
+            "(4)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 122,
+      "printedPage": 120,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "inclass-5-q2",
+          "role": "exercise",
+          "text": "2. 下面扑克牌中，哪些牌的牌面是中心对称图形？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "inclass-5-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "classification",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "rotational-symmetry-examples",
+          "role": "explanation",
+          "text": "观察图4-42中的等边三角形，点O是它的角平分线的交点，将这个三角形绕着点O旋转 $1 2 0 ^ { \\circ }$，可以发现，旋转后的图形与旋转前的图形重合。\n\n类似地，观察图4-43中的正六边形，点O是它的内角平分线的交点，将这个正六边形绕着点O旋转 $6 0 ^ { \\circ }$，旋转后的图形也与旋转前的图形重合。",
+          "column": "阅读·思考·旋转对称图形",
+          "knowledgePointKeys": [
+            "4-2:kp:rotational-symmetry"
+          ],
+          "figures": [
+            "4-42",
+            "4-43"
+          ]
+        },
+        {
+          "slug": "rotational-symmetry-definition",
+          "role": "definition",
+          "text": "一般地，如果把一个图形绕着某一点旋转一定角度（小于 $3 6 0 ^ { \\circ } )$后，能与原来的图形重合，那么这个图形叫作旋转对称图形，这个点叫作它的对称中心。",
+          "column": "阅读·思考·旋转对称图形",
+          "knowledgePointKeys": [
+            "4-2:kp:rotational-symmetry"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-5-q2",
+          "caption": "随堂练习第2题 扑克牌牌面",
+          "normalizedLTRB": [
+            0.186,
+            0.188,
+            0.851,
+            0.339
+          ],
+          "labels": []
+        },
+        {
+          "slug": "4-42",
+          "caption": "图4-42 等边三角形旋转对称",
+          "normalizedLTRB": [
+            0.29,
+            0.569,
+            0.429,
+            0.693
+          ],
+          "labels": [
+            "O"
+          ]
+        },
+        {
+          "slug": "4-43",
+          "caption": "图4-43 正六边形旋转对称",
+          "normalizedLTRB": [
+            0.542,
+            0.562,
+            0.742,
+            0.693
+          ],
+          "labels": [
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 123,
+      "printedPage": 121,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "rotational-symmetry-more",
+          "role": "explanation",
+          "text": "等边三角形和正六边形都是旋转对称图形，图4-44所示的图形也都是旋转对称图形。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotational-symmetry"
+          ],
+          "figures": [
+            "4-44"
+          ]
+        },
+        {
+          "slug": "rotational-symmetry-thinking",
+          "role": "activity",
+          "text": "想一想，在你所学过的几何图形中，哪些图形是旋转对称图形？\n\n你能设计一个旋转对称图形吗（要求它不是中心对称图形）？请你试一试。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "4-2:kp:rotational-symmetry"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "exercise-5-q1",
+          "role": "exercise",
+          "text": "1. 在如图所示的26个英文大写正体字母中，哪些字母是中心对称图形？",
+          "column": "习题4.2.5·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "exercise-5-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "classification",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-5-q2",
+          "role": "exercise",
+          "text": "2. 有的图形是轴对称图形但不是中心对称图形，有的图形是中心对称图形但不是轴对称图形，有的图形既是轴对称图形又是中心对称图形。请分别举出一些例子。",
+          "column": "习题4.2.5·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-5-q3",
+          "role": "exercise",
+          "text": "3. 图中画出了六叶风车中的三个风叶，请以点O为对称中心，画出六叶风车的整体图形。",
+          "column": "习题4.2.5·知识技能",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [
+            "exercise-5-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-44",
+          "caption": "图4-44 旋转对称图形三例",
+          "normalizedLTRB": [
+            0.25,
+            0.19,
+            0.738,
+            0.338
+          ],
+          "labels": [
+            "(1)",
+            "(2)",
+            "(3)"
+          ]
+        },
+        {
+          "slug": "exercise-5-q1",
+          "caption": "习题4.2.5第1题 英文大写正体字母",
+          "normalizedLTRB": [
+            0.253,
+            0.631,
+            0.74,
+            0.704
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "U",
+            "V",
+            "W",
+            "X",
+            "Y",
+            "Z"
+          ]
+        },
+        {
+          "slug": "exercise-5-q3",
+          "caption": "习题4.2.5第3题 三个风叶",
+          "normalizedLTRB": [
+            0.757,
+            0.72,
+            0.882,
+            0.871
+          ],
+          "labels": [
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 124,
+      "printedPage": 122,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-5-q4",
+          "role": "exercise",
+          "text": "4. 在图中的空白正方形内部设计一个图案，使得设计的图案和正方形构成的整体是一个既是中心对称又是轴对称的图案，并说明你所设计图案的含义。",
+          "column": "习题4.2.5·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "exercise-5-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-5-q5",
+          "role": "exercise",
+          "text": "5. 请将图中的1个空白小方格涂上阴影，使它与现有三个带有阴影的小方格一起组成一个中心对称图形。你有几种涂法？",
+          "column": "习题4.2.5·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [
+            "exercise-5-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-5-q6",
+          "role": "exercise",
+          "text": "6. 如图，将 $\\triangle A B C$绕边 $A C$的中点E旋转 $1 8 0 ^ { \\circ } ,$请画出旋转后的三角形，设点B的对应点是点 $D。$结合旋转过程，请至少写出两条四边形A $B C D$的边或角的性质。",
+          "column": "习题4.2.5·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:central-symmetry-construction",
+            "4-2:kp:central-symmetry-properties"
+          ],
+          "figures": [
+            "exercise-5-q6"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-5-q4",
+          "caption": "习题4.2.5第4题 空白正方形",
+          "normalizedLTRB": [
+            0.264,
+            0.276,
+            0.418,
+            0.403
+          ],
+          "labels": []
+        },
+        {
+          "slug": "exercise-5-q5",
+          "caption": "习题4.2.5第5题 方格涂色",
+          "normalizedLTRB": [
+            0.551,
+            0.258,
+            0.731,
+            0.403
+          ],
+          "labels": []
+        },
+        {
+          "slug": "exercise-5-q6",
+          "caption": "习题4.2.5第6题 三角形及边中点",
+          "normalizedLTRB": [
+            0.699,
+            0.468,
+            0.884,
+            0.584
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 125,
+      "printedPage": 123,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "pattern-observation",
+          "role": "activity",
+          "text": "在现实生活中，我们经常见到一些美丽的图案。你能用平移、旋转或轴对称分析图4-45中各个图案的形成过程吗？与同伴进行交流。\n\n",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-basic-figure"
+          ],
+          "figures": [
+            "4-45"
+          ]
+        },
+        {
+          "slug": "accordion-pattern",
+          "role": "activity",
+          "text": "如图4-46，取一张长30cm、宽6cm的纸条，将它每3cm一段，一反一正像手风琴那样折叠起来。在折好的纸上画出字母“E”，并把画出的字母“E”挖去。拉开“手风琴”纸条，就可以得到一条以字母“E”为图案的花边。\n\n（1）在拉开的“手风琴”纸条中，任意一个“E”经过怎样变化可得到相邻的“E”？经过怎样变化可得到与它间隔一个的“E”？你有哪些方法？\n\n(2)如果将每两个相邻的“E”看作一组图案，那么每组图案之间又有怎样的变化关系？如果将每三个相邻的“E”看作一组图案呢？\n（3）利用字母“E”，借助轴对称和平移，你还能设计哪些图案？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [
+            "4-46"
+          ],
+          "sourcePages": [
+            125,
+            126
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-45",
+          "caption": "图4-45 六个图案",
+          "normalizedLTRB": [
+            0.214,
+            0.319,
+            0.765,
+            0.535
+          ],
+          "labels": [
+            "(1)",
+            "(2)",
+            "(3)",
+            "(4)",
+            "(5)",
+            "(6)"
+          ]
+        },
+        {
+          "slug": "4-46",
+          "caption": "图4-46 字母E花边",
+          "normalizedLTRB": [
+            0.243,
+            0.709,
+            0.745,
+            0.797
+          ],
+          "labels": [
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 126,
+      "printedPage": 124,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "circular-paper-pattern",
+          "role": "activity",
+          "text": "如图4-47，将一个圆形纸片沿着互相垂直的两条直径对折成一个扇形，再将这个扇形对折成更小的扇形。在折叠好的扇形上画出字母“E”，把画出的字母“E”挖去，再把它展开成一个圆。\n\n请参照研究“手风琴”纸条上字母“E”的方法，尝试研究图4-47展开的圆形纸片上的字母“E”之间的位置关系。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [
+            "4-47"
+          ]
+        },
+        {
+          "slug": "pattern-reflection",
+          "role": "activity",
+          "text": "回顾图形的平移、旋转、轴对称的学习过程，你对图形的运动变化在分析图形、设计图案方面的作用有哪些感悟？积累了哪些经验？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-q1",
+          "role": "exercise",
+          "text": "1. 右图是2022年北京冬奥会主火炬台造型中的一个基本图案，请你分析它是由哪些基本图形经过怎样的变化（平移、旋转或轴对称）得到的。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-basic-figure"
+          ],
+          "figures": [
+            "inclass-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-q2",
+          "role": "exercise",
+          "text": "2. 请你利用平移、旋转或轴对称设计一个标志，说一说它的含义。\n\n",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-47",
+          "caption": "图4-47 圆纸折叠字母E图案",
+          "normalizedLTRB": [
+            0.175,
+            0.292,
+            0.834,
+            0.428
+          ],
+          "labels": [
+            "E"
+          ]
+        },
+        {
+          "slug": "inclass-q1",
+          "caption": "随堂练习第1题 北京冬奥会火炬台基本图案",
+          "normalizedLTRB": [
+            0.613,
+            0.661,
+            0.879,
+            0.847
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 127,
+      "printedPage": 125,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "exercise-q1",
+          "role": "exercise",
+          "text": "1. 利用角、线段等基本图形，借助旋转、平移或轴对称设计一个图案，并简述你的设计意图。",
+          "column": "习题4.3.1·知识技能",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-q2",
+          "role": "exercise",
+          "text": "2. 请欣赏如图所示的图案，先找出组成该图案的“基本图形”，然后分析该图案的形成过程。\n\n",
+          "column": "习题4.3.1·知识技能",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-basic-figure"
+          ],
+          "figures": [
+            "exercise-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-q3",
+          "role": "exercise",
+          "text": "3. 按下面的步骤，可以得到一个别致的图案：\n\n\n\n\n\n\n\n\n\n\n\n\n\n(1)准备一张正三角形纸片；\n\n(2)把纸片任意撕成两部分(如图①、图②)；\n\n(3)以图①中原正三角形的一边为对称轴，画出与图①成轴对称的图形(如图③)，并将新画出的图形以正三角形的一个顶点为旋转中心旋转，得到图④(图②保持不动)；\n\n(4)把图④平移到图②的右边，得到图⑤；\n\n(5)对图⑤进行适当的修饰，便得到一个别致的图案(图⑥)。\n\n仿照上述步骤具体做一做。",
+          "column": "习题4.3.1·问题解决",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [
+            "exercise-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "construction",
+            "kind": "exercise",
+            "numberedItemsRole": "procedure_steps"
+          }
+        },
+        {
+          "slug": "exercise-q4",
+          "role": "exercise",
+          "text": "4. 太极图是我国古代说明宇宙现象的图：阴阳对立而又统一，相应而又合抱。请你设计一个类似的中心对称图案，并解释其中的含义。\n\n",
+          "column": "习题4.3.1·问题解决",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [
+            "exercise-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-q2",
+          "caption": "习题4.3.1第2题 几何图案",
+          "normalizedLTRB": [
+            0.719,
+            0.267,
+            0.885,
+            0.36
+          ],
+          "labels": []
+        },
+        {
+          "slug": "exercise-q3",
+          "caption": "习题4.3.1第3题 六步操作图",
+          "normalizedLTRB": [
+            0.153,
+            0.425,
+            0.841,
+            0.554
+          ],
+          "labels": [
+            "①",
+            "②",
+            "③",
+            "④",
+            "⑤",
+            "⑥"
+          ]
+        },
+        {
+          "slug": "exercise-q4",
+          "caption": "习题4.3.1第4题 太极图",
+          "normalizedLTRB": [
+            0.722,
+            0.782,
+            0.885,
+            0.92
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 128,
+      "printedPage": 126,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "shortest-path-problem",
+          "role": "activity",
+          "text": "问题如图4-48，为了方便附近居民拿取包裹，计划在一条笔直的街道同侧增建甲、乙两个快递柜，两个快递柜之间的距离固定。快递员小马每天从快递网点A出发，先到甲快递柜投递包裹，再沿街道到乙快递柜投递包裹，最后到街道另一侧的网点B继续工作。请画图说明，两快递柜应建在何处，才能使小马所走的路程最短（街道宽忽略不计）？",
+          "column": "★问题解决活动·最短距离",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": [
+            "4-48"
+          ],
+          "question": {
+            "originalNumber": "问题",
+            "type": "exploration",
+            "kind": "worked_activity"
+          },
+          "sourceMarker": "★"
+        },
+        {
+          "slug": "shortest-path-understand",
+          "role": "activity",
+          "text": "上述问题可以抽象成怎样的数学问题？试着写一写、画一画。",
+          "column": "理解问题",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "shortest-path-plan",
+          "role": "activity",
+          "text": "(1）你以前遇到过类似的问题吗？\n\n（2）解决这个问题最大的困难是什么？\n\n（3）小马实际走的路径分为三段，中间一段为固定长度，若甲、乙快递柜“合二为一”，你能发现小马所走的最短距离吗？若甲、乙快递柜不“重合”呢？\n\n写出你的解决方案。",
+          "column": "拟订计划",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-48",
+          "caption": "图4-48 快递柜及网点",
+          "normalizedLTRB": [
+            0.304,
+            0.407,
+            0.705,
+            0.623
+          ],
+          "labels": [
+            "网点A",
+            "网点B",
+            "甲快递柜",
+            "乙快递柜"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 129,
+      "printedPage": 127,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "shortest-path-implementation",
+          "role": "solution",
+          "text": "小明是这样想的：\n\n如图4-49，把街道抽象成一条直线l，甲快递柜抽象成点D，乙快递柜抽象成点C，网点A，B抽象成A，B两点。设甲、乙快递柜之间的距离为a m，将点A向右平移a m至点A'，连接A'B，交直线l于点C，则点C就是乙快递柜的位置，将点C向左平移a m至点D，则点D就是甲快递柜的位置。\n\n请说明小明这样做的道理。",
+          "column": "实施计划",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": [
+            "4-49"
+          ],
+          "solutionFor": "shortest-path-problem",
+          "sourcePages": [
+            128,
+            129
+          ]
+        },
+        {
+          "slug": "shortest-path-reflection",
+          "role": "activity",
+          "text": "通过解决上述问题，你获得了哪些经验？你认为解决这类问题的关键是什么？",
+          "column": "回顾反思",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "exercise-q1",
+          "role": "exercise",
+          "text": "1. 如图，某工厂甲、乙两个单位分别位于厂内一条封闭式道路的两旁，现规划修建一座过路天桥，要求天桥与道路垂直。那么，天桥建在何处才能使由甲到乙的路线最短？",
+          "column": "习题",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": [
+            "exercise-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-q2",
+          "role": "exercise",
+          "text": "2. 如图，某河在CC′处直角拐弯，河宽均相同，现要在河流拐弯的两旁分别造桥DD′，EE′，桥要与河垂直，请画图说明如何造桥可使A→D→D′→E′→E→B的路程最短。",
+          "column": "习题",
+          "knowledgePointKeys": [
+            "4-4:kp:translation-shortest-path"
+          ],
+          "figures": [
+            "exercise-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-49",
+          "caption": "图4-49 平移解决最短距离",
+          "normalizedLTRB": [
+            0.632,
+            0.183,
+            0.887,
+            0.334
+          ],
+          "labels": [
+            "A",
+            "A′",
+            "B",
+            "C",
+            "D",
+            "l"
+          ]
+        },
+        {
+          "slug": "exercise-q1",
+          "caption": "习题第1题 道路天桥",
+          "normalizedLTRB": [
+            0.556,
+            0.57,
+            0.887,
+            0.687
+          ],
+          "labels": [
+            "甲",
+            "乙"
+          ]
+        },
+        {
+          "slug": "exercise-q2",
+          "caption": "习题第2题 河道双桥",
+          "normalizedLTRB": [
+            0.674,
+            0.714,
+            0.887,
+            0.855
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "C′",
+            "D",
+            "D′",
+            "E",
+            "E′"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 130,
+      "printedPage": 128,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "recap-1",
+          "role": "activity",
+          "text": "1. 平移、旋转、轴对称都是平面图形的三种基本变化，它们各有哪些基本性质？相同点是什么？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-2",
+          "role": "activity",
+          "text": "2. 怎样按要求画出已知图形经过平移或旋转后的图形？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-3",
+          "role": "activity",
+          "text": "3. 在平面直角坐标系中，一个图形平移前后对应点的坐标之间有什么关系？请举例说明。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-4",
+          "role": "activity",
+          "text": "4. 中心对称图形与两个图形关于某个点成中心对称有什么区别和联系？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-5",
+          "role": "activity",
+          "text": "5. 两个成中心对称的图形有哪些特性？中心对称图形有哪些特性？你能举出中心对称图形的实例吗？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-6",
+          "role": "activity",
+          "text": "6. 请你利用一次平移和一次旋转设计一个图案，并说出你的设计意图。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "recap-7",
+          "role": "activity",
+          "text": "7. 梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "4-5"
+        },
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "text": "1. 如图所示的图形向箭头所指方向平移了4 cm，请画出平移后的图形。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction"
+          ],
+          "figures": [
+            "review-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "text": "2. 在平面直角坐标系中，将坐标为(0，0)，(2，4)，(2，0)，(4，4)的点用线段依次连接起来，得到一个图案N。\n\n(1)将图案N向左平移3个单位长度，画出平移后的图案；\n\n(2)将图案N向下平移4个单位长度，画出平移后的图案；\n\n(3)将图案N先向左平移3个单位长度，再向下平移4个单位长度，画出第二次平移后的图案；\n\n(4)画出图案N关于横轴对称的图案；\n\n(5)画出图案N关于纵轴对称的图案；\n\n(6)以原点为对称中心，画出与图案N成中心对称的图案。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q1",
+          "caption": "复习题第1题 平移图案",
+          "normalizedLTRB": [
+            0.678,
+            0.589,
+            0.893,
+            0.716
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 131,
+      "printedPage": 129,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "text": "3. 在平面直角坐标系中，将坐标为(2，0)，(2，2)，(0，2)，(0，3)，(2,5),(3,5),(2,2)，(5,3),(5,2),(3,0),(2,0)的点用线段依次连接起来，得到一个图案。\n\n(1)每个点的纵坐标保持不变，横坐标分别加5，再将所得到的各个点用线段依次连接起来，所得的图案与原图案相比有什么变化？\n\n(2)如果横坐标保持不变，纵坐标分别加7呢？\n\n(3)如果横坐标分别加7，纵坐标分别加5呢？\n\n(4)如果纵坐标保持不变，横坐标分别乘-1呢？\n\n(5)如果横坐标保持不变，纵坐标分别乘-1呢？\n\n(6)如果横、纵坐标都分别乘-1呢？",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-coordinates",
+            "4-2:kp:central-symmetry-construction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "text": "4. 如图，△AOB绕点O旋转后，点G是点B的对应点，画出 $\\triangle AOB$旋转后的三角形。\n\n",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "review-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "text": "5. 画一个$\\mathrm{Rt}\\triangle ABC$，其中$\\angle B=90°$，分别画出$\\triangle ABC$按如下条件旋转或平移后的图形：\n（1）以点B为旋转中心，按逆时针方向旋转30°；\n（2）以点B为旋转中心，按逆时针方向旋转180°；\n（3）以$\\triangle ABC$外一点P为旋转中心，按逆时针方向旋转180°；\n（4）将$\\triangle ABC$平移，使得点B的对应点为点A。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-construction",
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "text": "6. 如图，长方形 $A ^ { \\prime } B ^ { \\prime } C ^ { \\prime } D ^ { \\prime }$是长方形ABCD绕点O按顺时针方向旋转 $7 0 ^ { \\circ }$后得到的，请画出旋转前的长方形ABCD。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "review-q6"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "text": "※7. 如图，点E，F分别在正方形ABCD的边BC，CD上， $\\angle E A F = 45°$。\n\n(1)以点A为旋转中心，将 $\\triangle A B E$按顺时针方向旋转 $9 0 ^ { \\circ }$，画出旋转后得到的图形；\n\n(2) 已知 $B E { = } 2 \\ \\mathrm { c m }$$D F { = } 3 \\mathrm { c m }$，求EF的长。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q7"
+          ],
+          "question": {
+            "originalNumber": "7",
+            "type": "calculation",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q4",
+          "caption": "复习题第4题 三角形及点G",
+          "normalizedLTRB": [
+            0.683,
+            0.362,
+            0.886,
+            0.46
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "G"
+          ]
+        },
+        {
+          "slug": "review-q6",
+          "caption": "复习题第6题 长方形及旋转中心",
+          "normalizedLTRB": [
+            0.23,
+            0.685,
+            0.47,
+            0.802
+          ],
+          "labels": [
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "O"
+          ]
+        },
+        {
+          "slug": "review-q7",
+          "caption": "复习题第7题 正方形",
+          "normalizedLTRB": [
+            0.583,
+            0.685,
+            0.728,
+            0.802
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 132,
+      "printedPage": 130,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "text": "8. 如图(1)，点D是等边三角形ABC的边BC上的一点，将 $\\triangle A B D$绕点A旋转，使得旋转后点B的对应点为点C。\n\n(1）在图（1）中画出旋转后的图形；\n\n(2)小明是这样做的：如图(2)，过点C画BA的平行线l，在l上取$C E = B D$，连接AE，则 $\\triangle A C E$即为 $\\triangle A B D$旋转后的图形。请说说小明这样做的道理。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction",
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q8"
+          ],
+          "question": {
+            "originalNumber": "8",
+            "type": "proof",
+            "kind": "exercise",
+            "answerState": "original_partial",
+            "originalSolutionText": "过点C画BA的平行线l，在l上取CE=BD，连接AE，则△ACE即为△ABD旋转后的图形。"
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "text": "9. 如图， $\\triangle A B C$和 $\\triangle A D E$均是顶角为 $4 2 ^ { \\circ }$的等腰三角形，BC和DE分别是底边，图中的哪两个三角形可以通过怎样的旋转而相互得到？",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q9"
+          ],
+          "question": {
+            "originalNumber": "9",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "text": "※10. 如图， $\\triangle A B C$经过一次旋转得到 $\\triangle A ^ { \\prime } B ^ { \\prime } C ^ { \\prime }$，请找出这一旋转的旋转中心。",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "review-q10"
+          ],
+          "question": {
+            "originalNumber": "10",
+            "type": "construction",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "text": "11. 判断正误：\n\n(1)在同一平面内，可以把半径相等的两个圆中的一个看成是由另一个平移得到的； ()\n\n(2)可以把形状、大小完全相同的两个图形中的一个看成是由另一个平移得到的； ()\n\n(3)图形经过旋转，对应线段平行且相等； ( )\n\n(4)中心对称图形上每一组对应点所连成的线段都被对称中心平分。()",
+          "column": "复习题",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties",
+            "4-2:kp:rotation-properties",
+            "4-2:kp:central-symmetric-figure"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "11",
+            "type": "true_false",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q8",
+          "caption": "复习题第8题 等边三角形旋转两图",
+          "normalizedLTRB": [
+            0.318,
+            0.299,
+            0.687,
+            0.45
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "l",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "review-q9",
+          "caption": "复习题第9题 等腰三角形",
+          "normalizedLTRB": [
+            0.226,
+            0.534,
+            0.352,
+            0.677
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "review-q10",
+          "caption": "复习题第10题 两三角形",
+          "normalizedLTRB": [
+            0.491,
+            0.531,
+            0.766,
+            0.677
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A′",
+            "B′",
+            "C′"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 133,
+      "printedPage": 131,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "text": "12. 剪两张等边三角形纸片，把它们的一个顶点固定在一起(如图)，旋转其中的一个三角形，再分别连接BE，CD，并测量BE，CD的长度，你发现了什么？再旋转一个角度试一试，看看有没有同样的规律。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q12"
+          ],
+          "question": {
+            "originalNumber": "12",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "text": "※13.如图所示的“鱼”是将坐标为（0，0)，(5,4),(3,0),(5,1),(5,-1),(3，0)，(4，-2)，(0，0)的点用线段依次连接而成的。将这条“鱼”绕原点O按顺时针方向旋转90°。\n\n(1)画出旋转后的新“鱼”；\n\n(2)写出旋转后新“鱼”各“顶点”的坐标。\n\n",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-construction"
+          ],
+          "figures": [
+            "review-q13"
+          ],
+          "question": {
+            "originalNumber": "13",
+            "type": "construction",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "text": "14.利用平移、旋转、轴对称设计一个图案，说明你所表达的含义，并在班上展示你的作品。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "14",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "text": "15.利用一个圆、一个正三角形，通过2次旋转或平移设计一个图案，说明你的设计意图。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "15",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "text": "16. 如图，A，B两点被大山阻隔，为了改善山区的交通，现拟开凿一条贯穿A，B的隧道，修建一条高速公路。请你设计出一个方案，利用平移的有关知识测量出A，B之间的距离和隧道开凿的方向。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "4-1:kp:translation-properties"
+          ],
+          "figures": [
+            "review-q16"
+          ],
+          "question": {
+            "originalNumber": "16",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "text": "17. 如图，将△ABC绕点A按顺时针方向旋转 $6 0 ^ { \\circ }$，得到$\\triangle A B ^ { \\prime } C ^ { \\prime }$。试判断 $\\triangle A B B ^ { \\prime }$和 $\\triangle A C C ^ { \\prime }$的形状。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q17"
+          ],
+          "question": {
+            "originalNumber": "17",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q12",
+          "caption": "复习题第12题 两等边三角形",
+          "normalizedLTRB": [
+            0.661,
+            0.146,
+            0.882,
+            0.288
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "review-q13",
+          "caption": "复习题第13题 鱼形坐标图",
+          "normalizedLTRB": [
+            0.621,
+            0.295,
+            0.883,
+            0.498
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "review-q16",
+          "caption": "复习题第16题 大山及点A、B",
+          "normalizedLTRB": [
+            0.763,
+            0.587,
+            0.879,
+            0.701
+          ],
+          "labels": [
+            "A",
+            "B"
+          ]
+        },
+        {
+          "slug": "review-q17",
+          "caption": "复习题第17题 三角形",
+          "normalizedLTRB": [
+            0.698,
+            0.753,
+            0.883,
+            0.865
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 134,
+      "printedPage": 132,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "text": "18. 如图， $\\triangle OAB$是边长为2的等边三角形。\n\n(1) 写出 $\\triangle O A B$各顶点的坐标；\n\n(2)以点O为旋转中心，将 $\\triangle { O A B }$按顺时针方向 旋转 $6 0 ^ { \\circ }$，得到 $\\triangle { O A ^ { \\prime } B ^ { \\prime } }$，写出点A'， $B ^ { \\prime }$的 坐标。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q18"
+          ],
+          "question": {
+            "originalNumber": "18",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "text": "※19. 把一副三角板如图（1）所示放置，其中$\\angle ACB=\\angle DEC=90°$，$\\angle A=45°$，$\\angle D=30°$，斜边AB=6 cm，DC=7 cm。把三角板DCE绕点C按顺时针方向旋转15°得到$\\triangle D_1CE_1$［图（2）］，这时AB与$CD_1$相交于点O，与$D_1E_1$相交于点F。\n（1）求$\\angle OFE_1$的度数；\n（2）求线段$AD_1$的长；\n（3）若把三角板$D_1CE_1$绕着点C按顺时针方向再旋转30°得$\\triangle D_2CE_2$，这时点B在$\\triangle D_2CE_2$的内部、外部还是边上？说明理由。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "4-2:kp:rotation-properties"
+          ],
+          "figures": [
+            "review-q19"
+          ],
+          "question": {
+            "originalNumber": "19",
+            "type": "calculation",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        },
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "text": "20.花窗是中国古代园林建筑中窗的一种形式，既具备实用功能又带有装饰效果。如图所示的花窗图案中大量运用了图形的平移、旋转、轴对称。请你设计一个类似的花窗图案。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "4-3:kp:pattern-design"
+          ],
+          "figures": [
+            "review-q20"
+          ],
+          "question": {
+            "originalNumber": "20",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q18",
+          "caption": "复习题第18题 等边三角形坐标图",
+          "normalizedLTRB": [
+            0.674,
+            0.118,
+            0.894,
+            0.246
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "review-q19",
+          "caption": "复习题第19题 三角板两图",
+          "normalizedLTRB": [
+            0.278,
+            0.483,
+            0.725,
+            0.686
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "D₁",
+            "E₁",
+            "O",
+            "F",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "review-q20",
+          "caption": "复习题第20题 三种花窗",
+          "normalizedLTRB": [
+            0.236,
+            0.795,
+            0.767,
+            0.92
+          ],
+          "labels": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,960 @@
+{
+  "schemaVersion": 1,
+  "humanApproval": false,
+  "state": "needs_review",
+  "points": [
+    {
+      "key": "1-1:kp:factorization-definition",
+      "sectionCode": "1-1",
+      "name": "因式分解的定义",
+      "goal": "判断一个变形是否把整个多项式写成了整式乘积。",
+      "explanation": "因式分解要把整个多项式写成几个整式的乘积。结果必须是乘积，且与原式恒等；可用整式乘法展开，核对是否还原原式。",
+      "definitionBlockSlugs": [
+        "definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-1:kp:factorization-product",
+      "sectionCode": "1-1",
+      "name": "因式分解与整式乘法的关系",
+      "goal": "用乘法展开检验因式分解，理解两个过程的联系。",
+      "explanation": "整式乘法把乘积展开成多项式，因式分解把多项式改写成乘积。两者方向相反；检查分解时，乘回去必须得到原多项式。",
+      "definitionBlockSlugs": [
+        "multiply"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-2:kp:common-factor",
+      "sectionCode": "1-2",
+      "name": "公因式",
+      "goal": "从所有项中找出共同的因式。",
+      "explanation": "公因式必须是每一项都含有的因式。通常先取整数系数的最大公因数，再取各项都有的字母及其最低次数；括号组成的整式也可能是公因式。",
+      "definitionBlockSlugs": [
+        "common-factor-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-2:kp:common-factor-method",
+      "sectionCode": "1-2",
+      "name": "提公因式法",
+      "goal": "正确提取公因式并保留括号内所有项。",
+      "explanation": "把各项共同的因式提出，括号内填写原来各项分别除以公因式的结果。某项恰好等于公因式时，括号中相应的一项是1，不能漏掉。最后乘回检查。",
+      "definitionBlockSlugs": [
+        "common-factor-method"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-2:kp:common-factor-sign",
+      "sectionCode": "1-2",
+      "name": "提负因式与符号变化",
+      "goal": "提出负号时使每一项正确变号。",
+      "explanation": "提出负号时，括号内每一项都要变号。首项系数为负时，教材通常先提出负号，使括号内首项系数为正；还要分清a−b与b−a互为相反数。",
+      "definitionBlockSlugs": [
+        "negative-factor-sign"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-3:kp:difference-squares",
+      "sectionCode": "1-3",
+      "name": "平方差公式分解因式",
+      "goal": "识别两项平方之差并应用平方差公式。",
+      "explanation": "平方差公式是a²−b²=(a+b)(a−b)。先确认两项都是平方，且中间是减号，再把各项的底数分别代入。底数可以是数、单项式或整个括号。",
+      "definitionBlockSlugs": [
+        "difference-squares"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-3:kp:perfect-square",
+      "sectionCode": "1-3",
+      "name": "完全平方公式分解因式",
+      "goal": "根据三项结构识别完全平方式。",
+      "explanation": "完全平方式的首尾两项是平方，中间项等于两个底数乘积的正或负2倍。满足这一结构后，分别写成(a+b)²或(a−b)²，不能只看首尾而忽略中间项。",
+      "definitionBlockSlugs": [
+        "perfect-square"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-3:kp:factorization-strategy",
+      "sectionCode": "1-3",
+      "name": "因式分解的顺序与检验",
+      "goal": "先提公因式，再选择公式，并检查是否完成分解。",
+      "explanation": "先观察各项是否有公因式；提出后继续检查能否用平方差或完全平方公式。分解应继续到各因式在当前学习范围内不能再分解，并用展开检验符号和系数。",
+      "definitionBlockSlugs": [
+        "factorization-strategy"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "1-3:kp:trinomial-factorization",
+      "sectionCode": "1-3",
+      "name": "二次三项式的因式分解",
+      "goal": "借助两数的和与积，分解首项系数为1的二次三项式。",
+      "explanation": "教材阅读材料给出x²+(a+b)x+ab=(x+a)(x+b)。要找到两数，其和等于一次项系数，其积等于常数项，再写成相应乘积；须用展开核对。",
+      "definitionBlockSlugs": [
+        "trinomial-rule"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-1:kp:fraction-definition",
+      "sectionCode": "2-1",
+      "name": "分式及其有意义条件",
+      "goal": "识别分式，并求使分母不为0的取值范围。",
+      "explanation": "分式的分母中含有字母。理解或计算分式前，先检查分母不为0；即使约分后某个因式消失，也不能忘记原分式的取值限制。",
+      "definitionBlockSlugs": [
+        "fraction-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-1:kp:fraction-zero",
+      "sectionCode": "2-1",
+      "name": "分式值为0的条件",
+      "goal": "同时检查分子为0和分母不为0。",
+      "explanation": "分式值为0需要两个条件同时成立：分子为0，分母不为0。先由分子求候选值，再代入原分母排除使其为0的值。",
+      "definitionBlockSlugs": [
+        "fraction-zero-condition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-1:kp:fraction-basic-property",
+      "sectionCode": "2-1",
+      "name": "分式的基本性质",
+      "goal": "在非零条件下对分子、分母同时乘除同一个整式。",
+      "explanation": "分子和分母同乘或同除以一个不等于0的整式，分式的值不变。必须同时改变分子与分母，并保留非零条件；只改一边不符合基本性质。",
+      "definitionBlockSlugs": [
+        "fraction-basic-property"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-1:kp:fraction-reduction",
+      "sectionCode": "2-1",
+      "name": "分式的约分与最简分式",
+      "goal": "分解分子、分母后约去公因式。",
+      "explanation": "约分是约去分子与分母共同的因式，不是删掉加减项。分子或分母为多项式时先因式分解，再约去公因式，直到得到最简分式。",
+      "definitionBlockSlugs": [
+        "fraction-reduction",
+        "simplest-fraction"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-2:kp:fraction-multiply",
+      "sectionCode": "2-2",
+      "name": "分式的乘法",
+      "goal": "应用乘法法则并通过因式分解简化。",
+      "explanation": "分式相乘，用分子乘分子、分母乘分母。可先把分子与分母因式分解，再约去公因式；计算过程中始终保留原分母不为0的限制。",
+      "definitionBlockSlugs": [
+        "fraction-multiply"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-2:kp:fraction-divide",
+      "sectionCode": "2-2",
+      "name": "分式的除法",
+      "goal": "把除法化为乘倒数，并检查除数不为0。",
+      "explanation": "除以一个分式，转化为乘这个分式的倒数。除数除了自身有意义，还不能为0，所以它的分子也须非零。转化后按分式乘法处理。",
+      "definitionBlockSlugs": [
+        "fraction-divide"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-2:kp:fraction-power",
+      "sectionCode": "2-2",
+      "name": "分式的乘方",
+      "goal": "通过重复相乘理解分子、分母分别乘方。",
+      "explanation": "教材在思考活动中比较分式的n次方与分子、分母各自的n次方。按重复相乘可得(b/a)ⁿ=bⁿ/aⁿ，其中n是正整数且a≠0；同时留意负号和括号。",
+      "definitionBlockSlugs": [
+        "power-relation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-3:kp:fraction-add-same",
+      "sectionCode": "2-3",
+      "name": "同分母分式的加减法",
+      "goal": "保持分母不变并合并分子。",
+      "explanation": "同分母分式相加减，分母保持不变，把分子相加减。减去一个多项式分子时，要先加括号再去括号，避免只改变第一项的符号。最后化简。",
+      "definitionBlockSlugs": [
+        "fraction-add-same"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-3:kp:fraction-add-different",
+      "sectionCode": "2-3",
+      "name": "异分母分式的加减法",
+      "goal": "先通分，再按同分母法则运算。",
+      "explanation": "异分母分式不能直接把分子相加减。先确定公分母，将各分式变为同分母分式，再合并分子并化简；变换应遵守分式基本性质。",
+      "definitionBlockSlugs": [
+        "fraction-add-different"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-3:kp:fraction-common-denominator",
+      "sectionCode": "2-3",
+      "name": "通分与最简公分母",
+      "goal": "确定最简公分母并正确扩大分子、分母。",
+      "explanation": "通分把异分母分式改写成同分母分式。先对各分母因式分解，最简公分母包含每种必要的因式及其最高次数；每个分子的扩大倍数与该分母一致。 最简公分母中的整数系数取各分母整数系数的最小公倍数，各因式取出现的最高次数。",
+      "definitionBlockSlugs": [
+        "common-denominator"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-3:kp:fraction-mixed",
+      "sectionCode": "2-3",
+      "name": "分式混合运算与先化简再求值",
+      "goal": "按运算顺序化简，并核对代入值的合法性。",
+      "explanation": "教材例题展示分式混合运算。先算乘除，再算加减，有括号时先处理括号内；根据需要因式分解、约分或通分。求值前先化简，但仍须核对代入值是否使原式有意义。",
+      "definitionBlockSlugs": [
+        "example5-solution"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-4:kp:fraction-equation",
+      "sectionCode": "2-4",
+      "name": "分式方程的定义",
+      "goal": "根据未知数是否出现在分母中识别分式方程。",
+      "explanation": "分式方程的分母中含有未知数。判断时看方程本身的结构，并先记录使原方程分母为0的禁取值，不能仅凭是否写有分数来判断。",
+      "definitionBlockSlugs": [
+        "fraction-equation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-4:kp:fraction-equation-solving",
+      "sectionCode": "2-4",
+      "name": "解分式方程的步骤",
+      "goal": "通过去分母求解整式方程并回到原式检验。",
+      "explanation": "方程两边同乘最简公分母，把分式方程化为整式方程。无分母的项也要乘这个公分母。求得候选值后检验原分母，排除增根，再写结论。",
+      "definitionBlockSlugs": [
+        "equation-solving-method"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-4:kp:extraneous-root",
+      "sectionCode": "2-4",
+      "name": "增根与分式方程的检验",
+      "goal": "识别使原方程分母为0的候选值。",
+      "explanation": "去分母后得到的整式方程可能出现原分式方程不允许的解，这类候选值叫增根。把候选值代入原分母或最简公分母，若为0就舍去；不能把整式方程的解直接当作最终答案。",
+      "definitionBlockSlugs": [
+        "extraneous-root-definition",
+        "equation-check"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "2-4:kp:fraction-equation-model",
+      "sectionCode": "2-4",
+      "name": "列分式方程解决实际问题",
+      "goal": "根据相等关系列方程并进行两层检验。",
+      "explanation": "先找等量关系，设未知数并用分式表示相关量，再列方程求解。结果既要满足原方程的分母限制，也要符合实际问题中的正数、时间、人数等条件，最后用实际单位作答。",
+      "definitionBlockSlugs": [
+        "example3-solution"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:mode",
+      "sectionCode": "3-1",
+      "name": "众数",
+      "goal": "识别数据中出现次数最多的数值，并说明它的使用情境。",
+      "explanation": "众数关注出现频率。先统计每个数值出现几次，再找次数最多的数值；众数可能不止一个。描述常见鞋码等问题时，众数往往有实际意义，但它并不使用所有数值的大小。",
+      "definitionBlockSlugs": [
+        "mode-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:arithmetic-mean",
+      "sectionCode": "3-1",
+      "name": "算术平均数",
+      "goal": "根据总量和数据个数计算算术平均数，理解极端值的影响。",
+      "explanation": "将各数据相加，再除以数据个数，即得到算术平均数。它利用每一个数据，可用于把总量平均分配；但极大或极小的数据会拉动平均数，所以平均数不一定等于大多数数据的水平。",
+      "definitionBlockSlugs": [
+        "mean-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:weighted-mean",
+      "sectionCode": "3-1",
+      "name": "加权平均数与权",
+      "goal": "理解数据的重要程度、占比或频数对平均结果的作用。",
+      "explanation": "各数据作用不同时，要按相应的权计算平均结果。若权是占比且总和为1，直接计算各数据与其权的乘积之和；若权是频数，先计算加权总量，再除以总频数。权应来自问题，不应任意指定。",
+      "definitionBlockSlugs": [
+        "weighted-mean-definition",
+        "website-mean-explanation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:squared-deviation-sum",
+      "sectionCode": "3-1",
+      "name": "离差平方和",
+      "goal": "用数据与平均数的差的平方和刻画偏离程度。",
+      "explanation": "离差是每个数据减去这组数据的平均数。把离差分别平方再相加，得到离差平方和。平方可避免正负抵消，并突出较大的偏离；比较样本大小不同的数据时，还需要考虑数据个数。",
+      "definitionBlockSlugs": [
+        "squared-deviation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:variance",
+      "sectionCode": "3-1",
+      "name": "方差",
+      "goal": "计算方差并解释数据的波动程度。",
+      "explanation": "方差是离差平方和除以数据个数。计算步骤为先求平均数，再逐项求差、平方、求和，最后除以n。比较同类数据时，方差越小通常表示数据越集中、波动越小。",
+      "definitionBlockSlugs": [
+        "variance-definition",
+        "stability-conclusion"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:standard-deviation",
+      "sectionCode": "3-1",
+      "name": "标准差",
+      "goal": "理解标准差与方差的关系及其单位。",
+      "explanation": "标准差是方差的算术平方根。它刻画数据的波动程度，单位与原数据一致，比离差平方和或方差的单位更便于解释。方差和标准差的大小变化方向相同。",
+      "definitionBlockSlugs": [
+        "standard-deviation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:calculator-standard-deviation",
+      "sectionCode": "3-1",
+      "name": "用计算器求标准差",
+      "goal": "根据原书操作说明输入数据并读取相应统计量。",
+      "explanation": "原书给出计算器的统计计算模式示例。操作时要区分平均数、标准差等不同结果，并核对是否使用本书定义的总体标准差。不同设备按键可能不同，原图记录的是书中这台设备。",
+      "definitionBlockSlugs": [
+        "calculator-standard-deviation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-1:kp:within-group-squares",
+      "sectionCode": "3-1",
+      "name": "组内离差平方和与数据分组",
+      "goal": "比较分组方案的组内离差平方和。",
+      "explanation": "每组先求本组平均数，再计算该组离差平方和，最后把各组的结果相加，得到组内离差平方和。原书以苹果直径分组说明：比较这个值可帮助选择使组内数据较集中的分组方案。",
+      "definitionBlockSlugs": [
+        "within-group-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:median",
+      "sectionCode": "3-2",
+      "name": "中位数",
+      "goal": "排序后根据数据个数找到中位数。",
+      "explanation": "先按大小排列数据。数据个数为奇数时取正中一个，偶数时取中间两个数的平均数。中位数突出数据的位置，受极端值的影响较小，但不能单独展示全部分布。",
+      "definitionBlockSlugs": [
+        "median-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:central-trend-choice",
+      "sectionCode": "3-2",
+      "name": "集中趋势统计量的比较与选择",
+      "goal": "按实际目的在众数、平均数、中位数中作出选择。",
+      "explanation": "平均数利用所有数据，众数反映最常出现的数值，中位数反映排序的中间位置。工资、鞋码等问题关注的角度不同，适合的统计量也不同。选择时要说明目的以及极端值或重复频率的影响。",
+      "definitionBlockSlugs": [
+        "central-trend-properties",
+        "salary-statistics-explanation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:percentiles",
+      "sectionCode": "3-2",
+      "name": "百分位数",
+      "goal": "利用百分位数表判断数据的相对位置。",
+      "explanation": "百分位数描述数据排序后所处的百分比位置。50%分位数对应中位数；读取身高表等资料时，要同时核对人群、项目和单位。不同百分位数一起使用，可以比单一中位数更完整地反映分布。",
+      "definitionBlockSlugs": [
+        "percentile-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:quartiles",
+      "sectionCode": "3-2",
+      "name": "下四分位数、中位数与上四分位数",
+      "goal": "按原书方法求出三种四分位数。",
+      "explanation": "将数据按从小到大排列，中位数把数据分成两半，下半部分的中位数是第一四分位数，上半部分的中位数是第三四分位数；原例用16个数据演示分半。原书11天数据只提出探究问题，未给原解，奇数个数据的分半约定仍待人工确认。",
+      "definitionBlockSlugs": [
+        "quartiles-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:boxplot",
+      "sectionCode": "3-2",
+      "name": "箱线图的组成",
+      "goal": "识别箱线图中的最小值、最大值和三种四分位数。",
+      "explanation": "箱线图用五个位置量表示数据。箱子的两端是下、上四分位数，箱中分隔线是中位数；其余延伸部分表示到最小值和最大值的位置。图可以横画或竖画，读图时先确认刻度和单位。",
+      "definitionBlockSlugs": [
+        "boxplot-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-2:kp:boxplot-reading",
+      "sectionCode": "3-2",
+      "name": "箱线图的读取与比较",
+      "goal": "借助箱线图比较多组数据的整体分布。",
+      "explanation": "比较箱线图时，可以看中位数的位置、箱体跨度和最小值到最大值的范围，说明集中水平及分布差异。图中较短的一个区间不意味着数据个数一定更少；四分位位置划分的是数据的相对位置。",
+      "definitionBlockSlugs": [
+        "boxplot-properties"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "3-3:kp:data-analysis-comparison",
+      "sectionCode": "3-3",
+      "name": "数据整体情况的多方法分析",
+      "goal": "结合集中趋势和离散程度评价两组数据。",
+      "explanation": "先明确要评价的实际问题，再选择平均数、方差、四分位数和箱线图等工具。平均水平相近时，波动程度仍可能不同。原书理财团队分析说明应把收益水平与稳定性一起考虑，结论必须有数据支撑。",
+      "definitionBlockSlugs": [
+        "data-comparison-methods"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:translation-definition",
+      "sectionCode": "4-1",
+      "name": "平移的定义",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "平面内将图形的所有点沿同一方向移动相同距离，就是平移。确定平移要同时给出方向和距离，图形的形状、大小保持不变。",
+      "definitionBlockSlugs": [
+        "translation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:translation-correspondence",
+      "sectionCode": "4-1",
+      "name": "平移的对应点、对应线段与对应角",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "先找平移前后同一位置的点，再按端点确定对应线段和对应角。对应关系不依赖图形摆放的方向，应保持顶点顺序一致。",
+      "definitionBlockSlugs": [
+        "translation-correspondence"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:translation-properties",
+      "sectionCode": "4-1",
+      "name": "平移的基本性质",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "平移保持图形形状和大小，对应线段平行或共线且相等，对应角相等；连接对应点的线段平行或共线且相等。可用这些关系识别或证明一次平移。",
+      "definitionBlockSlugs": [
+        "translation-properties"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:translation-construction",
+      "sectionCode": "4-1",
+      "name": "按对应点作平移图形",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "先确定平移方向和距离，再把图形的关键顶点按同一方向、同一距离移动，最后连接对应点。原例用平行且相等的线段完成三角形平移。这里的教材依据是原例作法。",
+      "definitionBlockSlugs": [
+        "solution-2"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:translation-coordinates",
+      "sectionCode": "4-1",
+      "name": "平移与点的坐标变化",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "在坐标系中，左右平移改变横坐标，上下平移改变纵坐标；向右、向上增加，向左、向下减少。同一次平移对所有顶点使用相同的增减量。",
+      "definitionBlockSlugs": [
+        "coordinate-translation-discussion"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-1:kp:successive-translations",
+      "sectionCode": "4-1",
+      "name": "两次平移的合成",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "沿水平和竖直方向先后平移，可用一次平移得到相同结果。各点的横、纵坐标分别累加对应方向的移动量，再从对应点之间的连线确定一次平移的方向和距离。",
+      "definitionBlockSlugs": [
+        "successive-translations-conclusion"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotation-definition",
+      "sectionCode": "4-2",
+      "name": "旋转的定义、方向和角度",
+      "goal": "说出旋转中心、方向与角度，并按等距和旋转角确定对应点。",
+      "explanation": "图形绕固定点转动一个角度叫旋转。固定点是旋转中心，转动角度是旋转角。描述一次旋转还要说明顺时针或逆时针方向。",
+      "definitionBlockSlugs": [
+        "rotation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotation-correspondence",
+      "sectionCode": "4-2",
+      "name": "旋转的对应关系",
+      "goal": "说出旋转中心、方向与角度，并按等距和旋转角确定对应点。",
+      "explanation": "旋转前后的对应点分别与中心连接，形成旋转角；顶点顺序确定对应边和对应角。旋转中心始终不动，不能把任意两条图中线段形成的角都当旋转角。",
+      "definitionBlockSlugs": [
+        "rotation-correspondence"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotation-properties",
+      "sectionCode": "4-2",
+      "name": "旋转的基本性质",
+      "goal": "说出旋转中心、方向与角度，并按等距和旋转角确定对应点。",
+      "explanation": "对应点到旋转中心距离相等，每对对应点与中心连线形成的旋转角相等。旋转保持形状和大小，对应线段相等、对应角相等，但对应线段通常不平行。",
+      "definitionBlockSlugs": [
+        "rotation-properties"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotation-construction",
+      "sectionCode": "4-2",
+      "name": "按旋转条件作图",
+      "goal": "说出旋转中心、方向与角度，并按等距和旋转角确定对应点。",
+      "explanation": "将每个关键点与旋转中心连接，按指定方向作出旋转角，在新射线上截取与原距离相等的长度，再连接各对应点。原例的45°线段作图提供完整作法。",
+      "definitionBlockSlugs": [
+        "solution-2"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotation-pattern",
+      "sectionCode": "4-2",
+      "name": "用基本图形分析旋转图案",
+      "goal": "指出基本图形，说明所用变换条件与形成顺序。",
+      "explanation": "找出基本图形、旋转中心及每次旋转角，可说明完整图案的形成。不同基本图形可能给出不同次数和角度，结论应结合原图验证。教材依据是六边形与弦图探究。",
+      "definitionBlockSlugs": [
+        "hexagon-rotation-thinking"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:central-symmetry-definition",
+      "sectionCode": "4-2",
+      "name": "两个图形成中心对称",
+      "goal": "用对应点中点判断中心对称，区分两个图形的关系与自身180°重合。",
+      "explanation": "一个图形绕某点旋转180°后与另一个图形重合，这两个图形关于该点成中心对称；该点是对称中心。这描述的是两个图形之间的关系。",
+      "definitionBlockSlugs": [
+        "central-symmetry-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:central-symmetry-properties",
+      "sectionCode": "4-2",
+      "name": "中心对称的对应点性质",
+      "goal": "用对应点中点判断中心对称，区分两个图形的关系与自身180°重合。",
+      "explanation": "成中心对称的两个图形中，对应点连线经过对称中心，并被它平分。因此中心是每组对应点连线的中点，可由对应点找中心或检验作图。",
+      "definitionBlockSlugs": [
+        "central-symmetry-properties"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:central-symmetry-construction",
+      "sectionCode": "4-2",
+      "name": "中心对称图形的作图",
+      "goal": "用对应点中点判断中心对称，区分两个图形的关系与自身180°重合。",
+      "explanation": "连接关键点与对称中心，延长连线，在另一侧取到中心距离相等的点，再按原顺序连接。原例四边形作图给出完整步骤。",
+      "definitionBlockSlugs": [
+        "solution-5"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:central-symmetric-figure",
+      "sectionCode": "4-2",
+      "name": "中心对称图形",
+      "goal": "用对应点中点判断中心对称，区分两个图形的关系与自身180°重合。",
+      "explanation": "一个图形绕某点旋转180°后与自身重合，称为中心对称图形。它强调一个图形自身的性质，与两个图形成中心对称应分清。对应点连线被中心平分。",
+      "definitionBlockSlugs": [
+        "central-symmetric-figure"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-2:kp:rotational-symmetry",
+      "sectionCode": "4-2",
+      "name": "旋转对称图形",
+      "goal": "找出使图形与自身重合的非零且不足一周的旋转角。",
+      "explanation": "图形绕某点旋转大于0°且小于360°的角后与自身重合，称为旋转对称图形。等边三角形的120°与正六边形的60°是原书示例；不要求一定为180°。",
+      "definitionBlockSlugs": [
+        "rotational-symmetry-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-3:kp:pattern-basic-figure",
+      "sectionCode": "4-3",
+      "name": "图案的基本图形与形成过程",
+      "goal": "指出基本图形，说明所用变换条件与形成顺序。",
+      "explanation": "分析图案时先识别重复的基本图形，再确定平移、旋转或轴对称的关系。一个图案可能有多种分析方式，需说明基本图形、变换条件与形成顺序。教材依据为原图探究。",
+      "definitionBlockSlugs": [
+        "pattern-observation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-3:kp:pattern-design",
+      "sectionCode": "4-3",
+      "name": "用图形变换设计图案",
+      "goal": "指出基本图形，说明所用变换条件与形成顺序。",
+      "explanation": "选择基本图形后，按照明确的平移、旋转或轴对称操作形成完整图案。原书纸条和圆纸折叠活动展示了重复、镜像及旋转的组合，设计说明应包含操作过程和含义。",
+      "definitionBlockSlugs": [
+        "accordion-pattern"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "4-4:kp:translation-shortest-path",
+      "sectionCode": "4-4",
+      "name": "用平移处理固定间隔的最短距离",
+      "goal": "给出平移的方向、距离与对应点，按条件作图或计算对应坐标。",
+      "explanation": "当路径中有固定长度的一段时，可平移端点把相邻两段合并，再用两点间线段最短选择交点，最后还原固定段。教材依据是快递柜问题的原实施计划，不冒充独立定理。",
+      "definitionBlockSlugs": [
+        "shortest-path-implementation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallelogram-definition",
+      "sectionCode": "5-1",
+      "name": "平行四边形的定义、对角线与记号",
+      "goal": "用两组对边分别平行判断平行四边形，读写□ABCD并找两条对角线。",
+      "explanation": "平行四边形要求两组对边分别平行。对角线连接不相邻的两个顶点；□ABCD按周界顶点顺序命名，不能把对角线当边。",
+      "definitionBlockSlugs": [
+        "parallelogram-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallelogram-central-symmetry",
+      "sectionCode": "5-1",
+      "name": "平行四边形的中心对称性",
+      "goal": "找出对角线交点并说明180°旋转后的对应点。",
+      "explanation": "平行四边形是中心对称图形，中心是两条对角线的交点。绕中心转180°，对顶点相互对应。",
+      "definitionBlockSlugs": [
+        "parallelogram-central-symmetry"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallelogram-opposite-sides",
+      "sectionCode": "5-1",
+      "name": "平行四边形的对边相等",
+      "goal": "根据平行四边形写出两组相等对边并用于计算或证明。",
+      "explanation": "平行四边形的两组对边分别相等。使用时先确认是平行四边形，再按不相邻的边列等式；原证明通过连接对角线构造全等三角形。",
+      "definitionBlockSlugs": [
+        "opposite-sides-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallelogram-opposite-angles",
+      "sectionCode": "5-1",
+      "name": "平行四边形的对角相等",
+      "goal": "写出相等对角，结合平行线求相邻角。",
+      "explanation": "平行四边形的对角相等。相邻角又因两边平行而互补，已知一个角可据此求其余三个角。",
+      "definitionBlockSlugs": [
+        "opposite-angles-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallelogram-diagonals",
+      "sectionCode": "5-1",
+      "name": "平行四边形的对角线互相平分",
+      "goal": "把对角线交点作为两条对角线的中点列等式。",
+      "explanation": "两条对角线在交点处各自被平分。若交于O，可写OA=OC、OB=OD；这不意味着两条对角线相等或互相垂直。",
+      "definitionBlockSlugs": [
+        "diagonals-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-1:kp:parallel-lines-distance",
+      "sectionCode": "5-1",
+      "name": "平行线之间的距离",
+      "goal": "辨认两平行线间的垂线段并用共同距离处理面积。",
+      "explanation": "从一条平行线任意点到另一条的垂线段长度相等，这个共同长度是两平行线之间的距离。距离必须垂直测量，不能用任意斜线段代替。",
+      "definitionBlockSlugs": [
+        "parallel-lines-distance"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-2:kp:parallelogram-criteria-sides",
+      "sectionCode": "5-2",
+      "name": "两组对边分别相等的判定",
+      "goal": "验证两组对边分别相等后判定平行四边形。",
+      "explanation": "四边形两组对边分别相等足以判定它是平行四边形。原证明连接对角线，用全等三角形得到两组对边平行。",
+      "definitionBlockSlugs": [
+        "equal-sides-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-2:kp:parallelogram-criteria-parallel-equal",
+      "sectionCode": "5-2",
+      "name": "一组对边平行且相等的判定",
+      "goal": "确认同一组对边同时平行且相等并据此判定。",
+      "explanation": "必须是同一组对边既平行又相等。仅一组平行、另一组相等不能直接套此判定，等腰梯形就说明这两种条件应区分。",
+      "definitionBlockSlugs": [
+        "parallel-equal-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-2:kp:parallelogram-criteria-diagonals",
+      "sectionCode": "5-2",
+      "name": "对角线互相平分的判定",
+      "goal": "验证两条对角线互相平分并判定平行四边形。",
+      "explanation": "若两条对角线在交点处各自平分，四边形是平行四边形。条件是两条都被平分，不能只知道其中一条的中点。",
+      "definitionBlockSlugs": [
+        "diagonal-criteria-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-3:kp:triangle-midline-definition",
+      "sectionCode": "5-3",
+      "name": "三角形中位线的定义",
+      "goal": "辨认连接两边中点的中位线并区分中线。",
+      "explanation": "中位线连接三角形两条边的中点；中线连接顶点与对边中点。两者端点不同，不能混用。",
+      "definitionBlockSlugs": [
+        "midline-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-3:kp:triangle-midline-theorem",
+      "sectionCode": "5-3",
+      "name": "三角形中位线定理",
+      "goal": "从两中点推出平行关系及一半长度，并应用于证明或测距。",
+      "explanation": "中位线平行于第三边，长度等于第三边的一半。应用前须确认两个端点分别为两边中点；原证明延长中位线构造全等三角形与平行四边形。",
+      "definitionBlockSlugs": [
+        "midline-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-3:kp:triangle-midline-inverse",
+      "sectionCode": "5-3",
+      "name": "经过一边中点的平行线平分第三边",
+      "goal": "根据一边中点与平行条件判断另一边中点并说明证明思路。",
+      "explanation": "经过三角形一边的中点且平行于另一边的直线，会平分第三边。教材以※探究及两种原证明支持这一结论，不另冒称原书框内定理。",
+      "definitionBlockSlugs": [
+        "midline-inverse-given"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-4:kp:trapezoid-definition",
+      "sectionCode": "5-4",
+      "name": "梯形、底和腰及特殊梯形的定义",
+      "goal": "用恰有一组对边平行区分梯形和平行四边形，并识别底、腰和特殊梯形。",
+      "explanation": "本书梯形是一组对边平行、另一组不平行的四边形。平行两边是底，另外两边是腰；两腰相等为等腰梯形，有一个直角为直角梯形。",
+      "definitionBlockSlugs": [
+        "trapezoid-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-4:kp:isosceles-trapezoid-properties",
+      "sectionCode": "5-4",
+      "name": "等腰梯形的同底两角相等",
+      "goal": "根据等腰梯形求同底两角并说明原例的辅助线证明。",
+      "explanation": "等腰梯形同一底上的两个角相等。原例过顶点作一腰的平行线，把梯形分成平行四边形与等腰三角形；其逆向问题及对角线相等在本节作为待证明练习，原书未附答案。",
+      "definitionBlockSlugs": [
+        "isosceles-trapezoid-property"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-4:kp:trapezoid-midline",
+      "sectionCode": "5-4",
+      "name": "梯形中位线的定义与性质探究",
+      "goal": "指出连接两腰中点的线段，并用三角形中位线研究其性质。",
+      "explanation": "梯形中位线连接两腰中点。教材在习题中提出位置与长度性质的探究，没有给出原书解答；可借三角形中位线研究，补充推导仍属于AI整理待核。",
+      "definitionBlockSlugs": [
+        "exercise-1-q4"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-5:kp:polygon-interior-angles",
+      "sectionCode": "5-5",
+      "name": "多边形的内角和",
+      "goal": "由边数求内角和，或由内角和反求边数。",
+      "explanation": "n边形内角和为(n−2)×180°，n是至少3的整数。可从一个顶点连接所有对角线，将多边形分成n−2个三角形来理解公式。",
+      "definitionBlockSlugs": [
+        "interior-sum-theorem"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-5:kp:polygon-exterior-angles",
+      "sectionCode": "5-5",
+      "name": "多边形外角的定义与外角和",
+      "goal": "辨认内角与相邻外角，并每顶点取一外角求总和。",
+      "explanation": "外角由内角的一边与另一边反向延长线组成，与相邻内角互补。每个顶点取一个外角，其总和为360°，与边数无关。",
+      "definitionBlockSlugs": [
+        "exterior-angle-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-5:kp:regular-polygon-angle",
+      "sectionCode": "5-5",
+      "name": "正多边形的每个内角",
+      "goal": "用内角和除以边数计算正多边形每个内角。",
+      "explanation": "正n边形每个内角相等，故由内角和除以n得到(n−2)×180°/n。此公式是根据原书操作问题与内角和定理作出的AI整理，不冒称原书独立定义。",
+      "definitionBlockSlugs": [
+        "regular-interior-angle-operation"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-5:kp:tessellation",
+      "sectionCode": "5-5",
+      "name": "平面图形镶嵌及顶点角度条件",
+      "goal": "判断拼接有无空隙重叠，并区分顶点处可拼与整平面可镶嵌。",
+      "explanation": "镶嵌用全等图形无空隙、无重叠铺成一片，顶点各角总和为360°。满足一个顶点的角度条件不保证可铺整个平面；本书五边形与十边形组合给出反例。",
+      "definitionBlockSlugs": [
+        "tessellation-definition"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-6:kp:proof-by-contradiction",
+      "sectionCode": "5-6",
+      "name": "正难则反与反证法",
+      "goal": "先假设结论不成立，推出矛盾，再否定假设。",
+      "explanation": "反证法从结论的反面入手，结合已知条件推出与已知事实等矛盾，再说明原结论成立。教材实施计划保留待补空格，AI说明不作为原书完整答案。",
+      "definitionBlockSlugs": [
+        "strategy-introduction"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    },
+    {
+      "key": "5-2:kp:inverse-proposition",
+      "sectionCode": "5-2",
+      "name": "性质与判定的条件、结论互换",
+      "goal": "比较一对性质与判定的条件、结论，并分别判断命题真假。",
+      "explanation": "将性质命题的条件和结论互换可组成逆命题。原命题为真不保证逆命题也为真，应另行证明或举反例；本节通过平行四边形性质与判定的比较来理解，原书依据是探究问题，不冒称原书正式定义。",
+      "definitionBlockSlugs": [
+        "criteria-property-comparison"
+      ],
+      "explanationOrigin": "AI整理",
+      "reviewState": "needs_review"
+    }
+  ]
+}
