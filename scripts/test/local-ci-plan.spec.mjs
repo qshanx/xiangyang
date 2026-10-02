@@ -140,6 +140,8 @@ test('textbook ingestion maps only textbook scripts, tests and its selected-test
 })
 
 test('shared, schema and dependency changes select components; unknown paths block', () => {
+  assert.equal(classify(['tests/e2e/helpers/target.mjs', 'tests/e2e/evals/RUBRIC.md']), 'config')
+  assert.equal(classify(['tests/e2e/package.json']), 'partial')
   for (const [path, scope] of [['backend/prisma/schema.prisma', 'backend'], ['backend/prisma/migrations/new/migration.sql', 'backend'], ['frontend/package-lock.json', 'frontend'], ['backend/src/auth/auth.service.ts', 'partial'], ['frontend/src/modules/auth-session.ts', 'partial'], ['backend/src/learning-core/public/v1/index.ts', 'partial'], ['scripts/new-unmapped-script.sh', 'full'], ['docs/prompt.txt', 'full']]) assert.equal(classify([path]), scope, path)
 
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')

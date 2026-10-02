@@ -5,7 +5,7 @@
   "scripts": {
     "fixtures": "node fixtures/render.mjs",
     "test": "node run.mjs",
-    "test:unit": "node --test evals/score.test.mjs",
+    "test:unit": "node --test evals/*.test.mjs helpers/*.test.mjs",
     "report": "node evals/report.mjs"
   },
   "devDependencies": {

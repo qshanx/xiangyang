@@ -3,13 +3,17 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { target } from './target.mjs'
 export const root=fileURLToPath(new URL('../',import.meta.url))
 export const source=await readFile(root+'fixtures/cases.json','utf8')
 export const suite=JSON.parse(source)
 export const runId=process.env.E2E_RUN_ID||'manual'
+export const selected=target()
 if(!/^[a-zA-Z0-9_-]+$/.test(runId)) throw new Error('Invalid E2E_RUN_ID')
 export async function login(page) {
- const account=JSON.parse(await readFile(root+'.runtime/account.json','utf8'))
+ const account=selected.mode==='production'
+  ? {username:process.env.E2E_USERNAME,password:process.env.E2E_PASSWORD}
+  : JSON.parse(await readFile(root+'.runtime/account.json','utf8'))
  await page.goto('/login')
  await page.getByRole('textbox',{name:'手机号',exact:true}).fill(account.username)
  await page.getByRole('textbox',{name:'密码',exact:true}).fill(account.password)
@@ -19,7 +23,7 @@ export async function login(page) {
 export async function evidence(page,c,kind,fn) {
  const path=root+`.runtime/runs/${runId}/${kind}-${c.id}`
  await mkdir(path,{recursive:true})
- const result={runId,caseId:c.id,subject:c.subject,kind,startedAt:new Date().toISOString(),datasetSha256:createHash('sha256').update(source).digest('hex'),gitHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),workingTreeDirty:!!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim(),flow:'running',steps:[],defects:[],errors:[],responses:[],quality:{sourceFidelity:null,answerCorrect:null,gradingCorrect:null,teaching:null}}
+ const result={runId,caseId:c.id,subject:c.subject,kind,target:selected.mode,baseURL:selected.baseURL,releaseSha:selected.releaseSha,startedAt:new Date().toISOString(),datasetSha256:createHash('sha256').update(source).digest('hex'),gitHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),workingTreeDirty:!!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim(),flow:'running',steps:[],defects:[],errors:[],responses:[],quality:{sourceFidelity:null,answerCorrect:null,gradingCorrect:null,teaching:null}}
  const pending=new Set()
  const listener=response=>{const url=new URL(response.url());if(!url.pathname.startsWith('/api/student/'))return;if(!/wrong-question|chat-sessions/.test(url.pathname))return;if(!response.headers()['content-type']?.includes('application/json'))return;const task=response.json().then(body=>{result.responses.push({path:url.pathname,method:response.request().method(),status:response.status(),body})}).catch(()=>{});pending.add(task);task.finally(()=>pending.delete(task))}
  page.on('response',listener)

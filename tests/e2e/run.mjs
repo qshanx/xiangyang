@@ -1,17 +1,27 @@
 import {mkdir,writeFile,rm} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {target} from './helpers/target.mjs'
 const root=fileURLToPath(new URL('.',import.meta.url))
 const args=process.argv.slice(2)
 const runId=process.env.E2E_RUN_ID
+const selected=target()
 if(!args.includes('--list')&&(!runId||! /^[a-zA-Z0-9_-]+$/.test(runId)))throw new Error('Set a unique E2E_RUN_ID; real-model calls incur usage. See README.')
+let health=null
+if(selected.mode==='production'&&!args.includes('--list')){
+ const response=await fetch(selected.baseURL+'/api/health',{signal:AbortSignal.timeout(15000)})
+ if(!response.ok)throw new Error('Production health check failed: '+response.status)
+ health=await response.json()
+ if(health.status!=='operational'||health.checks?.database!=='connected')throw new Error('Production health check is not operational')
+}
 const lock=root+'.runtime/run.lock'
-await mkdir(root+'.runtime',{recursive:true})
-await mkdir(root+'.runtime/runs',{recursive:true})
 if(!args.includes('--list')){
+ await mkdir(root+'.runtime',{recursive:true})
+ await mkdir(root+'.runtime/runs',{recursive:true})
  await mkdir(lock).catch(()=>{throw new Error('Another E2E run may own .runtime/run.lock; verify its PID before cleanup.')})
- await writeFile(lock+'/owner.json',JSON.stringify({pid:process.pid,runId,at:new Date().toISOString()}))
+ await writeFile(lock+'/owner.json',JSON.stringify({pid:process.pid,runId,at:new Date().toISOString(),target:selected.mode}))
  try{await mkdir(root+'.runtime/runs/'+runId)}catch(error){await rm(lock,{recursive:true,force:true});throw new Error('Run ID already exists; never overwrite first-run evidence: '+runId)}
+ await writeFile(root+`.runtime/runs/${runId}/manifest.json`,JSON.stringify({runId,startedAt:new Date().toISOString(),...selected,health},null,2)+'\n')
 }
 try{
  const cli=fileURLToPath(new URL('./node_modules/@playwright/test/cli.js',import.meta.url))
