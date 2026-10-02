@@ -59,39 +59,72 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
   return undefined
 }
 
-// Match only a complete copy of the card's stem and all four options.
-// Keep teaching text, diagrams, and any different question untouched.
+function normalizeQuestionText(value: string): string {
+  const superscripts: Record<string, string> = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', '⁺': '+' }
+  return value.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, power => '^' + [...power].map(char => superscripts[char]).join(''))
+    .normalize('NFKC').replace(/\*\*|\$|\\(?:left|right)|\\[()[\]]/g, '')
+    .replace(/\\(?:dfrac|tfrac|frac)\{([A-Za-z0-9]+)\}\{([A-Za-z0-9]+)\}/g, '$1/$2')
+    .replace(/\^\{([-+A-Za-z0-9]+)\}/g, '^$1')
+    .replace(/\\neq?\b/g, '≠').replace(/−/g, '-').replace(/\s/g, '')
+}
+
+// Normalize question framing only. Negation, quantities and mathematical conditions stay intact.
+function normalizeChoiceStem(value: string): string {
+  return normalizeQuestionText(value).replace(/^#{1,6}/, '').replace(/^(?:题目|选择题|练习题)[:：]/, '')
+    .replace(/[?？。]+$/, '').replace(/\(\)$/, '')
+    .replace(/([一-龥])[，,](?=[一-龥])/g, '$1').replace(/^(?:以下|下面)/, '下列')
+    .replace(/^下列哪(?:一)?[个项](.*?)是(.+)$/, '下列$1中$2')
+    .replace(/中(?:哪(?:一)?[个项])?(?:是|属于)/g, '中').replace(/的是$/, '')
+}
+
+// A complete matching A-D set anchors the legacy copy. Never guess semantic similarity.
 function withoutDuplicateChoice(markdown: string, question: AiCoachQuestion): string {
   if (question.type !== 'single_choice') return markdown
-  const normalize = (value: string) => value.normalize('NFKC')
-    .replace(/\*\*|\$|\\(?:left|right)/g, '')
-    .replace(/\\(?:dfrac|tfrac|frac)\{([A-Za-z0-9]+)\}\{([A-Za-z0-9]+)\}/g, '$1/$2')
-    .replace(/\^\{([A-Za-z0-9]+)\}/g, '^$1')
-    .replace(/\\neq?\b/g, '≠').replace(/−/g, '-').replace(/\s/g, '')
   const lines = markdown.split('\n')
-  for (let index = 0; index < lines.length; index += 1) {
-    if (normalize(lines[index]) !== normalize(question.stem)) continue
-    let end = index + 1
-    let matches = true
-    for (const option of question.options) {
-      while (end < lines.length && !lines[end].trim()) end += 1
-      const line = lines[end]?.trim().replace(/^[-*]\s+/, '').replace(/\*\*/g, '')
-      const choice = line?.match(/^([A-D])[.．、)）:：]\s*(.*)$/)
-      if (!choice || choice[1] !== option.label || normalize(choice[2]) !== normalize(option.text)) {
-        matches = false
-        break
-      }
-      end += 1
-    }
-    if (!matches) continue
-    let start = index
-    let heading = index - 1
-    while (heading >= 0 && !lines[heading].trim()) heading -= 1
-    if (heading >= 0 && /^题目[:：]?$/.test(lines[heading].replace(/\*\*|^#+\s*/g, '').trim())) start = heading
-    lines.splice(start, end - start)
-    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  const protectedLines: boolean[] = []
+  let fence = ''
+  for (const line of lines) {
+    const marker = line.trim().match(/^(`{3,}|~{3,})/)
+    protectedLines.push(Boolean(fence || marker))
+    if (marker && !fence) fence = marker[1]
+    else if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^[`~]+\s*$/.test(line.trim())) fence = ''
   }
-  return markdown
+  const removals: Array<{ start: number; end: number }> = []
+  const stem = normalizeChoiceStem(question.stem)
+  for (let index = 0; index < lines.length; index += 1) {
+    if (protectedLines[index] || !lines[index].trim()) continue
+    for (let optionLine = index + 1; optionLine < Math.min(lines.length, index + 32); optionLine += 1) {
+      if (protectedLines[optionLine]) break
+      if (!/^\s*(?:[-*]\s+)?(?:\*\*)?A(?:\*\*)?[.．、)）:：]/.test(lines[optionLine])) continue
+      if (normalizeChoiceStem(lines.slice(index, optionLine).join('\n')) !== stem) break
+      const optionText = lines.slice(optionLine).join('\n')
+      const markers = [...optionText.matchAll(/(^|\n|[ \t]+)(?:[-*]\s+)?(?:\*\*)?([A-D])(?:\*\*)?[.．、)）:：](?:\*\*)?\s*/g)].slice(0, 4)
+      if (markers.length !== 4 || markers.some((marker, order) => marker[2] !== question.options[order].label)) break
+      const contentStart = (order: number) => markers[order].index! + markers[order][0].length
+      if (markers.slice(0, 3).some((_, order) => normalizeQuestionText(optionText.slice(contentStart(order), markers[order + 1].index)) !== normalizeQuestionText(question.options[order].text))) break
+      // Stop at the first complete D option, leaving the following hints/diagrams alone.
+      let end = contentStart(3)
+      while (end <= optionText.length) {
+        const newline = optionText.indexOf('\n', end)
+        end = newline < 0 ? optionText.length : newline
+        if (normalizeQuestionText(optionText.slice(contentStart(3), end)) === normalizeQuestionText(question.options[3].text)) break
+        if (newline < 0 || end - contentStart(3) > 2000) { end = -1; break }
+        end += 1
+      }
+      if (end < 0) break
+      const endLine = optionLine + optionText.slice(0, end).split('\n').length
+      if (protectedLines.slice(index, endLine).some(Boolean)) break
+      let start = index
+      let heading = index - 1
+      while (heading >= 0 && !lines[heading].trim()) heading -= 1
+      if (heading >= 0 && !protectedLines[heading] && /^(?:题目|选择题|练习题)[:：]?$/.test(lines[heading].replace(/\*\*|^#+\s*/g, '').trim())) start = heading
+      removals.push({ start, end: endLine })
+      index = endLine - 1
+      break
+    }
+  }
+  for (const { start, end } of removals.reverse()) lines.splice(start, end - start)
+  return removals.length ? lines.join('\n').trim() : markdown
 }
 
 export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion; openQuestion?: true } {

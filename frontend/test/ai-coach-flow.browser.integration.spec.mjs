@@ -44,11 +44,14 @@ for (const width of [1280, 390]) test(`重复选择题只显示卡片并可提�
 
 **题目：**
 
-${stem}
+以下方程中，
+哪一个属于一元二次方程？
 
-A. $x^2 + \dfrac{1}{x} = 1$
+A. $x^2 +
+\dfrac{1}{x} = 1$
 
-B. $2x^2 - 3x = 0$
+B. $2x^2 -
+3x = 0$
 
 C. $x^2 + y = 1$
 
@@ -62,6 +65,7 @@ D. $(x-1)^2 = x^2 + 2$
     await page.waitForSelector('.ai-coach-question-card')
     const text = await page.$eval('.messages-area', e => e.innerText)
     assert.equal(text.split(stem).length - 1, 1)
+    assert.doesNotMatch(text, /以下方程中|哪一个属于/)
     assert.match(text, /题型：概念辨析/)
     assert.match(text, /想一想：最高次数是多少/)
     await page.click('.ai-coach-question-card input[value="B"]')

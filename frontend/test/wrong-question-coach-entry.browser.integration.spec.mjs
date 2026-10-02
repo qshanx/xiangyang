@@ -8,6 +8,24 @@ const chrome = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chrome ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 const card = '[aria-label="练习题卡"]'
 
+test('错题教练去除折行改写的旧题，保留提示且可作答', {skip, timeout:25000}, async () => {
+  const question = {id:'wrapped', type:'single_choice', stem:'下列方程中，是一元二次方程的是（ ）', options:['x+1=0','x^2-1=0','x^2+y=0','1/x=2'].map((text,i)=>({label:'ABCD'[i],text}))}
+  const body = '讲解保留。\n\n题目：\n以下方程中，\n哪一个属于一元二次方程？\nA. x+1=0    B. x^2-1=0    C. x^2+y=0    D. 1/x=2\n\n提示：关注未知数次数。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]'
+  await withConversation(body, async (page) => {
+    await page.waitForSelector(card)
+    const text = await page.$eval('.conversation', e=>e.innerText)
+    assert.doesNotMatch(text,/以下方程中|哪一个属于/)
+    assert.match(text,/讲解保留/)
+    assert.match(text,/提示：关注未知数次数/)
+    assert.equal(await page.$eval('.message.assistant > .rich-copy', e=>e.innerText.includes('A.')),false)
+    await page.click(`${card} input[value=B]`)
+    await page.click(`${card} button`)
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+    await page.reload(); await page.waitForSelector(card)
+    assert.equal(await page.$eval(`${card} input[value=B]`, e=>e.checked && e.matches(':disabled')),true)
+  })
+})
+
 for (const type of ['single_choice', 'fill_blank']) {
   test(`错题本 ${type} 题卡可操作，草稿与提交结果刷新不丢失`, {skip, timeout: 25000}, async () => {
     const question = type === 'single_choice'
