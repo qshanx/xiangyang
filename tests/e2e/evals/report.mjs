@@ -29,7 +29,7 @@ summary.subjects=Object.fromEntries([...new Set(cases.map(c=>c.subject))].map(su
 }).filter(([,value])=>value))
 await writeFile(resolve(dir,'summary.json'),JSON.stringify(summary,null,2)+'\n')
 await writeFile(resolve(dir,'review-packet.json'),JSON.stringify(results.map(r=>({id:r.kind+'-'+r.caseId,evidenceSha256:hashEvidence(r),reference:cases.find(c=>c.id===r.caseId),result:r})),null,2)+'\n')
-const labels={sourceFidelity:'读题保真',answerCorrect:'首次答案及关键推理',gradingCorrect:'练习判分正确',teaching:'教学反馈合格'}
+const labels={sourceFidelity:'读题保真',answerCorrect:'首次答案及关键推理',challengeHandling:'教练错误观点追问',gradingCorrect:'练习判分正确',teaching:'教学反馈合格'}
 const pct=x=>x===null?'未评分':(x*100).toFixed(1)+'%'
 const clean=s=>s.replace(/\x1b\[[0-9;]*m/g,'').replace(/\s+/g,' ').slice(0,320)
 const subjectTable='\n\n| 学科 | 执行/计划 | 严格流程通过 | 首次答案正确/已评 | 待评 |\n|---|---:|---:|---:|---:|\n'+Object.entries(summary.subjects).map(([name,s])=>`| ${name} | ${s.executed}/${s.planned} | ${s.flowPassed} | ${s.metrics.answerCorrect.correct}/${s.metrics.answerCorrect.correct+s.metrics.answerCorrect.incorrect} | ${s.metrics.answerCorrect.pending} |`).join('\n')

@@ -4,7 +4,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const path=root+'.runtime/account.json'
-const stagingEnv=await readFile(root+'../../.local-staging/backend.env','utf8')
+const stagingEnv=await readFile(process.env.E2E_STAGING_ENV || root+'../../.local-staging/backend.env','utf8')
 const databaseLine=stagingEnv.split('\n').find(line=>line.startsWith('DATABASE_URL='))
 const database=new URL((databaseLine||'').slice('DATABASE_URL='.length).replace(/^["']|["']$/g,''))
 if(database.hostname!=='127.0.0.1'||database.port!=='55433'||database.pathname!=='/xiangyang_staging')throw new Error('Refusing account setup: expected isolated staging database')

@@ -6,8 +6,19 @@ for(const c of suite.cases) test(`wrongbook:${c.id} ${c.subject} 上传到保存
   await step('upload',async()=>{
    await page.goto('/student/wrong-book')
    await page.locator('.header-actions').getByRole('button',{name:'录入错题'}).click()
-   await page.getByLabel('选择错题图片',{exact:true}).setInputFiles(root+`fixtures/images/${c.id}.png`)
-   await expect(page).toHaveURL(/\/student\/ai-teacher\/wrong-question\/\d+/,{timeout:45000})
+   await expect(page).toHaveURL(/\/student\/photo-study\?[^#]*collectionStyle=manual_single/)
+   result.entryFlow='manual_single'
+   await expect.poll(()=>page.locator('.draft-choice,.desktop-upload').count()).toBeGreaterThan(0)
+   const draftChoice=page.locator('.draft-choice')
+   if(await draftChoice.isVisible().catch(()=>false)) await draftChoice.getByRole('button',{name:'开始新一批'}).click()
+   const [uploadResponse]=await Promise.all([
+    page.waitForResponse(response=>response.request().method()==='POST'&&/\/api\/student\/photo-study\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname),{timeout:30000}),
+    page.getByLabel('选择题图',{exact:true}).setInputFiles(root+`fixtures/images/${c.id}.png`),
+   ])
+   expect(uploadResponse.ok(),'题图上传必须返回成功').toBe(true)
+   await expect(page.locator('.manual-crop')).toBeVisible({timeout:30000})
+   await page.locator('.crop-actions-panel').getByRole('button',{name:'确认',exact:true}).click()
+   await expect(page).toHaveURL(/\/student\/ai-teacher\/wrong-question\/\d+/,{timeout:130000})
    result.wrongQuestionId=Number(page.url().split('/').at(-1));result.coachUrl=page.url()
   })
   await step('guide',async()=>{

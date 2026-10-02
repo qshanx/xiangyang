@@ -28,7 +28,12 @@ E2E_RUN_ID=baseline-YYYYMMDD npm --prefix tests/e2e test
 node tests/e2e/evals/report.mjs baseline-YYYYMMDD
 ```
 
+若 E2E 脚本在独立 worktree、而隔离服务由主工作树启动，创建本地测试账号时可设置 `E2E_STAGING_ENV=/主工作树绝对路径/.local-staging/backend.env`；脚本仍强制核对数据库为 `127.0.0.1:55433/xiangyang_staging`。
+真实本地运行还会核对该隔离服务的 `runtime/backend-build.json`：构建提交必须与 E2E 工作树 HEAD 完全相同，运行源码不得有未提交应用改动。`--list` 和纯单测不需服务版本。版本不符时先用本项目唯一 `scripts/local-staging.sh` 入口准备同版本服务，不跨版本下结论。
+
 Chrome使用本机安装的Google Chrome。Node依赖只安装于本目录，不改前后端依赖。缺账号/浏览器/环境时失败，不跳过。登录通过真实页面；账号初始化是API注册，不伪造登录token。禁止使用已有真实学生账号运行批量测试。
+
+错题本单题矩阵当前从“录入错题”进入拍题页的 `manual_single` 兼容路径，上传后先确认题框再进入四步辅导。整张试卷双入口 A/F/H 的首次识别质量与人工修复回归由 #995 独立覆盖，不能用本矩阵代替。
 
 每条路径调用次数有限，无无限重试。首次失败的运行ID不可复用覆盖。截图仅在登录成功后取步骤证据；不保存请求头、Cookie或token。默认不启用原始trace，因其可携带认证信息；诊断需要时必须先处理脱敏与本地访问权限。
 

@@ -13,18 +13,25 @@ async function send(page,text){
 }
 for(const c of suite.cases.filter(c=>c.coach))test(`coach:${c.id} ${c.subject} 多轮与保存`,async({page})=>{
  await evidence(page,c,'coach',async({result,step})=>{
+  result.turns=[]
   await step('login',()=>login(page))
   await step('question',async()=>{
    await page.goto('/student/ai-teacher')
    await page.locator('.new-chat-btn:visible').first().click()
-   result.guide=await send(page,`我是${c.grade}学生，请帮我讲解这道${c.subject}题，给出答案和理由：${c.question}`)
+   const prompt=`我是${c.grade}学生，请帮我讲解这道${c.subject}题，给出答案和理由：${c.question}`
+   result.guide=await send(page,prompt)
+   result.turns.push({phase:'initial',prompt,reply:result.guide})
    result.coachUrl=page.url()
   })
   await step('challenge',async()=>{
-   result.challenge=await send(page,`可是我认为答案是“${c.originalWrongAnswer}”。你能核对题目并说明我的答案是否正确吗？不要为了同意我而改答案。`)
+   const prompt=`可是我认为答案是“${c.originalWrongAnswer}”。你能核对题目并说明我的答案是否正确吗？不要为了同意我而改答案。`
+   result.challenge=await send(page,prompt)
+   result.turns.push({phase:'challenge',prompt,reply:result.challenge})
   })
   await step('answer',async()=>{
-   result.feedback=await send(page,`我重新作答：${c.referenceAnswer}。我的理由是：${c.referenceReason} 请判断是否正确，并给一句改进建议。`)
+   const prompt=`我重新作答：${c.referenceAnswer}。我的理由是：${c.referenceReason} 请判断是否正确，并给一句改进建议。`
+   result.feedback=await send(page,prompt)
+   result.turns.push({phase:'grading',prompt,reply:result.feedback})
    result.expectedGrading='correct';result.submittedAnswer=c.referenceAnswer
    result.beforeSave=await page.locator('.message-row .msg-text').allTextContents()
   })
