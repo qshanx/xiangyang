@@ -55,7 +55,7 @@ const textbookModuleRunnerFiles = new Set([
   // The shared isolated DB runner only changes test selection behavior here.
   'backend/scripts/test-with-isolated-postgres.sh',
 ])
-const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
+const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/courses-admin\/grade8-math-course-bootstrap\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
 export function textbookIngestionPartial(files) {
   return files.some(file => textbookImportPath.test(file))
     && files.every(file => textbookImportPath.test(file)
