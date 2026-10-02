@@ -81,6 +81,10 @@ bash scripts/local-staging.sh sync    # 显式刷新真实服务器快照，覆�
 
 单个 Module 调试可使用其测试命令；单测通过、构建通过和健康就绪均不能替代完整用户路径验收。
 
+UI 修改先读 [当前设计系统](ui-design-system.md) 与 [组件使用合同](../frontend/src/components/README.md)，从生产页面范例选组件，并分别检查 garden / smart-blue、手机和电脑。根目录 `design.md` 是 Meadow 历史说明，当前主题规则见这两个入口。
+
+只核对共享组件状态时，可在 `frontend/` 运行 `npm run preview:student-ui`，打开 `http://127.0.0.1:5198/prototype/ui-components`。它使用真实组件与示例数据，仅在此预览模式注册；普通 dev 和生产无此入口。录音状态、可用性提示和完成反馈在这里仅用于展示，真实录音、朗读和学习记录仍须通过第四节的 staging 用户路径验收。
+
 ## 六、数据库变更
 
 结构变更使用已审阅的迁移，单独记录影响与验证。测试环境只操作独立 staging 库；不得以重新 seed 或 db push 的方式解决真实账号或数据缺失问题。

@@ -3,6 +3,14 @@ import type { RouteRecordRaw } from 'vue-router'
 import { setupGuards } from './guard'
 
 const routes: RouteRecordRaw[] = [
+  ...(import.meta.env.DEV && import.meta.env.MODE === 'ui-preview'
+    ? [{
+        path: '/prototype/ui-components',
+        name: 'UiComponentsPreview',
+        component: () => import('@/views/prototype/UiComponentsPreview.vue'),
+        meta: { title: '正式组件使用示例 · 开发预览', isPublic: true },
+      }]
+    : []),
   ...(import.meta.env.DEV
     ? [
         {

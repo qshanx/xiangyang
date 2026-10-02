@@ -1,0 +1,238 @@
+# UI 组件使用合同
+
+主题和开发流程先读 [当前设计系统](../../../docs/ui-design-system.md)。本目录按现有生产代码登记，示例只展示已有 API；组件没有登记的能力不可凭名称推断。关联 [Issue #1006](https://github.com/qshanx/xiangyang/issues/1006)。
+
+## 选用地图
+
+| 分类 | 应使用的组件 / 范例 | 边界 |
+| --- | --- | --- |
+| 基础 | Element Plus 的按钮、表单、表格、抽屉等 | 优先原生组件及当前 `--el-*` 映射，不新增一层万能封装 |
+| 页头 / 容器 | `PageHeader`、`StudentPageHeader` | 普通页头可复用；学习教练返回/阶段栏、批准的手机头部允许局部形式 |
+| 业务共享 | `LearningInsightCard`、`CoachAnswerOptions`、`ReadAloudOptions`、`GrowthFeedback`、录音/可用性组件 | 使用下方 API 和生产消费者，保留业务状态与权限边界 |
+| 布局 / 账号 | `MobileBottomNavigation`、`StudentProfileDrawer`；`layout/StudentLayout.vue` | 沿用已确认导航与账号操作，不能因为样式统一更改入口 |
+| 业务局部 | `photo-study/`、`test-center/`、`learning-report/`、`student/`、`views/student/components/` | 先看当前消费者；例如题卡选择不能替代测评完整作答卡 |
+| 遗留 | `StudentCard.vue` | 当前无生产消费者，仅默认 slot 和透传 attrs，旧色/圆角写死；不推广、不顺带删除 |
+| Demo / Mock | `composables/useLearningCoach.ts`、`views/prototype/LearningCoachDemo.vue` | Demo Gateway 消费，不能充当生产教练的统一会话层 |
+
+默认合同：保留公开 props、slots、events 和业务 API；按语义消费主题。garden 黄色是行动、绿色是选中；smart-blue、角色主题、品牌与录音专用色的范围见设计系统。每项验证还须遵守本页末尾的三层证据规则。
+
+## PageHeader / StudentPageHeader
+
+源码：[PageHeader.vue](PageHeader.vue)、[StudentPageHeader.vue](StudentPageHeader.vue)。
+
+| API | PageHeader | StudentPageHeader |
+| --- | --- | --- |
+| props | `title: string` 必需，`description?: string` | 同左 |
+| slots | 无 | 默认 slot 放正文；没有 actions slot |
+| events | 无 | 无 |
+| 生产消费者 | `LearningCourses.vue`、`Notifications.vue`、`Report.vue` 等 | `StudyAnalysis.vue`、`StudyRecords.vue`；当前也有只显示页头的用法 |
+
+```vue
+<script setup lang="ts">
+import PageHeader from '@/components/PageHeader.vue'
+import StudentPageHeader from '@/components/StudentPageHeader.vue'
+</script>
+<template>
+  <!-- 在已有页面容器中，只需要标题时使用。 -->
+  <PageHeader title="我的课程" description="只显示当前已授权的课程。" />
+  <!-- 独立页面需要统一页宽并放入正文时使用；两种形式选其一。 -->
+  <StudentPageHeader title="学习足迹" description="查看你的学习与练习记录">
+    <section aria-label="学习记录">页面现有业务内容</section>
+  </StudentPageHeader>
+</template>
+```
+
+最低保证：标题/可选描述一致，`StudentPageHeader` 正文不丢失且保持现有 1120px 页宽限制。受保护行为：不添加组件级数据请求、路由、操作事件；调用方仍负责业务正文。主题/例外：标题跟随主题，已批准的手机页头或教练阶段栏不强制替换。验证：长中文标题与无 description、默认 slot、双主题、手机/电脑布局；不得发生重复标题或横向溢出。
+
+## LearningInsightCard：只读学习画像
+
+源码：[LearningInsightCard.vue](LearningInsightCard.vue)，状态与汇总：[learning-insight.ts](../modules/learning-insight.ts)。生产消费者：[Dashboard](../views/student/Dashboard.vue)、[StudyAnalysis](../views/student/StudyAnalysis.vue)、学生 [Report](../views/student/Report.vue)、教师 [Analytics](../views/teacher/Analytics.vue)。开发专用组件示例也展示状态，不代表新增生产消费者。
+
+| API / 状态 | 合同 |
+| --- | --- |
+| props / slots / events | 必需 `state: DeepReadonly<LearningInsightViewState>`；无 slot/event |
+| `loading` | 展示画像骨架，不填造阶段计数 |
+| `failed` | 展示局部失败提示；不阻断页面其他学习数据，不内置重试请求 |
+| `loaded` | 由 `summary` 展示 title、可选 freshnessLabel/evidenceNote、groups；空 groups 且 state 为 observed 时提示暂无额外阶段 |
+| summary | `state` 为 insufficient_data / observed；groups 为 stage / label / count。保留模块产生的状态、证据与更新标记；组件当前不渲染 summary.description |
+
+```vue
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import LearningInsightCard from '@/components/LearningInsightCard.vue'
+import { learningInsightHttpAdapter } from '@/api/learning-insight'
+import { createLearningInsightPageResource } from '@/modules/learning-insight'
+const insight = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
+const insightState = insight.state
+onMounted(insight.refresh)
+</script>
+<template><LearningInsightCard :state="insightState" /></template>
+```
+
+数据责任：生产页面选择当前学生或已授权教师 learner，resource 请求/校验来源并用 `summarizeLearningInsight` 汇总；卡片只呈现传入状态。最低保证与受保护行为：加载、失败、证据积累、画像更新与有阶段计数分别表达，不从聊天或页面本地计数计算掌握结论，不把失败/无证据写成已掌握；重试/切学生仍由页面负责。
+
+主题/例外：面板、文字与阶段颜色消费主题变量；needs_reinforcement、awaiting_teachback、mastery 等状态保留对应风险/成功/辅助语义，不统一成行动色。验证：上述状态、更新/证据说明、有/无 groups、长标签、garden/smart-blue 与教师主题、两端布局；真实页面请求使用正确授权身份，局部画像失败不破坏其他学习区块。
+
+## CoachAnswerOptions：选择题卡
+
+源码：[student/CoachAnswerOptions.vue](student/CoachAnswerOptions.vue)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`；`WrongQuestionLearningHistory.vue` 用于禁用历史展示。
+
+| API | 合同 |
+| --- | --- |
+| props | `options: Array<{ label: string; content: string }>` 必需；`modelValue?: string`、`multiple?: boolean`、`disabled?: boolean` |
+| events | `update:modelValue(value: string)` |
+| slots | 无 |
+| 值格式 | 单选是标签；多选用逗号连接标签，始终按 `options` 顺序输出 |
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
+const answer = ref('')
+const options = [{ label: 'A', content: '$x=1$' }, { label: 'B', content: '$x=2$' }]
+const busy = ref(false)
+</script>
+<template>
+  <CoachAnswerOptions v-model="answer" :options="options" :disabled="busy" />
+  <!-- 多选使用同一 API：multiple；历史回看由调用方传 disabled。 -->
+</template>
+```
+
+最低保证：原生 radio/checkbox、题型 legend、独立组名、富文本/公式、单选与多选、禁用和键盘焦点。受保护行为：禁用不发更新；组件只选答案，不发送、不批改、不改变选项标签或历史草稿；调用方保留已作答/阶段/历史版本禁用条件。主题/例外：选中消费 secondary，焦点消费 focus-ring，不能把选中强制改成黄色行动或成功色；数学内容自身滚动允许，不能撑破卡片。验证：两组单选互不干扰、多选输出顺序/撤销、disabled 不更新、Tab/空格、长公式、双主题及真实题卡提交恢复。
+
+## ReadAloudOptions 与 useEnglishReadAloud：朗读入口与来源
+
+源码：[ReadAloudOptions.vue](ReadAloudOptions.vue)、[useEnglishReadAloud.ts](../composables/useEnglishReadAloud.ts)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`。
+
+| API | 合同 |
+| --- | --- |
+| 组件 props / events / slots | `expanded: boolean` 必需；`toggle()`；无 slot |
+| composable 配置 | `scope: () => string \| null`；`sourceType: 'assistant_message' \| 'wrong_question'`；`sourceRef`、`blockPath`、`messages`、`reload`；可选 `context` |
+| composable 返回 | `vReadAloud`、`readAloudBlocksFor`、`readAloudBlocksFailedFor`、`stopReadAloud`、`readAloudExpanded`、`hasReadAloudContent`、`toggleReadAloudExtras` |
+
+```vue
+<!-- 使用页面已创建的 useEnglishReadAloud 返回值。 -->
+<ReadAloudOptions
+  v-if="hasReadAloudContent"
+  :expanded="readAloudExpanded"
+  @toggle="toggleReadAloudExtras"
+/>
+<!-- 内容节点继续沿用生产页的 v-read-aloud 绑定与 renderRichMarkdown。 -->
+```
+
+最低保证：展开状态通过 `aria-expanded` 表达，按钮可键盘操作；可读块、加载/播放/暂停/重试等由 composable 管理，组件自身不生成音频。受保护行为：不改来源引用、服务端 contentVersion、请求/缓存、取消和跨会话停止逻辑；流式未完成文本不得当作稳定已保存来源。收起会停止当前朗读，不将按钮包装成任意文本播放器。
+
+当前生产边界：AI 对话使用 `assistant_message` 和真实会话/消息；错题教练用 `wrong_question`；拍照教练已接入，但 scope 依赖 `snapshot.wrongQuestionId`，来源为 `photo:<sessionId>:<ref>`，不能宣传未关联错题 ID 的拍照会话一定可播放。主题/例外：普通入口按主题文字、边框、选中层消费，音频状态保留现有语义。验证：展开/收起、可读块、播放暂停、切会话/阶段停止、失败重试与来源更新；真实播放必须有后端来源及音频证据。
+
+## VoiceRecordingFeedback / VoiceInputAvailability / useVoiceInput
+
+源码：[VoiceRecordingFeedback.vue](VoiceRecordingFeedback.vue)、[VoiceInputAvailability.vue](VoiceInputAvailability.vue)、[useVoiceInput.ts](../composables/useVoiceInput.ts)。
+
+| 项目 | API / 正式消费者 |
+| --- | --- |
+| `VoiceRecordingFeedback` | 必需 `keyboardHeld: boolean`，可选 `anchor?: HTMLElement \| null`；无 slot/event；`AiTeacher`、`WrongQuestionCoach`、`PhotoSessionCoach` |
+| `VoiceInputAvailability` | 必需 `status: 'loading' \| 'ready' \| 'disabled' \| 'error'`；`retry()`；无 slot；当前仅 `WrongQuestionCoach`、`PhotoSessionCoach` |
+| `useVoiceInput` | 三页均接入；`surface` 为 `ai_coach` / `wrong_question` / `photo_session`；必需 `contextId`、`onTranscript`、`onError`，可选 `ensureContext`、`targetKey`、`draft`、`draftRevision` |
+| 返回状态 / 事件方法 | `available`、`availabilityStatus`、`state`、`keyboardHeld`、`holdHint`、`begin` / `finish` / `cancel`、`keydown` / `keyup` / `cancelKeyboard`、`refreshAvailability` |
+
+```vue
+<!-- 使用正式页面已接入的 voiceInput；模板把嵌套 ref 明确取 .value。 -->
+<VoiceInputAvailability
+  :status="voiceInput.availabilityStatus.value"
+  @retry="voiceInput.refreshAvailability"
+/>
+<VoiceRecordingFeedback
+  v-if="voiceInput.state.value === 'recording'"
+  :keyboard-held="voiceInput.keyboardHeld.value"
+  :anchor="composerInput"
+/>
+```
+
+这不是完整输入框集成范例；新消费者应读三页的 gesture/keydown、busy、历史版本、阶段与草稿修订条件，不能只复制两段展示标签。`AiTeacher` 有语音输入/录音展示，但目前未消费可用性提示组件，不扩大该提示的覆盖声明。
+
+最低保证：availability 仅 error 时提示重试且文字输入可继续；录音光晕仅 recording 时展示，pointer 与 keyboard 文案不同、`role=status`、不拦截点击并适配 viewport/输入框锚点。录音专用变量 `--gradient-voice-recording`、`--color-voice-recording-*` 是已批准的局部例外，保留 reduced-motion；不能改成每种主题主色。
+
+受保护行为：短空格正常输入、输入法/修饰键不触发录音；长按松开结束；准备/转写状态不误显示光晕；上下文或阶段切换取消；结果只合入原草稿，不能覆盖已更新草稿；已有字数上限与发送语义不变。真实权限、安全上下文、麦克风与 availability/transcription 请求继续由 composable 负责，展示组件不授予能力。
+
+验证：error→retry、其他 status 隐藏、文字降级；真实 pointer/空格、取消、麦克风权限失败、键盘弹出、双端定位、reduced-motion；真实后端转写与会话/草稿不串写。仅展示录音动画不能证明实际录音可用。
+
+## GrowthFeedback：完成反馈
+
+源码：[GrowthFeedback.vue](GrowthFeedback.vue)、[learning-completion-feedback.ts](../modules/learning-completion-feedback.ts)。生产当前仅 `LessonReading.vue` 以 `taskType='lesson'` 消费；practice 为现有展示合同，暂无生产接入。
+
+| API | 合同 |
+| --- | --- |
+| 必需 props | `visible: boolean`、`subject: string`、`task: string`、`taskType: 'lesson' \| 'practice'` |
+| 联合类型 | lesson 不传计数；practice 必需 `correctCount: number`、`totalCount: number` |
+| 可选 props | `sourceId?: number` 兼容现有调用；展示模块不解释/持久化来源 ID |
+| events / slots | `close()`；无 slot |
+
+```vue
+<!-- LessonReading 的正式调用形态。 -->
+<GrowthFeedback
+  :visible="showFeedback"
+  subject="课时学习"
+  :task="lesson.title || '本课时'"
+  task-type="lesson"
+  :source-id="lesson.id"
+  @close="showFeedback = false"
+/>
+<!-- 仅作展示合同，不代表练习已接入： -->
+<GrowthFeedback
+  :visible="showPracticeExample"
+  subject="数学" task="练习示例" task-type="practice"
+  :correct-count="3" :total-count="5"
+  @close="showPracticeExample = false"
+/>
+```
+
+最低保证：visible 控制展示、关闭回调、内容与下一步一致。lesson 引导 `/student/practice`；practice 按 `Math.round(correctCount / totalCount * 100)` 得到正确率，低于 60% 继续练习，至少 60% 去 `/student/wrong-book`，不合法计数显示结果未同步；“查看成长档案”关闭后去 `/student/report`，“继续”仅关闭。受保护行为：不编造能力提升、不持久化完成、不代替课时完成请求，不更改计算阈值/路由/按钮语义；点击遮罩关闭仍有效。
+
+主题/例外：面板/文字/边框、主行动与前景、成功/风险、建议区跟随语义变量，不保留 Meadow 硬编码色；庆祝图标保留。验证：lesson、practice 的 59%/60% 与无效计数、三个按钮和遮罩、长任务名、双主题/双端与 reduced-motion；lesson 的真实完成记录由页面路径另外验证。
+
+## 布局、资料与未登记组件
+
+`MobileBottomNavigation` props 为 `items: MobileNavigationItem[]`、可选 `activeTo`；item 为 `label`、`to`、`icon`、可选 `activePaths`，无公开 slot/event。生产 `StudentLayout` 决定当前导航及隐藏条件。最低保证与受保护行为：激活/aria-current、原路由跳转、现有手机主入口及拍照/教练专注布局不变；验证各入口和安全区域/遮挡，不能只看组件孤立截图。
+
+`StudentProfileDrawer` props 为 `modelValue: boolean`、可选 `showAccountFacts`，event 为 `update:modelValue(boolean)`，无公开 slot。生产 `StudentLayout`、`Profile.vue` 消费。最低保证与受保护行为：加载/失败重试、真实头像/昵称更新、账号事实显示条件、保存禁用与版本校验、取消关闭不变。主题例外：其真实抽屉根用 `student-garden-drawer` + `student-style-${studentStyleTheme}` 恢复 Teleport 后的双主题；不能把这套资料抽屉 class 推广给其他弹层。验证两主题真实 drawer computed style、双端遮挡/滚动/焦点、取消，以及真实保存后重新读取账号；本次不重构其数据/API。
+
+### 复杂业务组件地图
+
+下列组件沿现有生产路径登记；本轮首批配色修改仍只涉及已约定共享组件，不扩大为复杂业务重做。旧样式或硬编码不因登记而自动成为获准主题例外；新增消费者先核对当前合同与实际页面。
+
+| 正式组件 / 源码 | 生产消费者 | 数据责任与最低边界 |
+| --- | --- | --- |
+| [TodayLearningSection](TodayLearningSection.vue) | [Dashboard](../views/student/Dashboard.vue) | 页面传入 plan、planStatus、startingItemRef、todayStudyMinutes、可选 vocabularyTiming；组件发 start(item)/refresh，并自己读取错题 summary 与词汇 overview。保留安排加载/失败/空态、独立区块重试、账号切换失效、教材范围及原入口；不能当成纯展示通用卡片 |
+| [AssessmentAnswerCard](student/AssessmentAnswerCard.vue)；[LearningAssessmentWorkspace](student/LearningAssessmentWorkspace.vue) | [AiTeacher](../views/student/AiTeacher.vue) 直接消费卡片或通过 Workspace | 卡片用真实 assessmentRef 自读答题卡、恢复/保存草稿、完整作答后提交并发 completed；close/continue 由页面接续，主观题待过程批改不能说成已自动批改。Workspace 负责准备课前/课后测评引用；不能用 CoachAnswerOptions 替换完整测评状态与保存合同 |
+| [PhotoCamera](photo-study/PhotoCamera.vue) / [PhotoCameraCrop](photo-study/PhotoCameraCrop.vue) | [PhotoStudy](../views/student/PhotoStudy.vue)；Crop 由 Camera 消费 | 相机经 usePhotoCamera 管理设备与捕获，向页面发文件/裁剪坐标；页面负责上传/失败队列/批次。保留权限失败后的相册选择、busy/捕获禁用、手机取景与手动单题裁剪，不把拍到图等同识别完成 |
+| [PhotoRegionPicker](photo-study/PhotoRegionPicker.vue) / [PhotoBatchReview](photo-study/PhotoBatchReview.vue) | [PhotoStudy](../views/student/PhotoStudy.vue) | 页面提供权威 batch/candidate/原图/保存状态；组件处理题框或本地编辑并发修改/识别/学习/收录等意图，页面负责持久化与版本。保留 dirty/busy、已有会话/收录后的范围只读、人工核对和不同采集模式；不能将前端 ready/选择状态当作已收录 |
+| [TestDialog](test-center/TestDialog.vue) / [CropSelection](test-center/CropSelection.vue) | 教师 [TestManagement](../views/teacher/TestManagement.vue) | TestDialog 为原生 modal + 默认 slot，open/title/busy 由页面控制，busy 时关闭受限；CropSelection 读取教师材料并输出裁剪参数，页面保存配图。保留焦点/取消与正在提交限制，不使用资料抽屉 class 替换测试弹层 |
+| [PrivateAsset](test-center/PrivateAsset.vue) | [TestManagement](../views/teacher/TestManagement.vue)、学生 [TestCenter](../views/student/TestCenter.vue) | 按 id/role 从对应受保护 API 读取 Blob，组件维护对象 URL、错误与卸载清理；页面负责可访问引用与测试状态。保留教师/学生角色边界，预览 fixture URL 不证明真实私有材料授权 |
+| [LearningReportAttachment](learning-report/LearningReportAttachment.vue) | [AiTeacher](../views/student/AiTeacher.vue) | 校验消息附件，轮询真实 job/version，处理失败重试、限流、下载与失权清理；服务端负责生成 Word/版本。保留切会话、可见性/取消、报告 ID 与版本一致，不从展示标签推断文档已生成 |
+| [LearningReportContent](learning-report/LearningReportContent.vue) | 家长 [LearningReportDetail](../views/parent/LearningReportDetail.vue) | 纯呈现 content 与 imageUrls，区分学习记录/AI 归纳/建议，安全公式渲染、表格滚动、缺图说明；页面负责授权读取、报告版本/图片 URL/下载与已读。保留资料限制与来源标记，不让组件请求或生成报告 |
+
+地图项最低验证：源码核对消费者和状态责任；真实浏览器检查关键状态、两端焦点/溢出/关闭；涉及修改时沿相应真实上传、保存、提交、授权或下载路径检查恢复结果，分别记录证据。只登记地图不表示本轮已重新验收所有业务链路。
+
+其他业务组件不因置于本目录就自动成为全站标准。新增共享消费时补：生产消费者、真实 props/slots/events、最低保证、受保护行为、主题规则与例外、验证步骤和通过标准。业务局部展示保留已批准方向；品牌 Logo 固定品牌色、手机错题本局部色和专用业务图例依设计系统处理。
+
+## 查看真实组件与验收
+
+在 `frontend/` 运行 `npm run preview:student-ui`，打开 `http://127.0.0.1:5198/prototype/ui-components`。开发专用页面导入真实组件，展示双主题、选择/禁用/焦点、朗读开关、受控录音/可用性和完成反馈；仅 ui-preview 模式注册，普通 dev 与生产无此入口，也不加到产品导航。它使用示例数据，无法替代真实录音/朗读或学习完成记录。
+
+组件浏览器专项可在 `frontend/` 直接运行；测试自行启动临时端口的 ui-preview 服务并在结束后关闭，无需先手动启动预览：
+
+```bash
+CHROME_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+UI_COMPONENTS_EVIDENCE_DIR="/tmp/xiangyang-ui-components" \
+node --experimental-strip-types --test test/ui-components.browser.integration.spec.mjs
+```
+
+浏览器路径按本机实际 Chrome/Chromium 调整；`UI_COMPONENTS_EVIDENCE_DIR` 可省略，设置后保存组件截图。该检查覆盖真实组件展示与事件，不能代替真实后端或线上证据；缺少浏览器时必须报告未验证。正式发布证明仍由 `scripts/local-ci.sh` 入口产生。
+
+| 证据层 | 最低步骤 | 通过标准 |
+| --- | --- | --- |
+| 源码/单测 | 核对 API、消费者与语义变量，跑受影响测试和现有部分 CI | 合同与保护行为通过；记明实际组件/范围，不能写成浏览器或后端成功 |
+| 浏览器外观/交互 | 实际示例与受影响生产页；garden / smart-blue，手机 320/390/430px、电脑 1024/1440px | 正式组件状态正确，焦点可见、无溢出/遮挡，主操作/返回/弹层符合两端批准布局；保留截图与版本 |
+| 真实后端路径 | 整套环境经 `scripts/local-staging.sh`，真实账号与已保存题目/消息/课时 | 正确请求、结果与恢复记录；只对实际覆盖的题卡、转写、朗读、课时等路径报告通过 |
+
+每项修改在 Issue 按三层分别追加证据、版本和未覆盖范围；不把 Mock/预览、源码断言、构建或健康页称为功能验收。本轮样式收口不授予关闭 Issue、合并或部署权限，继续遵守现有门禁。
