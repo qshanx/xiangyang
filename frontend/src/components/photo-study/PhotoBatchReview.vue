@@ -31,7 +31,7 @@
         <div v-if="!manualSingle || item.status === 'located' || item.status === 'failed' || item.status === 'needs_review'" class="card-actions"><button v-if="item.status !== 'collected' && !item.sessionId" type="button" :disabled="busy || !!dirty[item.id]" @click="$emit('recognize', item.id)">{{ manualSingle ? (item.card ? '重新核验题目' : '重试识别') : item.status === 'failed' || item.status === 'needs_review' ? '调整后重试识别' : item.status === 'ready' ? '重新识别' : '识别题目' }}</button></div>
       </div>
     </article></div>
-    <div class="review-footer"><button v-if="!manualSingle" type="button" :disabled="busy" @click="$emit('continue')">继续补拍</button><button v-if="manualSingle" type="button" :disabled="busy || Object.keys(dirty).length > 0" @click="$emit('recrop')">重新裁剪</button><button class="primary" type="button" :disabled="busy || !batch.targetNotebookId || !readyIds.length" @click="$emit('collect', readyIds)">{{ manualSingle ? '确认收录' : `确认收录 ${readyIds.length} 道` }}</button></div>
+    <div class="review-footer"><button v-if="!manualSingle" type="button" :disabled="busy || batch.status !== 'draft'" @click="$emit('continue')">继续补拍</button><button v-if="manualSingle" type="button" :disabled="busy || Object.keys(dirty).length > 0" @click="$emit('recrop')">重新裁剪</button><button class="primary" type="button" :disabled="busy || !batch.targetNotebookId || !readyIds.length" @click="$emit('collect', readyIds)">{{ manualSingle ? '确认收录' : `确认收录 ${readyIds.length} 道` }}</button></div>
   </section>
 </template>
 <script setup lang="ts">
