@@ -27,9 +27,9 @@ test('batch-only manual deep link waits for authoritative style and offers retry
   })
   try {
     await page.goto(`${process.env.PHOTO_STUDY_BROWSER_BASE}/student/photo-study?mode=collect&batch=manual-link`)
-    await page.waitForSelector('.photo-entry-state [role=alert]')
+    await page.waitForSelector('[aria-label="批次读取失败"]')
     assert.equal(await page.$('.desktop-photo-study'), null)
-    await page.click('.photo-entry-state button:first-of-type')
+    await page.click('[aria-label="批次读取失败"] button:first-of-type')
     await page.waitForSelector('.desktop-upload')
     await page.waitForSelector('.sidebar')
     assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single', 'restored manual batch uses the same desktop frame')

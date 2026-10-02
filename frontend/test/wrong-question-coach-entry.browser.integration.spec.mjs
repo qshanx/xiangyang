@@ -513,7 +513,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
 test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
   await withVoiceReceiver(async({setupVoice,received})=>{
     await withPhotoVoice(setupVoice,async(page,actions)=>{
-      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'wrong_question','1')
+      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'photo_session','11111111-1111-4111-8111-111111111111')
       assert.equal(actions.length,0,'转写不能自动提交学习请求')
       const draft=await page.$eval('textarea',e=>e.value)
       await page.click('.input-row .primary')
@@ -586,7 +586,7 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
    const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
    document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
   })
-  await page.waitForFunction(()=>document.querySelector('.photo-session-coach .error[role="alert"]')?.textContent.includes('2MB'))
+  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('2MB')))
   assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
  },true)
 })

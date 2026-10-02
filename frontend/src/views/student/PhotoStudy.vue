@@ -513,6 +513,7 @@ async function loadRequestedBatch() {
     mode.value = view.mode; setBatch(view); batchLoadFailed.value = false
     if ((view.collectionStyle === 'manual_single' ? view.collectionStyle : undefined) !== route.query.collectionStyle) await updateRoute(view)
     await resumeSavedMap()
+    if (!manualSingle.value) void loadNotebooks()
   } catch (cause) { batchLoadFailed.value = !batch.value; error.value = photoError(cause) }
   finally { initializing.value = false }
 }
@@ -525,9 +526,8 @@ onMounted(async () => {
   mobileQuery.addEventListener('change', updateMobile); window.addEventListener('beforeunload', beforeUnload)
   scrollContainer = workspaceElement.value?.closest<HTMLElement>('.content-body') || null
   ;(scrollContainer || window).addEventListener('scroll', recordScroll, { passive: true })
-  void loadNotebooks()
   if (typeof route.query.batch === 'string') await loadRequestedBatch()
-  else { try { if (mode.value === 'collect') await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } }
+  else { try { if (mode.value === 'collect') await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } if (!manualSingle.value) void loadNotebooks() }
 })
 onUnmounted(() => { disposed = true; if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => batch.value?.name, name => { sourceName.value = name || '本次上传' }, { immediate: true })
