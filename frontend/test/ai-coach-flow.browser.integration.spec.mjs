@@ -172,6 +172,52 @@ test('聊天完成事件保留回答身份，显示反馈入口且不触发备�
   })
 })
 
+test('AI 教练一轮回答只上报耗时与关联编号，上报失败不改变回答', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ requests, streamBody: 'data: {"t":"这是完整回答"}\n\nevent: done\ndata: {}\n\n',
+    intercept: async request => {
+      if (!new URL(request.url()).pathname.endsWith('/31/latency')) return false
+      await request.respond({ status: 503, contentType: 'application/json', body: '{}' })
+      return true
+    },
+  }, async page => {
+    await page.waitForSelector('.conv-select[aria-pressed="true"]')
+    await page.type('.chat-input', '解释提公因式法')
+    const metricResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/31/latency'))
+    await page.click('.send-btn')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('这是完整回答'))
+    await page.waitForFunction(() => !document.querySelector('.stop-btn'))
+    await metricResponse
+    const stream = requests.find(item => item.path.endsWith('/31/messages/stream'))
+    const metric = requests.filter(item => item.path.endsWith('/31/latency'))
+    assert.equal(metric.length, 1)
+    const body = JSON.parse(metric[0].body)
+    assert.equal(body.traceId, stream.headers['x-request-id'])
+    assert.equal(body.mode, 'ordinary')
+    assert.equal(body.outcome, 'success')
+    assert.ok(body.firstContentMs >= body.headersMs)
+    assert.equal(typeof body.firstFrameMs, 'number')
+    assert.equal(JSON.stringify(body).includes('解释提公因式法'), false)
+    assert.equal(JSON.stringify(body).includes('这是完整回答'), false)
+    assert.match(await page.$eval('.messages-area', element => element.textContent), /这是完整回答/)
+  })
+})
+
+test('首次提问把创建会话计入同一轮等待', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ route: '', sessions: [], requests }, async page => {
+    await page.type('.chat-input', '首次提问')
+    const metricResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/77/latency'))
+    await page.click('.send-btn')
+    await metricResponse
+    const metric = JSON.parse(requests.find(item => item.path.endsWith('/77/latency')).body)
+    assert.ok(requests.some(item => item.path === '/api/student/chat-sessions' && item.method === 'POST'))
+    assert.equal(metric.mode, 'ordinary')
+    assert.ok(metric.sessionReadyMs >= 0 && metric.headersMs >= metric.sessionReadyMs)
+    assert.equal(metric.traceId, requests.find(item => item.path.endsWith('/77/messages/stream')).headers['x-request-id'])
+  })
+})
+
 for (const identity of [{ id: 901, createdAt: '2026-09-21T00:00:00.000Z' }, {}, { id: -1, createdAt: 'invalid' }]) {
   test(`完成回答直接使用消息身份且不再查询历史：${identity.id ?? 'missing'}`, { skip: skipReason, timeout: 20_000 }, async () => {
     let historyReads = 0, blockReads = 0, audioBody

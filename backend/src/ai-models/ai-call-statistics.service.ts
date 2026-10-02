@@ -24,7 +24,10 @@ export class AiCallStatisticsService {
         count(*) FILTER (WHERE outcome = 'failed')::int AS failed, count(*) FILTER (WHERE outcome = 'cancelled')::int AS cancelled,
         round(avg(elapsed_ms))::int AS "averageMs", percentile_disc(0.95) WITHIN GROUP (ORDER BY elapsed_ms)::int AS "p95Ms",
         percentile_disc(0.95) WITHIN GROUP (ORDER BY first_content_ms)::int AS "firstContentP95Ms",
-        round(avg(first_content_ms))::int AS "firstContentMs", count(first_content_ms)::int AS "firstContentSamples"
+        round(avg(first_content_ms))::int AS "firstContentMs", count(first_content_ms)::int AS "firstContentSamples",
+        percentile_disc(0.95) WITHIN GROUP (ORDER BY (details->>'firstFrameMs')::int)
+          FILTER (WHERE operation = 'coach_client_chat' AND outcome = 'success')::int AS "firstFrameP95Ms",
+        count(*) FILTER (WHERE operation = 'coach_client_chat' AND outcome = 'success' AND details->>'firstFrameMs' IS NOT NULL)::int AS "firstFrameSamples"
         FROM ai_call_metrics WHERE ${filter} GROUP BY operation, model_code, provider, route, streaming ORDER BY count(*) DESC LIMIT 200`),
       this.prisma.$queryRaw(Prisma.sql`SELECT id, operation, model_code AS "modelCode", provider, route, streaming, outcome,
         details, elapsed_ms AS "elapsedMs", first_content_ms AS "firstContentMs", created_at AS "createdAt"

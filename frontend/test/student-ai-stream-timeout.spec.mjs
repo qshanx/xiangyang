@@ -50,6 +50,14 @@ test('distinct user turns have distinct identities', async () => {
   assert.notEqual(ids[0], ids[1])
 })
 
+test('a supplied journey identity is reused by stream and fallback', async () => {
+  const f = fixture(stream())
+  f.input.requestId = 'd5286f7b-caa1-4b9e-9f50-550ceec3a113'
+  await sendChatTurn(f.input)
+  assert.equal(f.calls[0][1].headers['X-Request-Id'], f.input.requestId)
+  assert.equal(f.calls[2][1].headers['Idempotency-Key'], f.input.requestId)
+})
+
 test('ordinary chat without a recovery Adapter rejects incomplete streams without resending', async () => {
   const f = fixture(stream('data: {"t":"部分回答"}\n\n'))
   delete f.input.fallback

@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { PrismaClient } from '@prisma/client'
 import { AiCallStatisticsService } from '../src/ai-models/ai-call-statistics.service'
 import { recordAiCall } from '../src/ai-models/ai-call-metrics'
+import { CoachLatencyRetentionService } from '../src/ai-models/coach-latency-retention.service'
 
 test('isolated PostgreSQL persists observations and computes filtered aggregates', { skip: !process.env.AI_METRICS_TEST_DATABASE_URL }, async () => {
   const url = process.env.AI_METRICS_TEST_DATABASE_URL!
@@ -43,4 +44,33 @@ test('trace lookup joins client/server/model rows, client retries deduplicate, f
   assert.ok(result.recent.every((r:any)=>r.details.traceId===traceId))
   assert.equal((await new AiCallStatisticsService(prisma).read({traceId:require('node:crypto').randomUUID()}) as any).recent.length,0)
  }finally{await prisma.$executeRaw`DELETE FROM ai_call_metrics WHERE details->>'traceId' = ${traceId}`;await prisma.$disconnect()}
+})
+
+test('AI coach client trace deduplicates and reports visible-frame P95 separately from server timing', { skip: !process.env.AI_METRICS_TEST_DATABASE_URL }, async () => {
+ const url = process.env.AI_METRICS_TEST_DATABASE_URL!
+ assert.equal(new URL(url).hostname, '127.0.0.1')
+ const prisma = new PrismaClient({ datasources: { db: { url } } })
+ const traceId = require('node:crypto').randomUUID()
+ const details = { traceId, mode: 'ordinary', firstFrameMs: 320, sessionReadyMs: 10 }
+ const base = { modelCode: 'ordinary', provider: 'internal', route: 'provider_default' as const,
+   streaming: true, outcome: 'success' as const, elapsedMs: 800, firstContentMs: 280, details }
+ try {
+   await recordAiCall(prisma, { ...base, operation: 'coach_client_chat' })
+   await recordAiCall(prisma, { ...base, operation: 'coach_client_chat' })
+   await recordAiCall(prisma, { ...base, operation: 'coach_server_chat', elapsedMs: 650 })
+   const result: any = await new AiCallStatisticsService(prisma).read({ traceId })
+   assert.equal(result.recent.length, 2)
+   const client = result.groups.find((group: any) => group.operation === 'coach_client_chat')
+   const server = result.groups.find((group: any) => group.operation === 'coach_server_chat')
+   assert.deepEqual([client.count, client.firstFrameP95Ms, client.firstFrameSamples], [1, 320, 1])
+   assert.equal(server.firstFrameP95Ms, null)
+   await recordAiCall(prisma, { ...base, operation: 'recognition' })
+   await prisma.$executeRaw`UPDATE ai_call_metrics SET created_at = CURRENT_TIMESTAMP - INTERVAL '31 days' WHERE details->>'traceId' = ${traceId}`
+   await new CoachLatencyRetentionService(prisma).sweep()
+   const retained: any[] = await prisma.$queryRaw`SELECT operation FROM ai_call_metrics WHERE details->>'traceId' = ${traceId}`
+   assert.deepEqual(retained.map(row => row.operation), ['recognition'])
+ } finally {
+   await prisma.$executeRaw`DELETE FROM ai_call_metrics WHERE details->>'traceId' = ${traceId}`
+   await prisma.$disconnect()
+ }
 })

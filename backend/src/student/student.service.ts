@@ -15,6 +15,8 @@ import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
+import { clientCoachLatency } from './ai-coach-client-latency'
+import { recordAiCall } from '../ai-models/ai-call-metrics'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 import {
   ChatGatewayRouting,
@@ -115,6 +117,21 @@ class StudentMessageStreamError extends Error {
 export class StudentService {
   private readonly logger = new Logger(StudentService.name)
   private readonly conversation: ConversationContext
+  recordServerCoachLatency(data: { traceId: string; sessionId: number; mode: 'ordinary' | 'learning'; outcome: 'success' | 'failed' | 'cancelled'; firstContentMs: number | null; elapsedMs: number }) {
+    void recordAiCall(this.prisma, { operation: 'coach_server_chat', modelCode: data.mode, provider: 'internal',
+      route: 'provider_default', streaming: true, outcome: data.outcome, firstContentMs: data.firstContentMs,
+      elapsedMs: data.elapsedMs, details: data })
+  }
+  async recordClientCoachLatency(userId: number, sessionId: number, body: unknown) {
+    const data = clientCoachLatency(body)
+    if (!await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId }, select: { id: true } })) {
+      throw new NotFoundException('对话不存在')
+    }
+    void recordAiCall(this.prisma, { operation: 'coach_client_chat', modelCode: data.mode, provider: 'internal',
+      route: 'provider_default', streaming: true, outcome: data.outcome === 'success' ? 'success' : data.outcome === 'cancelled' ? 'cancelled' : 'failed',
+      elapsedMs: data.elapsedMs, firstContentMs: data.firstContentMs, details: { ...data, sessionId } })
+    return { accepted: true }
+  }
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly retrieval: RetrievalService,
