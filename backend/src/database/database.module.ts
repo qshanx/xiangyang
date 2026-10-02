@@ -15,7 +15,7 @@ import { PrismaClient } from '@prisma/client'
           // pool_timeout=5：等待连接超时5秒，超时后报错而不是无限等待
           datasources: {
             db: {
-              url: process.env.DATABASE_URL + '&pool_timeout=5',
+              url: `${process.env.DATABASE_URL}${process.env.DATABASE_URL?.includes('?') ? '&' : '?'}pool_timeout=5`,
             },
           },
         })

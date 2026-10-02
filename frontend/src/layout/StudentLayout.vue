@@ -51,7 +51,7 @@ const coachNavIcons: Record<string, Component> = {
 const route = useRoute()
 const router = useRouter()
 const mobileNavigation = [
-  { to: '/student/ai-teacher', label: 'AI 教练', icon: ChatDotRound },
+  { to: '/student/ai-teacher', label: '学习教练', icon: ChatDotRound },
   { to: '/student/wrong-book', label: '错题本', icon: Reading, activePaths: ['/student/wrong-book', '/student/ai-teacher/wrong-question'] },
   { to: '/student/mobile-tools', label: '工具', icon: Grid, activePaths: ['/student/mobile-tools', '/student/dashboard', '/student/test-center', '/student/learn', '/student/learning-courses', '/student/learning-lessons', '/student/ai-teacher/vocabulary'] },
   { to: '/student/profile', label: '我的', icon: User, activePaths: ['/student/profile', '/student/study-records', '/student/study-analysis', '/student/report', '/student/attention-center', '/student/collaboration-reminders'] },
@@ -84,10 +84,10 @@ const navigationGroups = [
   { title: '学习 · STUDY', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
     { path: '/student/learn', label: '我的课程', icon: '📚' },
-    { path: '/student/ai-teacher', label: 'AI 学习教练', icon: '🤖' },
+    { path: '/student/ai-teacher', label: '学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
-    { path: '/student/test-center', label: '测试中心', icon: '📝' },
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
+    { path: '/student/test-center', label: '测试中心', icon: '📝' },
   ] },
   { title: '成长 · GROWTH', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },

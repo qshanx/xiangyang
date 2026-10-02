@@ -33,6 +33,17 @@ export class TextbookKnowledgeReviewController {
       expectedRevision: body?.expectedRevision as number, confirmedBindingId: body?.confirmedBindingId })
   }
 
+  @Get('points/:id/structured-source-file') @Permission('course:view', 'knowledge_base:view')
+  async structuredSourceFile(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response,
+    @Query('expectedBatchId') expectedBatchId?: string) {
+    const source = await this.reviews.getStructuredSourceFile(id, req.user.id, expectedBatchId)
+    const opened = await this.sourceStorage.openImmutableRead(source.storageObjectRef).catch(() => null)
+    if (!opened || opened.sizeBytes !== source.sizeBytes) { opened?.stream.destroy(); throw new NotFoundException('候选原书文件不可用') }
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(source.fileName)}`)
+    res.setHeader('Cache-Control', 'private, no-store'); res.type('application/pdf')
+    opened.stream.on('error', () => res.destroy()); return opened.stream.pipe(res)
+  }
+
   @Get('points/:id/source-file') @Permission('course:view', 'knowledge_base:view')
   async sourceFile(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response,
     @Query('expectedVersionRef') expectedVersionRef?: string) {

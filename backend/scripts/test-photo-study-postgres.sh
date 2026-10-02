@@ -23,6 +23,7 @@ git show deeec6c103b9f399eb414156c87576a9c21519e1:backend/prisma/schema.prisma >
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-direct-map.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-coaching.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-collection.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-manual-real-http.postgres.integration.spec.ts
