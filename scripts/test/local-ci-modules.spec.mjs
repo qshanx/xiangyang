@@ -9,6 +9,15 @@ import { classify } from '../local-ci-plan.mjs'
 
 test('textbook changes select a nonempty textbook suite while shared services retain backend coverage', () => {
   for (const file of [
+    'backend/src/courses-admin/textbook-structure-candidate-storage.ts',
+    'backend/src/courses-admin/textbook-structured-content.ts',
+    'backend/src/courses-admin/textbook-knowledge-review.controller.ts',
+    'backend/src/courses-admin/textbook-knowledge-review.service.ts',
+    'backend/scripts/build-grade7-math-structure.js',
+    'backend/scripts/import-textbook-structure-candidates.ts',
+    'backend/scripts/lib/build-textbook-structure.js',
+    'backend/scripts/policies/grade7-math-1-4-structure.js',
+    'backend/scripts/verify-textbook-structure-local.ts',
     'backend/src/courses-admin/reviewed-lesson-knowledge-point-catalog.ts',
     'backend/src/courses-admin/grade8-math-course-bootstrap.ts',
     'backend/scripts/apply-reviewed-lesson-knowledge-point-catalog.ts',

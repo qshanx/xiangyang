@@ -1,0 +1,85 @@
+# 项目能力与执行入口
+
+以下路径相对仓库根。调用前读当前源码/参数和对应 Issue，核实工作区版本、环境配置及行为；历史记录或另一个分支存在某入口，不代表当前环境已部署。
+
+## 本地环境
+
+唯一完整环境入口：`bash scripts/local-staging.sh <sync|start|status|stop>`。
+
+- PostgreSQL：`xiangyang_staging`，127.0.0.1:55433。
+- 后端：127.0.0.1:3011；前端：127.0.0.1:5181；OCR：127.0.0.1:3091。
+- 教师复核：`http://127.0.0.1:5181/teacher/textbook-knowledge-review`。
+- `sync` 会替换测试库，不能作为每轮运行的默认操作。数据库快照、服务和课程数据要核实当前占用。
+
+### 固定数据与上传位置
+
+阿磊本机的主项目目录为 `/Users/daoer/D 盘/PythonProject/电商/xiangyang`；固定数据根为其 `.local-staging`。本地教材识别、数据导入和页面验收复用这一物理目录，不随代码分支或临时 worktree 创建第二份默认验收环境。
+
+| 用途 | 固定位置（相对主项目目录） |
+| --- | --- |
+| PostgreSQL 目标 | `127.0.0.1:55433/xiangyang_staging` |
+| 数据库持久文件 | `.local-staging/postgres/data/` |
+| 本地导入/后端配置 | `.local-staging/backend.env` |
+| 普通上传文件 | `.local-staging/public-uploads/` |
+| 私有学习资源入口/存储 | `.local-staging/private-assets/ingress/`、`storage/` |
+| 教材版本原件接收 | `.local-staging/private-assets/document-version-incoming/` |
+| 教材版本原件暂存 | `.local-staging/private-assets/document-version-staging/` |
+| 教材版本原件持久存储 | `.local-staging/private-assets/document-version-source/` |
+| 后续每册批次产物 | `.local-staging/textbook-batches/<PDF哈希>/<批次>/`（运行时创建） |
+| 数据库快照 | `.local-staging/snapshots/` |
+
+这是 PostgreSQL 持久数据目录，不是单个 SQLite 数据库文件；不能复制此目录到运行中的生产库。数据库内容和 PDF 文件都要保留，只有库快照不保证原书文件已经同步。
+
+worktree 的 `.local-staging` 可以是指向固定根的符号链接。判断同一环境使用解析后的物理路径（realpath），不要因配置文本含 worktree 就误认另一份库，也不能接受解析后确实不同的文件根。环境安装位置发生变更时先记录明确的新基准，不默认取当前工作目录。
+
+### 每次导入前后的环境检查
+
+1. 先读本地钩子状态，确认 3011/5181/3091 和 55433 的实际占用及环境使用方；已有服务可用就复用，不为调用 Skill 自动重启。
+2. 查询连接实际返回的数据库名、地址、端口及 `data_directory`，应对应上表。核查配置时只打印目标身份，不能打印密码或完整 `.env`。
+3. 检查上传、私有资源及教材 incoming/staging/source 根的 realpath 均落在固定根对应位置。worktree 同源链接通过检查；不同物理目录、另一测试库或日常生产配置则停止该次写入并报告差异。
+4. 本地上传调用固定后端，教师页面固定由 5181 提供；批次记录包含本次实际运行代码版本与上述环境身份，避免“另一分支实现了、当前端口没加载”。
+5. 导入后从同一库/API复读知识点正文和原书引用，再从固定复核入口打开。重启保留数据及原件；不得默认清库/改库名/换端口。
+6. 云端上传使用当前正式发布配置查明并记录的目标数据库和原件存储，不把本地测试库当生产库，也不临时创造生产库。生产映射在批次中固定，变更必须有明确依据及范围授权。
+
+单组件单测不构成完整环境部署。运行导入脚本前确认实际 DATABASE_URL 和来源存储配置来自 staging；不能让 dotenv 默认读日常 backend/.env。只读确认目标，不输出凭据或完整环境文件。
+
+## 按阶段复用
+
+| 阶段 | 当前可查入口 | 限制 |
+| --- | --- | --- |
+| 页级解析/OCR候选 | `backend/scripts/prepare-textbook-ocr-candidate.ts`、`build-verified-textbook-manifest.ts` | 先检查参数和候选语义；OCR/结构校验不是全文正确证明 |
+| 历史本地 RAG JSONL | 本 Skill 的 `scripts/build_local_rag_manifest.py` | 仅生成 parsed-only 产物；不是 embedding/入库器，不生成教学知识点；其版面/公式转换须原书抽查 |
+| 版本化导入 | `backend/scripts/import-verified-textbook.ts`、`VerifiedTextbookImportService` | 读取当前门禁和切换行为；不能假设支持 pending 隔离导入 |
+| API首次导入 | `POST /api/knowledge-admin/:id/documents/verified-import` | 需认证及明确本册目标；检查是否已有同哈希根 |
+| API原位替换 | `POST /api/knowledge-admin/:id/documents/:docId/verified-replace` | 复用正确文档根；可能改变当前生效版本，不当作仅上架候选 |
+| 课程/课时绑定 | `POST /api/courses-admin/verified-textbook-bootstrap`、`CourseContentBindingService` | 当前实现依赖 ready 来源；课程创建不等于知识点正文已写入 |
+| 知识点候选 | `backend/scripts/generate-textbook-knowledge-point-candidates.ts` | 参数 `--lesson-id`、`--model-alias`、`--output-file`；需明确启用门禁与已绑定课时；输出候选文件，不自动整册入库 |
+| 题库关系与专项导入 | Prisma `Question`、`QuestionKnowledgePoint`；`CurriculumQuestionBankImportService` | 表支持多对多；此导入器限定三年级数学人教版/四类客观题，按课时首知识点归属，直接写已审核发布状态。不是七上数学分类/候选导入器，见 [内容角色合同](content-roles-and-questions.md) |
+| 真实 RAG 检查 | `backend/scripts/run-textbook-rag-quality.js` | 阅读当前执行参数及本册用例；模拟报告不算线上验收 |
+| 部署后总检查 | `scripts/textbook-deployment-verify.mjs`（若当前分支存在） | 默认计划；`--execute` 是部署后读验，不执行发布/导入/知识点生成；缺脚本不伪造命令 |
+
+维护脚本/CLI 必须使用实际部署对应的依赖与配置；不依赖服务器不一定存在的全局 ts-node，不临时换其他 Node/模型掩盖失败。可复用已授权运行环境，新增依赖安装遵守当前任务范围。
+
+## 待核实的集成能力
+
+目前仓库不存在经本 Skill 验证的一键全流程执行器。整册知识点候选到精确正文/原文锚点的持久写入、候选隔离和各环境适配要按实际代码逐项检查。步骤缺失就标明缺口；已有产物继续交付，不把其他阶段的成功当该步骤通过。
+
+数据库中的 `KnowledgePoint.description`、课时的小节 binding、文档 ready version 和 RAG chunk 是不同对象。要逐项复读，不能只看 KB parseStatus/embeddingStatus。
+
+## 上传、代码发布与数据发布
+
+1. 本地验收后锁定原 PDF 和产物哈希，查询目标知识库/文档根/课程，准备备份和旧版引用。已确认的映射沿用，不重复询问；冲突只阻断相关绑定。
+2. 源文件已在服务器且哈希一致时复用原件；首次缺原件才走授权上传。manifest-only/RAG-only 能否执行，以当前已部署控制器/CLI为准，不根据其他聊天猜测。
+3. 通过版本化服务导入业务数据，读回知识点正文、课程来源和索引。生产不接收本地整库恢复；不复制本地主键；不手工改 current pointer。
+4. 已有代码足够时直接使用现有业务导入入口；需要代码修改时先更新 Issue，用 `bash scripts/local-ci.sh` 默认自动规划实际受影响组件，再走 `scripts/verified-pr.sh` 与现有正式发布流程。
+5. 发布入口不授予合并/部署权限。已有本批次授权有效时执行；缺授权时把精确目标、备份、产物和验证结果准备好供审阅。上传完成之后仍执行本批次目标环境验收。
+
+## 教师结构候选的私有展示适配（关联 #984）
+
+- `node backend/scripts/build-grade7-math-structure.js <r8清单> <输出JSON> [原PDF已渲染页前缀]`：复用已识别七上数学，保留原栏目和候选块/题目；1-4包含原页校对的修订与区域图，其余自动结果仍需校对。未命名讲解候选不等于原子知识点已完成。
+- `ts-node --project backend/tsconfig.json backend/scripts/import-textbook-structure-candidates.ts --project-root <主项目固定根> --artifact <产物> --manifest <清单> --pdf <同版原件>` 默认干跑；`--section-code 1-4` 限定样例；写入需 `--apply --backup <新备份文件>`；仅允许固定本地数据库身份。`--rollback <该批备份>` 撤回已应用项并跳过尚未写入项，遇外部更改拒绝。覆盖已有不同候选需 `--expected-candidate-hash <现有文件SHA256>`。
+- 保存到固定 `DOCUMENT_VERSION_SOURCE_ROOT/teacher-structure-candidates/<courseId>/<lessonId>.json`，目录700/文件600，原子文件替换、独立导入锁、文件hash与来源版本校验；由教材复核权限接口读取，不能从公共上传URL访问。
+- **不能写入 `chapters.lesson_content`**：学生五步学习、来源版本和学习进度读取整个JSON，这会让待核候选进入学生模型/版本计算。此适配数据库写入数为0，原知识点description及人工记录均保留。
+- 候选内容的OCR版本/清单hash、当前课程binding版本、原PDF登记与hash分别核验。候选原书接口为 `GET /courses-admin/textbook-reviews/points/:id/structured-source-file?expectedBatchId=...`；它先核既有教师/知识库权限、同KB原PDF登记、当前OCR版本和可信清单的source.sha256，再打开哈希校验的私有原件。
+- 无独立课程binding的回顾节点不造占位知识点；保留全册产物并列为页面缺口。旧正文“通过”不核准结构候选，也不发布学生题库。
+- 已登记整批更新可用 `--expected-current-backup <上批备份>` 对每个目标核对其 appliedHash，再生成本批新备份；部分失败撤回先校验全部目标，第三态冲突拒绝。空教学结构不得替换旧完整正文。同页回顾/复习先按原书栏目锚切分，章节导语不能并入上一节。具体来源及验收边界见 `docs/textbook-ingestion/2026-10-02-math-structured-private-review.md`。
