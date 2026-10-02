@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
-import { readPrivateStructureCandidate } from './textbook-structure-candidate-storage'
+import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineRecapCodes } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -152,9 +152,27 @@ export class TextbookKnowledgeReviewService {
     }
   }
 
-  async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown) {
+  async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
+    this.positive(courseId,'courseId');this.positive(actorId,'actorId')
+    if(!offlineRecapCodes.includes(sectionCode as any))throw new NotFoundException('未建课时的回顾节点不存在')
+    return (this.prisma as any).$transaction(async(tx:any)=>{
+      const course=await tx.course.findUnique({where:{id:courseId}})
+      if(!course)throw new NotFoundException('教材不存在')
+      await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
+      const stored=await readPrivateOfflineStructureCandidate(courseId,sectionCode)
+      if(!stored)throw new NotFoundException('回顾候选不存在或已损坏')
+      const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
+      if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
+      const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
+      const candidate=stored.candidate
+      if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
+      return {courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate}
+    },{isolationLevel:'RepeatableRead'})
+  }
+
+  async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown, offlineSectionCode?: string) {
     this.positive(knowledgePointId, 'knowledgePointId'); this.positive(actorId, 'actorId')
-    const structure = await (this.prisma as any).$transaction(async (tx: any) => {
+    const structure = offlineSectionCode ? (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId)).structure : await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
@@ -165,6 +183,7 @@ export class TextbookKnowledgeReviewService {
       if (!/^[a-f0-9]{64}$/.test(candidate.source.pdfHash)) throw new NotFoundException('候选原书哈希缺失')
       return candidate
     }, { isolationLevel: 'RepeatableRead' })
+    if(structure.batchId!==expectedBatchId)throw new ConflictException('结构候选已变化，请刷新')
     const manifestHash = structure.source.manifestHash
     const manifestFile = await this.sourceStorage.resolveImmutablePath(`sha256/${manifestHash.slice(0, 2)}/${manifestHash}`).catch(() => null)
     if (!manifestFile) throw new NotFoundException('候选规范清单原件不可用')
@@ -266,7 +285,7 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineRecapCodes.map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
   }

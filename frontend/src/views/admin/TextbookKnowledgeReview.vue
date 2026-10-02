@@ -37,21 +37,22 @@
             </button>
           </div>
         </template>
+        <section v-if="selectedBook?.offlineSections?.length"><h3>原书回顾 · 未建课时绑定</h3><button v-for="node in selectedBook.offlineSections" :key="node.sectionCode" class="point-button" type="button" @click="selectOffline(node.sectionCode)">{{ node.sectionCode }} {{ node.title }}</button></section>
       </aside>
 
       <main class="main">
         <article v-if="selectedPointId" class="paper">
           <div v-if="loadingDetail" class="notice">正在读取知识点完整正文…</div>
-          <div v-else-if="detailError" class="notice error" role="alert">{{ detailError }} <button type="button" @click="loadDetail(selectedPointId!)">重试</button></div>
+          <div v-else-if="detailError" class="notice error" role="alert">{{ detailError }} <button type="button" @click="refreshDetail">重试</button></div>
           <template v-else-if="detail">
             <div class="paper-head">
               <div><h2>{{ detail.name }}</h2></div>
-              <div class="head-actions"><button type="button" :disabled="loadingDetail" @click="loadDetail(detail.id)">刷新详情</button><button ref="sourceTriggerButton" class="source-trigger" type="button" :disabled="!detail.source && !detail.structure" @click="openSource(undefined, !!detail.structure)">对照教材原书 ↗</button></div>
+              <div class="head-actions"><button type="button" :disabled="loadingDetail" @click="refreshDetail">刷新详情</button><button ref="sourceTriggerButton" class="source-trigger" type="button" :disabled="!detail.source && !detail.structure" @click="openSource(undefined, !!detail.structure)">对照教材原书 ↗</button></div>
             </div>
             <section v-if="detail.structure" class="structured-content" aria-label="教材结构候选">
               <h3>教材内容结构 · 待人工复核</h3>
               <p class="notice">这份结构候选独立于旧知识点复核结论，尚未核准。AI整理的讲解和关联待确认；练习缺原书答案，不能评分。例题原书解答单独保留。</p>
-              <section v-if="detail.structure.reviewReferences?.length" class="semantic-point"><h4>复用已学知识点 · 关联待核</h4><p>本节点是复习或实践，以下引用对应教学小节的知识点候选，不另造定义。这些是范围引用，尚未确认逐题关系。完整讲解请从左侧打开所列小节。</p><ul><li v-for="reference in detail.structure.reviewReferences" :key="reference.knowledgePointKey">{{ reference.sectionCode }} · {{ reference.name }}</li></ul></section>
+              <section v-if="detail.structure.reviewReferences?.length" class="semantic-point"><h4>复用已学知识点 · 关联待核</h4><p>本节点是复习或实践，以下引用对应教学小节的知识点候选，不另造定义。逐题引用保留在题目下方，知识点整理及关系尚待人工确认。完整讲解请从左侧打开所列小节。</p><ul><li v-for="reference in detail.structure.reviewReferences" :key="reference.knowledgePointKey">{{ reference.sectionCode }} · {{ reference.name }}</li></ul></section>
               <label>查看内容 <select v-model="selectedStructurePoint"><option value="">本节全部栏目（原书顺序）</option><option v-for="point in detail.structure.knowledgePoints" :key="point.key" :value="point.key">{{ point.name }}</option></select></label>
               <p v-if="selectedStructurePoint" class="muted">展示该知识点候选引用的完整原文及关联题目；知识点粒度和题目关联仍待确认。</p>
               <section v-for="point in visibleSemanticPoints" :key="point.key" class="semantic-point" aria-label="知识点AI整理">
@@ -61,26 +62,26 @@
                 <details><summary>{{ point.sourceReview === 'source_checked' ? '教材依据 · 已对照原页，待人工确认' : '教材依据 · OCR待校对' }}</summary><div class="rich-body" v-html="renderRichMarkdown(point.definition!)"></div><p>精确原页与完整上下文见下方引用正文。</p></details>
               </section>
               <article v-for="block in visibleStructureBlocks" :key="block.key" class="structure-block">
-                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · 物理第 {{ block.pageNumber }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><button type="button" @click="openSource(block.pageNumber, true)">查看原页</button></header>
+                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · 物理第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><button type="button" @click="openSource(block.pageNumber, true)">查看原页</button></header>
                 <div class="rich-body" v-html="renderRichMarkdown(block.text)"></div>
                 <figure v-for="figure in blockFigures(block.figureKeys)" :key="figure.key">
                   <img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" />
                   <figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption>
                   <button v-if="!figure.imageData" type="button" @click="openSource(figure.pageNumber, true)">配图区域待核，查看原页</button>
                 </figure>
-                <p v-for="question in blockQuestions(block.key)" :key="question.key" class="question-relation">对应知识点：{{ question.knowledgePointKeys.length ? question.knowledgePointKeys.map(key => detail!.structure!.knowledgePoints.find(p => p.key === key)?.name).join('；') : '尚未归属' }} · 关系待核 · 缺原书答案 · 不可评分</p>
-                <p v-if="exampleSolution(block.key)" class="question-relation">{{ block.role === 'example' ? '本例原书解答已保存，见对应解答段落' : '对应原书例题已保存；此段为原书解答，不是AI补写答案' }}</p>
+                <section v-for="question in blockQuestions(block.key)" :key="question.key" class="question-relation" aria-label="题目结构候选"><p>{{ question.kind === 'example' ? '原例题' : question.kind === 'worked_activity' ? '原书活动与推理' : '练习' }} · 类型：{{ questionTypeLabel(question.type) }} · 对应知识点：{{ question.knowledgePointKeys.map(pointName).join('；') || '尚未归属' }} · 关系待人工确认</p><p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p><details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details></section>
+                <p v-if="exampleSolution(block.key)" class="question-relation">{{ block.role !== 'solution' ? '本例/活动的原书解答已保存，见对应解答段落' : '对应原书例题已保存；此段为原书解答，不是AI补写答案' }}</p>
               </article>
-              <details v-if="visiblePagePreviews.length" class="page-previews"><summary>原书整页预览（配图待定位、待关联） · {{ visiblePagePreviews.length }} 页</summary><p>下列为原PDF整页图。图形没有丢失，但不能据此认为每幅图已关联知识点或题目；请对照完整原页复核。</p><figure v-for="page in visiblePagePreviews" :key="page.pageNumber"><button type="button" @click="openSource(page.pageNumber, true)">物理第 {{ page.pageNumber }} 页 · 打开清晰原PDF</button><img :src="page.imageData" :alt="'原书整页预览，物理第'+page.pageNumber+'页，配图区域待定位'" loading="lazy" /></figure></details>
+              <details v-if="visiblePagePreviews.length" class="page-previews"><summary>原书整页对照 · {{ visiblePagePreviews.length }} 页</summary><p>下列为原PDF整页图；精确配图引用见上方正文。请对照完整原页进行人工复核。</p><figure v-for="page in visiblePagePreviews" :key="page.pageNumber"><button type="button" @click="openSource(page.pageNumber, true)">物理第 {{ page.pageNumber }} 页 · 打开清晰原PDF</button><img :src="page.imageData" :alt="'原书整页预览，物理第'+page.pageNumber+'页'" loading="lazy" /></figure></details>
               <details><summary>本节未核项与来源版本</summary><ul><li v-for="issue in detail.structure.issues" :key="issue">{{ issue }}</li></ul><p>课程绑定：{{ detail.structure.source.bindingDocumentVersionRef }}；候选OCR版本：{{ detail.structure.source.contentDocumentVersionRef }}；候选规范清单：{{ detail.structure.source.manifestHash }}；原PDF：{{ detail.structure.source.pdfHash }}</p></details>
             </section>
-            <details v-if="detail.structure" class="legacy-body"><summary>查看原先保存的知识点正文与复核记录（不代表结构候选已通过）</summary><div class="rich-body" v-html="renderedDescription"></div></details>
+            <details v-if="detail.structure && !selectedOfflineCode" class="legacy-body"><summary>查看原先保存的知识点正文与复核记录（不代表结构候选已通过）</summary><div class="rich-body" v-html="renderedDescription"></div></details>
             <div v-if="!detail.structure" class="reading" aria-label="知识点完整正文">
               <div v-if="detail.bodyState === 'missing' || !detail.description?.trim()" class="notice">正文缺失／不足以复核。可标记“有问题”并说明缺漏，暂不能通过。</div>
               <div v-else class="rich-body" v-html="renderedDescription"></div>
               <p class="body-end">— 本知识点正文结束 —</p>
             </div>
-            <section class="review" aria-label="复核这个知识点">
+            <section v-if="!selectedOfflineCode" class="review" aria-label="复核这个知识点">
               <div class="review-heading"><h3>{{ detail.structure ? '原先知识点复核记录（不核准结构候选）' : '复核这个知识点' }} · {{ statusLabel(detail.review.status) }}</h3></div>
               <div class="source-status" :class="{ warning: !detail.canPass }">
                 <strong>来源：{{ sourceLabel(detail) }}</strong>
@@ -132,14 +133,15 @@ type ReviewStatus = 'pass' | 'problem' | 'pending' | 'needs_re_review'
 type Point = { id: number; parentId: number; name: string; sortOrder: number; status: ReviewStatus; bodyState: 'present' | 'missing' }
 type Chapter = { id: number; parentId: number | null; title: string; type: string; sortOrder: number; knowledgePoints: Point[]; children: Chapter[] }
 type Counts = { total: number; pass: number; problem: number; pending: number; needsReReview: number; missingBody: number }
-type Book = { courseId: number; courseName: string; gradeId: number; gradeName: string; subjectId: number; subjectName: string; textbookId: number; textbookName: string; counts: Counts; chapters: Chapter[] }
+type Book = { courseId: number; courseName: string; gradeId: number; gradeName: string; subjectId: number; subjectName: string; textbookId: number; textbookName: string; counts: Counts; chapters: Chapter[]; offlineSections?: { sectionCode: string; title: string }[] }
 type BookPage = { page: number; pageSize: number; total: number; hasMore: boolean; items: Book[] }
 type SourceReason = null | 'no_binding' | 'multiple_bindings' | 'stale_version' | 'wrong_knowledge_base' | 'no_section' | 'source_file_missing'
-type Structure = { source: { bindingDocumentVersionRef: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; figureKeys: string[]; state: string }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[] }
+type Structure = { source: { bindingDocumentVersionRef: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; answerState?: string; parts?: {key:string;label:string;text:string;parentKey?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[] }
 type Detail = { structure?: Structure | null; id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]; description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason; source: null | { bindingId: number; documentId: number; documentVersionId: number; documentVersionRef: string; sectionVersionRef: string; pageNumber: number | null }; canPass: boolean; review: { status: ReviewStatus; revision: number; reviewedAt: string | null } }
 type TreeRow = { key: string; depth: number; chapter?: Chapter; point?: Point }
 
 const selectedStructurePoint = ref('')
+const selectedOfflineCode = ref('')
 const books = ref<Book[]>([])
 const selectedGradeId = ref<number | null>(null)
 const selectedSubjectId = ref<number | null>(null)
@@ -181,7 +183,7 @@ const visibleStructureBlocks = computed(() => {
   for(const link of structure.exampleSolutions || []){ if(keys.has(link.exampleBlockKey) || keys.has(link.solutionBlockKey)){ keys.add(link.exampleBlockKey); keys.add(link.solutionBlockKey) } }
   return structure.blocks.filter(block=>keys.has(block.key))
 })
-const visiblePagePreviews = computed(() => { const pages=new Set(visibleStructureBlocks.value.map(block=>block.pageNumber)); return detail.value?.structure?.pagePreviews?.filter(page=>!selectedStructurePoint.value || pages.has(page.pageNumber)) || [] })
+const visiblePagePreviews = computed(() => { const pages=new Set(visibleStructureBlocks.value.flatMap(block=>block.sourcePages || [block.pageNumber])); return detail.value?.structure?.pagePreviews?.filter(page=>!selectedStructurePoint.value || pages.has(page.pageNumber)) || [] })
 const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>point.aiExplanation && (!selectedStructurePoint.value || point.key === selectedStructurePoint.value)) || [])
 function exampleSolution(key: string) { return detail.value?.structure?.exampleSolutions?.find(link=>link.exampleBlockKey === key || link.solutionBlockKey === key) }
 function blockFigures(keys: string[]) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key)) || [] }
@@ -264,6 +266,7 @@ function chooseBook() {
 }
 
 function selectPoint(pointId: number | null) {
+  selectedOfflineCode.value = ''
   ++selectionEpoch
   ++detailRequestId
   closeSource(false)
@@ -276,6 +279,18 @@ function selectPoint(pointId: number | null) {
   saveError.value = ''
   saveSuccess.value = false
   if (pointId !== null) void loadDetail(pointId)
+}
+
+function pointName(key: string) { return detail.value?.structure?.knowledgePoints.find(p=>p.key===key)?.name || detail.value?.structure?.reviewReferences?.find(p=>p.knowledgePointKey===key)?.name || key }
+function questionTypeLabel(type?: string) { return ({calculation:'计算',proof:'证明',construction:'作图',choice:'选择',single_choice:'单项选择',fill:'填空',fill_blank:'填空',true_false:'判断',matching:'匹配',application:'应用',exploration:'探究',classification:'分类',short_answer:'解答',unclassified:'原题，类型待人工确认'} as Record<string,string>)[type || 'unclassified'] || type }
+function refreshDetail() { if(selectedOfflineCode.value)void selectOffline(selectedOfflineCode.value);else if(selectedPointId.value)void loadDetail(selectedPointId.value) }
+async function selectOffline(code: string) {
+  selectPoint(null);selectedOfflineCode.value=code;selectedPointId.value=-1;selectedStructurePoint.value='';loadingDetail.value=true
+  const requestId=++detailRequestId
+  try{const response=await request.get(`/courses-admin/textbook-reviews/courses/${selectedCourseId.value}/offline-sections/${code}`) as {data:{structure:Structure;courseId:number;title:string}}
+    if(requestId!==detailRequestId)return
+    detail.value={id:-1,name:`${code} ${response.data.title} · 未建课时绑定`,courseId:response.data.courseId,chapterId:0,path:[],structure:response.data.structure,description:null,bodyState:'present',sourcePrecision:'missing',sourceReason:'no_binding',source:null,canPass:false,review:{status:'pending',revision:0,reviewedAt:null}}
+  }catch{if(requestId===detailRequestId)detailError.value='未绑定回顾读取失败，请重试。'}finally{if(requestId===detailRequestId)loadingDetail.value=false}
 }
 
 async function loadDetail(pointId: number) {
@@ -343,7 +358,8 @@ async function openSource(pageNumber?: number, structured = false) {
   try {
     const endpoint = structured ? 'structured-source-file' : 'source-file'
     const params = structured ? { expectedBatchId: current.structure!.batchId } : { expectedVersionRef: current.source!.documentVersionRef }
-    const blob = await request.get(`/courses-admin/textbook-reviews/points/${current.id}/${endpoint}`, { responseType: 'blob', params }) as Blob
+    const sourcePath=selectedOfflineCode.value ? `/courses-admin/textbook-reviews/courses/${current.courseId}/offline-sections/${selectedOfflineCode.value}/source-file` : `/courses-admin/textbook-reviews/points/${current.id}/${endpoint}`
+    const blob = await request.get(sourcePath, { responseType: 'blob', params }) as Blob
     if (requestId !== sourceRequestId || selectedPointId.value !== current.id) return
     if (blob.type && !blob.type.includes('pdf')) throw new Error('非 PDF 文件')
     sourceUrl.value = `${URL.createObjectURL(blob)}#page=${pageNumber || current.source?.pageNumber || 1}`

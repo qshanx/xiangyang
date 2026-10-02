@@ -1,0 +1,3834 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "owner-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 103,
+      "printedPage": 96,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "intro-squares",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "图4-1中是两个边长为1的小正方形，剪一剪、拼一拼，设法得到一个大的正方形。\n（1）设大正方形的边长为a，a满足什么条件？\n（2）a可能是整数吗？说说你的理由。\n（3）a可能是分数吗？说说你的理由，并与同伴进行交流。",
+          "figures": [
+            "4-1"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "square2-conclusion",
+          "role": "explanation",
+          "column": "不是有理数的数",
+          "text": "事实上，满足等式a²=2的a既不是整数，也不是分数，所以a不是有理数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "think-square5",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）如图4-2，以直角三角形的斜边为边的正方形的面积是多少？\n（2）设该正方形的边长为b，b满足什么条件？\n（3）b是有理数吗？",
+          "figures": [
+            "4-2"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "irrational-existence",
+          "role": "explanation",
+          "column": "数的存在",
+          "text": "在上面的两个问题中，数a，b确实存在，但都不是有理数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-1",
+          "caption": "图4-1",
+          "normalizedLTRB": [
+            0.356,
+            0.313,
+            0.659,
+            0.421
+          ],
+          "labels": [
+            "1",
+            "1",
+            "1",
+            "1"
+          ],
+          "belongsTo": "intro-squares"
+        },
+        {
+          "slug": "4-2",
+          "caption": "图4-2",
+          "normalizedLTRB": [
+            0.703,
+            0.656,
+            0.872,
+            0.8
+          ],
+          "labels": [
+            "1",
+            "2"
+          ],
+          "belongsTo": "think-square5"
+        }
+      ]
+    },
+    {
+      "physicalPage": 104,
+      "printedPage": 97,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 如图，正三角形ABC的边长为2，高为h，h可能是整数吗？可能是分数吗？为什么？",
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题4.1.1 · 知识技能",
+          "text": "1. 长、宽分别是3，2的长方形，它的对角线的长可能是整数吗？可能是分数吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题4.1.1 · 问题解决",
+          "text": "2. 右图是由16个边长为1的小正方形拼成的，任意连接这些小正方形的若干顶点，可得到一些线段。试分别找出两条长度是有理数的线段和两条长度不是有理数的线段。",
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题4.1.1 · 问题解决",
+          "text": "3. 请在如图所示的方格纸上按照如下要求设计直角三角形：\n（1）使它的三边中恰有一边边长不是有理数；\n（2）使它的三边中恰有两边边长不是有理数；\n（3）使它的三边边长都不是有理数。",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "使它的三边中恰有一边边长不是有理数。"
+              },
+              {
+                "label": "2",
+                "text": "使它的三边中恰有两边边长不是有理数。"
+              },
+              {
+                "label": "3",
+                "text": "使它的三边边长都不是有理数。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题4.1.1 · 联系拓广",
+          "text": "※4. 同一个正方形的边长和对角线的长度可能都是整数吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※4",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "decimal-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "面积为2的正方形的边长a究竟是多少呢？\n（1）如图4-3，三个正方形的边长之间有怎样的大小关系？说说你的理由。\n（2）边长a的整数部分是几？十分位是几？百分位呢？千分位呢？……借助计算器进行探索。\n（3）小明将他的探索过程整理如下：\n|边长a|面积S|\n|---|---|\n|1<a<2|1<S<4|\n|1.4<a<1.5|1.96<S<2.25|\n|1.41<a<1.42|1.9881<S<2.0164|\n|1.414<a<1.415|1.999396<S<2.002225|\n|1.4142<a<1.4143|1.99996164<S<2.00024449|\n还可以继续算下去吗？a可能是有限小数吗？\n（4）面积为5的正方形的边长b的值是多少？b可能是有限小数吗？与同伴进行交流。",
+          "figures": [
+            "4-3",
+            "decimal-table"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition",
+            "4-2:kp:root-estimation"
+          ],
+          "sourcePages": [
+            104,
+            105
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第一组第1题",
+          "normalizedLTRB": [
+            0.708,
+            0.153,
+            0.856,
+            0.262
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "2",
+            "h"
+          ],
+          "belongsTo": "inclass-1-q1"
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题4.1.1第2题",
+          "normalizedLTRB": [
+            0.785,
+            0.469,
+            0.878,
+            0.556
+          ],
+          "labels": [],
+          "belongsTo": "exercise-1-q2"
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题4.1.1第3题",
+          "normalizedLTRB": [
+            0.721,
+            0.57,
+            0.86,
+            0.706
+          ],
+          "labels": [],
+          "belongsTo": "exercise-1-q3"
+        },
+        {
+          "slug": "4-3",
+          "caption": "图4-3",
+          "normalizedLTRB": [
+            0.55,
+            0.805,
+            0.889,
+            0.913
+          ],
+          "labels": [
+            "1",
+            "a",
+            "2",
+            "面积为2"
+          ],
+          "belongsTo": "decimal-explore"
+        }
+      ]
+    },
+    {
+      "physicalPage": 105,
+      "printedPage": 98,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "nonrepeating-examples",
+          "role": "explanation",
+          "column": "无限不循环小数",
+          "text": "事实上，a=1.414 213 56…，b=2.236 067 977…，它们都不是有理数，都是无限不循环小数。\n同样，对于体积为2的正方体，借助计算器，可以得到它的棱长c=1.259 921 05…，它也是一个无限不循环小数。",
+          "figures": [
+            "4-4"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "rational-decimal-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）a，b，c这几个不是有理数的数，它们都是无限不循环小数。一般地，不是有理数的数都是无限不循环小数吗？\n（2）把下列各数表示成小数，你发现了什么？\n3，4/5，5/9，−8/45，2/11。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "rational-decimal",
+          "role": "explanation",
+          "column": "有理数的小数表示",
+          "text": "事实上，有理数总可以用有限小数或无限循环小数表示。反过来，任何有限小数或无限循环小数也都是有理数。那些不是有理数的数，用小数表示是无限不循环小数，无限不循环小数不是有理数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "sourcePages": [
+            105,
+            106
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "decimal-table",
+          "caption": "思考·交流 · 边长与面积表",
+          "normalizedLTRB": [
+            0.12,
+            0.237,
+            0.89,
+            0.414
+          ],
+          "labels": [
+            "边长a",
+            "面积S"
+          ],
+          "belongsTo": "decimal-explore"
+        },
+        {
+          "slug": "4-4",
+          "caption": "图4-4",
+          "normalizedLTRB": [
+            0.762,
+            0.541,
+            0.894,
+            0.654
+          ],
+          "labels": [
+            "c"
+          ],
+          "belongsTo": "nonrepeating-examples"
+        }
+      ]
+    },
+    {
+      "physicalPage": 106,
+      "printedPage": 99,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "irrational-definition",
+          "role": "explanation",
+          "column": "无理数",
+          "text": "无限不循环小数称为无理数（irrational number）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "irrational-decimal-examples",
+          "role": "explanation",
+          "column": "无理数实例",
+          "text": "除了像上面所述的数a，b，c是无理数外，我们十分熟悉的圆周率π=3.141 592 65…也是一个无理数。再如0.585 885 888 588 885…（相邻两个5之间8的个数逐次加1），也是无理数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　下列各数中，哪些是有理数？哪些是无理数？\n3.14，−4/3，$0.\\overline{57}$，0.101 000 100 000 1…（相邻两个1之间0的个数逐次加2）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：有理数有：3.14，−4/3，$0.\\overline{57}$；\n无理数有：0.101 000 100 000 1…（相邻两个1之间0的个数逐次加2）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 下列各数中，哪些是有理数？哪些是无理数？\n0.458 3，$3.\\overline{7}$，−π，−1/7，18。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "irrational-history",
+          "role": "reading",
+          "column": "阅读·思考 · 无理数的发现",
+          "text": "毕达哥拉斯学派发现了无理数，这是数学史上的一件大事，它导致了第一次数学危机。\n毕达哥拉斯学派有一个信条——“万物皆数”，即“宇宙间的一切现象都能归结为整数或整数之比”，也就是一切现象都可以用有理数去描述。公元前5世纪，毕达哥拉斯学派的一个成员希帕索斯（Hippasus）发现，一些数不能用整数或整数之比来表示，如边长为1的正方形的对角线的长就无法用整数或整数之比来表示。\n假设边长为1的正方形的对角线的长可写成两个整数p，q的比p/q（p，q互质），于是有(p/q)²=2，p²=2q²。\n因此，p²是偶数，p是偶数。\n于是可设p=2m，那么p²=4m²=2q²，q²=2m²。\n这就是说，q²是偶数，q也是偶数。这与“p，q是互质的两个整数”的假设矛盾。\n从无理数的发现可以看出，无理数并不“无理”。有理数是能写成分数形式的数，无理数则是不能写成分数形式的数，“无理”的含义实质如此。无理数和有理数一样，都是现实世界中客观存在的量的反映。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "sourcePages": [
+            106,
+            107
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 107,
+      "printedPage": 100,
+      "sectionCode": "4-1",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题4.1.2 · 知识技能",
+          "text": "1. 下列各数中，哪些是有理数？哪些是无理数？\n−559/180，$3.9\\overline{7}$，−234.101 010 10…（相邻两个1之间有1个0），0.123 456 789 101 112 13…（小数部分由相邻的正数组成）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题4.1.2 · 知识技能",
+          "text": "2. （1）设面积为10的正方形的边长为x，x是有理数吗？说说你的理由。\n（2）估计x的值（结果精确到十分位），并用计算器验证你的估计。\n（3）如果结果精确到百分位呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "设面积为10的正方形的边长为x，x是有理数吗？说说你的理由。"
+              },
+              {
+                "label": "2",
+                "text": "估计x的值（结果精确到十分位），并用计算器验证你的估计。"
+              },
+              {
+                "label": "3",
+                "text": "如果结果精确到百分位呢？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题4.1.2 · 知识技能",
+          "text": "3. 举出三个有关无理数的实例。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题4.1.2 · 知识技能",
+          "text": "4. 判断下列说法是否正确：\n（1）所有无限小数都是无理数；（　）\n（2）所有无理数都是无限小数；（　）\n（3）有理数都是有限小数；（　）\n（4）不是有限小数的数不是有理数。（　）",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "true_false",
+            "parts": [
+              {
+                "label": "1",
+                "text": "所有无限小数都是无理数。"
+              },
+              {
+                "label": "2",
+                "text": "所有无理数都是无限小数。"
+              },
+              {
+                "label": "3",
+                "text": "有理数都是有限小数。"
+              },
+              {
+                "label": "4",
+                "text": "不是有限小数的数不是有理数。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题4.1.2 · 联系拓广",
+          "text": "5. 查阅资料，进一步了解数学史上无理数的发现历程。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 108,
+      "printedPage": 101,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "square-root-intro",
+          "role": "explanation",
+          "column": "开方问题",
+          "text": "已知正方形的边长，我们会计算它的面积。反之，如果已知正方形的面积，你会求它的边长吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ]
+        },
+        {
+          "slug": "root-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）若一个正方形的面积为9，它的边长为多少？若一个正方形的面积为25/36，它的边长为多少？\n（2）根据图4-5填空：x²=______，y²=______，z²=______，w²=______。\nx，y，z，w中哪些是有理数？哪些是无理数？你能表示它们吗？",
+          "figures": [
+            "4-5"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-1:kp:irrational-definition"
+          ]
+        },
+        {
+          "slug": "arithmetic-definition",
+          "role": "explanation",
+          "column": "算术平方根",
+          "text": "一般地，如果一个正数x的平方等于a，即x²=a，那么这个正数x就叫作a的算术平方根（arithmetic square root），记作√a，读作“根号a”。\n特别地，我们规定：0的算术平方根是0，即√0=0。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　求下列各数的算术平方根：\n（1）900；（2）1；（3）49/64；（4）14。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "900。"
+              },
+              {
+                "label": "2",
+                "text": "1。"
+              },
+              {
+                "label": "3",
+                "text": "49/64。"
+              },
+              {
+                "label": "4",
+                "text": "14。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：（1）因为30²=900，所以900的算术平方根是30，即√900=30；\n（2）因为1²=1，所以1的算术平方根是1，即√1=1；\n（3）因为(7/8)²=49/64，所以49/64的算术平方根是7/8，即√(49/64)=7/8；\n（4）14的算术平方根是√14。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "solutionFor": "example1",
+          "sourcePages": [
+            108,
+            109
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-5",
+          "caption": "图4-5",
+          "normalizedLTRB": [
+            0.659,
+            0.39,
+            0.855,
+            0.602
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "x",
+            "y",
+            "z",
+            "w",
+            "1"
+          ],
+          "belongsTo": "root-explore"
+        }
+      ]
+    },
+    {
+      "physicalPage": 109,
+      "printedPage": 102,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "arithmetic-identities-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）在例1中，一些数的算术平方根的结果没有“√”了，这些数有什么特点？\n（2）在例1中，√900=30，也就是√(30²)=30。一般地，当a≥0时，√(a²)=a成立吗？旁问：当a<0时，√(a²)=a还成立吗？\n（3）(√a)²=a成立吗？这里的a是什么数？你是怎么理解的？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ]
+        },
+        {
+          "slug": "arithmetic-identities",
+          "role": "explanation",
+          "column": "算术平方根与平方",
+          "text": "当a≥0时，√(a²)=a，(√a)²=a；当a<0时，√(a²)=−a。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ]
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　由静止自由下落的物体下落的距离s（单位：m）与下落时间t（单位：s）的关系为s=4.9t²。有一个铁球从19.6 m高的建筑物上由静止自由下落，到达地面需要多长时间？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：将s=19.6代入公式s=4.9t²，得t²=4，\n所以t=√4=2。\n因此，铁球到达地面需要2 s。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 求下列各数的算术平方根：36，9/16，17，0.81，10⁻⁴。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 在△ABC中，∠C=90°，BC=3，AC=5，求AB的长。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "3. 如图，从帐篷支撑杆AB的顶部A向地面拉一根绳子AC固定帐篷。若绳子的长度为8 m，地面固定点C到帐篷支撑杆底部B的距离是6.4 m，则帐篷支撑杆的高度是多少（精确到0.1 m）？",
+          "figures": [
+            "inclass-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q3",
+          "caption": "随堂练习第一组第3题",
+          "normalizedLTRB": [
+            0.588,
+            0.795,
+            0.891,
+            0.913
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "inclass-1-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 110,
+      "printedPage": 103,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题4.2.1 · 知识技能",
+          "text": "1. 求下列各数的算术平方根：121，9/25，1.96，10⁶。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题4.2.1 · 知识技能",
+          "text": "2. 求下列各式的值：\n（1）√100；（2）√144；（3）√(25/121)；（4）−√0.01；（5）−√225；（6）−√(49/81)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√100"
+              },
+              {
+                "label": "2",
+                "text": "√144"
+              },
+              {
+                "label": "3",
+                "text": "√(25/121)"
+              },
+              {
+                "label": "4",
+                "text": "−√0.01"
+              },
+              {
+                "label": "5",
+                "text": "−√225"
+              },
+              {
+                "label": "6",
+                "text": "−√(49/81)"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题4.2.1 · 问题解决",
+          "text": "3. 小明房间的面积为10.8 m²，房间地面恰由120块相同的正方形地砖铺成，每块地砖的边长是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题4.2.1 · 问题解决",
+          "text": "4. 在某次学校运动会上，324名学生排成一个n×n的方阵，每排有多少名学生？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题4.2.1 · 联系拓广",
+          "text": "5. 一个正方形的面积变为原来的4倍，它的边长变为原来的多少倍？面积变为原来的9倍，它的边长变为原来的多少倍？面积变为原来的100倍呢？面积变为原来的n倍呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q6",
+          "role": "exercise",
+          "column": "习题4.2.1 · 联系拓广",
+          "text": "6. 小明说，如果两个正数a<b，那么√a<√b。你能借助这幅图进行解释吗？",
+          "figures": [
+            "exercise-1-q6"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "proof",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q6",
+          "caption": "习题4.2.1第6题",
+          "normalizedLTRB": [
+            0.614,
+            0.676,
+            0.881,
+            0.921
+          ],
+          "labels": [
+            "1 cm²",
+            "2 cm²",
+            "3 cm²",
+            "4 cm²",
+            "5 cm²",
+            "6 cm²",
+            "0",
+            "1",
+            "√2",
+            "√3",
+            "2",
+            "√5",
+            "√6"
+          ],
+          "belongsTo": "exercise-1-q6"
+        }
+      ]
+    },
+    {
+      "physicalPage": 111,
+      "printedPage": 104,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "square-root-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）3的平方是9，还有其他数的平方也是9吗？\n（2）平方等于4/25的数有几个？平方等于0.64的数呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ]
+        },
+        {
+          "slug": "square-definition",
+          "role": "explanation",
+          "column": "平方根",
+          "text": "一般地，如果一个数x的平方等于a，即x²=a，那么这个数x就叫作a的平方根（square root，也叫作二次方根）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ]
+        },
+        {
+          "slug": "square-root-properties-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）平方根和算术平方根有哪些相同点和不同点？\n（2）一个正数有几个平方根？0有几个平方根？负数呢？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:arithmetic-square-root"
+          ]
+        },
+        {
+          "slug": "square-root-properties",
+          "role": "explanation",
+          "column": "平方根的个数",
+          "text": "一个正数有两个平方根；0只有一个平方根，它是0本身；负数没有平方根。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ]
+        },
+        {
+          "slug": "square-root-notation",
+          "role": "explanation",
+          "column": "平方根表示与开平方",
+          "text": "正数a有两个平方根，一个是a的算术平方根√a，另一个是−√a，它们互为相反数。这两个平方根合起来可以记作±√a，读作“正、负根号a”。\n求一个数a的平方根的运算，叫作开平方（extraction of square root），a叫作被开方数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ]
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "column": "例3",
+          "text": "例3　求下列各数的平方根：\n（1）64；（2）49/121；（3）0.0004；（4）(−25)²；（5）11。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "64"
+              },
+              {
+                "label": "2",
+                "text": "49/121"
+              },
+              {
+                "label": "3",
+                "text": "0.0004"
+              },
+              {
+                "label": "4",
+                "text": "(−25)²"
+              },
+              {
+                "label": "5",
+                "text": "11"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "column": "例3 · 原书解",
+          "text": "解：（1）因为(±8)²=64，所以64的平方根是±8，即±√64=±8；\n（2）因为(±7/11)²=49/121，所以49/121的平方根是±7/11，即±√(49/121)=±7/11；\n（3）因为(±0.02)²=0.0004，所以0.0004的平方根是±0.02，即±√0.0004=±0.02；\n（4）因为(±25)²=(−25)²，所以(−25)²的平方根是±25，即±√((−25)²)=±25；\n（5）11的平方根是±√11。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "solutionFor": "example3"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 112,
+      "printedPage": 105,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "example4",
+          "role": "example",
+          "column": "例4",
+          "text": "例4　求下列各式的值：\n（1）√225；（2）−√(169/4)；（3）√((−8)²)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√225"
+              },
+              {
+                "label": "2",
+                "text": "−√(169/4)"
+              },
+              {
+                "label": "3",
+                "text": "√((−8)²)"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "column": "例4 · 原书解",
+          "text": "解：（1）√225=√(15²)=15；（2）−√(169/4)=−√((13/2)²)=−13/2；（3）√((−8)²)=8。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:square-root"
+          ],
+          "solutionFor": "example4"
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 求下列各数的平方根：1.44，0，8，100/49，441，196，10⁻⁴。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 填空：\n（1）25的平方根是______；\n（2）√((−5)²)=______；\n（3）(√5)²=______；\n（4）(−√5)²=______。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "25的平方根是______。"
+              },
+              {
+                "label": "2",
+                "text": "√((−5)²)=______。"
+              },
+              {
+                "label": "3",
+                "text": "(√5)²=______。"
+              },
+              {
+                "label": "4",
+                "text": "(−√5)²=______。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-2-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "3. 当a=5，b=12时，求√(a²+b²)的值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题4.2.2 · 知识技能",
+          "text": "1. 求下列各数的平方根：169，10⁻⁶，16/49，9/4，18。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题4.2.2 · 知识技能",
+          "text": "2. （1）一个正数的平方等于361，求这个正数；\n（2）一个负数的平方等于121，求这个负数；\n（3）一个数的平方等于196，求这个数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "一个正数的平方等于361，求这个正数。"
+              },
+              {
+                "label": "2",
+                "text": "一个负数的平方等于121，求这个负数。"
+              },
+              {
+                "label": "3",
+                "text": "一个数的平方等于196，求这个数。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题4.2.2 · 知识技能",
+          "text": "3. 求满足下列各式的未知数x：\n（1）x²=25/81；（2）x²=6。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "x²=25/81。"
+              },
+              {
+                "label": "2",
+                "text": "x²=6。"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 113,
+      "printedPage": 106,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题4.2.2 · 知识技能",
+          "text": "4. 求下列各式的值：\n（1）√(4²)；（2）√((−4)²)；（3）(√0.8)²；（4）(−√0.8)²。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√(4²)"
+              },
+              {
+                "label": "2",
+                "text": "√((−4)²)"
+              },
+              {
+                "label": "3",
+                "text": "(√0.8)²"
+              },
+              {
+                "label": "4",
+                "text": "(−√0.8)²"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题4.2.2 · 知识技能",
+          "text": "5. 当c=25，b=24时，求√((c+b)(c−b))的值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q6",
+          "role": "exercise",
+          "column": "习题4.2.2 · 问题解决",
+          "text": "6. 当人站在离地面h km的高处时，肉眼能看到的地面最远距离为d km，d≈112√h。某人站在810 m的高处，在没有障碍物影响的情况下，肉眼能看到的地面最远距离大约是多少千米（结果精确到0.1 km）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q7",
+          "role": "exercise",
+          "column": "习题4.2.2 · 联系拓广",
+          "text": "7. 已知x是16的算术平方根，y是9的平方根，求x²+y²+x+2的值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q8",
+          "role": "exercise",
+          "column": "习题4.2.2 · 联系拓广",
+          "text": "※8. 如果√a>√3，那么a要满足什么条件？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※8",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "cube-intro",
+          "role": "explanation",
+          "column": "求棱长",
+          "text": "已知正方体的棱长，我们可以求出它的体积。反之，如果已知正方体的体积，你会求它的棱长吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        },
+        {
+          "slug": "cube-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）图4-6是由大小相同的小立方块搭成的几何体。如果这个几何体的体积为216 cm³，那么每个小立方块的棱长是多少？\n（2）如果一个数的立方等于−8/27，这个数是多少？与同伴进行交流。",
+          "figures": [
+            "4-6"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        },
+        {
+          "slug": "cube-definition",
+          "role": "explanation",
+          "column": "立方根",
+          "text": "一般地，如果一个数x的立方等于a，即x³=a，那么这个数x就叫作a的立方根（cube root，也叫作三次方根）。如2是8的立方根，−2/3是−8/27的立方根，0是0的立方根。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-6",
+          "caption": "图4-6",
+          "normalizedLTRB": [
+            0.76,
+            0.639,
+            0.88,
+            0.746
+          ],
+          "labels": [],
+          "belongsTo": "cube-explore"
+        }
+      ]
+    },
+    {
+      "physicalPage": 114,
+      "printedPage": 107,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "cube-count-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）一个数的平方根可能有两个，一个数的立方根可能有几个呢？\n（2）求8，0，−27的立方根。\n（3）正数有几个立方根？0有几个立方根？负数呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root",
+            "4-2:kp:square-root"
+          ]
+        },
+        {
+          "slug": "cube-notation",
+          "role": "explanation",
+          "column": "立方根表示",
+          "text": "每个数a都有一个立方根，记作∛a，读作“三次根号a”。例如：当x³=7时，x是7的立方根，即x=∛7；而2³=8，2是8的立方根，即∛8=2。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        },
+        {
+          "slug": "cube-sign",
+          "role": "explanation",
+          "column": "立方根的符号",
+          "text": "正数的立方根是正数，0的立方根是0，负数的立方根是负数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        },
+        {
+          "slug": "cube-extraction",
+          "role": "explanation",
+          "column": "开立方",
+          "text": "求一个数a的立方根的运算叫作开立方（extraction of cubic root），a叫作被开方数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        },
+        {
+          "slug": "example5",
+          "role": "example",
+          "column": "例5",
+          "text": "例5　求下列各数的立方根：\n（1）−27；（2）8/125；（3）0.216；（4）−5。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "−27"
+              },
+              {
+                "label": "2",
+                "text": "8/125"
+              },
+              {
+                "label": "3",
+                "text": "0.216"
+              },
+              {
+                "label": "4",
+                "text": "−5"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example5-solution",
+          "role": "solution",
+          "column": "例5 · 原书解",
+          "text": "解：（1）因为(−3)³=−27，所以−27的立方根是−3，即∛(−27)=−3；\n（2）因为(2/5)³=8/125，所以8/125的立方根是2/5，即∛(8/125)=2/5；\n（3）因为0.6³=0.216，所以0.216的立方根是0.6，即∛0.216=0.6；\n（4）−5的立方根是∛(−5)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "solutionFor": "example5"
+        },
+        {
+          "slug": "cube-identities-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）在例5中，一些数的立方根的结果没有“∛”了，这些数有什么特点？\n（2）在例5中，∛(−27)=−3，也就是∛((−3)³)=−3。一般地，∛(a³)=a成立吗？\n（3）(∛a)³=a成立吗？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 115,
+      "printedPage": 108,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "example6",
+          "role": "example",
+          "column": "例6",
+          "text": "例6　求下列各式的值：\n（1）∛(−8)；（2）∛0.064；（3）−∛(8/125)；（4）(∛9)³。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "∛(−8)"
+              },
+              {
+                "label": "2",
+                "text": "∛0.064"
+              },
+              {
+                "label": "3",
+                "text": "−∛(8/125)"
+              },
+              {
+                "label": "4",
+                "text": "(∛9)³"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example6-solution",
+          "role": "solution",
+          "column": "例6 · 原书解",
+          "text": "解：（1）∛(−8)=∛((−2)³)=−2；\n（2）∛0.064=∛(0.4³)=0.4；\n（3）−∛(8/125)=−∛((2/5)³)=−2/5；\n（4）(∛9)³=9。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "solutionFor": "example6"
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "1. 求下列各式的值：∛0.125，∛(−64)，∛(5³)，(∛16)³。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "2. 一个正方体，它的体积是棱长为3 cm的正方体体积的8倍，这个正方体的棱长是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "column": "习题4.2.3 · 知识技能",
+          "text": "1. 求下列各数的立方根：0.001，−1，−1/216，8 000，8/27，−512。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "column": "习题4.2.3 · 知识技能",
+          "text": "2. 求下列各式的值：∛8，∛(1/64)，∛((−3)³)，(∛125)³，−∛27。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "column": "习题4.2.3 · 知识技能",
+          "text": "3. 填写下表：\n|a|1|8|27|64|　|　|　|　|　|　|\n|---|---|---|---|---|---|---|---|---|---|---|\n|∛a|　|　|　|　|5|6|7|8|9|10|",
+          "figures": [
+            "exercise-3-q3"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "fill_blank",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "column": "习题4.2.3 · 知识技能",
+          "text": "4. （1）对于正数k，随着k值的增大，它的算术平方根怎样变化？\n（2）对于正数k，随着k值的增大，它的立方根怎样变化？如果k是一个负数，随着k值的增大，它的立方根又怎样变化呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root",
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "对于正数k，随着k值的增大，它的算术平方根怎样变化？"
+              },
+              {
+                "label": "2",
+                "text": "对于正数k，随着k值的增大，它的立方根怎样变化？如果k是一个负数，随着k值的增大，它的立方根又怎样变化呢？"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q3",
+          "caption": "习题4.2.3第3题 · 原表格",
+          "normalizedLTRB": [
+            0.152,
+            0.729,
+            0.86,
+            0.809
+          ],
+          "labels": [
+            "a",
+            "∛a"
+          ],
+          "belongsTo": "exercise-3-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 116,
+      "printedPage": 109,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "exercise-3-q5",
+          "role": "exercise",
+          "column": "习题4.2.3 · 问题解决",
+          "text": "5. 一个正方体木块的体积为1 000 cm³，现要把它锯成8块同样大小的正方体小木块，小木块的棱长是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q6",
+          "role": "exercise",
+          "column": "习题4.2.3 · 问题解决",
+          "text": "6. 快递自取柜某格口尺寸为45 cm×34 cm×29 cm，现有一个体积为0.027 m³的正方体形的纸箱，能否将该纸箱完全放入其中？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q7",
+          "role": "exercise",
+          "column": "习题4.2.3 · 联系拓广",
+          "text": "7. 一个正方体的体积变为原来的8倍，它的棱长变为原来的多少倍？体积变为原来的27倍，它的棱长变为原来的多少倍？体积变为原来的1 000倍呢？体积变为原来的n倍呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "root-estimation-intro",
+          "role": "explanation",
+          "column": "估计开方结果",
+          "text": "你还记得在“无理数”一节中，我们是怎样估计√2的值的吗？\n在进行开平方和开立方运算时，对于开方开不尽的情况，经常需要对它的大小进行估计。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ]
+        },
+        {
+          "slug": "park-estimation",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "某地开辟了一块长方形的荒地，新建一个环保主题公园。已知这块荒地的长是宽的2倍，它的面积为400 000 m²。\n（1）公园的宽大约是多少？它有1 000 m吗？\n（2）如果要求结果精确到10 m，它的宽大约是多少？与同伴进行交流。\n（3）该公园中心有一个圆形花圃，它的面积是800 m²，你能估计它的半径吗（结果精确到1 m）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ]
+        },
+        {
+          "slug": "root-estimation-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）下列计算结果正确吗？你是怎样判断的？与同伴进行交流。\n√0.43≈0.66；∛900≈96；√2 536≈60.4。\n（2）你能估算∛900的大小吗（结果精确到1）？\n（3）校园里有一块面积为88 m²的正方形草坪，试估计草坪的边长（结果精确到0.1 m）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "sourcePages": [
+            116,
+            117
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 117,
+      "printedPage": 110,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "example7",
+          "role": "example",
+          "column": "例7",
+          "text": "例7　生活经验表明，靠墙摆放梯子时，若梯子底端离墙的距离约为梯子长度的1/3，则梯子比较稳定。如图4-7，现有一架长度为6 m的梯子，当梯子稳定摆放时，它的顶端能抵达5.6 m高的墙头吗？",
+          "figures": [
+            "4-7"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "7",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example7-solution",
+          "role": "solution",
+          "column": "例7 · 原书解",
+          "text": "解：设梯子稳定摆放时它的顶端抵达的高度为x m，此时梯子底端到墙的距离恰为梯子长度的1/3。\n根据勾股定理，有x²+(1/3×6)²=6²，即x²=32，x=√32。\n因为5.6²=31.36<32，所以√32>5.6。\n因此，梯子稳定摆放时，它的顶端能抵达5.6 m高的墙头。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "solutionFor": "example7"
+        },
+        {
+          "slug": "golden-ratio-activity",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "宽与长之比为(√5−1)/2的长方形称为“黄金矩形”。你能比较(√5−1)/2与1/2的大小吗？你是怎样想的？与同伴进行交流。\n小明是这样想的：(√5−1)/2与1/2的分母相同，只要比较它们的分子就可以了。因为√5>2，所以√5−1>1，因此(√5−1)/2>1/2。\n你认为小明的想法正确吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "answerState": "original_partial"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-7",
+          "caption": "图4-7",
+          "normalizedLTRB": [
+            0.645,
+            0.233,
+            0.894,
+            0.414
+          ],
+          "labels": [],
+          "belongsTo": "example7"
+        }
+      ]
+    },
+    {
+      "physicalPage": 118,
+      "printedPage": 111,
+      "sectionCode": "4-2",
+      "items": [
+        {
+          "slug": "inclass-4-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第四组",
+          "text": "1. 估算下列各数的大小：\n（1）√13.6（结果精确到0.1）；（2）∛800（结果精确到1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√13.6（结果精确到0.1）。"
+              },
+              {
+                "label": "2",
+                "text": "∛800（结果精确到1）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-4-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第四组",
+          "text": "2. 通过估算，比较√6与2.5的大小。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-4-q1",
+          "role": "exercise",
+          "column": "习题4.2.4 · 知识技能",
+          "text": "1. 估算下列各数的大小：\n（1）∛260（结果精确到1）；（2）√25.7（结果精确到0.1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "∛260（结果精确到1）。"
+              },
+              {
+                "label": "2",
+                "text": "√25.7（结果精确到0.1）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-4-q2",
+          "role": "exercise",
+          "column": "习题4.2.4 · 知识技能",
+          "text": "2. 通过估算，比较下列各组数的大小：\n（1）(√3−1)/2，1/2；（2）√15，3.85；（3）(√5−1)/2，5/8。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "(√3−1)/2，1/2。"
+              },
+              {
+                "label": "2",
+                "text": "√15，3.85。"
+              },
+              {
+                "label": "3",
+                "text": "(√5−1)/2，5/8。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-4-q3",
+          "role": "exercise",
+          "column": "习题4.2.4 · 知识技能",
+          "text": "3. 下列计算结果正确吗？说说你的理由。\n（1）√8 955≈9.5；（2）∛12 345≈23.1。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√8 955≈9.5。"
+              },
+              {
+                "label": "2",
+                "text": "∛12 345≈23.1。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-4-q4",
+          "role": "exercise",
+          "column": "习题4.2.4 · 问题解决",
+          "text": "4. 一个人每天平均要饮用大约0.0015 m³的各种液体，按70岁计算，他所饮用的液体总量大约为40 m³。如果用一圆柱形的容器（底面直径等于高）来装这些液体，这个容器大约有多高（结果精确到1 m）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-4-q5",
+          "role": "exercise",
+          "column": "习题4.2.4 · 问题解决",
+          "text": "5. 小明放风筝时不小心将风筝落在了4.8 m高的墙头上，他请爸爸帮他取风筝。爸爸搬来梯子，将梯子稳定摆放（梯子底端离墙的距离约为梯子长度的1/3），此时梯子顶端正好抵达墙头。爸爸问小明梯子的长度有没有5 m，请你帮小明一起算算。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation",
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 119,
+      "printedPage": 112,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "calculator-intro",
+          "role": "activity",
+          "column": "科学计算器",
+          "text": "利用科学计算器怎样进行开方运算？\n（1）观察你的计算器面板，对于开方运算，可能用到哪些按键？\n（2）查看说明书或者用具体数字试一试，检验你的判断。\n（3）利用计算器，求下列各式的值（结果精确到0.0001）：\n①√5.89；②∛(2/7)；③∛(−1 285)；④√5+1；⑤√(6×7)−π。",
+          "figures": [
+            "4-8"
+          ],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ]
+        },
+        {
+          "slug": "calculator-operations",
+          "role": "explanation",
+          "column": "开方按键顺序",
+          "text": "开方运算要用到键“√”和键“∛”。\n对于开平方运算，按键顺序为：√ 被开方数 =。\n对于开立方运算，按键顺序为：2ndF √ 被开方数 =。\n原书按键及括号位置见原表。\n|式子|按键顺序|显示结果|\n|---|---|---|\n|√5.89|√ 5 . 8 9 =|2.426 932 22|\n|∛(2/7)|2ndF √ ( 2 ÷ 7 ) =|0.658 633 756|\n|∛(−1 285)|2ndF √ (−) 1 2 8 5 =|−10.871 789 69|\n|√5+1|√ 5 + 1 =|3.236 067 977|\n|√(6×7)−π|√ ( 6 × 7 ) − 2ndF π =|3.339 148 045|",
+          "figures": [
+            "calculator-key-sequences"
+          ],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ]
+        },
+        {
+          "slug": "calculator-footnote",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "用不同型号的计算器进行开方运算，按键顺序可能有所不同，如用有些计算器进行开平方运算时，先按被开方数，然后按“√”。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-8",
+          "caption": "图4-8",
+          "normalizedLTRB": [
+            0.737,
+            0.239,
+            0.89,
+            0.475
+          ],
+          "labels": [],
+          "belongsTo": "calculator-intro"
+        },
+        {
+          "slug": "calculator-key-sequences",
+          "caption": "开方按键顺序与显示结果表",
+          "normalizedLTRB": [
+            0.12,
+            0.607,
+            0.882,
+            0.822
+          ],
+          "labels": [
+            "按键顺序",
+            "显示结果"
+          ],
+          "belongsTo": "calculator-operations"
+        }
+      ]
+    },
+    {
+      "physicalPage": 120,
+      "printedPage": 113,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "calculator-operation-think",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "利用计算器，求下列各式的值（结果精确到0.00001）：\n（1）√800；（2）∛(22/5)；（3）√0.58；（4）∛(−0.432)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　利用计算器比较∛3和√2的大小。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：按键：2ndF √ 3 =，显示1.442 249 57。\n按键：√ 2 =，显示1.414 213 562。\n所以，∛3>√2。",
+          "figures": [
+            "example1-key-sequences"
+          ],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "repeated-root",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）任意找一个你认为很大的正数，利用计算器对它进行开平方运算，对所得结果再进行开平方运算……随着开方次数的增加，你发现了什么？\n（2）改用另一个小于1的正数试一试，看看是否仍有类似规律。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "1. 利用计算器，比较下列各组数的大小：\n（1）∛11，√5；（2）13/8，(√5+1)/2。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "∛11，√5。"
+              },
+              {
+                "label": "2",
+                "text": "13/8，(√5+1)/2。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题4.3.1 · 知识技能",
+          "text": "1. 利用计算器，求下列各式的值（结果精确到0.0001）：\n（1）√2 408；（2）∛(−19.78)；（3）∛(55/9)；（4）√67.5；（5）√(7×8)−8÷(−5)；（6）∛3−√2。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√2 408"
+              },
+              {
+                "label": "2",
+                "text": "∛(−19.78)"
+              },
+              {
+                "label": "3",
+                "text": "∛(55/9)"
+              },
+              {
+                "label": "4",
+                "text": "√67.5"
+              },
+              {
+                "label": "5",
+                "text": "√(7×8)−8÷(−5)"
+              },
+              {
+                "label": "6",
+                "text": "∛3−√2"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "example1-key-sequences",
+          "caption": "例1 · 原书按键图",
+          "normalizedLTRB": [
+            0.15,
+            0.28,
+            0.72,
+            0.355
+          ],
+          "labels": [
+            "2ndF",
+            "√",
+            "3",
+            "=",
+            "√",
+            "2",
+            "="
+          ],
+          "belongsTo": "example1-solution"
+        }
+      ]
+    },
+    {
+      "physicalPage": 121,
+      "printedPage": 114,
+      "sectionCode": "4-3",
+      "items": [
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题4.3.1 · 知识技能",
+          "text": "2. 利用计算器，比较下列各组数的大小：\n（1）√8，∛25；（2）8/13，(√5−1)/2。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√8，∛25。"
+              },
+              {
+                "label": "2",
+                "text": "8/13，(√5−1)/2。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题4.3.1 · 知识技能",
+          "text": "3. 任意找一个非零数，利用计算器对它不断进行开立方运算。你发现了什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题4.3.1 · 问题解决",
+          "text": "※4. 空间飞行器绕地球飞行的速度v（单位：m/s）与飞行高度h（单位：m）之间的关系为v=(1.995×10⁷)/√(R+h)，其中R（单位：m）为地球的半径。已知中国空间站绕地球飞行的轨道可以近似看成一个圆，地球半径约为6 400 km，中国空间站飞行的高度约为400 km。\n（1）估算中国空间站的飞行速度（结果精确到1 m/s）；\n（2）中国空间站绕地球飞行一周大约需要多长时间（结果精确到1 s）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "估算中国空间站的飞行速度（结果精确到1 m/s）。"
+              },
+              {
+                "label": "2",
+                "text": "中国空间站绕地球飞行一周大约需要多长时间（结果精确到1 s）？"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [],
+      "scopeNormalizedRange": [
+        0,
+        0.5
+      ]
+    },
+    {
+      "physicalPage": 121,
+      "printedPage": 114,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "real-classification-activity",
+          "role": "activity",
+          "column": "数的分类",
+          "text": "把下列各数分别填入相应的集合内：\n∛2，1/4，√7，π，−5/2，√2，√(20/3)，−√5，−∛8，√(4/9)，0，0.373 773 777 3…（相邻两个3之间7的个数逐次加1）。\n有理数集合：……；无理数集合：……。",
+          "figures": [
+            "real-sets"
+          ],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition"
+          ]
+        },
+        {
+          "slug": "real-definition",
+          "role": "explanation",
+          "column": "实数",
+          "text": "有理数和无理数统称为实数（real number）。\n实数：有理数、无理数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "real-sets",
+          "caption": "有理数与无理数集合填写图",
+          "normalizedLTRB": [
+            0.244,
+            0.734,
+            0.776,
+            0.834
+          ],
+          "labels": [
+            "有理数集合",
+            "无理数集合"
+          ],
+          "belongsTo": "real-classification-activity"
+        }
+      ],
+      "scopeNormalizedRange": [
+        0.52,
+        1
+      ]
+    },
+    {
+      "physicalPage": 122,
+      "printedPage": 115,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "real-sign-classification",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "无理数和有理数一样，也有正、负之分。如√3是正的，−π是负的。\n（1）你能把上面各数填入下面相应的集合内吗？正数集合：……；负数集合：……。\n（2）还记得有理数的分类方法吗？类似地，对实数进行分类。\n实数分为正实数、零、负实数；正实数分为正有理数、正无理数；负实数分为负有理数、负无理数。旁问：实数还可以怎样分类？",
+          "figures": [
+            "real-sign-sets",
+            "real-sign-classification"
+          ],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition"
+          ]
+        },
+        {
+          "slug": "real-opposites",
+          "role": "explanation",
+          "column": "相反数、倒数、绝对值",
+          "text": "在实数范围内，相反数、倒数、绝对值的意义与有理数范围内的相反数、倒数、绝对值的意义完全一样。例如，√2和−√2互为相反数，∛5和1/∛5互为倒数，|√3|=√3，|0|=0，|−π|=π。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-opposites"
+          ]
+        },
+        {
+          "slug": "real-arithmetic",
+          "role": "explanation",
+          "column": "实数的运算及运算律",
+          "text": "实数和有理数一样，可以进行加、减、乘、除、乘方运算，而且有理数的运算法则与运算律对实数仍然适用。\n例如，√2×√5=√5×√2，\n√3×√5×(1/√5)=√3×(√5×(1/√5))=√3，\n4∛2+7∛2=(4+7)∛2=11∛2，\n(∛3+10√2)−10√2=∛3+(10√2−10√2)=∛3+0=∛3。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "real-sign-sets",
+          "caption": "正数与负数集合填写图",
+          "normalizedLTRB": [
+            0.231,
+            0.242,
+            0.766,
+            0.339
+          ],
+          "labels": [
+            "正数集合",
+            "负数集合"
+          ],
+          "belongsTo": "real-sign-classification"
+        },
+        {
+          "slug": "real-sign-classification",
+          "caption": "实数按正负分类图",
+          "normalizedLTRB": [
+            0.213,
+            0.402,
+            0.523,
+            0.518
+          ],
+          "labels": [
+            "正实数",
+            "正有理数",
+            "正无理数",
+            "零",
+            "负实数",
+            "负有理数",
+            "负无理数"
+          ],
+          "belongsTo": "real-sign-classification"
+        }
+      ]
+    },
+    {
+      "physicalPage": 123,
+      "printedPage": 116,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "number-line-activity",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）如图4-9，OA=OB，数轴上点A对应的数是什么？它介于哪两个整数之间？\n（2）你能在数轴上找到√5对应的点吗？与同伴进行交流。",
+          "figures": [
+            "4-9"
+          ],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line"
+          ]
+        },
+        {
+          "slug": "real-number-line",
+          "role": "explanation",
+          "column": "实数与数轴",
+          "text": "事实上，每一个实数都可以用数轴上的一个点表示；反过来，数轴上的每一个点都表示一个实数。也就是说，实数和数轴上的点是一一对应的。\n在数轴上，右边的点表示的数比左边的点表示的数大。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 填空：\n（1）a是一个实数，它的相反数为______，绝对值为______；\n（2）如果a≠0，那么它的倒数为______。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-opposites"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "a是一个实数，它的相反数为______，绝对值为______。"
+              },
+              {
+                "label": "2",
+                "text": "如果a≠0，那么它的倒数为______。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 判断下列说法是否正确：\n（1）无限小数都是无理数；（　）\n（2）无理数都是无限小数；（　）\n（3）带根号的数都是无理数。（　）",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "true_false",
+            "parts": [
+              {
+                "label": "1",
+                "text": "无限小数都是无理数。"
+              },
+              {
+                "label": "2",
+                "text": "无理数都是无限小数。"
+              },
+              {
+                "label": "3",
+                "text": "带根号的数都是无理数。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "3. 求下列各数的相反数、倒数和绝对值：\n（1）√7；（2）∛(−8)；（3）√49。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-opposites"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√7。"
+              },
+              {
+                "label": "2",
+                "text": "∛(−8)。"
+              },
+              {
+                "label": "3",
+                "text": "√49。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q4",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "4. 在数轴上找出√10对应的点。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "4-9",
+          "caption": "图4-9",
+          "normalizedLTRB": [
+            0.25,
+            0.251,
+            0.759,
+            0.37
+          ],
+          "labels": [
+            "O",
+            "A",
+            "B",
+            "−2",
+            "−1",
+            "0",
+            "1",
+            "2",
+            "x"
+          ],
+          "belongsTo": "number-line-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 124,
+      "printedPage": 117,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "pi-history",
+          "role": "reading",
+          "column": "阅读·思考 · π的计算小史",
+          "text": "几千年来，人们为了寻求圆周率π的越来越精密的近似值而付出了巨大的心血。\n起初人们通过经验和实测得到了粗略的π值。第一个以科学的方法计算π值的是古希腊数学家阿基米德（前287—前212）。他用正多边形来逼近圆周，得到223/71<π<22/7。\n中国古代数学家在圆周率计算方面有着卓越的成就。公元3世纪，刘徽（约225—约295）创造了一种比阿基米德更巧妙的方法，他算出圆周率π≈157/50=3.14，现在叫作“徽率”。南北朝时期的祖冲之（429—500）得到3.141 592 6<π<3.141 592 7，并得到了圆周率的另外两个近似分数：π≈22/7和π≈355/113，前者称为“约率”，后者称为“密率”。\n祖冲之的纪录保持了将近一千年。1430年，阿拉伯数学家阿尔·卡西（al-Kāshānī，1380—1429）才算得π的准确到小数点后14位的近似值。到16世纪，德国数学家O.L.赫尔德（Otto Ludwig Hölder，1859—1937）和荷兰数学家A.安东尼兹（Adriaan Anthoniszoon，1527—1607）又重新计算出密率π≈355/113。\n文艺复兴以后，欧洲数学家用无穷级数法代替正多边形逼近的几何方法，使圆周率的计算更为简捷。用手工计算π值的最高纪录是1946年英国人D.F.弗格森（D.F.Ferguson，1915—1969）创造的，他将π的值准确到小数点后620位。\n进入计算机时代，圆周率的计算更是突飞猛进。1949年，科学家们在第一台通用计算机ENIAC上将π准确到2 035位小数。其后，π精确值的小数位数的计算纪录不断更新：1973年首次突破100万位；1989年突破10亿位；2011年达到10万亿位；2021年则突破62.8万亿位。\n精确到10位小数的π值就足以使地球周长的计算准确到1英寸以内，为什么数学家要将π精确到如此程度呢？这可不仅仅是为了满足他们的好奇心，实际上，π的近似值可用于测试超级计算机的运算速度、稳定性等。当然，在追求更高精度的过程中，可能需要更新计算的方法和思路，这个过程也可能推动数学的发展。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition",
+            "4-4:kp:real-definition"
+          ],
+          "sourceEditorialIssues": [
+            "原书“到16世纪”与O.L.赫尔德括注1859—1937并列，保留原书，不将史实自行修订为原文。"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 125,
+      "printedPage": 118,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题4.4.1 · 知识技能",
+          "text": "1. 把下列各数填入相应的集合内：\n7.5，√15，4，√(9/17)，2/3，∛(−27)，0.31，−π，$0.\\overline{15}$。\n（1）有理数集合：{　…}；（2）无理数集合：{　…}；（3）正实数集合：{　…}；（4）负实数集合：{　…}。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "有理数集合：{　…}。"
+              },
+              {
+                "label": "2",
+                "text": "无理数集合：{　…}。"
+              },
+              {
+                "label": "3",
+                "text": "正实数集合：{　…}。"
+              },
+              {
+                "label": "4",
+                "text": "负实数集合：{　…}。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题4.4.1 · 知识技能",
+          "text": "2. 求下列各数的相反数、倒数和绝对值：\n（1）3.8；（2）−√21；（3）−π；（4）√3；（5）∛(−27/1 000)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-opposites"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "3.8"
+              },
+              {
+                "label": "2",
+                "text": "−√21"
+              },
+              {
+                "label": "3",
+                "text": "−π"
+              },
+              {
+                "label": "4",
+                "text": "√3"
+              },
+              {
+                "label": "5",
+                "text": "∛(−27/1 000)"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题4.4.1 · 知识技能",
+          "text": "3. 在数轴上找出−√13对应的点。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题4.4.1 · 知识技能",
+          "text": "4. 计算：\n（1）∛7+2∛7；（2）2(√2−√3)−√3。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "∛7+2∛7。"
+              },
+              {
+                "label": "2",
+                "text": "2(√2−√3)−√3。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题4.4.1 · 问题解决",
+          "text": "5. 如图，方格纸中每个小方格的边长为1个单位。作一钝角三角形，使其面积为3，并求出边的长。",
+          "figures": [
+            "exercise-1-q5"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "steel-activity",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "工人师傅用某种钢筋制作两直角边长分别为1 m，2 m的直角三角形工件（如图4-10），制作一个这样的工件需要钢筋多少米？制作100个这样的工件呢（精确到0.001 m）？",
+          "figures": [
+            "4-10"
+          ],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ]
+        },
+        {
+          "slug": "real-approximation",
+          "role": "explanation",
+          "column": "实数近似计算",
+          "text": "在实数运算中，当遇到无理数，并且需要求出结果的近似值时，可以根据精确度用相应的近似有限小数去代替无理数，再进行计算。在计算的中间过程，所取的近似值要比要求的精确度多取一位小数；计算出最后结果后，再将最后结果按精确度取近似值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q5",
+          "caption": "习题4.4.1第5题",
+          "normalizedLTRB": [
+            0.695,
+            0.577,
+            0.893,
+            0.68
+          ],
+          "labels": [],
+          "belongsTo": "exercise-1-q5"
+        },
+        {
+          "slug": "4-10",
+          "caption": "图4-10",
+          "normalizedLTRB": [
+            0.811,
+            0.727,
+            0.884,
+            0.844
+          ],
+          "labels": [],
+          "belongsTo": "steel-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 126,
+      "printedPage": 119,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　计算：\n（1）√2+√7（精确到0.01）；（2）√2×π（精确到0.1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√2+√7（精确到0.01）。"
+              },
+              {
+                "label": "2",
+                "text": "√2×π（精确到0.1）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：（1）√2+√7≈1.414+2.645=4.059≈4.06；\n（2）√2×π≈1.41×3.14≈4.4。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　比较下列各组数的大小：\n（1）√5，2.2；（2）−√7，−2.7。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation",
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√5，2.2。"
+              },
+              {
+                "label": "2",
+                "text": "−√7，−2.7。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：（1）由√5≈2.24，可知√5>2.2；\n（2）由√7≈2.65，可知√7<2.7，所以−√7>−2.7。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation",
+            "4-4:kp:real-number-line"
+          ],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 计算：\n（1）2×√3+√7（精确到0.1）；（2）3π+√6（精确到0.01）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "2×√3+√7（精确到0.1）。"
+              },
+              {
+                "label": "2",
+                "text": "3π+√6（精确到0.01）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 比较下列各组数的大小：\n（1）−π，−3.14；（2）−2√5，−4.5。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation",
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "−π，−3.14。"
+              },
+              {
+                "label": "2",
+                "text": "−2√5，−4.5。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题4.4.2 · 知识技能",
+          "text": "1. 计算：\n（1）√5+3√2−π/2（精确到0.1）；\n（2）(1/2)√2−(1/3)√3+(1/5)√6（精确到0.01）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-arithmetic",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√5+3√2−π/2（精确到0.1）。"
+              },
+              {
+                "label": "2",
+                "text": "(1/2)√2−(1/3)√3+(1/5)√6（精确到0.01）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题4.4.2 · 知识技能",
+          "text": "2. 比较下列各组数的大小：\n（1）−π，−22/7；（2）−√3，−|1−√5|；（3）√5+√6，√4+√7。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation",
+            "4-4:kp:real-number-line",
+            "4-4:kp:real-opposites"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "−π，−22/7。"
+              },
+              {
+                "label": "2",
+                "text": "−√3，−|1−√5|。"
+              },
+              {
+                "label": "3",
+                "text": "√5+√6，√4+√7。"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 127,
+      "printedPage": 120,
+      "sectionCode": "4-4",
+      "items": [
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题4.4.2 · 问题解决",
+          "text": "3. 半径为1的扇形AOB的圆弧和以AB为直径的半圆围成如图所示的阴影部分，已知OA⊥OB，求阴影部分的面积。",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题4.4.2 · 联系拓广",
+          "text": "4. 如图，图中小正方形的边长为1，试求图中四边形ABCD的周长。",
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题4.4.2第3题",
+          "normalizedLTRB": [
+            0.285,
+            0.244,
+            0.444,
+            0.377
+          ],
+          "labels": [
+            "A",
+            "O",
+            "B"
+          ],
+          "belongsTo": "exercise-2-q3"
+        },
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题4.4.2第4题",
+          "normalizedLTRB": [
+            0.578,
+            0.214,
+            0.734,
+            0.377
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "exercise-2-q4"
+        }
+      ],
+      "scopeNormalizedRange": [
+        0,
+        0.49
+      ]
+    },
+    {
+      "physicalPage": 127,
+      "printedPage": 120,
+      "sectionCode": "4-5",
+      "items": [
+        {
+          "slug": "review-prompts",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 有理数和无理数有什么区别？分别举几个有理数和无理数的例子。\n2. 开方运算和乘方运算有什么联系？请举例说明。\n3. 任意一个数都有平方根吗？都有立方根吗？如果有，如何表示？请举例说明。\n4. 你在生活中使用过估算的方法吗？你能用有理数估计一个无理数的大致范围吗？请举例说明。\n5. 如何对实数进行分类？\n6. 举例说明实数的运算法则和运算律。\n7. 用适当的方式梳理本章的知识，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition",
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:square-root",
+            "4-2:kp:cube-root",
+            "4-2:kp:root-estimation",
+            "4-3:kp:calculator-roots",
+            "4-4:kp:real-definition",
+            "4-4:kp:real-opposites",
+            "4-4:kp:real-arithmetic",
+            "4-4:kp:real-number-line"
+          ]
+        }
+      ],
+      "figures": [],
+      "scopeNormalizedRange": [
+        0.52,
+        1
+      ]
+    },
+    {
+      "physicalPage": 128,
+      "printedPage": 121,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "1. 把下列各数写入相应的集合中：\n−1/7，∛11，0.3，π/2，√25，∛(−27)，0，0.575 775 777 5…（相邻两个5之间7的个数逐次加1）。\n（1）正数集合：{　…}；（2）负数集合：{　…}；（3）有理数集合：{　…}；（4）无理数集合：{　…}。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-definition",
+            "4-1:kp:irrational-definition",
+            "4-1:kp:rational-decimals"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "正数集合：{　…}。"
+              },
+              {
+                "label": "2",
+                "text": "负数集合：{　…}。"
+              },
+              {
+                "label": "3",
+                "text": "有理数集合：{　…}。"
+              },
+              {
+                "label": "4",
+                "text": "无理数集合：{　…}。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "2. 求下列各数的平方根和算术平方根：\n（1）2.25；（2）361；（3）49/36；（4）10⁻⁶。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "2.25"
+              },
+              {
+                "label": "2",
+                "text": "361"
+              },
+              {
+                "label": "3",
+                "text": "49/36"
+              },
+              {
+                "label": "4",
+                "text": "10⁻⁶"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "3. 求下列各数的立方根：\n（1）−512；（2）0.008；（3）−27/64；（4）10⁶。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "−512"
+              },
+              {
+                "label": "2",
+                "text": "0.008"
+              },
+              {
+                "label": "3",
+                "text": "−27/64"
+              },
+              {
+                "label": "4",
+                "text": "10⁶"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "4. 求下列各式的值：\n（1）√(25/121)；（2）∛0.125；（3）−√(4/81)；（4）∛(−1)；（5）∛(−125/27)；（6）−√(10⁻⁴)。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√(25/121)"
+              },
+              {
+                "label": "2",
+                "text": "∛0.125"
+              },
+              {
+                "label": "3",
+                "text": "−√(4/81)"
+              },
+              {
+                "label": "4",
+                "text": "∛(−1)"
+              },
+              {
+                "label": "5",
+                "text": "∛(−125/27)"
+              },
+              {
+                "label": "6",
+                "text": "−√(10⁻⁴)"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "5. 用计算器求下列各式的值（结果精确到0.01）：\n（1）√75；（2）−√28.8；（3）∛15.4；（4）∛1 150；（5）−√8 000。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√75"
+              },
+              {
+                "label": "2",
+                "text": "−√28.8"
+              },
+              {
+                "label": "3",
+                "text": "∛15.4"
+              },
+              {
+                "label": "4",
+                "text": "∛1 150"
+              },
+              {
+                "label": "5",
+                "text": "−√8 000"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "6. 估算下列各数的大小：\n（1）√44（结果精确到0.1）；（2）∛90（结果精确到1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "√44（结果精确到0.1）。"
+              },
+              {
+                "label": "2",
+                "text": "∛90（结果精确到1）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "7. 比较下列各组数的大小：\n（1）|−1.5|，$1.\\overline{5}$；（2）−√2，1.414；（3）∛9，√3。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-opposites",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "|−1.5|，$1.\\overline{5}$。"
+              },
+              {
+                "label": "2",
+                "text": "−√2，1.414。"
+              },
+              {
+                "label": "3",
+                "text": "∛9，√3。"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 129,
+      "printedPage": 122,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "8. 如图，已知OA=OB。\n（1）说出数轴上点A所表示的数；\n（2）比较点A所表示的数与−2.5的大小。",
+          "figures": [
+            "review-q8"
+          ],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "说出数轴上点A所表示的数。"
+              },
+              {
+                "label": "2",
+                "text": "比较点A所表示的数与−2.5的大小。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "9. 如图，在长方形ABCD中，已知E是CD上一点，∠DAE=∠CBE=45°，AD=1，求△ABE的面积和周长（结果精确到0.01）。",
+          "figures": [
+            "review-q9"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "※10. 在数轴上找出表示下列各数的点：√3，−√8，√(5/4)，√5−1。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※10",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "11. 1，2，3，4，5，6，7，8，9，10的平方根和立方根中，哪些是有理数？哪些是无理数？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:cube-root",
+            "4-1:kp:irrational-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "12. 填空：\n（1）一个数的平方等于它本身，这个数是______；\n（2）平方根等于本身的数是______；\n（3）算术平方根等于本身的数是______；\n（4）立方根等于本身的数是______；\n（5）大于0且小于π的整数是______；\n（6）大于−√2且小于√5的整数是______。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:cube-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "一个数的平方等于它本身，这个数是______。"
+              },
+              {
+                "label": "2",
+                "text": "平方根等于本身的数是______。"
+              },
+              {
+                "label": "3",
+                "text": "算术平方根等于本身的数是______。"
+              },
+              {
+                "label": "4",
+                "text": "立方根等于本身的数是______。"
+              },
+              {
+                "label": "5",
+                "text": "大于0且小于π的整数是______。"
+              },
+              {
+                "label": "6",
+                "text": "大于−√2且小于√5的整数是______。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "13. 判断：\n（1）不带根号的数都是有理数。（　）\n（2）两个无理数的和还是无理数。（　）",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition",
+            "4-4:kp:real-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "13",
+            "type": "true_false",
+            "parts": [
+              {
+                "label": "1",
+                "text": "不带根号的数都是有理数。"
+              },
+              {
+                "label": "2",
+                "text": "两个无理数的和还是无理数。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "14. 如图，小正方形的边长为1，剪一剪，并拼成一个正方形，这个正方形的边长是多少？",
+          "figures": [
+            "review-q14"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q8",
+          "caption": "复习题第8题",
+          "normalizedLTRB": [
+            0.183,
+            0.211,
+            0.516,
+            0.308
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "−3",
+            "−2",
+            "−1",
+            "0",
+            "1",
+            "2",
+            "x"
+          ],
+          "belongsTo": "review-q8"
+        },
+        {
+          "slug": "review-q9",
+          "caption": "复习题第9题",
+          "normalizedLTRB": [
+            0.61,
+            0.211,
+            0.805,
+            0.308
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "review-q9"
+        },
+        {
+          "slug": "review-q14",
+          "caption": "复习题第14题",
+          "normalizedLTRB": [
+            0.371,
+            0.846,
+            0.638,
+            0.912
+          ],
+          "labels": [],
+          "belongsTo": "review-q14"
+        }
+      ]
+    },
+    {
+      "physicalPage": 130,
+      "printedPage": 123,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "15. 有人在数轴上按照如图所示的方法“画出”了√2，√3，√4，√5。按照他的做法，你认为还能够“画出”哪些数？在这些数中，哪些数是有理数？哪些数是无理数？你有什么发现？",
+          "figures": [
+            "review-q15"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-1:kp:irrational-definition",
+            "4-4:kp:real-number-line"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "15",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "16. 一个圆的半径为1 cm，和它等面积的正方形的边长是多少厘米（结果精确到0.01 cm）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "16",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "17. 一个正方体形状的木箱容积是4 m³，求此木箱的边长（结果精确到0.1 m）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "18. 一个篮球的体积为9 850 cm³，求该篮球的半径r（π取3.14，结果精确到0.1 cm）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "19. 一个长方形的长与宽的比是5∶3，它的对角线长为√68 cm，求这个长方形的长与宽（结果精确到0.1 cm）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "19",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "20. 座钟的摆针摆动一个来回所需的时间称为一个周期，它的计算公式为T=2π√(l/g)，其中T表示周期（单位：s），l表示摆长（单位：m），π取3.14，g取9.8 m/s²。假如一台座钟的摆长为0.5 m，它每摆动一个来回发出一次滴答声，那么在1 min内，该座钟大约发出多少次滴答声？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "20",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q21",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "21. 交通警察通常根据刹车后车轮滑过的距离估计车辆行驶的速度，所用的经验公式是v=16√(df)，其中v表示车速（单位：km/h），d表示刹车后车轮滑过的距离（单位：m），f表示动摩擦因数。在某次交通事故调查中，测得d=20 m，f=1.2，肇事汽车的速度大约是多少（结果精确到0.1 km/h）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "21",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q15",
+          "caption": "复习题第15题 · 逐个作出平方根",
+          "normalizedLTRB": [
+            0.309,
+            0.226,
+            0.69,
+            0.379
+          ],
+          "labels": [
+            "0",
+            "1",
+            "√2",
+            "√3",
+            "√4",
+            "√5"
+          ],
+          "belongsTo": "review-q15"
+        }
+      ]
+    },
+    {
+      "physicalPage": 131,
+      "printedPage": 124,
+      "sectionCode": "4-6",
+      "items": [
+        {
+          "slug": "review-q22",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "22. 设三角形的三边长分别为a，b，c，p=(a+b+c)/2，则有下列三角形面积公式成立：\nS=√(p(p−a)(p−b)(p−c))（海伦公式），\nS=√((1/4)[a²b²−((a²+b²−c²)/2)²])（秦九韶公式）。\n（1）一个三角形的三边长分别为5，6，7，利用上面两个公式分别求这个三角形的面积；\n（2）一个三角形的三边长分别为√5，√6，√7，利用上面两个公式分别求这个三角形的面积；\n（3）试说说你对海伦公式和秦九韶公式的认识。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "22",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "一个三角形的三边长分别为5，6，7，利用上面两个公式分别求这个三角形的面积。"
+              },
+              {
+                "label": "2",
+                "text": "一个三角形的三边长分别为√5，√6，√7，利用上面两个公式分别求这个三角形的面积。"
+              },
+              {
+                "label": "3",
+                "text": "试说说你对海伦公式和秦九韶公式的认识。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q23",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "23. 用电器的电阻R、功率P与它两端的电压U之间有关系：P=U²/R。有两个外观完全相同的用电器，甲的电阻为18.4 Ω，乙的电阻为20.8 Ω。现测得某用电器两端电压在150 V与170 V之间，功率为1 500 W，该用电器到底是甲还是乙？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "23",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q24",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "24. 在“有理数及其运算”一章中曾把整数和分数统称为有理数。学习了本章后，你对有理数的概念有哪些新的认识？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-1:kp:rational-decimals",
+            "4-1:kp:irrational-definition",
+            "4-4:kp:real-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "24",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q25",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "25. 如图，方格纸中小方格的边长均为1，以任意格点为顶点画正方形，你能画出面积为2的正方形吗？面积为5的呢？你还能画出哪些不同面积的正方形？",
+          "figures": [
+            "review-q25"
+          ],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "25",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q26",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※26. 我国早在东汉时期就掌握了开方术，是世界上最早掌握开方术的国家。如《九章算术》中有一个问题：“今有积五万五千二百二十五步。问为方几何。”题目大意：一个正方形的面积为55 225平方步，这个正方形的边长是多少？也就是求√55 225的值。我国古代数学家刘徽结合图形求出了结果。请你查阅资料，了解刘徽的求解过程。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※26",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q25",
+          "caption": "复习题第25题",
+          "normalizedLTRB": [
+            0.727,
+            0.625,
+            0.89,
+            0.769
+          ],
+          "labels": [],
+          "belongsTo": "review-q25"
+        }
+      ]
+    }
+  ]
+}

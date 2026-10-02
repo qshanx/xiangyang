@@ -25,6 +25,18 @@ export class TextbookKnowledgeReviewController {
     return this.reviews.getPointDetail(id, req.user.id)
   }
 
+  @Get('courses/:id/offline-sections/:sectionCode') @Permission('course:view', 'knowledge_base:view')
+  offlineDetail(@Param('id',ParseIntPipe) id:number,@Param('sectionCode') code:string,@Req() req:any){return this.reviews.getOfflineSection(id,code,req.user.id)}
+
+  @Get('courses/:id/offline-sections/:sectionCode/source-file') @Permission('course:view', 'knowledge_base:view')
+  async offlineSource(@Param('id',ParseIntPipe) id:number,@Param('sectionCode') code:string,@Query('expectedBatchId') batch:string,@Req() req:any,@Res() res:Response){
+    const source=await this.reviews.getStructuredSourceFile(id,req.user.id,batch,code)
+    const opened=await this.sourceStorage.openImmutableRead(source.storageObjectRef).catch(()=>null)
+    if(!opened||opened.sizeBytes!==source.sizeBytes){opened?.stream.destroy();throw new NotFoundException('候选原书文件不可用')}
+    res.setHeader('Cache-Control','private, no-store');res.type('application/pdf')
+    opened.stream.on('error',()=>res.destroy());return opened.stream.pipe(res)
+  }
+
   @Post('points/:id/review') @Permission('course:view', 'course:edit', 'knowledge_base:view')
   review(@Param('id', ParseIntPipe) id: number, @Req() req: any,
     @Body() body: { decision?: ReviewDecision; note?: string; expectedRevision?: number; confirmedBindingId?: number } = {}) {
