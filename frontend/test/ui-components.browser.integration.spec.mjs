@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { accessSync, constants, realpathSync } from 'node:fs'
 
 // Real Vue components and the existing serve-only UI fixture. This verifies
@@ -15,8 +15,11 @@ test('正式组件合同：双主题、答案事件、完成反馈路由与桌�
   const { createServer } = await import('vite')
   const { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url))
+  // Different Vite modes must not replace the other browser tests' dep cache.
+  const cacheDir = await mkdtemp(resolve(root, 'node_modules/.vite-ui-components-'))
   const server = await createServer({
     root,
+    cacheDir,
     configFile: resolve(root, 'vite.ui-preview.mjs'),
     mode: 'ui-preview',
     server: { host: '127.0.0.1', port: 0, strictPort: false, open: false, fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] } },
@@ -196,6 +199,7 @@ test('正式组件合同：双主题、答案事件、完成反馈路由与桌�
   } finally {
     await browser?.close()
     await server.close()
+    await rm(cacheDir, { recursive: true, force: true })
   }
 })
 
