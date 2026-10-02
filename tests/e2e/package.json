@@ -1,0 +1,14 @@
+{
+  "name": "xiangyang-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures": "node fixtures/render.mjs",
+    "test": "node run.mjs",
+    "test:unit": "node --test evals/*.test.mjs helpers/*.test.mjs",
+    "report": "node evals/report.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
