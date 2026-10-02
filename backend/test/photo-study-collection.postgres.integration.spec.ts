@@ -29,6 +29,8 @@ test('explicit collection preserves one teaching session, assigns notebook atomi
     const book = await prisma.studentWrongQuestionNotebook.create({ data: { userId: user.id, name: '收藏测试' } })
     const photos = new PhotoStudyService(prisma, { requireOwned: async () => book } as any)
     const batch = await photos.createBatch(user.id, 'collect', 'collection-batch', book.id)
+    // The pre-existing direct-service fixture covers legacy compatibility; versioned commands use public HTTP tests.
+    await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, 'collection-page')
     const card = { title: '2 + 3 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '识别答案A', analysis: '识别解析A', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
@@ -109,6 +111,7 @@ test('partial failure, edited titles, target races, authorization and collection
     const fixture = async (titles = ['计算'], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
       const key = `case-${++sequence}`
       const batch = await photos.createBatch(user.id, 'collect', key, target, collectionStyle)
+      await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
       const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, key)
       const candidates = await Promise.all(titles.map(title => prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card: { ...card, title }, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })))
       return { batch, candidates }
@@ -373,7 +376,8 @@ test('partial failure, edited titles, target races, authorization and collection
     })
     await t.test('unprocessed pages prevent completion after all selected candidates are collected', async () => {
       const { batch, candidates: [candidate] } = await fixture()
-      await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, 'unprocessed-page')
+      const distinctPage = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#eee' } }).png().toBuffer()
+      await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: distinctPage } as any, 'unprocessed-page')
       assert.ok((await service.collect(user.id, batch.id, [candidate.id], 'unprocessed'))[0].wrongQuestionId)
       assert.equal((await photos.readBatch(user.id, batch.id)).status, 'draft')
     })

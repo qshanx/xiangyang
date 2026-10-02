@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { createPhotoUploadedContent } from '../student-uploaded-wrong-question.service'
+import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
 
@@ -69,9 +70,13 @@ export class PhotoCollectionService {
     if (!initial.batch.targetNotebookId) throw new BadRequestException('请选择目标错题本')
     const book = await this.prisma.studentWrongQuestionNotebook.findFirst({ where: { id: initial.batch.targetNotebookId, userId }, select: { id: true } })
     if (!book) throw new NotFoundException('错题本不存在')
+    if (initial.batch.contractVersion >= 2) {
+      const verification = initial.verification as any
+      if (initial.batch.acquisitionStatus !== 'ended' || !verification?.complete || !verification.structureConfirmed || verification.missing?.length || (initial.recognitionEvidence as any)?.complete === false) throw new ConflictException('请先核对完整题面和结构后再收录')
+    }
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const reviewed = cached ? { correctAnswer: cached.answer, analysis: cached.explanation } : await this.ai.reviewUploadedQuestion(card, true)
+    const reviewed = await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     Object.assign(card, reviewed)
     return this.prisma.$transaction(async tx => {
@@ -80,7 +85,7 @@ export class PhotoCollectionService {
       if (replay) return replay as CollectionResult
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
-      if (candidate.wrongQuestionId) throw new ConflictException(reviewAgain)
+      if (candidate.wrongQuestionId || candidate.status === 'superseded') throw new ConflictException(reviewAgain)
       if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null
@@ -91,7 +96,7 @@ export class PhotoCollectionService {
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
       const wrong = await this.owner.create({ userId, notebookId: book.id, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,
-        sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
+        sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, ...(initial.batch.contractVersion >= 2 ? { enrollmentSource: 'user_confirmed', automaticGrading: 'not_performed' } : {}), knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
         solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card)
@@ -117,7 +122,7 @@ export class PhotoCollectionService {
     if (initial.revision !== expectedRevision || initial.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const reviewed = cached ? { correctAnswer: cached.answer, analysis: cached.explanation } : await this.ai.reviewUploadedQuestion(card, true)
+    const reviewed = await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     return this.prisma.$transaction(async tx => {
       await this.lockReceipt(tx, userId, operation, requestId)
@@ -135,6 +140,22 @@ export class PhotoCollectionService {
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result } })
       return result
     })
+  }
+
+  private async resolveReference(contractVersion: number, card: UploadedWrongQuestionCard, cached: SolveView | null): Promise<{ correctAnswer: string; analysis: string }> {
+    const saved = cached ? { correctAnswer: cached.answer, analysis: cached.explanation } : { correctAnswer: card.correctAnswer, analysis: card.analysis }
+    if (!(contractVersion >= 2)) return cached ? saved : this.ai.reviewUploadedQuestion(card, true)
+    const labels = typeof saved.correctAnswer === 'string' ? saved.correctAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean) : []
+    const validChoice = !['choice', 'single_choice', 'multiple_choice'].includes(card.type) || (labels.length > 0 && new Set(labels).size === labels.length && (card.type === 'multiple_choice' || labels.length === 1) && labels.every(label => card.options.some(option => option.label.toUpperCase() === label)))
+    if (saved.correctAnswer?.trim() && saved.analysis?.trim() && validChoice) return saved
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(new ConflictException('单次识别超过45秒，已完成结果已保留，请重试')), 45_000)
+    try { return await this.ai.reviewPhotoStudyQuestion(card, abort.signal) }
+    catch (error) {
+      if (abort.signal.aborted) throw abort.signal.reason
+      if (error instanceof WrongQuestionAnalysisUnavailableError && ['核对参考答案阶段：correctAnswer与options标签不匹配', '题面仍缺必要条件，请补拍或补录'].includes(error.message)) throw new ConflictException(error.message)
+      throw error
+    } finally { clearTimeout(timer) }
   }
 
   private async fenceChangedContext(tx: Prisma.TransactionClient, userId: number, candidateId: string, previous: unknown, current: UploadedWrongQuestionCard) {

@@ -72,7 +72,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
   const result = await book.listLegacy('student:8')
 
   assert.deepEqual(wrongQuestionQueries, [{
-    where: { userId: 8 },
+    where: { userId: 8, photoSupersededAt: null },
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
@@ -172,8 +172,10 @@ test('the Prisma correction-book summary keeps the legacy list precedence in one
   })
   const findFirstCalls = calls.filter(call => call.op === 'findFirst')
   assert.equal(findFirstCalls.length, 1, 'started candidates are read in one ranked query')
+  // Historical photo enrollments leave only the current effective book projection.
   assert.deepEqual(findFirstCalls[0].where, {
     userId: 8,
+    photoSupersededAt: null,
     wrongCount: { gt: 0 },
     OR: [
       { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
@@ -182,8 +184,8 @@ test('the Prisma correction-book summary keeps the legacy list precedence in one
   })
   assert.deepEqual(findFirstCalls[0].select, { id: true }, 'summary reads never load coachingState JSON')
   assert.deepEqual(calls.filter(call => call.op === 'count').map(call => call.where), [
-    { userId: 8, wrongCount: { gt: 0 } },
-    { userId: 8, wrongCount: { equals: 0 } },
+    { userId: 8, photoSupersededAt: null, wrongCount: { gt: 0 } },
+    { userId: 8, photoSupersededAt: null, wrongCount: { equals: 0 } },
   ])
 })
 
@@ -211,13 +213,14 @@ test('the Prisma correction-book summary falls back to the newest pending row wh
   assert.deepEqual(findFirstCalls.map(call => call.where), [
     {
       userId: 8,
+      photoSupersededAt: null,
       wrongCount: { gt: 0 },
       OR: [
         { photoStudyCandidate: { session: { coachingState: { path: ['version'], not: 0 } } } },
         { photoStudyCandidate: { session: null }, coachingState: { path: ['version'], not: 0 } },
       ],
     },
-    { userId: 8, wrongCount: { gt: 0 } },
+    { userId: 8, photoSupersededAt: null, wrongCount: { gt: 0 } },
   ])
   assert.ok(findFirstCalls.every(call => JSON.stringify(call.select) === JSON.stringify({ id: true })))
 })

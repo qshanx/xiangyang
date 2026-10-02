@@ -16,7 +16,7 @@
       <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
       <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="editingDisabled" @change="changeField(field.key, $event)" /></label></div></template>
       <div class="region-buttons"><button v-if="!manualSingle" type="button" :disabled="saving" @click="$emit('add-region')">添加题目区域</button><button v-if="!manualSingle && currentCandidate" type="button" :disabled="editingDisabled" @click="!editingDisabled && $emit('add-material', currentCandidate.id)">添加本页材料区域</button></div>
-      <p v-if="currentCandidate?.wrongQuestionId">此题已收录，题目范围仅供查看。</p><p v-else-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
+      <p v-if="currentCandidate?.wrongQuestionId || currentCandidate?.sessionId">此题已有学习或收录记录，题目范围仅供查看。需要修改时请使用纠正识别。</p><p v-else-if="currentCandidate">可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。</p>
     </div>
   </section>
 </template>
@@ -29,7 +29,7 @@ const emit = defineEmits<{ 'select-candidate': [string]; 'change-region': [strin
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null
 const currentCandidate = computed(() => props.candidates.find(item => item.id === props.candidateId) || null)
-const editingDisabled = computed(() => props.saving || !!currentCandidate.value?.wrongQuestionId)
+const editingDisabled = computed(() => props.saving || !!currentCandidate.value?.wrongQuestionId || !!currentCandidate.value?.sessionId)
 const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
