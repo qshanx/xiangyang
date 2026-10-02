@@ -14,6 +14,13 @@ test('core learning runner and its regression tests belong to config CI', () => 
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })
 
+test('quality tools stay in config while runtime and unknown changes retain their actual scope', () => {
+  assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging-lease.mjs', 'scripts/product-usage-review.mjs', 'scripts/wrongbook-eval/teaching-cases.json']), 'config')
+  assert.equal(classify(['docs/product/product-function-map.json']), 'docs')
+  assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging.sh']), 'partial')
+  assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/unregistered-review.mjs']), 'full', 'unregistered runtime cannot silently receive a smaller gate')
+})
+
 test('read-aloud exception allows only one version literal and retains every other byte', () => {
   assert.equal(isReadAloudVersionOnly(oldSource, newSource), true)
   assert.equal(isReadAloudVersionOnly(oldSource.replace("voice-v1'", "voice-v1' // keep"), newSource.replace("emily-gb-v2'", "emily-gb-v2' // keep")), true)

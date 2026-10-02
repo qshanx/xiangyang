@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "kind": "domestic-snapshot",
+    "reference": "国内生产只读快照 production-20261002T113031Z.dump；恢复身份记录核对",
+    "capturedAt": "2026-10-02T11:36:52.857Z",
+    "environment": "production",
+    "codeCommit": "unknown",
+    "deployedVersion": "unknown",
+    "trafficExclusion": {
+      "status": "unknown",
+      "policy": "未获得生产排除清单；保留非禁用student角色账号，不能区分测试账号",
+      "excludedUsers": null
+    },
+    "snapshotSha256": "fdb8680a83825b9917876b6efe74968db1816774e5649c34afa3a8ca0617faeb",
+    "analysisScriptSha256": "e79936565fa0190010183ebfcdca560ac3223c084b3fa0ccf5c5cfbb465d83a4"
+  },
+  "window": {
+    "startDate": "2026-09-03",
+    "endDate": "2026-10-02",
+    "collectedAt": "2026-09-22T02:13:30.499Z",
+    "asOf": "2026-10-02T11:30:31.000Z",
+    "observedThrough": "2026-10-02T11:30:31.000Z",
+    "timezone": "Asia/Shanghai"
+  },
+  "sample": {
+    "eligibleStudentAccounts": 39,
+    "learnerActivityRecords": 1346,
+    "aiCallRecords": 1105
+  },
+  "newStudents": 37,
+  "activation": {
+    "users": 8,
+    "eligible": 21,
+    "pending": 0,
+    "uncovered": 16,
+    "definition": "采集后创建学生在注册后 24 小时内有有效活动；这是当前实现的激活口径，不是 #773 首次学习完成率"
+  },
+  "modules": [
+    {
+      "module": "ai_coach",
+      "label": "AI 教练",
+      "activeStudents": 14,
+      "visitingStudents": 8,
+      "views": 206,
+      "actions": 624,
+      "questions": 624,
+      "uploads": 0,
+      "detailViews": 0,
+      "coachingOpens": 0,
+      "aiCalls": {
+        "success": 598,
+        "failed": 0,
+        "cancelled": 3,
+        "unknownOutcome": 0,
+        "inProgress": null,
+        "unit": "逻辑调用记录",
+        "scope": "同一时间窗 operation 汇总；未按学生、测试排除或 learning journey 关联，不能表示失败学生数"
+      },
+      "failedStudents": null,
+      "inProgressStudents": null,
+      "completionStudents": null,
+      "unknown": "现有模块汇总没有同一 journey 的开始、完成、失败与退出关联；浏览/提问/上传数不能串成学生转化漏斗"
+    },
+    {
+      "module": "wrong_book",
+      "label": "错题本",
+      "activeStudents": 7,
+      "visitingStudents": 10,
+      "views": 254,
+      "actions": 262,
+      "questions": 0,
+      "uploads": 37,
+      "detailViews": 172,
+      "coachingOpens": 53,
+      "aiCalls": {
+        "success": 425,
+        "failed": 59,
+        "cancelled": 20,
+        "unknownOutcome": 0,
+        "inProgress": null,
+        "unit": "逻辑调用记录",
+        "scope": "同一时间窗 operation 汇总；未按学生、测试排除或 learning journey 关联，不能表示失败学生数"
+      },
+      "failedStudents": null,
+      "inProgressStudents": null,
+      "completionStudents": null,
+      "unknown": "现有模块汇总没有同一 journey 的开始、完成、失败与退出关联；浏览/提问/上传数不能串成学生转化漏斗"
+    }
+  ],
+  "testCenter": {
+    "cohort": "统计区间内开始的 attempt，后续行为观察至 asOf；同一 attempt 每阶段去重",
+    "sample": {
+      "attempts": 1,
+      "students": 1
+    },
+    "stages": [
+      {
+        "action": "started",
+        "label": "开始作答（首次有效保存）",
+        "attempts": 1,
+        "students": 1,
+        "rate": 1
+      },
+      {
+        "action": "submitted",
+        "label": "提交试卷",
+        "attempts": 1,
+        "students": 1,
+        "rate": 1
+      },
+      {
+        "action": "published",
+        "label": "教师公布结果",
+        "attempts": 1,
+        "students": 1,
+        "rate": 1
+      }
+    ],
+    "blocks": [
+      {
+        "action": "deadline_blocked",
+        "label": "截止后保存被拒",
+        "attempts": 0,
+        "students": 0
+      },
+      {
+        "action": "save_conflict",
+        "label": "并发保存冲突",
+        "attempts": 0,
+        "students": 0
+      }
+    ],
+    "inProgressAttempts": 0,
+    "awaitingPublicationAttempts": 0,
+    "failedAttempts": null,
+    "unknown": "没有终态失败或退出原因；受阻可恢复，分类可能重叠，不相加推断受阻学生或流失"
+  },
+  "ranking": {
+    "available": false,
+    "items": [],
+    "reason": "缺少可比较的同一学习 cohort、完整测试排除和代表性证明，不能给主要受阻或退出点排名"
+  },
+  "limitations": [
+    "当前看板的模块活跃统计不能替代 #773 的学习完成、独立作答正确率或知识掌握效果。",
+    "模块人数、浏览次数、AI 调用记录采用不同统计单位，不能跨 cohort 计算掉队人数或原因。",
+    "AI 失败记录没有学生身份、测试流量和 journey 关联，可能包含验收流量；不能据此推断真实学生受阻率。",
+    "缺少共同学习 cohort、明确退出终态及样本代表性证据，不能排名三大退出点或推断因果。",
+    "分析脚本尚未对应已提交版本；以脚本 SHA-256 固定本次复算版本。",
+    "部署版本未知；分析代码版本和数据库快照不能证明实际用户当时使用的部署版本。",
+    "测试流量排除未完整核实；本报告是可复算观测，不作为真实学生排名依据。",
+    "采集起始时间覆盖或晚于查询起始日；采集前交互未知，不能补造为零。"
+  ],
+  "nextEvidence": [
+    "核实生产测试账号排除清单及采集覆盖；保留来源和生效时间，不公开身份。",
+    "导出按学习模式与产品版本分组的同一 journey cohort：开始、完成、确认受阻、仍在进行、未知；不得按相邻时间强行关联。",
+    "对确认受阻的代表样本结合独立用户反馈定位；修复后比较相同口径和观察窗口的数据。"
+  ]
+}

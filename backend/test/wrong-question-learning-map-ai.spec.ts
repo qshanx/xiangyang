@@ -7,6 +7,28 @@ function fixture(value: any) {
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
  return{service,calls}
 }
+test('没有学生过程的追问不猜具体错因，错误质疑要求重新核验而不迎合', async () => {
+ const f=fixture({reply:'x=10不满足原方程。请说说你怎样计算。'})
+ const messages=[{role:'assistant',content:'原题2(x+3)=14。'},{role:'user',content:'我答x=10，你同意吗？'}]
+ await f.service.discussLearning({mode:'guide',messages})
+ assert.match(f.calls[0].messages[0].content,/没有学生计算过程时/)
+ assert.match(f.calls[0].messages[0].content,/不能将假设说成.*很可能/)
+ assert.match(f.calls[0].messages[0].content,/错误质疑.*不能为了赞同而改答案/)
+ assert.deepEqual(f.calls[0].messages.slice(1),messages)
+})
+
+test('流式反思与JSON追问使用同一数学核验约束，不更改阶段或结束规则', async () => {
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any,{} as any,
+  {stream:async function*(value:any){request=value;yield {content:'减去-2等价于加2。'}}} as any,{resolve:()=> 'fixture'} as any,
+ )
+ for await(const _ of service.discussLearningStream({mode:'review',messages:[{role:'user',content:'减去-2真的错吗？'}]})) {}
+ assert.match(request.messages[0].content,/最终答案与每个中间步骤分别核验/)
+ assert.match(request.messages[0].content,/减去负数等价于加上它的相反数/)
+ assert.match(request.messages[0].content,/不改变当前阶段的提示与答案披露规则/)
+ assert.match(request.messages[0].content,/不出新练习/)
+})
 const triangle={type:'geometry',points:[{id:'A',label:'A',x:50,y:10},{id:'B',label:'B',x:10,y:85},{id:'C',label:'C',x:90,y:85}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}
 const variant={title:'如图三角形ABC，角A=60°，角B=50°，求角C。',type:'fill_blank',difficulty:1,correctAnswer:'70°',analysis:'180-60-50=70°。',options:[],requiresDiagram:true,diagram:triangle}
 test('地图字段结构必须完整，失败不降级为第一问',async()=>{assert.match(await fixture({knowledge:'知识',solution:'过程和答案',pitfalls:'易错点',check:'检查'}).service.learningMap({}),/过程和答案/);await assert.rejects(()=>fixture({solution:'答案'}).service.learningMap({}))})
