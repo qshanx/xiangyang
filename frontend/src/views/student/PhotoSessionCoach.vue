@@ -1,26 +1,27 @@
 <template>
   <main class="photo-session-coach question-learning-page">
-    <header class="coach-topbar"><button class="coach-back" type="button" aria-label="返回错题本" @click="back">← 错题本</button><nav class="phase-steps" v-if="snapshot" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="busy || !!pending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
+    <header class="coach-topbar"><button class="coach-back" type="button" :aria-label="returnToUpload ? '返回本次上传' : '返回错题本'" @click="back">← {{ returnToUpload ? '本次上传' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
-    <div v-else class="workspace">
-      <aside><details :open="wide"><summary>查看原题</summary><div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :wrong-question-id="wrongQuestionId" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
+    <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
+    <div v-if="snapshot" class="workspace">
+      <aside><details :open="wide"><summary>查看原题</summary><div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="snapshot.learningMap" class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-else-if="!snapshot.learningMap && !busy" type="button" @click="prepareMap">查看讲解</button></article>
-          <article v-for="(message,index) in snapshot.messages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="wrongQuestionId" :coaching-image-id="message.imageId" /></article>
-          <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="busy || round.closed || phase !== 'practice'" /><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">在下方输入答案或证明过程。</p><button class="primary" type="button" :disabled="busy || !!pending || !(round.options.length ? answers[round.id] : input.trim())" @click="answerRound(round)">提交答案</button></template></section>
+          <article v-for="(message,index) in snapshot.messages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
+          <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="snapshot?.historicalVersion || busy || round.closed || phase !== 'practice'" /><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">在下方输入答案或证明过程。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !(round.options.length ? answers[round.id] : input.trim())" @click="answerRound(round)">提交答案</button></template></section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
         </div>
-        <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="busy" @click="retry">重试原请求</button><button type="button" :disabled="busy" @click="load">同步进度</button></p>
-        <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="busy" @click="pausePractice">暂停练习</button></p>
+        <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load">同步进度</button></p>
+        <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
         <form class="composer" :class="{'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
-          <div class="learning-controls"><div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="busy || !!pending" @click="act('resume','')">继续练习</button></div><button v-if="nextStep" class="stage-next" type="button" :disabled="busy || !!pending" @click="navigate(nextStep.id)">{{ phase === 'practice' ? '我做对了，去反思回顾 →' : '继续下一步 →' }}</button></div>
+          <div class="learning-controls"><div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('resume','')">继续练习</button></div><button v-if="nextStep" class="stage-next" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(nextStep.id)">{{ phase === 'practice' ? '我做对了，去反思回顾 →' : '继续下一步 →' }}</button></div>
           <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
-          <p v-if="image">已选解题图片：{{ image.name }} <button type="button" :disabled="busy || !!pending" @click="image=null">移除</button></p>
-          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="!!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
+          <p v-if="image">已选解题图片：{{ image.name }} <button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="image=null">移除</button></p>
+          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
           <p v-if="input.length > 4000" id="photo-coach-draft-limit" class="draft-limit-error" role="alert">文字超过 4000 字（当前 {{ input.length }} 字），已完整保留，请缩短后发送。</p>
-          <button class="primary reflection-save" v-if="phase === 'review'" type="button" :disabled="busy || !!pending || voiceInputState !== 'idle' || !input.trim() || input.length > 2000" @click="execute('/reflection',{reflection:input},false)">保存为反思</button>
+          <button class="primary reflection-save" v-if="phase === 'review'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || !input.trim() || input.length > 2000" @click="execute('/reflection',{reflection:input},false)">保存为反思</button>
           <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
           <p class="draft-note">{{ voiceInputAvailable ? voiceInput.holdHint + ' · ' : '' }}回车发送 · Shift+回车换行</p>
@@ -38,6 +39,7 @@ import { createQuestionLearningSession, questionLearningSteps, type LearningActi
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
+import 'katex/dist/katex.min.css'
 import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
@@ -49,9 +51,10 @@ import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string}>; diagram?:GeometryDiagram }
-type Snapshot = { sessionId:string; wrongQuestionId:number; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
-const props = defineProps<{ wrongQuestionId:number; sessionId:string }>()
+type Snapshot = { historicalVersion?: boolean; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
+const props = defineProps<{ wrongQuestionId?:number|null; sessionId:string }>()
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
+const returnToUpload = computed(() => typeof route.query.returnTo === 'string' && /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?$/.test(route.query.returnTo))
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
 const api = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/,'')
 const chatStream = createWrongQuestionStream(api + base + '/action/stream'), mapStream = createWrongQuestionStream(api + base + '/map/stream')
@@ -66,7 +69,7 @@ const pending = ref<Intent|null>(null)
 const composerInput = ref<HTMLTextAreaElement|null>(null), voiceDraftRevision = ref(0)
 const voiceInput = useVoiceInput({
   surface: 'wrong_question',
-  contextId: () => snapshot.value ? props.wrongQuestionId : null,
+  contextId: () => snapshot.value?.historicalVersion ? null : snapshot.value?.wrongQuestionId ?? null,
   targetKey: contextId => `${contextId}:${props.sessionId}:${phase.value}`,
   draft: () => input.value,
   draftRevision: () => voiceDraftRevision.value,
@@ -80,7 +83,7 @@ const voiceInputState = voiceInput.state, voiceKeyboardHeld = voiceInput.keyboar
 const mapReadAloud = computed(() => ({ id: 'learning-map', content: snapshot.value?.learningMap?.content || '', role: 'assistant', streaming: false }))
 function readAloudMessage(message:Snapshot['messages'][number],index:number) { return { ...message, id: 'message:' + index, streaming: false } }
 const { vReadAloud, readAloudBlocksFor, readAloudBlocksFailedFor, readAloudExpanded, hasReadAloudContent, toggleReadAloudExtras } = useEnglishReadAloud({
-  scope: () => `/student/wrong-questions/${props.wrongQuestionId}`,
+  scope: () => snapshot.value?.wrongQuestionId ? `/student/wrong-questions/${snapshot.value.wrongQuestionId}` : null,
   sourceType: 'wrong_question', sourceRef: ref => `photo:${props.sessionId}:${ref}`, blockPath: () => '/read-aloud-blocks',
   messages: () => snapshot.value ? [...(phase.value === 'guide' && snapshot.value.learningMap ? [mapReadAloud.value] : []), ...snapshot.value.messages.map(readAloudMessage)] : [],
   reload: () => load(), context: () => phase.value,
@@ -123,6 +126,7 @@ async function load() {
   })
 }
 async function execute(path:string,body:any,stream=false) {
+  if (snapshot.value?.historicalVersion) return
   if(busy.value || pending.value)return
   voiceInput.cancel()
   const intent={path,body,stream}; pending.value=intent
@@ -173,7 +177,7 @@ function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','
 function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
 function answerRound(round:Round){if(voiceInputState.value!=='idle'||input.value.length>4000)return;void act('answer',round.options.length?answers.value[round.id]||'':input.value.trim(),{questionId:round.id})}
 function acceptImage(file?:File) {
-  if(!file || busy.value || pending.value || voiceInputState.value !== 'idle')return
+  if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || voiceInputState.value !== 'idle')return
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024){error.value='请选择 2MB 以内的 JPEG、PNG 或 WebP 图片';return}
   image.value=file
 }
@@ -182,14 +186,14 @@ function pasteImage(event:ClipboardEvent){const file=Array.from(event.clipboardD
 function dropImage(event:DragEvent){acceptImage(event.dataTransfer?.files?.[0])}
 
 async function send(){
-  if(!snapshot.value||busy.value||pending.value||voiceInputState.value!=='idle'||input.value.length>4000)return
+  if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||voiceInputState.value!=='idle'||input.value.length>4000)return
   if(image.value){const form=new FormData();form.set('file',image.value);form.set('message',input.value);form.set('version',String(snapshot.value.version));form.set('requestId',crypto.randomUUID());await execute('/image',form);return}
   if(input.value.trim())await act('send',input.value.trim())
 }
 function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!!snapshot.value&&!busy.value&&!pending.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
-async function prepareMap(){if(busy.value)return;voiceInput.cancel();busy.value=true;const ticket=session.begin();try{const value=await mapStream.run(async()=>({}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content});if(current(ticket))apply(value)}catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}finally{if(current(ticket)){busy.value=false;streamed.value=''}}}
+async function prepareMap(){if(snapshot.value?.historicalVersion||busy.value)return;voiceInput.cancel();busy.value=true;const ticket=session.begin();try{const value=await mapStream.run(async()=>({}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content});if(current(ticket))apply(value)}catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}finally{if(current(ticket)){busy.value=false;streamed.value=''}}}
 function stop(){voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;streamed.value='';error.value='已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
-async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target)?target:'/student/wrong-book')}
+async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
 onMounted(()=>{try{restoreIntent()}catch{clearPending()}void load()})
 onUnmounted(()=>{remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe()})

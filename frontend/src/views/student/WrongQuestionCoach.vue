@@ -8,7 +8,7 @@
       <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:chat.stage===step.phase}" :aria-current="chat.stage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
     </div>
     <p v-if="loading" class="page-status" role="status">正在恢复学习记录…</p>
-    <div v-else-if="!snapshot" class="page-status" role="alert">{{ error }} <button class="primary" @click="load()">重新加载</button></div>
+    <div v-else-if="!snapshot" class="page-status" role="alert">{{ error }} <button v-if="recoveryBatchId" class="primary" @click="router.push({path:'/student/photo-study',query:{batch:recoveryBatchId}})">返回本次上传，核对新版题目</button><button v-else class="primary" @click="load()">重新加载</button></div>
     <div v-else class="coach-workspace">
       <aside ref="sourceElement" class="source-panel" :class="{'mobile-open':mobileSourceOpen}" :role="mobileSourceOpen?'dialog':undefined" :aria-modal="mobileSourceOpen||undefined" aria-label="原题" tabindex="-1" @keydown="sourceKeydown"><button type="button" class="mobile-source-close quiet" @click="closeMobilePanels">关闭原题</button><details :open="wideScreen||mobileSourceOpen"><summary>查看原题</summary><div class="source-content">
         <small>{{ snapshot.question.subject }}</small><div class="rich-copy source-title" v-html="renderRichMarkdown(snapshot.question.title)" />
@@ -81,6 +81,7 @@ import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import 'katex/dist/katex.min.css'
 const PhotoSessionCoach = defineAsyncComponent(() => import('./PhotoSessionCoach.vue'))
 const photoSessionId = ref('')
+const recoveryBatchId = ref('')
 // Keep simple option labels with their formula without changing saved teaching text.
 function compactOptions(content:string){
  return content.replace(/(^|\n)([A-H][.、．])\s*\n+\s*(\${1,2})\s*([^$\n]+?)\s*\3/g, (_match, start, label, _delimiter, formula)=>`${start}${label} $${formula.trim()}$`)

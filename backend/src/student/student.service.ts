@@ -1256,7 +1256,7 @@ export class StudentService {
 
     // 错题攻克统计
     const masteredCount = await this.prisma.wrongQuestion.count({
-      where: { userId, isMastered: 1 },
+      where: { userId, photoSupersededAt: null, isMastered: 1 },
     })
     return {
       profile: { overallAccuracy, totalQuestions, totalCourses, level, levelLabel: level === 'A' ? '优秀' : level === 'B' ? '良好' : level === 'C' ? '继续努力' : '需要加油' },
@@ -1901,7 +1901,7 @@ export class StudentService {
     // 查询未掌握的错题，按 questionId 去重并汇总 wrongCount
     const wqRows = await this.prisma.wrongQuestion.groupBy({
       by: ['questionId'],
-      where: { userId, isMastered: 0 },
+      where: { userId, photoSupersededAt: null, isMastered: 0 },
       _sum: { wrongCount: true },
     })
     if (wqRows.length === 0) return { weakPoints: [] }

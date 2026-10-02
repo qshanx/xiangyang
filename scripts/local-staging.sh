@@ -14,11 +14,22 @@ pg_root="$staging/postgres"
 pg_data="$pg_root/data"
 pg_log="$pg_root/postgres.log"
 env_file="$staging/backend.env"
-pg_port=55433 backend_port=3011 frontend_port=5181 ocr_port=3091
+# An optional private instance configuration keeps acceptance worktrees isolated.
+if [[ -f "$staging/instance.env" ]]; then
+  # shellcheck disable=SC1090
+  source "$staging/instance.env"
+fi
+instance="${LOCAL_STAGING_INSTANCE:-}"
+[[ -z "$instance" || "$instance" =~ ^[a-z0-9-]+$ ]] || { echo '非法 staging 实例名称' >&2; exit 2; }
+pg_port=${LOCAL_STAGING_PG_PORT:-55433} backend_port=${LOCAL_STAGING_BACKEND_PORT:-3011}
+frontend_port=${LOCAL_STAGING_FRONTEND_PORT:-5181} ocr_port=${LOCAL_STAGING_OCR_PORT:-3091}
+for port in "$pg_port" "$backend_port" "$frontend_port" "$ocr_port"; do
+  [[ "$port" =~ ^[0-9]{1,5}$ && "$port" -ge 1024 && "$port" -le 65535 ]] || { echo '非法 staging 端口' >&2; exit 2; }
+done
 db_name=xiangyang_staging db_user=xiangyang_staging
 pg_url="postgresql://$db_user@127.0.0.1:$pg_port/$db_name"
 db_url="$pg_url?schema=public"
-label=com.xiangyang.local-staging domain="gui/$(id -u)"
+label="com.xiangyang.local-staging${instance:+.$instance}" domain="gui/$(id -u)"
 plist="$staging/com.xiangyang.local-staging.plist" node_path="$staging/node-path"
 remote_env="$staging/remote.env"
 

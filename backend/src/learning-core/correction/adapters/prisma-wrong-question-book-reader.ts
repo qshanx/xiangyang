@@ -51,6 +51,7 @@ type SubjectRow = Prisma.SubjectGetPayload<{ select: typeof subjectSelect }>
 
 type WrongQuestionSummaryWhere = {
   userId: number
+  photoSupersededAt?: null
   wrongCount?: { gt: number } | { equals: 0 }
   OR?: Array<Record<string, unknown>>
   photoStudyCandidate?: { session: null } | { session: { coachingState: { path: string[]; not: number } } }
@@ -60,7 +61,7 @@ type WrongQuestionSummaryWhere = {
 type WrongQuestionBookStore = {
   wrongQuestion: {
     findMany(args: {
-      where: { userId: number }
+      where: { userId: number; photoSupersededAt?: null }
       orderBy: { createdAt: 'desc' }
       select: typeof wrongQuestionSelect
     }): Promise<WrongQuestionRow[]>
@@ -107,7 +108,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
   async list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
     const wrongQuestions = await this.store.wrongQuestion.findMany({
-      where: { userId },
+      where: { userId, photoSupersededAt: null },
       orderBy: { createdAt: 'desc' },
       select: wrongQuestionSelect,
     })
@@ -180,9 +181,9 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
    */
   async summary(actorRef: string): Promise<WrongQuestionBookSummary> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
-    const pendingFilter = { userId, wrongCount: { gt: 0 } }
+    const pendingFilter = { userId, photoSupersededAt: null, wrongCount: { gt: 0 } }
     const pendingCount = await this.store.wrongQuestion.countSummary({ where: pendingFilter })
-    const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, wrongCount: { equals: 0 } } })
+    const resolvedCount = await this.store.wrongQuestion.countSummary({ where: { userId, photoSupersededAt: null, wrongCount: { equals: 0 } } })
     const started = await this.store.wrongQuestion.findNextSummary({
       where: {
         ...pendingFilter,

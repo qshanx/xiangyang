@@ -25,7 +25,7 @@ import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/pr
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { StudentNotebooksController } from '../src/student/notebooks/student-notebooks.controller'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
-import { createPrismaWrongQuestionNotebookOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from '../src/student/student-wrong-question-legacy-book'
 import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY, PrismaStudentWrongQuestionLegacyMastery, createPrismaLegacyMasteryStore } from '../src/student/student-wrong-question-legacy-mastery'
@@ -63,7 +63,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
   }
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [TestAuthController, StudentUploadedWrongQuestionController, StudentNotebooksController, StudentWrongQuestionBookController, PhotoCoachingController], providers: [
     JwtStrategy, { provide: 'PRISMA', useValue: prisma }, { provide: StudentUploadedWrongQuestionService, useValue: legacy },
-    { provide: StudentNotebooksService, useValue: notebooks }, { provide: PhotoStudyService, useValue: new PhotoStudyService(prisma, notebooks) }, { provide: QuestionCoachingService, useValue: common },
+    { provide: StudentNotebooksService, useValue: notebooks }, { provide: PhotoStudyService, useValue: new PhotoStudyService(prisma, notebooks, createPrismaPhotoCollectionOwner(prisma)) }, { provide: QuestionCoachingService, useValue: common },
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useValue: createStudentWrongQuestionLegacyBook(prisma) },
     { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: new PrismaStudentWrongQuestionLegacyMastery(createPrismaLegacyMasteryStore(prisma)) },
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },

@@ -103,3 +103,14 @@ for (const target of targets) {
   assert.deepEqual(seen,['temporary'])
  })
 }
+
+test('uncollected photo session retains its identity when explicitly collected',()=>{
+ const session=createQuestionLearningSession({kind:'photo-session',id:'uncollected'},memory())
+ const initial={sessionId:'uncollected',wrongQuestionId:null,version:1,phase:'guide',messages:[]}
+ assert.equal(session.accept(initial),initial)
+ session.remember('guide','我的想法')
+ const collected={...initial,wrongQuestionId:9,version:2}
+ assert.equal(session.accept(collected),collected)
+ assert.equal(session.draft('guide'),'我的想法')
+ assert.throws(()=>session.accept({...collected,sessionId:'another'}),/不完整/)
+})

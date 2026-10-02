@@ -18,7 +18,7 @@ export class PrismaGuardianWrongQuestionSummarySource implements GuardianWrongQu
       const [child, wrongQuestions] = await Promise.all([
         this.prisma.user.findUnique({ where: { id: learnerId }, select: { id: true, name: true } }),
         this.prisma.wrongQuestion.findMany({
-          where: { userId: learnerId },
+          where: { userId: learnerId, photoSupersededAt: null },
           select: {
             id: true, questionId: true, wrongCount: true, updatedAt: true,
             question: { select: {

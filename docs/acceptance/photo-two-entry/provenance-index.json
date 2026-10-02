@@ -1,0 +1,712 @@
+{
+  "finalApplicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+  "scope": "Staged real UI + real models on synthetic printed pixels; no physical camera/handwriting acceptance",
+  "runs": [
+    {
+      "path": "results/2026-10-02T09-56-11-674Z-desktop/result.json",
+      "sha256": "ae9b74850fb4fb866253cf2193a47f19146ed139d240e107f1ba91032315d968",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "6aedc71b0540486da6c3d147ccba750475a2ae4e",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "880d81718983b45022478aca883a3937c30a4163be5caf23c66226eb2010a03f",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "b6b9f204b31bb829c5c752f2649f9bba321e3620946ef95f8aaf85bfd49cb2c1",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "00ae92528a86f4aff1e3dfec62bb3461115742e778d45327e61622c4b8735e4a",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "8684692fb55bb33ce2d61570a2c1597eeb0dd3b4525b781750f381cd6f7f50df",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "A-solve",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T09-58-28-986Z-desktop/result.json",
+      "sha256": "756c50059d81891946b0bd87f61c4ad83c668c282eb524b755ca64df826fe9ba",
+      "originalStatus": "failed",
+      "applicationCommit": "6aedc71b0540486da6c3d147ccba750475a2ae4e",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "880d81718983b45022478aca883a3937c30a4163be5caf23c66226eb2010a03f",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "e9d5635aa2dc719789c53b925fb87217bfed2262efb6305cacba128fd176dd01",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7775c89bed7af483f2b624c78039668d403e04270ddb91cf3d3e71c0f1b2a474",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "8684692fb55bb33ce2d61570a2c1597eeb0dd3b4525b781750f381cd6f7f50df",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "B",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "C",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-04-45-031Z-desktop/result.json",
+      "sha256": "c7a52a2e26b925c806f07f3ced891e64e65298b97c8c2209086183e0d7a4037a",
+      "originalStatus": "failed",
+      "applicationCommit": "8ad0623cd62b8bdf26d348c697676ec351824305",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "3fb6d59fb59971a56399d5fdf8b2a24579656c08b87f217b7dceb40bd292eb76",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "C",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "D",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-06-20-357Z-desktop/result.json",
+      "sha256": "a19c785a895a936d31316d14997df0b4c2f8c348fe56ccb38213ac68e4046df1",
+      "originalStatus": "failed",
+      "applicationCommit": "8ad0623cd62b8bdf26d348c697676ec351824305",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "5cc48401c18bc8599218abc5ababd70e30bb89afa241b1e4dc5cfe8d29dce0da",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "D",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "D-manual-box",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "E-split",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "E-protected",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-24-21-225Z-desktop/result.json",
+      "sha256": "ddc40dc4bb858bbcda5e396532f8f6fe5f55bbe2312bb5ab8933ab670648fe96",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "213a4dbb5a91467593688d3e336bc1fbd1742550",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2b8a5c53f0d27f11a41683b95551856b18225a236af7fbe6af2ea2a85bb6b737",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "d0dffb493cac59f69feac9796c18396d154010793c3b10fab5ea6c59afd9e5cc",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "571c07b25a6c1681c9bb4a35f1a6fd71827850cb16e65546d7e7a650dad74967",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "b00bcb621a09cba417936f17da1fac08e481f7ce6402bd857be2caf456042dd9",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "E-protected",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-answer-only",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-missing-options",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-blurred",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-33-48-279Z-desktop/result.json",
+      "sha256": "3e016eb212064e407aff4c3d93b9a7bfa8a63c67a695c24a76df2ccb5f7995bc",
+      "originalStatus": "failed",
+      "applicationCommit": "213a4dbb5a91467593688d3e336bc1fbd1742550",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2b8a5c53f0d27f11a41683b95551856b18225a236af7fbe6af2ea2a85bb6b737",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "d0dffb493cac59f69feac9796c18396d154010793c3b10fab5ea6c59afd9e5cc",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6d891913cab1ffe0c5f4dc77b6d8484dddef4de814cfbf07e8c738b06cf235bd",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "c7d7fa25f5745463cb3b747d89cee77f2ccfa8edfcb07b094693e569af17be44",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "F-answer-only-repair",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-missing-options-repair",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-42-50-185Z-desktop/result.json",
+      "sha256": "0dff36ce18f5d087a7011a16bb0fe748b0fa257d0071e9b1254ab08fb7625da3",
+      "originalStatus": "failed",
+      "applicationCommit": "5f0f49c913173bd17c56c7f3d1abb106cc6a1cf9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "7f4a128b9dbb4324eee6a48fa48c5ea8620b272a1f36f0f6ec0f2f6cd7f461a7",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "fcb61c639778ecb7d69071e730790284dccf4ce05fca4d1ef7feaeb539564b5f",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "08e8281a49ac502d575440edf69cf0348a63aecb0e27ba02feb5216bb2debf45",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "F-missing-options-repair",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-blurred-repair",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "F-answer-only-restore",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-48-13-463Z-desktop/result.json",
+      "sha256": "13491118b908c077857573a743eec12b7261f10c9f2d1894570497f041a548c4",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "7ce9fbb7101cd56d0b9290acdbf3a493d9df1d47",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "4f9b066da4b82a3d3465948b0bae3dbd2b4d74ab6ac0b7f173059f9363442534",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "b909d1a0db3e3433e2c84c41b9492b2df80ecd50efbe58bf0509072341bb6e92",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "A-recognize",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T10-59-20-543Z-desktop/result.json",
+      "sha256": "77a66978b04f061fb03f600eec8434da39e11265f96280d1b65b5f3c2745e61a",
+      "originalStatus": "failed",
+      "applicationCommit": "7e417b234c142a21423c612638f69edcf9aedd3e",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+        "backend/src/student/photo-study/photo-collection.service.ts": "f326f7a669782745ac6013cce1f7caa23cf6ca52a059c0e43c9a91df362cf913",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "44e432ff1563ff03cff354ba6ef3de8909cf43828d9edf0d5b0ec5565737b711",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "531ae57febd6d35219dc7c6e46102f7fcc20db3fc5c02017479193c033e5450a",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "b909d1a0db3e3433e2c84c41b9492b2df80ecd50efbe58bf0509072341bb6e92",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "H",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "H-collect-first",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-04-52-605Z-desktop/result.json",
+      "sha256": "1b8675fc3e8bc78b01e25581fb80b5ec1b0820ab07a1e6082c37bfa915a99f6e",
+      "originalStatus": "failed",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "76a9e0f4c2dea7abc68839e0624be34e397f9b875c912f43518e02fb15f5512b",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "H-collect-first",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "legacy-solve",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-06-42-289Z-desktop/result.json",
+      "sha256": "d8a785a45ff5eca85d834d6418caa8fc98df46f11f87b2f854c8573dfe53ebc1",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "legacy-solve",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-07-05-504Z-mobile-viewport/result.json",
+      "sha256": "afffb2dcd7cd84444ac7a52d34f6264580c123916a17b232bd96ac2a28c58647",
+      "originalStatus": "running",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": null,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "A-solve",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-26-37-953Z-mobile-viewport/result.json",
+      "sha256": "2153e898401c0ea91414948c6bca443d9bb46a06bfdd8787d9d999e6c284ae6e",
+      "originalStatus": "failed",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "A-recognize",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-27-57-048Z-mobile-viewport/result.json",
+      "sha256": "883828b2d751c4bc295e965a7736bd3c1c89967b27ca0d1b0a68653424958ff3",
+      "originalStatus": "failed",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "B",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "H",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-31-05-928Z-mobile-viewport/result.json",
+      "sha256": "f06f4be18f0fb720addbc46f2b90c1358a07a931600fc1a1059053bc532d5ca8",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "e1a07850990cb3d9d56908b95017c0ec1b6dbb1fe388baa236f9f4d01fafcbc6",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "A-recognize",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-31-39-655Z-mobile-viewport/result.json",
+      "sha256": "6a51d69f4b724856a0c6a3c8c089ad83af2e659aa590ea82d7397dbfe66d87f1",
+      "originalStatus": "failed",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "e1a07850990cb3d9d56908b95017c0ec1b6dbb1fe388baa236f9f4d01fafcbc6",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "H",
+          "status": "fail"
+        }
+      ]
+    },
+    {
+      "path": "results/2026-10-02T11-32-40-081Z-mobile-viewport/result.json",
+      "sha256": "1544b510c4ba27f1bf001affbbe361416a9e889fb66d9ab95677071972ff54ec",
+      "originalStatus": "passed_for_executed_scope",
+      "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+      "provenanceDirty": false,
+      "applicationArtifacts": {
+        "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+        "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+        "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+        "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+        "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+        "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+        "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+        "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+        ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+        ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+        ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+        ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+      },
+      "evidenceArtifacts": {
+        "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "f330938f859944ba5611f4f44e958dcfc5e5ca9738730d002172fd9ef62d467e",
+        "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+        "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+        "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+        "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+      },
+      "caseStatuses": [
+        {
+          "scenario": "H",
+          "status": "pass_for_executed_scope"
+        },
+        {
+          "scenario": "H-collect-first",
+          "status": "pass_for_executed_scope"
+        }
+      ]
+    }
+  ]
+}

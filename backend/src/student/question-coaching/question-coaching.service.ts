@@ -370,6 +370,17 @@ function recordedMapContext(state: CoachingState): string {
   } catch { /* Older maps without an identifiable original context must be refreshed. */ }
   return 'unverified'
 }
+/** Adding a missing reference explanation must not discard a map made for the same checked answer. */
+export function preservePhotoMapAfterReferenceEnrichment(state: CoachingState, previous: UploadedWrongQuestionCard, current: UploadedWrongQuestionCard): CoachingState | null {
+  if (!state?.learningMap?.content?.trim() || previous.analysis?.trim() || recordedMapContext(state) !== JSON.stringify([previous.correctAnswer, previous.analysis || ''])) return null
+  let sameAnswer = previous.correctAnswer === current.correctAnswer
+  if (!sameAnswer && previous.type === current.type && ['choice', 'single_choice', 'multiple_choice'].includes(previous.type)) {
+    const labels = (answer: string) => answer.toUpperCase().split(/[,，、\s]+/).filter(Boolean).sort()
+    const oldLabels = labels(previous.correctAnswer), nextLabels = labels(current.correctAnswer)
+    sameAnswer = oldLabels.length > 0 && new Set(oldLabels).size === oldLabels.length && oldLabels.every(label => previous.options.some(option => option.label.toUpperCase() === label)) && JSON.stringify(oldLabels) === JSON.stringify(nextLabels)
+  }
+  return sameAnswer ? { ...state, learningMapContext: JSON.stringify([current.correctAnswer, current.analysis || '']) } : null
+}
 function isStalePhotoMap(row: any, state: CoachingState): boolean {
   return !!state.learningMap && (row.photoStudyOrigin || row.target.kind === 'photo-session') && recordedMapContext(state) !== mapContext(row)
 }

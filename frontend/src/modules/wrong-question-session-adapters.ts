@@ -8,11 +8,11 @@ export const questionLearningSteps = [
   { phase: 'review', label: '反思回顾', description: '留下自己的收获', prompt: '这次，你发现了什么？' },
 ] as const
 export type SessionSnapshot = {
-  wrongQuestionId: number; sessionId?: string; version?: number; phase?: LearningPhase; viewPhase?: LearningPhase
+  wrongQuestionId: number | null; sessionId?: string; version?: number; phase?: LearningPhase; viewPhase?: LearningPhase
   conversation?: { revision: number; stage: LearningPhase; messages: Array<{ role: string; content: string; stage: LearningPhase; status: string }> }
   messages?: Array<{ role: string; content: string }>; dialoguePractice?: { status: string }
 }
-export type SessionTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string; wrongQuestionId: number }
+export type SessionTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string; wrongQuestionId?: number | null }
 export type LearningAction = 'enter' | 'send' | 'stop' | 'end' | 'start' | 'pause' | 'resume' | 'next' | 'hint' | 'easier' | 'harder' | 'answer' | 'chat'
 export type CommandOptions = { requestId: string; message: string; stage: LearningPhase; targetStage?: LearningPhase; imageId?: number; questionId?: string }
 const isPhase = (value: unknown): value is LearningPhase => questionLearningSteps.some(step => step.phase === value)
@@ -42,7 +42,7 @@ export function questionSessionAdapter(target: SessionTarget) {
   }
   return {
     validate(value: SessionSnapshot) {
-      if (value.sessionId !== target.id || value.wrongQuestionId !== target.wrongQuestionId || !Number.isSafeInteger(value.version) || !isPhase(value.phase) || (value.viewPhase !== undefined && !isPhase(value.viewPhase)) || !Array.isArray(value.messages)) throw new Error('学习会话不完整，请重新进入')
+      if (value.sessionId !== target.id || (target.wrongQuestionId !== undefined && value.wrongQuestionId !== target.wrongQuestionId) || !Number.isSafeInteger(value.version) || !isPhase(value.phase) || (value.viewPhase !== undefined && !isPhase(value.viewPhase)) || !Array.isArray(value.messages)) throw new Error('学习会话不完整，请重新进入')
     },
     revision: (value: SessionSnapshot) => value.version!,
     phase: (value: SessionSnapshot) => value.viewPhase || value.phase!,

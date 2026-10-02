@@ -6,7 +6,7 @@ import sharp = require('sharp')
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
 test('recognized crop handoff saves the corrected question for the existing four-step learning screen', { skip: !url }, async () => {
@@ -15,7 +15,7 @@ test('recognized crop handoff saves the corrected question for the existing four
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   const uploads = new StudentUploadedWrongQuestionService(prisma, {} as any)
   uploads.collectKnowledgeTags = async () => {}
-  const photos = new PhotoStudyService(prisma, new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma)), uploads)
+  const photos = new PhotoStudyService(prisma, new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma)), createPrismaPhotoCollectionOwner(prisma), uploads)
   try {
     const user = await prisma.user.create({ data: { username: `map-${Date.now()}`, name: 'map fixture', password: 'test-only' } })
     const other = await prisma.user.create({ data: { username: `map-other-${Date.now()}`, name: 'foreign fixture', password: 'test-only' } })
