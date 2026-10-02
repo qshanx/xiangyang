@@ -68,8 +68,8 @@ type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
 const composerInput = ref<HTMLTextAreaElement|null>(null), voiceDraftRevision = ref(0)
 const voiceInput = useVoiceInput({
-  surface: 'wrong_question',
-  contextId: () => snapshot.value?.historicalVersion ? null : snapshot.value?.wrongQuestionId ?? null,
+  surface: 'photo_session',
+  contextId: () => snapshot.value && !snapshot.value.historicalVersion ? props.sessionId : null,
   targetKey: contextId => `${contextId}:${props.sessionId}:${phase.value}`,
   draft: () => input.value,
   draftRevision: () => voiceDraftRevision.value,

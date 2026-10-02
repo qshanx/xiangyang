@@ -1,16 +1,17 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
 
-type VoiceSurface = 'ai_coach' | 'wrong_question'
+type VoiceSurface = 'ai_coach' | 'wrong_question' | 'photo_session'
+type VoiceContext = number | string
 type VoiceInputState = 'idle' | 'preparing' | 'recording' | 'transcribing'
 
 type VoiceInputOptions = {
   surface: VoiceSurface
-  contextId: () => number | null
+  contextId: () => VoiceContext | null
   /** Creates the authoritative conversation after a confirmed recording gesture. */
-  ensureContext?: () => Promise<number | null>
+  ensureContext?: () => Promise<VoiceContext | null>
   /** Includes stage when a page has more than one draft for the same object. */
-  targetKey?: (contextId: number) => string
+  targetKey?: (contextId: VoiceContext) => string
   draft?: () => string
   draftRevision?: () => number
   onTranscript: (text: string, caret: number) => void
@@ -19,7 +20,7 @@ type VoiceInputOptions = {
 
 type VoiceOperation = {
   id: number
-  contextId: number | null
+  contextId: VoiceContext | null
   targetKey: string | null
   draftRevision: number | undefined
   draft: string
@@ -174,14 +175,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
       }
       const contextId = options.contextId() ?? await options.ensureContext?.()
       if (!isCurrent(current)) return
-      if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
+      if (options.surface === 'photo_session' ? typeof contextId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contextId) : !Number.isSafeInteger(contextId) || (contextId as number) < 1) {
         if (isCurrent(current)) {
           invalidate('idle')
           options.onError('当前没有可用对话，请稍后重试。')
         }
         return
       }
-      current.contextId = contextId as number
+      current.contextId = contextId as VoiceContext
       current.targetKey = targetKeyFor(current.contextId)
       stage = '申请麦克风'
       const candidate = await acquireMicrophone(() => isCurrent(current))
@@ -279,7 +280,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
       && (!current.targetKey || targetKeyFor(current.contextId!) === current.targetKey)
   }
 
-  function targetKeyFor(contextId: number) {
+  function targetKeyFor(contextId: VoiceContext) {
     return options.targetKey?.(contextId) || `${options.surface}:${contextId}`
   }
 

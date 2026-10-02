@@ -381,14 +381,15 @@ export class PhotoStudyService {
       if (!candidate) throw new NotFoundException('题目不存在')
       if (candidate.status === 'collected' || candidate.wrongQuestionId !== null || (candidate.session && (batch.contractVersion < 2 || patch.regions !== undefined || patch.card !== undefined))) throw new ConflictException('题目已有学习记录，请新建题目')
       const checkedRegions = patch.regions === undefined ? undefined : validateRegions(patch.regions, batch.pages)
-      const editedCard = patch.card && { ...(candidate.card as Record<string, unknown>), ...patch.card }
+      const editedCard = patch.card && (batch.contractVersion < 2 ? { ...(candidate.card as Record<string, unknown>), ...patch.card } : patch.card)
       const contentChanged = patch.regions !== undefined || patch.card !== undefined
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, batchId, revision: expectedRevision, status: { notIn: ['collected', 'superseded'] }, wrongQuestionId: null, ...(contentChanged || batch.contractVersion < 2 ? { session: { is: null } } : {}) }, data: {
         ...(patch.selected !== undefined ? { selected: patch.selected } : {}),
         ...(patch.selected === false && candidate.status === 'recognizing' ? { status: 'located', error: null } : {}),
         ...(checkedRegions !== undefined ? { regions: checkedRegions as unknown as Prisma.InputJsonValue } : {}),
         ...(patch.card !== undefined ? { card: patch.card === null ? Prisma.DbNull : editedCard as Prisma.InputJsonValue } : patch.regions !== undefined ? { card: Prisma.DbNull } : {}),
-        ...(contentChanged ? { verification: Prisma.DbNull, solution: Prisma.DbNull, status: 'located', error: null } : {}),
+        ...(contentChanged ? { verification: Prisma.DbNull, solution: Prisma.DbNull } : {}),
+        ...((batch.contractVersion >= 2 ? contentChanged : patch.regions !== undefined) ? { status: 'located', error: null } : {}),
         revision: { increment: 1 },
       } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')

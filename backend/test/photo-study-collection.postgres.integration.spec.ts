@@ -6,6 +6,7 @@ import sharp = require('sharp')
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
+import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { createPrismaWrongQuestionCoachingOwner, createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { PrismaWrongQuestionBookReader, createPrismaWrongQuestionBookStore } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
@@ -105,7 +106,7 @@ test('partial failure, edited titles, target races, authorization and collection
     let review: (card: any) => Promise<any> = async () => ({ correctAnswer: '5', analysis: '完整解析' })
     const ai: any = { reviewUploadedQuestion: async (card: any, official: boolean) => { calls++; assert.equal(official, true); return review(card) }, discussLearning: async (_input: any, official: boolean) => { assert.equal(official, true); return { reply: '请解释你的思路。' } } }
     const service = new PhotoCollectionService(prisma, ai, createPrismaPhotoCollectionOwner(prisma))
-    const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
+    const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai))
     const common = new QuestionCoachingService(store, ai)
     const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)
     const fixture = async (titles = ['计算'], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
