@@ -423,6 +423,11 @@ export class StudentWrongQuestionAiAnalysisService {
     return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + assessmentInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
+        // A follow-up may explain the existing task, never assess, replace, or
+        // finish it. Ignore those unused fields before quote/round checks.
+        if (context.intent === 'conversation' && value && ['ask', 'explain', 'finish'].includes(value.decision)) {
+          value = { ...value, decision: 'explain', assessment: null, question: null }
+        }
         const result = validateDialogueTurn(value, message, current)
         if (context.intent === 'start_practice' && (result.decision !== 'ask' || !result.question || result.assessment)) {
           throw new WrongQuestionAnalysisUnavailableError('开始练习需要一道完整新题，不能只返回讲解')
