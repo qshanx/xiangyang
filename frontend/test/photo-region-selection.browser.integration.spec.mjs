@@ -41,3 +41,36 @@ test('consecutive coordinate edits retain region 2 after each saved batch respon
   assert.equal(await page.$eval('[aria-label="当前题的材料区域"] button:last-child', node => node.getAttribute('aria-pressed')), 'true')
  } finally { await browser.close() }
 })
+
+test('adding a sorted-first region selects the new candidate and leaves four originals intact', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const originals = [1, 2, 3, 4].map(n => ({ id: `c${n}`, revision: 1, status: 'located', selected: true, wrongQuestionId: null, card: null, regions: [{ pageId: 'p1', rect: { x: 40, y: n * 200, width: 500, height: 100 } }] }))
+ const batch = { id: 'add-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: 'p1', order: 0, width: 1000, height: 1200 }], candidates: structuredClone(originals) }
+ const targets = []
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (request.method() === 'POST' && path.endsWith('/candidates')) { batch.candidates.unshift({ ...structuredClone(originals[0]), id: 'new-candidate', regions: JSON.parse(request.postData()).regions }); batch.revision++; return reply(batch) }
+   if (request.method() === 'PATCH' && path.includes('/candidates/')) { const id = path.split('/').at(-1); targets.push(id); const item = batch.candidates.find(item => item.id === id); item.regions = JSON.parse(request.postData()).patch.regions; item.revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/add-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?batch=add-batch`); await page.waitForSelector('.region-tools button')
+  await page.$$eval('.region-tools button', buttons => buttons.find(button => button.textContent === '添加题目区域').click())
+  await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 5 && !document.querySelector('.region-fields input')?.disabled)
+  assert.equal(await page.$eval('.candidate-card:first-child .candidate-title', node => node.getAttribute('aria-pressed')), 'true', 'the new sorted-first candidate must be selected without a manual reselection')
+  const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
+  await page.$eval('.region-fields input', input => { input.value = '80'; input.dispatchEvent(new Event('change', { bubbles: true })) }); await saved
+  assert.deepEqual(targets, ['new-candidate']); assert.equal(batch.candidates[0].regions[0].rect.x, 80)
+  assert.deepEqual(batch.candidates.slice(1), originals, 'all original regions must remain intact')
+ } finally { await browser.close() }
+})

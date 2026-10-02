@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
+test('collection followed by protected merge retains successor review workspace', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const batch = { id: 'protected-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', targetNotebookId: 7, pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [1, 2].map(n => ({ id: `c${n}`, revision: 1, status: 'ready', selected: true, wrongQuestionId: null, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: `原题 ${n}`, type: 'short_answer', options: [], userAnswer: '' }, verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' } })) }
+ let structures = 0
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (path.endsWith('/src/views/student/WrongBook.vue')) return setTimeout(() => request.continue(), 1800)
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学' }])
+   if (path.endsWith('/collect')) { batch.status = 'completed'; batch.revision++; batch.candidates.forEach((item, n) => { item.status = 'collected'; item.wrongQuestionId = 41 + n; item.revision++ }); return reply(batch.candidates.map(item => ({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }))) }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/structure')) { const body = JSON.parse(request.postData()); assert.equal(body.allowProtectedRevision, true); assert.equal(body.candidates.length, 2); structures++; batch.status = 'draft'; batch.revision++; batch.candidates = [{ id: 'successor', revision: 1, status: 'located', selected: true, wrongQuestionId: null, sessionId: null, regions: body.groups[0].regions, card: null }]; return reply(batch) }
+   if (path.endsWith('/protected-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.review-footer button.primary')
+  await page.click('.review-footer button.primary'); await page.waitForFunction(() => document.querySelectorAll('.candidate-top > label input:disabled').length === 2 && !document.querySelector('.structure-choices input')?.disabled)
+  assert.equal(await page.$('[aria-label="离开拍题"]'), null, 'collect completion must not initiate an automatic leave while the upload workspace remains active')
+  await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input'); await page.click('[data-testid=merge-photo-questions]')
+  await page.waitForSelector('[aria-label="确认纠正识别"]'); await page.click('[aria-label="确认纠正识别"] button:last-of-type')
+  await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 1)
+  await new Promise(resolve => setTimeout(resolve, 2200))
+  assert.equal(structures, 1); assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
+  assert.match(await page.$eval('.candidate-detail', node => node.textContent), /识别题目/); assert.equal(batch.candidates[0].wrongQuestionId, null)
+ } finally { await browser.close() }
+})

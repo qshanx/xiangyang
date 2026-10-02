@@ -61,6 +61,10 @@
     "test/lesson-five-step-guided.browser.integration.spec.mjs",
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
     "test/desktop-photo-study.browser.integration.spec.mjs",
+    "test/photo-two-entry.browser.integration.spec.mjs",
+    "test/photo-region-selection.browser.integration.spec.mjs",
+    "test/photo-protected-merge-navigation.browser.integration.spec.mjs",
+    "test/photo-session-math.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",
     "test/wrong-question-stream.browser.integration.spec.mjs",
     "test/today-learning.browser.integration.spec.mjs"
