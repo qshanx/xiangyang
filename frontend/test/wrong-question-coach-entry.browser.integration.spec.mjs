@@ -482,14 +482,14 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
-    const actions=[];let availabilityReads=0
+    const actions=[];let gatewayAvailable=capabilities!=='recover'
     await page.setRequestInterception(true)
     page.on('request',request=>{
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return void request.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      else if(path==='/api/student/voice-input/availability'){data=capabilities==='recover' && availabilityReads++===0?{enabled:false,reason:'temporarily_unavailable'}:{enabled:true}}
+      else if(path==='/api/student/voice-input/availability'){data=gatewayAvailable?{enabled:true}:{enabled:false,reason:'temporarily_unavailable'}}
       else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){
@@ -506,7 +506,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
     await page.waitForSelector('.photo-session-coach textarea')
     if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
     else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
-    await verify(page,actions)
+    await verify(page,actions,()=>{gatewayAvailable=true})
   } finally {await browser.close()}
 }
 
@@ -586,15 +586,16 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
    const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
    document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
   })
-  await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('2MB'))
+  await page.waitForFunction(()=>document.querySelector('.photo-session-coach .error[role="alert"]')?.textContent.includes('2MB'))
   assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
  },true)
 })
 
 
 test('拍题语音连接失败可直接重试恢复，原文字草稿不丢失',{skip,timeout:20000},async()=>{
- await withPhotoVoice(async()=>{},async page=>{
+ await withPhotoVoice(async()=>{},async (page,_actions,recoverGateway)=>{
   await page.type('.photo-session-coach textarea','保留我的证明')
+  recoverGateway()
   await page.click('.voice-availability button')
   await page.waitForFunction(()=>!document.querySelector('.voice-availability'))
   assert.equal(await page.$eval('.photo-session-coach textarea',field=>field.value),'保留我的证明')
