@@ -52,3 +52,11 @@
 最小检查：新增合同/私有隔离/来源替换/跨版本/悬空引用/不可评分/部分批次恢复/空教学候选/回顾分界共8项通过；CI规划器8项通过。真实Prisma service读回34文件，1-4为8块/2点/5题/7图，权限来源原PDF156873941 bytes，过期batch拒绝；共享lessonContent候选字段0。此为真实service调用，不能冒称HTTP浏览器验收。
 
 此前脏树默认部分CI各组通过但未签发提交证明，不能作发布证明。稳定提交后的正式默认部分CI结果与父侧真实浏览器验收证据须另补；截至此记录仍未据此宣布整册通过或关闭Issue。
+
+## 本轮接入真实本地main
+
+阿磊明确要求在当前main查看识别效果。集成前main为53a4fefa6de8f2634f8daaac1cb0354b2206d319，合入99a4fbb8后为225cb1e59ca8105ff422887f338c562d3a2ad255，保留拍题、导航、登录和上游全部修改。队列前置检查失败后shell仍继续merge，立即停止后续动作并核对：新锁归属xiangyang-release-987工作区，其被测树未改变；不将其证明用于本main。队列空闲后再接入来源和验证。
+
+当前main运行来源根为`/private/tmp/xiangyang-main-integration-knowledge/.local-staging/private-assets/document-version-source`。该根此前为空；本轮仅原子复制数学34候选、原PDF与OCR清单共36文件，每项预检冲突和SHA256并保存备份计划。未替换其他任务根、未sync或改数据库。复制回执保留在原固定批次`main-integration-source-copy-2026-10-02T02-56-01-399Z.json`。
+
+新版只读verify接受实际来源根，独立检查55433物理data_directory、课程当前绑定、可信清单与原PDF登记，再读34候选及原件；本轮actual-root读回通过，来源根为上述当前main路径，数据库仍为主项目固定物理数据根，1-4为8块/2点/5题/7图、PDF156873941bytes、原文1126字符和NULL保持、共享候选字段0。此仍是service调用，真实网页专项由父任务执行。main旧全树CI存在无关拍题/前端失败，须保留其边界，新的默认检查与实际加载证据另存精确HEAD后补，不冒称整树通过。
