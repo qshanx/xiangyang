@@ -106,3 +106,65 @@ test('题干或选项不同、协议未完成时不误删文字内容', () => {
     duplicateBody + '\n[AI_COACH_QUESTION]{',
   ]) assert.match(splitAiCoachMessage(content).markdown, /A\.|B\.|C\.|D\./)
 })
+
+for (const [name, body] of [
+  ['题干和选项折行', '题目：\n下列方程中，\n是一元二次方程的是（ ）\nA. $x^2 +\n1/x = 1$\nB. $2x^2 -\n3x = 0$\nC. $x^2 + y = 1$\nD. $(x-1)^2 =\nx^2 + 2$'],
+  ['常见问法改写', duplicateBody.replace('下列方程中，是一元二次方程的是（　　）', '以下方程中，哪一个属于一元二次方程？')],
+  ['同行选项', '题目：\n' + duplicateChoice.stem + '\nA. x^2 + 1/x = 1    B. 2x^2 - 3x = 0    C. x^2 + y = 1    D. (x-1)^2 = x^2 + 2'],
+  ['强调列表和Unicode指数', '### 题目\n' + duplicateChoice.stem + '\n- **A.** x² + 1/x = 1\n- **B.** 2x² − 3x = 0\n- **C.** x² + y = 1\n- **D.** (x-1)² = x² + 2'],
+]) test(`旧题去重兼容${name}，仍保留讲解与提示`, () => {
+  const result = splitAiCoachMessage('讲解：只看最高次数。\n\n' + body + '\n\n提示：先自己判断。\n' + choiceBlock)
+  assert.ok(result.question)
+  assert.match(result.markdown, /讲解：只看最高次数/)
+  assert.match(result.markdown, /提示：先自己判断/)
+  assert.doesNotMatch(result.markdown, /A[.．]|B[.．]|C[.．]|D[.．]|下列方程|以下方程/)
+})
+
+test('否定、量词、数值和不同题意不因同组选项被删除', () => {
+  for (const stem of ['下列方程中，不是一元二次方程的是（ ）', '下列方程中，至少有一个是一元二次方程（ ）', '下列方程中，有两个是一元二次方程（ ）', '上一题方程中，是一元二次方程的是（ ）']) {
+    const body = duplicateBody.replace(duplicateChoice.stem, stem)
+    assert.match(splitAiCoachMessage(body + '\n' + choiceBlock).markdown, /A\./)
+  }
+})
+
+test('代码和图示内容不作为题目正文删除', () => {
+  const body = '```text\n' + duplicateBody + '\n```\n\n提示保留。'
+  assert.equal(splitAiCoachMessage(body + '\n' + choiceBlock).markdown, body)
+})
+
+test('同一回复中多份相同旧题均去重，保留中间讲解', () => {
+  const result = splitAiCoachMessage(duplicateBody + '\n\n中间讲解不能丢。\n\n' + duplicateBody + '\n' + choiceBlock)
+  assert.match(result.markdown, /中间讲解不能丢/)
+  assert.doesNotMatch(result.markdown, /A\.|下列方程/)
+})
+
+test('题干中的数字、坐标和数学条件变化必须保留正文', () => {
+  for (const [stem, other] of [
+    ['已知 a=2，下列方程中，是一元二次方程的是（ ）', '已知 a=3，下列方程中，是一元二次方程的是（ ）'],
+    ['点(1,2)对应下列哪个方程？', '点(12)对应下列哪个方程？'],
+  ]) {
+    const block = `[AI_COACH_QUESTION]${JSON.stringify({ ...duplicateChoice, stem })}[/AI_COACH_QUESTION]`
+    const body = duplicateBody.replace(duplicateChoice.stem, other)
+    assert.equal(splitAiCoachMessage(body + '\n' + block).markdown, body)
+  }
+})
+
+test('删除题目正文不改变其余代码与图示的原始空行', () => {
+  const diagram = '```math-diagram\n{\n\n\n"kind":"number-line"\n}\n```'
+  const result = splitAiCoachMessage(diagram + '\n\n' + duplicateBody + '\n' + choiceBlock)
+  assert.ok(result.markdown.includes(diagram))
+  assert.doesNotMatch(result.markdown, /A\.|下列方程/)
+})
+
+test('Markdown缩进代码中的题目示例不参与去重', () => {
+  const body = duplicateBody.split('\n').map(line => '    ' + line).join('\n')
+  assert.equal(splitAiCoachMessage(body + '\n' + choiceBlock).markdown, body.trim())
+})
+
+test('题干与全部选项在同一行时也只展示题卡', () => {
+  const body = duplicateChoice.stem + ' A. x^2 + 1/x = 1 B. 2x^2 - 3x = 0 C. x^2 + y = 1 D. (x-1)^2 = x^2 + 2'
+  const result = splitAiCoachMessage('讲解保留。\n\n' + body + '\n\n提示保留。\n' + choiceBlock)
+  assert.doesNotMatch(result.markdown, /下列方程|A\.|B\.|C\.|D\./)
+  assert.match(result.markdown, /讲解保留/)
+  assert.match(result.markdown, /提示保留/)
+})

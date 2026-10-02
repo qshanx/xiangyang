@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const enabled = process.env.PHOTO_STUDY_BROWSER_ACCEPTANCE === '1' && !!process.env.PHOTO_STUDY_BROWSER_BASE
+const baseUrl = process.env.PHOTO_STUDY_BROWSER_BASE || process.env.TEST_BASE_URL
+const enabled = !!baseUrl && !!process.env.CHROME_EXECUTABLE_PATH
+const recognizedTitle = String.raw`分解因式：$x^2-6x+9=(\quad)$`
+const correctedTitle = String.raw`分解因式：$x^2-6x+9=(\quad)$，请说明理由。`
 
 test('live camera touch crop lets the student correct the recognized question before opening the existing four-step learning screen', { skip: !enabled, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
@@ -20,7 +23,7 @@ test('live camera touch crop lets the student correct the recognized question be
       return stream
     } } })
   })
-  let coachingSnapshot = { wrongQuestionId: 42, question: { subject: '数学', title: '12 + 8 = 20', userAnswer: '', hasSourceImage: true, options: [] }, learningMap: null, messages: [], conversation: { sessionId: 'camera-normal', revision: 1, stage: 'guide', messages: [], drafts: {}, collection: { status: 'idle', through: 0 } } }
+  let coachingSnapshot = { wrongQuestionId: 42, question: { subject: '数学', title: correctedTitle, userAnswer: '', hasSourceImage: true, options: [] }, learningMap: null, messages: [], conversation: { sessionId: 'camera-normal', revision: 1, stage: 'guide', messages: [], drafts: {}, collection: { status: 'idle', through: 0 } } }
   const reply = (request, data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify({ code: status, data }) })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -56,14 +59,15 @@ test('live camera touch crop lets the student correct the recognized question be
     if (endpoint === '/pages/camera-page/image') return void request.respond({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="white"/></svg>' })
     if (endpoint === '/candidates/camera-question/recognize') {
       recognitionCount++
-      const candidate = { ...batch.candidates[0], revision: 2, status: 'ready', card: { title: '12 + 8 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+      const candidate = { ...batch.candidates[0], revision: 2, status: 'ready', card: { title: recognizedTitle, type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '$(x-3)^2$' }, { label: 'B', content: '$(x+3)^2$' }], userAnswer: '' } }
       batch = { ...batch, revision: 4, candidates: [candidate] }
       return void reply(request, candidate)
     }
     if (endpoint === '/batches/camera-batch/candidates/camera-question' && request.method() === 'PATCH') {
       cardPatchCount++
       const body = JSON.parse(request.postData())
-      assert.equal(body.patch.card.title, '12 + 8 = 20', 'the corrected question is saved before learning starts')
+      assert.equal(body.patch.card.title, correctedTitle, 'the corrected formula source is saved before learning starts')
+      if (cardPatchCount === 2) assert.equal(body.patch.card.options[0].content, String.raw`$\frac{(x-3)^2}{1}$`, 'the corrected option formula is saved without rewriting its source')
       batch = { ...batch, revision: 5, candidates: [{ ...batch.candidates[0], revision: 3, card: body.patch.card }] }
       return void reply(request, batch)
     }
@@ -74,7 +78,7 @@ test('live camera touch crop lets the student correct the recognized question be
     return void request.respond({ status: 404, body: '{}' })
   })
   try {
-    await page.goto(`${process.env.PHOTO_STUDY_BROWSER_BASE}/student/photo-study?mode=collect`, { waitUntil: 'networkidle0' })
+    await page.goto(`${baseUrl}/student/photo-study?mode=collect`, { waitUntil: 'networkidle0' })
     await page.waitForSelector('.camera-crop-frame')
     const client = await page.createCDPSession()
     const drag = async (selector, dx, dy, cancel = false) => {
@@ -102,12 +106,28 @@ test('live camera touch crop lets the student correct the recognized question be
     assert.equal(uploadCount, 1, 'double shutter uploads only once')
     assert.equal(recognitionCount, 1, 'the cropped question is recognized before it is saved')
     assert.equal(await page.$eval('.batch-review', element => element.textContent.includes('错题本') || element.textContent.includes('学科')), false, 'the confirmation page has no classification controls')
+    assert.equal((await page.$$('.manual-title-preview .katex')).length, 1, 'question preview renders its formula')
+    assert.equal((await page.$$('.manual-option-preview .katex')).length, 2, 'both option previews render their formulas')
+    const title = await page.$eval('.manual-title-preview .katex-html', element => element.textContent)
+    assert.doesNotMatch(title, /\$|\^|\\quad/, 'visible formula does not expose LaTeX source')
+    assert.ok(await page.$('.manual-title-preview .katex .msupsub'), 'the exponent is typeset')
+    for (const width of [1440, 390]) {
+      await page.setViewport({ width, height: 844, isMobile: true, hasTouch: true })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'formula confirmation fits desktop and mobile')
+    }
     await page.click('.manual-title-preview')
-    await page.$eval('.manual-title-editor', element => { element.value = '12 + 8 = 20'; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })); element.dispatchEvent(new FocusEvent('blur', { bubbles: true })) })
-    await page.waitForFunction(() => document.querySelector('.batch-review')?.textContent.includes('开始学习') && !document.querySelector('.batch-review [disabled].primary'))
+    assert.equal(await page.$eval('.manual-title-editor', element => element.value), recognizedTitle, 'clicking the formula edits its original source')
+    await page.$eval('.manual-title-editor', (element, value) => { element.value = value; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })); element.dispatchEvent(new FocusEvent('blur', { bubbles: true })) }, correctedTitle)
+    await page.waitForSelector('.manual-title-preview .katex')
+    await page.waitForFunction(() => !document.querySelector('.batch-review [disabled].primary'))
+    await page.click('.manual-option-preview')
+    assert.equal(await page.$eval('[aria-label="选项内容"]', element => element.value), '$(x-3)^2$')
+    await page.$eval('[aria-label="选项内容"]', (element, value) => { element.value = value; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })); element.dispatchEvent(new FocusEvent('blur', { bubbles: true })) }, String.raw`$\frac{(x-3)^2}{1}$`)
+    await page.waitForSelector('.manual-option-preview .katex .mfrac')
+    await page.waitForFunction(() => !document.querySelector('.batch-review [disabled].primary'))
     await page.click('.batch-review .primary')
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher/wrong-question/42' && document.querySelector('.wrong-coach .learning-map')?.textContent.includes('原题解析地图') && document.querySelector('.stage-continue button')?.textContent.includes('继续下一步'))
-    assert.equal(cardPatchCount, 1, 'the student correction is saved once')
+    assert.equal(cardPatchCount, 2, 'each student correction is saved once')
     assert.equal(conversationCount, 1)
     assert.equal(mapCount, 1, 'the original learning map starts automatically')
     assert.equal(await page.evaluate(() => window.__cameraTracks.every(track => track.readyState === 'ended')), true)

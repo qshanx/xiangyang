@@ -1,11 +1,12 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 
 for (const streaming of [false, true]) {
-  for (const mode of ['plain', 'material', 'configured'] as const) {
+  for (const mode of ['plain', 'material', 'configured', 'builtin', 'configured-builtin'] as const) {
     test(`${mode} 教练${streaming ? '流式' : '非流式'}请求保留可交互题卡协议`, async () => {
       const adapter = new InMemoryChatCompletionAdapter({ fixture: '等待学生选择。' })
       const service = new LlmService({} as any, {} as any, adapter)
@@ -15,12 +16,15 @@ for (const streaming of [false, true]) {
         options = (await context.prepare({ sessionId: 991, knowledgeBaseIds: [], question: '出一道一元二次方程选择题', ordinary: true })).options
       } else if (mode === 'material') {
         options = { conversationBackground: '已选数学教材', instructionPrompts: ['按学生进度学习。'] }
+      } else if (mode === 'builtin') {
+        options = { promptProfile: 'ai_learning_coach' }
       } else {
         options = { promptProfile: 'ai_learning_coach', coachInstruction: {
           instructionId: 3, versionId: 7, name: '数学教练', requiresKnowledgeBase: false,
-          systemPrompt: '按学生要求讲解数学并练习。',
+          systemPrompt: mode === 'configured-builtin' ? AI_LEARNING_COACH_SYSTEM_PROMPT : '按学生要求讲解数学并练习。',
         } }
       }
+      options.historyMessages ||= [{ role: 'assistant', content: 'A. 1 B. 2 C. 3 D. 4' }]
       if (streaming) {
         const { stream } = await service.answerWithGatewayModelStream('出一道选择题', [], 'fixture', 8192, options)
         for await (const _ of stream) {}
@@ -28,14 +32,15 @@ for (const streaming of [false, true]) {
         await service.answerWithGatewayModel('出一道选择题', [], 'fixture', 8192, options)
       }
       const prompt = adapter.requests[0].messages[0].content as string
+      assert.equal(prompt.split('【可交互题目协议】').length - 1, 1, '平台规则只组装一次')
       assert.ok(prompt.includes('[AI_COACH_QUESTION]'), '模型请求必须包含前端可点击题卡协议')
       assert.match(prompt, /优先于历史助手回复的排版示例/)
       assert.match(prompt, /type.*single_choice/)
       assert.match(prompt, /type.*fill_blank/)
       assert.match(prompt, /协议块内不得包含正确答案、解析或评分/)
       assert.match(prompt, /开放题直接在普通正文/)
-      if (mode !== 'configured') assert.doesNotMatch(prompt, /课前小测固定为 3 题/)
-      if (mode === 'plain') {
+      if (mode === 'plain' || mode === 'material') assert.doesNotMatch(prompt, /课前小测固定为 3 题/)
+      {
         const messages = adapter.requests[0].messages
         assert.equal(messages.at(-2)?.role, 'system', '旧文字题目历史之后必须重申题卡输出要求')
         assert.match(messages.at(-2)?.content as string, /AI_COACH_QUESTION/)
@@ -44,3 +49,15 @@ for (const streaming of [false, true]) {
     })
   }
 }
+
+for (const streaming of [false, true]) test(`非教练文本含协议标签时不启用题卡提醒（${streaming}）`, async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ fixture: '普通回答' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const options: AnswerOptions = { rawConversation: true, projectInstruction: '讨论 [AI_COACH_QUESTION] 字符串', historyMessages: [{ role: 'assistant', content: '已有历史' }] }
+  if (streaming) {
+    const { stream } = await service.answerWithGatewayModelStream('继续', [], 'fixture', 8192, options)
+    for await (const _ of stream) {}
+  } else await service.answerWithGatewayModel('继续', [], 'fixture', 8192, options)
+  assert.equal(adapter.requests[0].messages.filter(message => message.role === 'system').length, 1)
+  assert.doesNotMatch(adapter.requests[0].messages[0].content as string, /【可交互题目协议】/)
+})

@@ -38,3 +38,31 @@ for (const [label, body, expected] of [
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
 }
+
+test('模块浏览器沿用当前环境登记清单，登记用例失败仍阻断', async () => {
+  const { mkdirSync, copyFileSync } = await import('node:fs')
+  const { spawnSync } = await import('node:child_process')
+  const root = mkdtempSync(join(tmpdir(), 'core-module-browser-'))
+  try {
+    mkdirSync(join(root, 'scripts'), { recursive: true })
+    mkdirSync(join(root, 'frontend/test'), { recursive: true })
+    for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
+    const registered = 'ai-coach-registered.browser.integration.spec.mjs'
+    writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: ['test/' + registered], 'browser-postgres': ['test/ai-coach-postgres.browser.integration.spec.mjs'] }))
+    const header = "import test from 'node:test';\n"
+    const selected = join(root, 'frontend/test', registered)
+    writeFileSync(selected, header + "test('registered path',()=>{})")
+    writeFileSync(join(root, 'frontend/test/ai-coach-postgres.browser.integration.spec.mjs'), header + "test('other environment',{skip:'requires PostgreSQL'},()=>{})")
+    writeFileSync(join(root, 'frontend/test/ai-coach-unregistered.browser.integration.spec.mjs'), header + "test('unregistered path',()=>{throw Error('not registered in this environment')})")
+    const run = () => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], { cwd: root, env: { ...process.env, LOCAL_CI_BUSINESS_MODULE: 'student-learning', CORE_CI_ARTIFACTS: join(root, 'artifacts') }, encoding: 'utf8', timeout: 30000 })
+    const passing = run()
+    assert.equal(passing.status, 0, passing.stdout + passing.stderr)
+    assert.match(passing.stdout, /# tests 1/)
+    assert.match(passing.stdout, /# skipped 0/)
+    assert.doesNotMatch(passing.stdout, /other environment|unregistered path/)
+    writeFileSync(selected, header + "test('registered path',()=>{throw Error('registered failure must block')})")
+    const failing = run()
+    assert.notEqual(failing.status, 0)
+    assert.match(failing.stdout, /registered failure must block/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
