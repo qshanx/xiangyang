@@ -31,7 +31,9 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
    await page.waitForSelector('.capture-pages')
    await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'source.png', { type: 'image/png' })); const input = document.querySelector('.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
   }
-  await page.waitForFunction(() => document.querySelectorAll('.capture-pages article').length === 2 && !document.querySelector('.capture-pages article button:last-child')?.disabled)
+  await page.waitForFunction(() => document.querySelectorAll('.capture-pages article').length === 2 && !document.querySelector('.capture-pages > button')?.disabled)
+  const removals = await page.$$eval('.capture-pages article button', buttons => buttons.filter(button => button.textContent === '移除').map(button => button.disabled))
+  assert.deepEqual(removals, existing ? [true, true] : [false, false])
   const arrows = await page.$$eval('.capture-pages article button', buttons => buttons.filter(button => ['上移', '下移'].includes(button.textContent)).map(button => button.disabled))
   if (!existing) {
    assert.deepEqual(arrows, [true, false, false, true])
@@ -40,6 +42,8 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
   }
   assert.deepEqual(arrows, [true, true, true, true]); assert.equal(pageOrders.length, 0); assert.deepEqual(batch.pages.map(item => item.id), ['p1', 'p2'])
   assert.match(await page.$eval('.capture-pages', node => node.textContent), /已识别的照片保留原顺序/)
+  await page.click('.capture-pages article:first-of-type button:first-of-type'); await page.waitForSelector('[aria-label="图片预览"]')
+  assert.equal(await page.$eval('.image-preview button:last-of-type', button => button.disabled), true); await page.click('.image-preview button:first-of-type')
   await page.$$eval('.capture-pages > button', buttons => buttons.find(button => button.textContent === '手动框选题目').click()); await page.waitForSelector('.region-relation')
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
   await page.$$eval('.region-relation:last-of-type button', buttons => buttons.find(button => button.textContent === '提前阅读').click()); await saved
