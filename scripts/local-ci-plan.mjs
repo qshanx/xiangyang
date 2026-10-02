@@ -135,6 +135,7 @@ export function isCritical(file) {
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
+  if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints)\.md)$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file)) return []
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']

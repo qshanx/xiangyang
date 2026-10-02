@@ -8,6 +8,8 @@ import { moduleComponent, moduleTests, moduleOverreach } from '../local-ci-modul
 import { classify } from '../local-ci-plan.mjs'
 
 test('textbook changes select a nonempty textbook suite while shared services retain backend coverage', () => {
+  assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/SKILL.md', 'skills/xiangyang-textbook-rag-ingestion/references/project-entrypoints.md']), 'docs')
+  assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/scripts/unknown.py']), 'full')
   for (const file of [
     'backend/src/courses-admin/textbook-structure-candidate-storage.ts',
     'backend/src/courses-admin/textbook-structured-content.ts',
