@@ -5,6 +5,7 @@
     <p v-if="selectedRole === 'parent'" class="parent-hint" aria-live="polite">家长请使用学生账号，以家长身份登录后查看学习报告。</p>
     <PasswordLoginForm ref="form" :role="selectedRole" @login="signIn" />
     <router-link class="register-link" :to="entryOnly ? '/register' : '/register?homeCoach=continue'">还没有账号？注册账号</router-link>
+    <router-link class="admin-link" to="/admin/login">管理员登录 →</router-link>
   </ElDialog>
 </template>
 <script setup lang="ts">
@@ -35,4 +36,5 @@ async function signIn(params: { account: string; password: string; role: UserRol
 </script>
 <style scoped>
 .parent-hint{margin:12px 0 0;color:#64736a;font-size:13px;line-height:1.6}.hint{margin:0 0 16px;color:#64736a;line-height:1.6}.login-form{margin-top:20px}.register-link{display:block;text-align:center;margin-top:18px;color:#397b3e;font-size:13px}
+.admin-link{display:block;text-align:center;margin-top:12px;color:#617da0;font-size:12px}.admin-link:hover{color:#397b3e}
 </style>
