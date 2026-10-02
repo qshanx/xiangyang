@@ -472,3 +472,88 @@ test('快捷提示断网时保留原有文字重试方式',{skip,timeout:20000},
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'给点提示','ordinary quick text remains recoverable')
  },{streamFailure:'before'})
 })
+
+async function withPhotoVoice(setupVoice, verify) {
+  const {default:puppeteer}=await import('puppeteer-core')
+  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...voiceBrowserArgs]})
+  try {
+    const page=await browser.newPage();page.setDefaultTimeout(8000)
+    await page.setViewport({width:1440,height:900});await setupVoice(page)
+    await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
+    const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
+    const actions=[]
+    await page.setRequestInterception(true)
+    page.on('request',request=>{
+      const path=new URL(request.url()).pathname
+      if(!path.startsWith('/api/'))return void request.continue()
+      let data=[]
+      if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
+      else if(path==='/api/student/voice-input/availability')data={enabled:true}
+      else if(path.endsWith('/coaching'))data=snapshot
+      else if(path.endsWith('/action')||path.endsWith('/action/stream')){
+        const body=JSON.parse(request.postData());actions.push(body)
+        if(body.action==='navigate')snapshot.viewPhase=body.viewPhase
+        if(body.action==='chat')snapshot.messages.push({role:'user',content:body.message})
+        snapshot.version++
+        if(path.endsWith('/stream'))return void request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
+        data=snapshot
+      }
+      void request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
+    await page.waitForSelector('.photo-session-coach textarea')
+    await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
+    await verify(page,actions)
+  } finally {await browser.close()}
+}
+
+test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'wrong_question','1')
+      assert.equal(actions.length,0,'转写不能自动提交学习请求')
+      const draft=await page.$eval('textarea',e=>e.value)
+      await page.click('.input-row .primary')
+      await page.waitForFunction(()=>document.querySelector('textarea')?.value==='')
+      assert.equal(actions.length,1);assert.equal(actions[0].message,draft.trim());assert.equal(actions[0].action,'chat')
+    })
+  })
+})
+
+test('拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿',{skip,timeout:20000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      await page.setViewport({width:390,height:844})
+      const selector='textarea[aria-label="给教练的消息"]'
+      const box=await page.$eval(selector,e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})
+      await page.mouse.move(box.x,box.y);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+      await page.waitForFunction(s=>document.querySelector(s)?.value==='音频已接收',{},selector)
+      assert.equal(received.length,1);assert.equal(actions.length,0)
+      await page.focus(selector);await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback')
+      await page.click('.phase-steps button:nth-child(2)');await page.keyboard.up('Space')
+      await page.waitForFunction(()=>document.querySelector('[aria-current=step]')?.textContent.includes('费曼'))
+      assert.equal(await page.$('.voice-recording-feedback'),null);assert.equal(await page.$eval(selector,e=>e.value),'')
+      assert.equal(received.length,1,'阶段切换取消录音，不上传旧阶段音频')
+      await page.click('.phase-steps button:nth-child(1)')
+      await page.waitForFunction(s=>document.querySelector(s)?.value==='音频已接收',{},selector)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    })
+  })
+})
+
+test('拍题语音超过4000字保留全文、阻止发送，缩短后恢复',{skip,timeout:20000},async()=>{
+  await withVoiceReceiver(async({setupVoice,received})=>{
+    await withPhotoVoice(setupVoice,async(page,actions)=>{
+      const selector='textarea[aria-label="给教练的消息"]'
+      await page.$eval(selector,e=>{e.value='字'.repeat(3995);e.dispatchEvent(new Event('input',{bubbles:true}));e.focus();e.setSelectionRange(3995,3995)})
+      await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback');await page.keyboard.up('Space')
+      await page.waitForFunction(s=>document.querySelector(s)?.value.length===4015,{},selector)
+      assert.equal(received.length,1);await page.waitForSelector('#photo-coach-draft-limit')
+      assert.equal(await page.$eval('.input-row .primary',e=>e.disabled),true)
+      await page.keyboard.press('Enter');assert.equal(actions.length,0)
+      await page.$eval(selector,e=>{e.value=e.value.slice(0,4000);e.dispatchEvent(new Event('input',{bubbles:true}))})
+      await page.waitForFunction(()=>!document.querySelector('.input-row .primary')?.disabled)
+      assert.equal(await page.$('#photo-coach-draft-limit'),null)
+    })
+  },{text:'语'.repeat(20)})
+})
