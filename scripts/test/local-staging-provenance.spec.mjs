@@ -77,3 +77,18 @@ root="${dir}"; staging="${dir}"; runtime="${dir}"; label=fixture; domain=gui/fix
  assert.match(plist,/<string>gateway-serve<\/string>/)
  assert.doesNotMatch(plist,/PASSWORD|SECRET/)
 })
+
+test('canonical staging configures student citation files in the same private root as immutable textbook sources',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'staging-source-root-'));t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ mkdirSync(join(dir,'backend'),{recursive:true});mkdirSync(join(dir,'.local-staging'),{recursive:true})
+ writeFileSync(join(dir,'backend/.env'),'LEARNING_SOURCE_FILE_ROOT=/old/shared-root\nDOCUMENT_VERSION_SOURCE_ROOT=/old/source-root\nUNRELATED_FIXTURE=preserved\n')
+ const source=readFileSync(new URL('../local-staging.sh',import.meta.url),'utf8').split('case "${1:-}" in')[0]
+ execFileSync('bash',['-c',source+`
+ root="${dir}"; staging="$root/.local-staging"; env_file="$staging/backend.env"
+ runtime_env
+ `],{encoding:'utf8',cwd:dir})
+ const env=Object.fromEntries(readFileSync(join(dir,'.local-staging/backend.env'),'utf8').trim().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]))
+ assert.equal(env.LEARNING_SOURCE_FILE_ROOT,join(dir,'.local-staging/private-assets/document-version-source'))
+ assert.equal(env.LEARNING_SOURCE_FILE_ROOT,env.DOCUMENT_VERSION_SOURCE_ROOT)
+ assert.equal(env.UNRELATED_FIXTURE,'preserved')
+})

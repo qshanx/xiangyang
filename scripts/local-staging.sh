@@ -56,6 +56,7 @@ runtime_env() {
   set_env CORS_ORIGIN "http://127.0.0.1:$frontend_port"; set_env OCR_SERVICE_URL "http://127.0.0.1:$ocr_port/ocr"
   set_env LEARNING_ASSET_INGRESS_ROOT "$staging/private-assets/ingress"; set_env LEARNING_ASSET_STORAGE_ROOT "$staging/private-assets/storage"
   set_env DOCUMENT_VERSION_SOURCE_INCOMING_ROOT "$staging/private-assets/document-version-incoming"; set_env DOCUMENT_VERSION_SOURCE_STAGING_ROOT "$staging/private-assets/document-version-staging"; set_env DOCUMENT_VERSION_SOURCE_ROOT "$staging/private-assets/document-version-source"
+  set_env LEARNING_SOURCE_FILE_ROOT "$staging/private-assets/document-version-source"
 }
 stop() {
   launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
