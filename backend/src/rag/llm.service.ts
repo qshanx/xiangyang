@@ -584,6 +584,11 @@ export class LlmService {
       }
     }
 
+    // Legacy replies can teach the model a plain-text choice layout. Restate only
+    // the platform format after that history, keeping the student's wording intact.
+    if (systemPrompt?.includes('[AI_COACH_QUESTION]') && messages.some(message => message.role === 'assistant')) {
+      messages.push({ role: 'system', content: '本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。' })
+    }
     messages.push({ role: 'user', content: question });
     return messages;
   }
