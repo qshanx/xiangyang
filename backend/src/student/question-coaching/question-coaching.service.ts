@@ -140,6 +140,14 @@ export class QuestionCoachingService {
   }
 
   async learningAction(userId: number, id: CoachTarget, body: any, stream?: ConversationStream) {
+    // All callers cross this Interface. The legacy wire format is handled by
+    // its persistence Adapter; linked photo targets cannot write legacy history.
+    if (typeof body?.action === 'string' && body.action.startsWith('conversation_')) {
+      const row = await this.ownedQuestion(userId, id)
+      if (row.target.kind !== 'wrong-question' || !row.runConversationAction) throw new ConflictException('此题使用拍题四步辅导，请返回当前学习会话')
+      await row.runConversationAction(body, stream)
+      return this.coaching(userId, id)
+    }
     learningCommand(body)
     if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'dialogue_cancel', 'navigate'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)

@@ -284,11 +284,6 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async learningAction(userId: number, id: number, body: any, stream?: ConversationStream) {
-    if (typeof body?.action === 'string' && body.action.startsWith('conversation_')) {
-      await this.conversations.requireTarget(userId, id)
-      await this.conversations.action(userId, id, body, stream)
-      return this.coaching(userId, id)
-    }
     return this.common.learningAction(userId, { kind: 'wrong-question', id }, body, stream)
   }
 

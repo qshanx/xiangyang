@@ -125,6 +125,7 @@ EXPECT
   createdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
   pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --dbname="$pg_url" "$snapshot"
   psql "$pg_url" -Atqc "SELECT count(*) FROM \"_prisma_migrations\" WHERE finished_at IS NOT NULL" >/dev/null
+  node "$root/scripts/local-staging-provenance.mjs" snapshot "$root" "$runtime" "$snapshot" "$local_hash"
   info "真实数据库快照已恢复：$snapshot"
   start
 }
@@ -137,6 +138,7 @@ prepare() {
   (cd "$root/backend" && npm run build >/dev/null)
   rm -rf "$staging/backend-runtime"; mkdir -p "$staging/backend-runtime"
   cp -a "$root/backend/dist" "$staging/backend-runtime/dist"; ln -s "$root/backend/node_modules" "$staging/backend-runtime/node_modules"; ln -s "$staging/public-uploads" "$staging/backend-runtime/uploads"; cp "$env_file" "$staging/backend-runtime/.env"; chmod 600 "$staging/backend-runtime/.env"
+  "$node_bin" "$root/scripts/local-staging-provenance.mjs" build "$root" "$runtime"
 }
 serve() {
   local node_bin; node_bin=$(sed -n '1p' "$node_path")
@@ -159,7 +161,7 @@ case "${1:-}" in
   start) layout; postgres; start ;;
   sync) sync ;;
   stop) stop ;;
-  status) pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health" ;;
+  status) node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime"; pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health" ;;
   serve) serve ;;
   *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status>'; exit 2 ;;
 esac

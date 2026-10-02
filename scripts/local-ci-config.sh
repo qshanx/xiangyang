@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 node --test scripts/test/issue-closure-gate.spec.mjs scripts/test/issue-map-gate.spec.mjs
 node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs
-node --test scripts/test/core-learning-runner.spec.mjs
+node --test scripts/test/core-learning-runner.spec.mjs scripts/test/local-staging-provenance.spec.mjs
 node --test deploy/scripts/pi-report-release.spec.mjs
 node --test deploy/scripts/rag-release-maintenance.spec.cjs
 node --test deploy/scripts/read-ai-gateway-env.spec.mjs deploy/scripts/gateway-build-context.spec.mjs

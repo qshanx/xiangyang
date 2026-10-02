@@ -67,116 +67,32 @@ xiangyang/
 
 ---
 
-## 四、启动方式
+## 四、本地部署与数据库
 
-### 首次启动
-
-```bash
-# 1. 安装依赖
-(cd backend && npm ci)
-(cd frontend && npm ci)
-(cd ocr-service && npm ci)
-
-# 2. 数据库初始化
-cd backend
-npx prisma generate
-npx prisma db push
-npx ts-node --project prisma/tsconfig.json prisma/seed.ts
-
-# 3. 课程生成 Prompt 模板
-npx ts-node --project prisma/tsconfig.json prisma/seed-course-gen-prompts.ts
-
-# 4. 本地 19:00 三角色演示（仅专用 demo 数据库，且需显式确认）
-# 该 seed 还会配置学生可选的本地 Ollama 模型；选择别名 ollama:gemma4:latest。
-npm run seed:demo-three-role
-
-# 19:00 最小协作闭环（seed 输出的 studentId/taskId 填入教师页面）
-# 1. 以教师角色打开 /teacher/collaboration-reminders，发送“开始”提醒。
-# 2. 切换为学生角色，打开 /student/collaboration-reminders，点击“马上开始”。
-# 3. 切回教师角色，点击“查看回执”，确认学生回执已显示。
-
-# 19:00 教师任务闭环（仅专用 demo 后端进程，不写回 backend/.env）
-# seed 已创建“19:00 演示数学课程 / 加法基础 / 两位数加法”的正式可发布范围。
-# 下列随机值仅用于本地演示环境变量，不是账号或第三方凭据。
-export COLLABORATION_REMINDER_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_ASSIGNABLE_CONTENT_MODE=enabled
-export TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_INTERVENTION_V2_MODE=enabled
-export TEACHER_TASK_BATCH_WORKLIST_V2_MODE=enabled
-export DEMO_TEACHER_TASK_CURSOR_KEY="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS="demo:${DEMO_TEACHER_TASK_CURSOR_KEY}"
-
-# 1. 以教师角色打开 /teacher/tasks，选择“19:00 三角色演示班”。
-# 2. 点击“发布任务”，选择“19:00 演示数学课程 / 加法基础”及“两位数加法”，发布给整班。
-# 3. 切换学生角色，在今日任务完成新任务；切回 /teacher/tasks，确认任务卡的“执行”显示已完成 1 人。
-
-# 5. 编译
-(cd backend && npm run build)
-(cd frontend && npm run build)
-```
-
-### 日常启动
+整套本地联调唯一入口：
 
 ```bash
-# Git Bash 推荐方式：
-bash scripts/start-dev.sh
-
-# Windows 双击方式：
-scripts\start-dev.bat
+bash scripts/local-staging.sh status  # 查看健康、checkout、提交、后端构建与快照信息
+bash scripts/local-staging.sh start   # 使用现有 xiangyang_staging，编译并启动
+bash scripts/local-staging.sh stop
+bash scripts/local-staging.sh sync    # 显式刷新真实服务器快照，覆盖独立 staging 库
 ```
 
-### 停止
+日常测试使用已有的 `xiangyang_staging` 和真实账号。不要运行 seed、db push 或直接 npm dev 来替代这个环境。仅在明确需要刷新数据时执行 sync；不会因为没有历史快照元数据而自动覆盖现有库。
 
-```bash
-bash scripts/stop-dev.sh        # Git Bash
-scripts\stop-dev.bat            # CMD 双击
-```
+后端构建信息在启动准备完成后记录。前端读取当前 checkout，源码改变但后端未重建时，status 明确显示不一致。旧数据库若没有恢复元数据则显示未记录；不把目录中最近的 dump 当作实际恢复证明。状态信息不输出数据库连接凭据。
 
-### 重启
+`start-dev.sh` / `stop-dev.sh` / `restart-dev.sh` 是兼容入口；Windows bat 不得绕过 staging 直接启动整套环境。
 
-```bash
-bash scripts/restart-dev.sh     # Git Bash
-scripts\restart-dev.bat         # CMD 双击
-```
+## 五、修改与验证
 
-### 健康检查
+任务分支修改完成后运行 `bash scripts/local-ci.sh`，默认按实际影响执行部分 CI；需要诊断失败用例时运行最小检查。完成后合入本地 main，通过上述入口重新部署并验收，再按已授权范围向远端发布。
 
-```bash
-# 开发前必须运行，全部 PASS 后才能开始业务开发
-bash scripts/health-check.sh    # Git Bash
-scripts\health-check.bat        # CMD 双击
-```
+单个 Module 调试可使用其测试命令；单测通过、构建通过和健康就绪均不能替代完整用户路径验收。
 
----
+## 六、数据库变更
 
-## 五、开发流程
-
-```
-[1] bash scripts/health-check.sh     ← 全部 PASS 后才能继续
-[2] 开发业务功能
-[3] npm run build / vite build       ← 编译验证
-[4] vue-tsc / tsc --noEmit           ← 类型检查
-[5] bash scripts/health-check.sh     ← 回归验证
-```
-
----
-
-## 六、数据库操作
-
-```bash
-# Schema 变更后同步数据库
-cd backend
-npx prisma db push
-
-# 生成 Prisma Client
-npx prisma generate
-
-# 查看数据库
-npx prisma studio
-
-# 创建迁移
-npx prisma migrate dev --name 迁移名称
-```
+结构变更使用已审阅的迁移，单独记录影响与验证。测试环境只操作独立 staging 库；不得以重新 seed 或 db push 的方式解决真实账号或数据缺失问题。
 
 ---
 
@@ -198,53 +114,14 @@ cd backend && node dist/main.js
 
 ## 八、常见问题
 
-### Q: localhost:5173 ERR_CONNECTION_REFUSED
+页面打不开、数据库未就绪或后端数据异常，先执行 `bash scripts/local-staging.sh status`，核对版本信息，再检查 `.local-staging/runtime` 的 backend/frontend/ocr 日志。需要重启时执行 start；需要刷新真实数据时才执行 sync。
 
-**原因：** Vite 进程被杀（如误用 `taskkill //IM node.exe`）
+版本不一致时重新 start；数据库快照信息未记录不代表数据库为空，也不能据此自动恢复或新建测试账号。
 
-**解决：**
-```bash
-bash scripts/start-dev.sh
-```
+## 九、日志与元数据
 
-### Q: 后端 3001 无法启动
+- `.local-staging/runtime/backend.log`、`frontend.log`、`ocr.log`
+- `.local-staging/runtime/backend-build.json`：实际构建提交、源码指纹及时间
+- `.local-staging/runtime/database-snapshot.json`：成功恢复的快照标识、校验与时间
 
-**原因：** 端口被占用 / 数据库未连接 / 编译产物过时
-
-**解决：**
-```bash
-# 检查端口
-netstat -ano | grep :3001
-
-# 重新编译
-cd backend && npm run build
-
-# 检查数据库连接
-psql -U postgres -h localhost -d xiangyang -c "SELECT 1"
-```
-
-### Q: Prisma 报错
-
-**原因：** Schema 变更后 Client 未更新
-
-**解决：**
-```bash
-cd backend && npx prisma generate && npx prisma db push
-```
-
-### Q: 前端类型检查报错
-
-**解决：**
-```bash
-cd frontend && npx vue-tsc --noEmit
-```
-
----
-
-## 九、日志文件
-
-| 文件 | 说明 |
-|------|------|
-| `backend.log` | 后端运行日志 |
-| `frontend.log` | 前端运行日志 |
-| `backend/prompt_logs/` | AI 课程生成 Prompt + 响应原文 |
+这些本地文件不提交仓库。元数据缺失或不可读取时明确显示未知。

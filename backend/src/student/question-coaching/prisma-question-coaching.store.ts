@@ -40,6 +40,10 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     return { ...row, coachingState: row.coachingState as any, target, photoStudyOrigin: !!row.photoStudyCandidate,
       question: row.photoStudyCandidate ? { ...row.question, analysis: (row.uploadCoachCard as any)?.analysis || null } : row.question,
       hasSourceImage: !!source || (Array.isArray(row.photoStudyCandidate?.regions) && row.photoStudyCandidate.regions.length > 0),
+      runConversationAction: this.conversations ? async (body, stream) => {
+        await this.conversations!.requireTarget(userId, id)
+        await this.conversations!.action(userId, id, body, stream)
+      } : undefined,
       readConversation: async () => this.conversations ? this.conversations.read(userId, id) : null,
       readTraining: async () => {
         const set = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } })

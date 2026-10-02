@@ -6,6 +6,7 @@ import { moduleComponent } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
