@@ -131,6 +131,7 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
+    await page.waitForFunction(() => document.activeElement?.classList.contains('source-close'))
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true)
     await page.evaluate(() => document.querySelector('.focus-return').focus())
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true, '阅读区后的焦点哨兵应回到弹窗开头')
