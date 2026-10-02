@@ -1,6 +1,6 @@
 <template>
   <PhotoSessionCoach v-if="photoSessionId" :key="photoSessionId" :session-id="photoSessionId" :wrong-question-id="id" />
-  <main v-else class="coach-page wrong-coach" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
+  <main v-else class="coach-page wrong-coach question-learning-page" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
     <div class="coach-topbar" :inert="mobileSourceOpen">
       <header class="coach-header"><button class="secondary coach-back mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
       <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/4⌄</button>
@@ -267,3 +267,5 @@ const unsubscribe=subscribeSessionEpoch(()=>{abort();session.clear();snapshot.va
 onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewport);window.removeEventListener('resize',resizeViewport);remember();disposed=true;session.dispose();abort();replyStream.dispose();unsubscribe();clearInterval(poll);clearImage()})
 </script>
 <style scoped src="./WrongQuestionCoach.css" />
+
+<style scoped src="./QuestionLearningTheme.css" />
