@@ -24,7 +24,7 @@
       </nav>
     </template>
     <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
-    <template v-if="!isPhotoCaptureRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
+    <template v-if="!isPhotoCaptureRoute && !isPhotoSessionRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
     <router-view :key="studentPageKey" />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
@@ -63,12 +63,13 @@ const { studentStyleTheme } = useStudentStyleTheme()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const isPhotoCaptureRoute = computed(() => route.path === '/student/photo-study')
+const isPhotoSessionRoute = computed(() => route.name === 'StudentPhotoSessionCoach')
 const photoViewport = window.matchMedia('(max-width: 768px)')
 const photoMobile = ref(photoViewport.matches)
 const updatePhotoViewport = () => { photoMobile.value = photoViewport.matches }
 photoViewport.addEventListener('change', updatePhotoViewport)
 onUnmounted(() => photoViewport.removeEventListener('change', updatePhotoViewport))
-const isPhotoFocusRoute = computed(() => isPhotoCaptureRoute.value && (photoMobile.value || route.query.collectionStyle !== 'manual_single'))
+const isPhotoFocusRoute = computed(() => isPhotoSessionRoute.value || (isPhotoCaptureRoute.value && (photoMobile.value || route.query.collectionStyle !== 'manual_single')))
 watch(() => route.path, path => {
   if (path === '/student/ai-teacher' || path === '/student/ai-teacher-v2') trackProductEvent('ai_coach', 'module_viewed')
   if (path === '/student/wrong-book') trackProductEvent('wrong_book', 'module_viewed')
