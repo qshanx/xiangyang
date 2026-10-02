@@ -10,10 +10,11 @@ import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { PhotoCoachingController } from '../src/student/photo-study/photo-coaching.controller'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
-import { createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { PHOTO_COLLECTION_OWNER } from '../src/learning-core/correction/public/v1'
 import { PhotoRecognitionService } from '../src/student/photo-study/photo-recognition.service'
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
@@ -48,6 +49,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
       return found
     } } },
     { provide: 'PRISMA', useValue: prisma },
+    { provide: PHOTO_COLLECTION_OWNER, useValue: createPrismaPhotoCollectionOwner(prisma) },
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
@@ -111,7 +113,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(updated.status, 200, await updated.clone().text())
     assert.equal((await updated.json() as any).targetNotebookId, notebook.id)
     assert.equal((await send(studentToken, `/batches/${batch.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetNotebookId: null, expectedRevision: batch.revision, requestId: 'target-2' }) })).status, 409)
-    const fresh = new PhotoStudyService(prisma, app.get(StudentNotebooksService))
+    const fresh = new PhotoStudyService(prisma, app.get(StudentNotebooksService), createPrismaPhotoCollectionOwner(prisma))
     assert.equal((await fresh.readBatch(student.id, batch.id)).targetNotebookId, notebook.id)
     const png = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()
     // New default commands require ended acquisition and an explicit versioned verification.

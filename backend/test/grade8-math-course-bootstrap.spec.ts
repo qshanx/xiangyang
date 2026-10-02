@@ -96,7 +96,9 @@ test('re-running the same bootstrap from another authorized administrator reuses
 
 test('review-only candidate courses stay drafts and exclude explicitly marked supplementary outlines', async () => {
   const f = harness()
-  f.versions[1].outlines[0].sourceText = '已审核金标准目录；非课程单元'
+  const supplementaryOutline = f.versions[1].outlines[0]
+  assert.ok('sourceText' in supplementaryOutline)
+  supplementaryOutline.sourceText = '已审核金标准目录；非课程单元'
   const result = await f.service.run({
     knowledgeBaseId: 80,
     documentVersionRefs: ['document-version:467:1', 'document-version:483:1'],

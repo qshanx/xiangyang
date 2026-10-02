@@ -6,6 +6,7 @@ import { StudentUploadedWrongQuestionService } from '../student-uploaded-wrong-q
 import { sourceImageData } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
 import type { BatchView, BatchViewState, CandidatePatch, CollectionStyle, EditableCard, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
+import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { cropRegions, validateRegions } from './photo-regions'
 import { newCoaching, uploadedQuestionContext } from '../question-coaching/question-coaching.service'
 
@@ -18,7 +19,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 
 @Injectable()
 export class PhotoStudyService {
-  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService, @Optional() private readonly uploads?: StudentUploadedWrongQuestionService) {}
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService, @Inject(PHOTO_COLLECTION_OWNER) private readonly collectionOwner: PhotoCollectionOwner, @Optional() private readonly uploads?: StudentUploadedWrongQuestionService) {}
 
   async startConversation(userId: number, candidateId: string, expectedRevision: number): Promise<{ wrongQuestionId: number }> {
     validId(candidateId)
@@ -245,7 +246,7 @@ export class PhotoStudyService {
       }
       const supersededAt = new Date()
       const wrongIds = originals.flatMap(candidate => candidate.wrongQuestionId ? [candidate.wrongQuestionId] : [])
-      if (wrongIds.length) await tx.wrongQuestion.updateMany({ where: { id: { in: wrongIds }, userId }, data: { photoSupersededAt: supersededAt } })
+      if (wrongIds.length) await this.collectionOwner.supersede({ userId, wrongQuestionIds: wrongIds, supersededAt }, tx)
       await tx.photoStudySession.updateMany({ where: { candidateId: { in: ids }, userId }, data: { revision: { increment: 1 } } })
       // Retain original recognition, edits and verification as historical evidence.
       await tx.photoStudyCandidate.updateMany({ where: { id: { in: ids }, batchId: id }, data: { status: 'superseded', selected: false, lineage: { successorIds }, revision: { increment: 1 } } })

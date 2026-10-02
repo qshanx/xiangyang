@@ -12,7 +12,7 @@ import { PhotoCoachingController } from '../src/student/photo-study/photo-coachi
 import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 
@@ -21,7 +21,7 @@ test('photo four-step private state, concurrent start/edit, attachments and link
   assert.equal(new URL(url!).hostname, '127.0.0.1'); assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   const ai: any = { discussLearning: async (_input: unknown, official: boolean) => { assert.equal(official, true); return { reply: '请解释你使用的关系。' } }, readCoachingImage: async (_image: unknown, _input: unknown, official: boolean) => { assert.equal(official, true); return { transcription: '学生演算', reply: '请核对识别文字。' } } }
-  const photos = new PhotoStudyService(prisma, {} as any)
+  const photos = new PhotoStudyService(prisma, {} as any, createPrismaPhotoCollectionOwner(prisma))
   const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
   const common = new QuestionCoachingService(store, ai)
   const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)

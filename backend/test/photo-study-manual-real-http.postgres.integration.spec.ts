@@ -67,7 +67,7 @@ test('manual crop: actual HTTP, image cropping and isolated PostgreSQL with dete
     await prisma.userRole.createMany({ data: students.map(user => ({ userId: user.id, roleId: role.id })) })
     const owner = students[0].id, foreign = students[1].id
     const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
-    const photos = new PhotoStudyService(prisma, notebooks)
+    const photos = new PhotoStudyService(prisma, notebooks, createPrismaPhotoCollectionOwner(prisma))
     const recognition = new PhotoRecognitionService(prisma, ai, photos)
     const collection = new PhotoCollectionService(prisma, ai, createPrismaPhotoCollectionOwner(prisma))
     const coaching = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai)), ai)
