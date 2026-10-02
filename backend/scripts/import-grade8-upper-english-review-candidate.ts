@@ -39,6 +39,27 @@ function candidateBody(pageStart: number, pageEnd: number, body: string) {
   return `教材识别候选｜待人工复核\n原书物理页：${pageStart}${pageEnd > pageStart ? `–${pageEnd}` : ''}\n\n${body}`
 }
 
+function pagesFromManifest(raw: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_INVALID')
+  }
+  const pages = (value as { pages?: unknown })?.pages
+  if (!Array.isArray(pages)) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_PAGES_MISSING')
+  const result = new Map<number, string>()
+  for (const page of pages) {
+    if (!page || typeof page !== 'object') throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_PAGE_INVALID')
+    const { pageNumber, text } = page as { pageNumber?: unknown; text?: unknown }
+    if (!Number.isSafeInteger(pageNumber) || typeof text !== 'string' || result.has(pageNumber)) {
+      throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_PAGE_INVALID')
+    }
+    result.set(pageNumber, text.trim())
+  }
+  return result
+}
+
 async function main() {
   if (!process.argv.includes('--apply')) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_APPLY_REQUIRED')
   const sourcePath = resolve(argument('source') || '')
@@ -46,6 +67,7 @@ async function main() {
   const [sourceStats, manifestStats] = await Promise.all([stat(sourcePath), stat(manifestPath)])
   if (!sourceStats.isFile() || !manifestStats.isFile()) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_INPUT_MISSING')
   if (await sha256(sourcePath) !== SOURCE_SHA256) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_SOURCE_HASH_MISMATCH')
+  const manifestPages = pagesFromManifest(await readFile(manifestPath, 'utf8'))
 
   const incomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
   if (!incomingRoot) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ROOT_REQUIRED')
@@ -130,11 +152,6 @@ async function main() {
     if (!course || course.chapters.length !== EXPECTED_LESSONS || course.chapters.some((lesson: any) => lesson.contentScopeBindings.length !== 1)) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_BINDING_INVALID')
     const sourceVersionId = course.chapters[0].contentScopeBindings[0].documentVersionId
     if (course.chapters.some((lesson: any) => lesson.contentScopeBindings[0].documentVersionId !== sourceVersionId)) throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MULTIPLE_SOURCES')
-    const contents = await prisma.documentContent.findMany({
-      where: { documentId: imported.documentId, pageNumber: { not: null } },
-      select: { pageNumber: true, sortOrder: true, content: true },
-      orderBy: [{ pageNumber: 'asc' }, { sortOrder: 'asc' }],
-    })
     let points = 0
     for (const lesson of course.chapters) {
       const binding = lesson.contentScopeBindings[0]
@@ -147,9 +164,7 @@ async function main() {
         .map((other: any) => other.sectionVersion.pageNumber as number)
         .sort((left: number, right: number) => left - right)[0]
       const bodyEnd = nextSectionStart ? nextSectionStart - 1 : pageEnd
-      const body = contents
-        .filter((page: any) => page.pageNumber >= pageStart && page.pageNumber <= bodyEnd)
-        .map((page: any) => page.content.trim())
+      const body = Array.from({ length: bodyEnd - pageStart + 1 }, (_, index) => manifestPages.get(pageStart + index) || '')
         .filter(Boolean)
         .join('\n\n')
         .trim()
