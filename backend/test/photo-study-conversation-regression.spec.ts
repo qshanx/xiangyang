@@ -62,12 +62,12 @@ test('普通追问的无效讲解字段仍拒绝，不能用去掉评估绕过�
  const f = aiWithResponse({ ...response, reply: '' })
  await assert.rejects(() => f.ai.dialoguePracticeTurn({ intent: 'conversation', message, practice: { status: 'active', target: '数列周期', rounds: [{ id: 'one', closed: true, hinted: false, responses: [], question }] } }))
 })
-test('已结束题明确继续练习仍以 start_practice 开始新题', async () => {
+for (const [action, text, status] of [['dialogue_chat', '请继续练习。', 'active'], ['dialogue_start', '', 'complete']] as const) test(`已结束题显式 ${action} 仍以 start_practice 开始新题`, async () => {
  let intent: unknown
- let state: CoachingState = { version: 1, phase: 'guide', messages: [], dialoguePractice: { status: 'active', target: '数列周期', rounds: [{ id: 'one', closed: true, hinted: false, responses: [], question }] } }
+ let state: CoachingState = { version: 1, phase: 'guide', messages: [], dialoguePractice: { status, target: '数列周期', rounds: [{ id: 'one', closed: true, hinted: false, responses: [], question }] } }
  const store = { load: async () => ({ id: 7, userId: 8, target: { kind: 'wrong-question', id: 7 }, coachingState: structuredClone(state), question: { title: question.prompt, options: [], knowledgePoints: [] }, readConversation: async () => null, readTraining: async () => null, readHistory: async () => [] }), compareAndSwap: async (_u: unknown, _t: unknown, _e: unknown, next: CoachingState) => { state = structuredClone(next); return state } } as unknown as QuestionCoachingStore
  const ai = { dialoguePracticeTurn: async (context: any) => { intent = context.intent; return { hintProvided: false, target: '数列周期', reply: '请作答', decision: 'ask', reason: '继续练习', assessment: null, question: { ...question, prompt: '已知 a1=5，求 a2025。' } } } } as unknown as StudentWrongQuestionAiAnalysisService
- const result = await new QuestionCoachingService(store, ai).learningAction(8, { kind: 'wrong-question', id: 7 }, { action: 'dialogue_chat', message: '请继续练习。', version: 1, requestId: 'continue' })
+ const result = await new QuestionCoachingService(store, ai).learningAction(8, { kind: 'wrong-question', id: 7 }, { action, message: text, version: 1, requestId: 'continue' })
  assert.equal(intent, 'start_practice'); assert.equal(result.dialoguePractice?.rounds.length, 2)
 })
 
