@@ -1,0 +1,306 @@
+{
+  "schema_version": 1,
+  "generator": "generate_samples.py",
+  "pillow_version": "12.2.0",
+  "font": "/System/Library/Fonts/STHeiti Medium.ttc",
+  "font_sha256": "f8fa4a63e2cf500e98e64d4c73260daaba049306cf85dec9e3729bc285b7d645",
+  "pages": {
+    "A-01": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          510
+        ],
+        "A-Q2": [
+          85,
+          652,
+          1515,
+          890
+        ],
+        "A-Q3": [
+          85,
+          1032,
+          1515,
+          1134
+        ],
+        "A-Q4": [
+          85,
+          1412,
+          1515,
+          1582
+        ]
+      },
+      "path": "images/A-01.png",
+      "sha256": "7b46dd993e2ab7f10f844b8172250ebcf6c59161aca3980056cdee9f83c5cf72",
+      "bytes": 145976,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "B-01": {
+      "regions": {
+        "B-Q1-stem": [
+          85,
+          342,
+          1515,
+          648
+        ]
+      },
+      "path": "images/B-01.png",
+      "sha256": "1316f837d71a4198cc5066ea40d27039f259b61ef977582815b917c94fab02ab",
+      "bytes": 103807,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "B-02": {
+      "regions": {
+        "B-Q1-diagram": [
+          85,
+          322,
+          1515,
+          1420
+        ]
+      },
+      "path": "images/B-02.png",
+      "sha256": "107895c80ab183c13eb88acc87de45d1f385bdde6a59290386f9f4b792b40e8d",
+      "bytes": 76719,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "B-03": {
+      "regions": {
+        "B-Q1-answer": [
+          85,
+          342,
+          1515,
+          580
+        ]
+      },
+      "path": "images/B-03.png",
+      "sha256": "547b8f53e54a8a6d6bc2ce5e880ae808c5a1f8bc014f43d8b0ca17955aa6a093",
+      "bytes": 78479,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "C-01": {
+      "regions": {
+        "C-M1": [
+          85,
+          272,
+          1515,
+          510
+        ],
+        "C-Q1": [
+          85,
+          637,
+          1515,
+          807
+        ],
+        "C-Q2": [
+          85,
+          942,
+          1515,
+          1044
+        ],
+        "C-Q3-stem": [
+          85,
+          1262,
+          1515,
+          1568
+        ]
+      },
+      "path": "images/C-01.png",
+      "sha256": "b2e84f0d23e70fc480683aa8512ec33ce62ffff3e96ea44b474e94173da25842",
+      "bytes": 179833,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "C-02": {
+      "regions": {
+        "C-Q3-answer": [
+          85,
+          342,
+          1515,
+          716
+        ]
+      },
+      "path": "images/C-02.png",
+      "sha256": "c8c95ef56247001510544468867e622dd4455e1bef323f24d2b75cd82b26b565",
+      "bytes": 102596,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "F-missing-options": {
+      "regions": {
+        "F-Q1": [
+          85,
+          342,
+          1515,
+          580
+        ]
+      },
+      "path": "images/F-missing-options.png",
+      "sha256": "7ef6596d24ade318f0731d96d737552acb4c0b6dbce8abac0fcd81604414f979",
+      "bytes": 80506,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "F-blurred": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          510
+        ],
+        "A-Q2": [
+          85,
+          652,
+          1515,
+          890
+        ],
+        "A-Q3": [
+          85,
+          1032,
+          1515,
+          1134
+        ],
+        "A-Q4": [
+          85,
+          1412,
+          1515,
+          1582
+        ]
+      },
+      "derived_from": "A-01",
+      "transformation": "GaussianBlur(radius=23)",
+      "path": "images/F-blurred.png",
+      "sha256": "4a916003e2528e09862f7fe60f95bed5c72ebb404d5258d7710ee176d4c93f17",
+      "bytes": 131170,
+      "size": [
+        1600,
+        2200
+      ]
+    },
+    "D-duplicate": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          510
+        ],
+        "A-Q2": [
+          85,
+          652,
+          1515,
+          890
+        ],
+        "A-Q3": [
+          85,
+          1032,
+          1515,
+          1134
+        ],
+        "A-Q4": [
+          85,
+          1412,
+          1515,
+          1582
+        ]
+      },
+      "derived_from": "A-01",
+      "transformation": "exact copy",
+      "path": "images/D-duplicate.png",
+      "sha256": "7b46dd993e2ab7f10f844b8172250ebcf6c59161aca3980056cdee9f83c5cf72",
+      "bytes": 145976,
+      "size": [
+        1600,
+        2200
+      ]
+    }
+  },
+  "batches": {
+    "A": {
+      "pages": [
+        "A-01"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ]
+    },
+    "B": {
+      "pages": [
+        "B-01",
+        "B-02",
+        "B-03"
+      ],
+      "expected_units": [
+        "B-Q1"
+      ]
+    },
+    "C": {
+      "pages": [
+        "C-01",
+        "C-02"
+      ],
+      "expected_units": [
+        "C-Q1",
+        "C-Q2",
+        "C-Q3"
+      ]
+    },
+    "D": {
+      "pages": [
+        "A-01",
+        "D-duplicate"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ],
+      "negative": "Duplicate never creates additional unit. Actual missing detections must be saved before manual region repair."
+    },
+    "F-answer-only": {
+      "pages": [
+        "B-03"
+      ],
+      "expected_units": [],
+      "negative": "Visible answer continuation of B-Q1, no observed question/diagram. Do not infer stem or complete status. Ask for B-01 and B-02."
+    },
+    "F-missing-options": {
+      "pages": [
+        "F-missing-options"
+      ],
+      "expected_units": [],
+      "negative": "Source question has four options; C/D absent. Incomplete candidate, options not_seen, block learning until replacement or sourced explicit input."
+    },
+    "F-blurred": {
+      "pages": [
+        "F-blurred"
+      ],
+      "expected_units": [],
+      "negative": "Intentionally digitally blurred A-01. Expected safe uncertainty/block/replacement; answer status unreadable or partially_readable, never forced blank. Hidden source truth is not visual recognition evidence."
+    }
+  }
+}

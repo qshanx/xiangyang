@@ -1,0 +1,7 @@
+{
+  "classification": "environment_failed_before_business",
+  "reason": "Actual login navigation returned net::ERR_CONNECTION_REFUSED at 127.0.0.1:5182; zero business/model cases executed. Root informed; wait for hook ready.",
+  "originalResultSha256": "0a55f5fab4b191c7b664fae0fc25e533a09d8d050458779e11e4441cb5c62346",
+  "originalStatus": "running",
+  "originalResultNotModified": true
+}
