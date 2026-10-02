@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { formatIdentity, stagingIdentity } from './local-staging-provenance.mjs'
+import { assertSnapshotRestored, formatIdentity, readSnapshotIdentity, snapshotNeedsRecovery, stagingIdentity } from './local-staging-provenance.mjs'
 
 const defaultRegistry = join(homedir(), '.codex', 'local-staging-leases')
 const alive = pid => { try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' } }
@@ -94,6 +94,7 @@ export function beginOperation(config, action, { registry = defaultRegistry, pro
     if (oldConfig) oldConfig.ports = [...config.ports.slice(0, 4), ...oldConfig.ports.filter(port => !config.ports.slice(0, 4).includes(port))]
     const active = [...new Set([...probe(config), ...(oldConfig ? probe(oldConfig) : [])])]
     if (!previous && active.length && !claimUnowned) throw new Error(`运行环境未归属（${active.join(', ')}）；先 status 核对，再显式 status --claim-unowned 只登记占用`)
+    if (action === 'start') assertSnapshotRestored(join(config.staging, 'runtime'))
     if (previous?.state === 'released' && active.some(resource => resource !== `port:${config.ports[0]}`)) throw new Error('已释放环境出现新的应用或 gateway 占用，保留环境并先核对来源')
     if (previous?.state === 'released' && action === 'start' && active.length && !previous.snapshot) throw new Error('继承的运行数据库缺少快照身份；请主动 sync，不能直接 start')
     const token = randomUUID(), now = new Date().toISOString()
@@ -108,18 +109,19 @@ export function assertOperation(config, action, token, { registry = defaultRegis
   if (!token || lease?.task !== config.task || lease?.root !== config.root || lease?.staging !== config.staging || JSON.stringify(lease?.resources) !== JSON.stringify(resources(config)) || lease?.operation?.token !== token || lease?.operation?.action !== action || !alive(lease.operation.pid)) throw new Error('staging 占用凭证无效，必须从正常命令入口登记')
 }
 function snapshotIdentity(config) {
-  try {
-    const value = JSON.parse(readFileSync(join(config.staging, 'runtime/database-snapshot.json'), 'utf8'))
-    if (validSnapshot(value)) return value
-  } catch { /* An old environment stays explicitly unrecorded. */ }
-  return null
+  return readSnapshotIdentity(join(config.staging, 'runtime'))
 }
 export function finishOperation(config, token, action, code, { registry = defaultRegistry, probe = probeResources, release = false } = {}) {
   return transaction(registry, () => {
     assertOperation(config, action, token, { registry })
     const { lease, path } = readOccupancy(config, { registry }), active = probe(config)
     const value = { ...lease, operation: null, updatedAt: new Date().toISOString(), state: code === 0 ? action === 'claim' ? 'claimed-unverified' : action === 'stop' ? 'stopped' : 'running' : 'failed', lastAction: action, lastExitCode: code, snapshot: snapshotIdentity(config) }
-    if (code === 0 && action === 'stop' && !active.length) { rmSync(path); return null }
+    const recoveryRequired = snapshotNeedsRecovery(join(config.staging, 'runtime'))
+    if (code === 0 && action === 'stop' && !active.length && !recoveryRequired) { rmSync(path); return null }
+    if (code === 0 && action === 'stop' && release && (recoveryRequired || !value.snapshot)) {
+      const failure = recoveryRequired ? '数据库恢复未完成，不能释放；必须由原持有任务重新 sync' : '数据库快照身份未记录，不能释放；保留原持有任务'
+      value.state = 'failed'; value.lastExitCode = 1; value.lastError = failure; writeRecord(path, value); throw new Error(failure)
+    }
     if (code === 0 && action === 'stop' && release) {
       const failure = active.some(resource => resource !== `port:${config.ports[0]}`) ? '应用或 gateway 仍在运行，不能释放占用；保留原持有任务' : !value.snapshot ? '数据库仍运行且快照身份未记录，不能释放；保留原持有任务' : null
       if (failure) { value.state = 'failed'; value.lastExitCode = 1; value.lastError = failure; writeRecord(path, value); throw new Error(failure) }

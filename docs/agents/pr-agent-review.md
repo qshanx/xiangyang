@@ -18,6 +18,8 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 
 审查必须逐项有证据。无源、进程失败、无法解析、P0/P1、任一轴失败或验收项未验证均停止 PR。通过凭据记录 CLI 二进制绝对路径、版本、明确选择的模型与推理级别，并将这四项纳入需求 hash；同时绑定仓库、head、代码树、base、main 及需求内容。PR 操作前再次核对，二进制路径、模型、推理级别或 CLI 版本变化均需重审。凭据和原始日志保存在 `.runtime/pr-agent-review/`，不是代码提交的一部分。此本地凭据防误用，不具备不可伪造的服务端签名。
 
+创建路径在长审查结束后、推送之前刷新 `origin/main`，重新核对 local-ci、当前 head 和审查凭据；过期时不会继续推送或登记状态。推送后、实际创建/合并操作前仍保留最终复核。远端和网页客户端的原子强制约束仍需服务端保护，本地检查不能冒充该保证。
+
 Codex 原生 hook 的 `agent` / `prompt` handler 当前只被解析而跳过，长审查不能配置为该类型。原生 `command` hook 只拦常见直接 `gh pr create/merge`，同步长审查由入口完成。安装命令：`node scripts/install-pr-review-hook.mjs`，保留并备份其他钩子。用户必须在 `/hooks` 确认信任；配置写入和单测不代表当前会话已激活，Agent 不得伪造 trusted_hash。
 
 这套入口和原生工具钩子不能强制网页或其他客户端遵守，不能宣称 GitHub 服务端已强制审查。服务端保护需另行配置可信状态和 ruleset；本次不更改平台策略。

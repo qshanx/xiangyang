@@ -11,11 +11,30 @@ function fixture(t) {
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const root = join(directory, 'checkout'), registry = join(directory, 'leases')
   mkdirSync(join(root, '.local-staging/runtime'), { recursive: true })
+  writeFileSync(join(root, '.local-staging/runtime/database-snapshot.json'), JSON.stringify(snapshot))
   return { directory, root, registry, config: stagingConfig(root, join(root, '.local-staging'), 'fixture', [55433, 3011, 5181, 3091], 'issue:1012') }
 }
 const inactive = () => []
 const postgresOnly = config => [`port:${config.ports[0]}`]
 const snapshot = { snapshot: 'production-fixture.dump', sha256: 'a'.repeat(64), restoredAt: '2026-10-02T00:00:00Z' }
+function preparedSource(root) {
+  const staging = join(root, '.local-staging')
+  mkdirSync(join(staging, 'runtime'), { recursive: true })
+  writeFileSync(join(staging, 'runtime/database-snapshot.json'), JSON.stringify(snapshot))
+  return staging
+}
+
+test('missing or unreadable restored-source metadata cannot allow ordinary start or inherited start', t => {
+  const f = fixture(t)
+  rmSync(join(f.config.staging, 'runtime/database-snapshot.json'))
+  assert.throws(() => beginOperation(f.config, 'start', { registry: f.registry, probe: inactive }), /快照身份/)
+  writeFileSync(join(f.config.staging, 'runtime/database-snapshot.json'), '{')
+  assert.throws(() => beginOperation(f.config, 'start', { registry: f.registry, probe: inactive, inherit: true }), /快照身份/)
+  assert.equal(readOccupancy(f.config, { registry: f.registry }).lease, null)
+  const g = releasedEnvironment(t)
+  rmSync(join(g.config.staging, 'runtime/database-snapshot.json'))
+  assert.throws(() => beginOperation(g.config, 'start', { registry: g.registry, probe: postgresOnly, inherit: true }), /快照身份/)
+})
 
 test('another task and another overlapping worktree cannot take or stop a live lease', t => {
   const f = fixture(t), owner = beginOperation(f.config, 'start', { registry: f.registry, probe: inactive })
@@ -51,6 +70,7 @@ test('same Issue can be reused serially and forged or concurrent operation token
 test('stop preserves ownership while PostgreSQL lives; explicit release requires stopped apps and recorded data', t => {
   const f = fixture(t), start = beginOperation(f.config, 'start', { registry: f.registry, probe: inactive })
   finishOperation(f.config, start.token, 'start', 0, { registry: f.registry, probe: postgresOnly })
+  rmSync(join(f.config.staging, 'runtime/database-snapshot.json'))
   const stop = beginOperation(f.config, 'stop', { registry: f.registry, probe: postgresOnly })
   finishOperation(f.config, stop.token, 'stop', 0, { registry: f.registry, probe: postgresOnly })
   assert.equal(readOccupancy(f.config, { registry: f.registry }).lease.task, 'issue:1012')
@@ -77,8 +97,21 @@ test('stopped resources can be released without reserving unused ports forever',
   finishOperation(f.config, owner.token, 'start', 0, { registry: f.registry, probe: inactive })
   const stop = beginOperation(f.config, 'stop', { registry: f.registry, probe: inactive })
   assert.equal(finishOperation(f.config, stop.token, 'stop', 0, { registry: f.registry, probe: inactive, release: true }), null)
-  const other = { ...f.config, root: '/another/checkout', staging: '/another/staging', task: 'issue:1013' }
+  const otherRoot = join(f.directory, 'another-checkout')
+  const other = { ...f.config, root: otherRoot, staging: preparedSource(otherRoot), task: 'issue:1013' }
   assert.equal(beginOperation(other, 'start', { registry: f.registry, probe: inactive }).lease.task, 'issue:1013')
+})
+
+test('empty environment without historical source can still stop and explicitly release its unused reservation', t => {
+  for (const release of [false, true]) {
+    const f = fixture(t)
+    rmSync(join(f.config.staging, 'runtime/database-snapshot.json'))
+    const failed = beginOperation(f.config, 'sync', { registry: f.registry, probe: inactive })
+    finishOperation(f.config, failed.token, 'sync', 1, { registry: f.registry, probe: inactive })
+    const stop = beginOperation(f.config, 'stop', { registry: f.registry, probe: inactive })
+    assert.equal(finishOperation(f.config, stop.token, 'stop', 0, { registry: f.registry, probe: inactive, release }), null)
+    assert.equal(readOccupancy(f.config, { registry: f.registry }).lease, null)
+  }
 })
 
 test('released running database accepts an explicit sync; unexpected app occupation blocks takeover', t => {
@@ -149,7 +182,8 @@ test('explicit shared gateway mode holds only its independent app resources', t 
   const f = fixture(t), managed = { ...f.config, ports: [...f.config.ports, 33107] }
   const owner = beginOperation(managed, 'start', { registry: f.registry, probe: inactive })
   finishOperation(managed, owner.token, 'start', 0, { registry: f.registry, probe: inactive })
-  const shared = stagingConfig('/isolated', '/isolated/.local-staging', 'fixture.isolated', [55441, 3021, 5191, 3101], 'issue:1012', true)
+  const sharedRoot = join(f.directory, 'isolated')
+  const shared = stagingConfig(sharedRoot, preparedSource(sharedRoot), 'fixture.isolated', [55441, 3021, 5191, 3101], 'issue:1012', true)
   const second = beginOperation(shared, 'start', { registry: f.registry, probe: inactive })
   assert.equal(second.lease.sharedGateway, true)
   assert.deepEqual(second.lease.resources, ['launchd:fixture.isolated', 'port:3021', 'port:3101', 'port:5191', 'port:55441'])
@@ -242,7 +276,8 @@ test('probe failures do not classify inaccessible services as absent', t => {
 test('expired or unreadable records never allow takeover; isolated resource sets can coexist', t => {
   const f = fixture(t), first = beginOperation(f.config, 'start', { registry: f.registry, probe: inactive })
   finishOperation(f.config, first.token, 'start', 0, { registry: f.registry, probe: inactive })
-  const other = stagingConfig('/isolated', '/isolated/.local-staging', 'fixture.isolated', [55434, 3012, 5182, 3092], 'issue:1013')
+  const otherRoot = join(f.directory, 'isolated')
+  const other = stagingConfig(otherRoot, preparedSource(otherRoot), 'fixture.isolated', [55434, 3012, 5182, 3092], 'issue:1013')
   const isolated = beginOperation(other, 'start', { registry: f.registry, probe: inactive })
   assert.equal(isolated.lease.task, 'issue:1013')
   assert.throws(() => beginOperation({ ...f.config, task: 'issue:1014' }, 'start', { registry: f.registry, probe: inactive }), /issue:1012/)

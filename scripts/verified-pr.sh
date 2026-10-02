@@ -46,6 +46,11 @@ fi
 # Fresh read-only reviewers run automatically; a stale or failed receipt never authorizes a PR.
 node scripts/pr-agent-review.mjs run "$review_body" "$review_receipt"
 if [[ "$1" == create ]]; then
+  # Long reviews can outlive main or the tested tree; reject drift before any remote write.
+  git fetch origin main
+  bash scripts/local-ci.sh --verify
+  [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '提交已变化，停止 PR 操作。' >&2; exit 1; }
+  node scripts/pr-agent-review.mjs verify "$review_body" "$review_receipt"
   git push -u origin "$branch"
 fi
 # A failed publication must never be hidden by a later successful gh command.

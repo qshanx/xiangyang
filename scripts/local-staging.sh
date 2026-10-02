@@ -203,6 +203,8 @@ EXPECT
   pg_restore --list "$partial" >/dev/null
   mv "$partial" "$snapshot"; chmod 600 "$snapshot"
   stop; postgres
+  # Invalidate the old restored source before any destructive database step.
+  node "$root/scripts/local-staging-provenance.mjs" invalidate-snapshot "$root" "$runtime"
   psql "$pg_url" -Atqc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$db_name' AND pid <> pg_backend_pid()" >/dev/null
   dropdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
   createdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
@@ -215,6 +217,7 @@ EXPECT
 wait_url() { local name="$1" url="$2"; for _ in $(seq 1 30); do curl -fsS "$url" >/dev/null 2>&1 && { info "$name 已就绪：$url"; return; }; sleep 1; done; fail "$name 未能启动，请查看 $runtime/$name.log"; }
 status_url() { local name="$1" url="$2"; curl -fsS "$url" >/dev/null 2>&1 && info "$name: ready ($url)" || info "$name: stopped ($url)"; }
 prepare() {
+  node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
   for directory in backend frontend ocr-service; do [[ -d "$root/$directory/node_modules" ]] || fail "$directory 依赖未安装"; done
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
   local node_bin; node_bin=$(command -v node); printf '%s\n' "$node_bin" > "$node_path"; chmod 600 "$node_path"
