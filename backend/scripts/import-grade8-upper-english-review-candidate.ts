@@ -52,7 +52,7 @@ function pagesFromManifest(raw: string) {
   for (const page of pages) {
     if (!page || typeof page !== 'object') throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_PAGE_INVALID')
     const { pageNumber, text } = page as { pageNumber?: unknown; text?: unknown }
-    if (!Number.isSafeInteger(pageNumber) || typeof text !== 'string' || result.has(pageNumber)) {
+    if (typeof pageNumber !== 'number' || !Number.isSafeInteger(pageNumber) || typeof text !== 'string' || result.has(pageNumber)) {
       throw new Error('GRADE8_UPPER_ENGLISH_CANDIDATE_MANIFEST_PAGE_INVALID')
     }
     result.set(pageNumber, text.trim())
