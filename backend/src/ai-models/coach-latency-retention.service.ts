@@ -18,8 +18,7 @@ export class CoachLatencyRetentionService implements OnModuleInit, OnModuleDestr
 
   async sweep(now = new Date()) {
     try {
-      await this.prisma.aiCallMetric.deleteMany({ where: {
-        operation: { in: ['coach_client_chat', 'coach_server_chat'] },
+      await this.prisma.journeyLatency.deleteMany({ where: {
         createdAt: { lt: new Date(now.getTime() - 30 * 86400_000) },
       } })
     } catch { this.logger.warn('COACH_LATENCY_RETENTION_FAILED') }

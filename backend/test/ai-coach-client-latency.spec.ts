@@ -27,12 +27,14 @@ test('only owned sessions can report and metric persistence does not hold the re
   assert.deepEqual(await service.recordClientCoachLatency(8, 7, { ...report, content: 'private question' }), { accepted: true })
   assert.equal(writes.length, 1)
   assert.equal(JSON.stringify(writes).includes('private question'), false)
+  await service.recordClientCoachLatency(8, 7, { ...report, outcome: 'timeout' })
+  assert.ok(writes[1].includes('failed'))
+  assert.ok(writes[1].includes(true))
 })
 
-test('retention deletes only old AI coach timing rows', async () => {
+test('retention deletes only old journey timing rows', async () => {
   let where: any
-  const service = new CoachLatencyRetentionService({ aiCallMetric: { deleteMany: async (query: any) => { where = query.where } } } as any)
+  const service = new CoachLatencyRetentionService({ journeyLatency: { deleteMany: async (query: any) => { where = query.where } } } as any)
   await service.sweep(new Date('2026-10-02T00:00:00Z'))
-  assert.deepEqual(where.operation.in, ['coach_client_chat', 'coach_server_chat'])
   assert.equal(where.createdAt.lt.toISOString(), '2026-09-02T00:00:00.000Z')
 })
