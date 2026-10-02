@@ -22,14 +22,13 @@ let run = 0
 
 async function resolveEntry() {
   const current = ++run
-  if (mobile || route.query.mode === 'collect' || route.query.collectionStyle === 'manual_single') { entry.value = manualEntry; loading.value = false; error.value = ''; return }
   const batchId = typeof route.query.batch === 'string' ? route.query.batch : null
-  if (!batchId) { entry.value = desktopEntry; loading.value = false; error.value = ''; return }
+  if (!batchId) { entry.value = mobile || route.query.mode === 'collect' || route.query.collectionStyle === 'manual_single' ? manualEntry : desktopEntry; loading.value = false; error.value = ''; return }
   entry.value = null
   loading.value = true; error.value = ''
   try {
     const batch = await photoStudyApi.batch(batchId)
-    if (current === run) entry.value = batch.collectionStyle === 'manual_single' ? manualEntry : desktopEntry
+    if (current === run) entry.value = mobile || batch.collectionStyle === 'manual_single' ? manualEntry : desktopEntry
   } catch (cause) {
     if (current === run) { entry.value = null; error.value = photoError(cause) }
   } finally { if (current === run) loading.value = false }
