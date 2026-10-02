@@ -482,13 +482,13 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 /* Reuse the student site theme; keep the four-step layout and behavior. */
 .coach-topbar .coach-header > .coach-back { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 14px; border:1px solid var(--color-secondary); border-radius:8px; background:var(--color-bg-card); color:var(--color-secondary); white-space:nowrap; }
 .coach-topbar .coach-header > .coach-back:hover { background:var(--color-secondary-bg); }
-.coach-topbar .phase-steps > button { color:var(--color-text-secondary); }
-.coach-topbar .phase-steps > button.active { background:var(--color-secondary-bg); color:var(--color-secondary-dark); border-bottom-color:var(--color-secondary); }
-.coach-topbar .phase-steps > button.active b { background:transparent !important; color:inherit !important; }
-.coach-topbar .phase-steps > button:focus-visible { outline-color:var(--color-secondary); }
+.coach-page.wrong-coach .coach-topbar .phase-steps > button { color:var(--color-text-secondary); }
+.coach-page.wrong-coach .coach-topbar .phase-steps > button.active { background:var(--color-secondary-bg); color:var(--color-secondary-dark); border-bottom-color:var(--color-secondary); }
+.coach-page.wrong-coach .coach-topbar .phase-steps > button.active b { background:transparent !important; color:inherit !important; }
+.coach-page.wrong-coach .coach-topbar .phase-steps > button:focus-visible { outline-color:var(--color-secondary); }
 .coach-page.wrong-coach .learning-panel { background:var(--color-bg); }
-.coach-page.wrong-coach .coach-avatar { background:var(--color-secondary-bg); color:var(--color-secondary-dark); }
-.coach-page.wrong-coach .message.user { background:var(--color-secondary-bg); border-color:var(--color-border); }
+.coach-page.wrong-coach .coach-workspace .learning-panel .coach-avatar { background:var(--color-secondary-bg); color:var(--color-secondary-dark); }
+.coach-page.wrong-coach .coach-workspace .message.user { background:var(--color-secondary-bg); border-color:var(--color-border); }
 .coach-page.wrong-coach .question-card { background:var(--color-bg-card); border-color:var(--color-border); }
 .coach-page.wrong-coach .answer-options label { border-color:var(--color-border); }
 .coach-page.wrong-coach .answer-options label.chosen { background:var(--color-secondary-bg); border-color:var(--color-secondary); }
@@ -498,10 +498,10 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .coach-page.wrong-coach .message .rich-copy,
 .coach-page.wrong-coach .message .rich-copy :deep(:is(h2,h3,h4)) { color:var(--color-text-primary); }
 .coach-page.wrong-coach :is(.speaker,.voice-input-hint,.composer-preferences,.question-card p) { color:var(--color-text-secondary); }
-.coach-page.wrong-coach .primary { background:var(--color-secondary) !important; border-color:var(--color-secondary); color:var(--color-bg-card) !important; }
+.coach-page.wrong-coach :is(.coach-workspace .learning-panel,.page-status[role="alert"]) .primary { background:var(--color-secondary) !important; border-color:var(--color-secondary); color:var(--color-bg-card) !important; }
 .coach-page.wrong-coach :is(.secondary,.quiet,.stage-continue) { color:var(--color-secondary-dark); }
-.coach-page.wrong-coach .primary:hover:not(:disabled) { filter:brightness(.92); }
-.coach-page.wrong-coach .primary:disabled { background:var(--color-border-light) !important; border-color:var(--color-border-light); color:var(--color-text-secondary) !important; opacity:1; }
+.coach-page.wrong-coach :is(.coach-workspace .learning-panel,.page-status[role="alert"]) .primary:hover:not(:disabled) { filter:brightness(.92); }
+.coach-page.wrong-coach :is(.coach-workspace .learning-panel,.page-status[role="alert"]) .primary:disabled { background:var(--color-border-light) !important; border-color:var(--color-border-light); color:var(--color-text-secondary) !important; opacity:1; }
 .coach-page.wrong-coach :is(button,input,textarea,summary):focus-visible { outline-color:var(--color-secondary); }
 .coach-page.wrong-coach .input-row:focus-within { border-color:var(--color-secondary); }
 .coach-page.wrong-coach textarea::placeholder { color:var(--color-text-secondary); }
