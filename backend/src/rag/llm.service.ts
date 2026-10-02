@@ -59,7 +59,7 @@ export interface AnswerOptions {
   /** Project-scoped teaching preference, captured when the conversation starts. */
   projectInstruction?: string
   // Phase24-G.3: 历史对话上下文
-  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
+  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer' }>
   responseMode?: 'teaching' | 'direct_answer'
   /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
   learningMode?: 'socratic_guidance'
@@ -571,7 +571,7 @@ export class LlmService {
    * Phase24-G.3: Build the complete messages array for LLM calls.
    * Format: [system?, ...historyMessages (cleaned), currentUser]
    */
-  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: Array<{role: string; content: string}>, questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
+  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: AnswerOptions['historyMessages'], questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
     const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
     if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
 
@@ -579,7 +579,11 @@ export class LlmService {
       // Filter out empty content, ensure valid roles
       for (const h of historyMessages) {
         if (h.content && h.content.trim().length > 0 && (h.role === 'user' || h.role === 'assistant')) {
-          messages.push({ role: h.role, content: h.content.length > 1500 ? h.content.substring(0, 1500) : h.content });
+          const completeQuestion = h.contextKind === 'coach-image' || h.contextKind === 'coach-answer'
+          const content = completeQuestion
+            ? h.content.length <= 12000 ? h.content : '【题目上下文超出长度限制】当前题面无法完整读取，请学生重新上传清晰的完整题目或补充必要条件。不要根据不完整上下文判断答案。'
+            : h.content.slice(0, 1500)
+          messages.push({ role: h.role, content });
         }
       }
     }
@@ -1240,7 +1244,7 @@ ${context}`)
     model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
-    historyMessages?: Array<{ role: string; content: string }>,
+    historyMessages?: AnswerOptions['historyMessages'],
     signal?: AbortSignal,
     questionOutputEnabled = false,
   ): AsyncGenerator<string> {
@@ -1462,7 +1466,7 @@ ${context}`)
     model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
-    historyMessages?: Array<{ role: string; content: string }>,
+    historyMessages?: AnswerOptions['historyMessages'],
     temperature: number = 0.3,
     signal?: AbortSignal,
     messagesOverride?: ChatCompletionMessage[],

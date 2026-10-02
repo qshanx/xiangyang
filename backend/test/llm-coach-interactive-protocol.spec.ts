@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
+import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
@@ -32,6 +32,7 @@ for (const streaming of [false, true]) {
         await service.answerWithGatewayModel('出一道选择题', [], 'fixture', 8192, options)
       }
       const prompt = adapter.requests[0].messages[0].content as string
+      assert.ok(prompt.includes(AI_COACH_FEEDBACK_VERIFICATION_PROMPT), '各教练入口必须把统一核验规则传给模型')
       assert.equal(prompt.split('【可交互题目协议】').length - 1, 1, '平台规则只组装一次')
       assert.ok(prompt.includes('[AI_COACH_QUESTION]'), '模型请求必须包含前端可点击题卡协议')
       assert.match(prompt, /优先于历史助手回复的排版示例/)
@@ -60,4 +61,27 @@ for (const streaming of [false, true]) test(`非教练文本含协议标签时�
   } else await service.answerWithGatewayModel('继续', [], 'fixture', 8192, options)
   assert.equal(adapter.requests[0].messages.filter(message => message.role === 'system').length, 1)
   assert.doesNotMatch(adapter.requests[0].messages[0].content as string, /【可交互题目协议】/)
+})
+
+for (const streaming of [false, true]) test(`模型实际请求保留完整已核对题目上下文（${streaming}）`, async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ fixture: '已核对。' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const image = '【图片题面】' + '题面说明。'.repeat(400) + '末尾必要条件：R2=6Ω，并联，电压6V。'
+  const answer = JSON.stringify({ question: { stem: '题面说明。'.repeat(400), options: [{ label: 'C', text: '7' }] }, selectedOption: '7' })
+  const options: AnswerOptions = { rawConversation: true, historyMessages: [
+    { role: 'user', content: image, contextKind: 'coach-image' },
+    { role: 'user', content: answer, contextKind: 'coach-answer' },
+    { role: 'assistant', content: '普通历史。'.repeat(400) },
+    { role: 'user', content: '超长图片。'.repeat(3000), contextKind: 'coach-image' },
+  ] }
+  if (streaming) {
+    const { stream } = await service.answerWithGatewayModelStream('继续核对', [], 'fixture', 8192, options)
+    for await (const _ of stream) {}
+  } else await service.answerWithGatewayModel('继续核对', [], 'fixture', 8192, options)
+  const messages = adapter.requests[0].messages
+  assert.ok(messages[0].content === image, '图片末尾条件必须真实发送给模型')
+  assert.ok(messages[1].content === answer, '正式题卡上下文 JSON 必须完整发送给模型')
+  assert.equal((messages[2].content as string).length, 1500, '普通历史继续保留既有长度限制')
+  assert.match(messages[3].content as string, /超出.*完整.*重新/)
+  assert.ok(!(messages[3].content as string).includes('超长图片。'), '超长上下文不能裁出一段冒充完整题面')
 })

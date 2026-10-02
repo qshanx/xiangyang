@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common'
+import { WrongQuestionDialogueValidationError, type DialogueValidationReason } from './wrong-question-ai-errors'
 import type { UploadedWrongQuestionGeometryDiagram } from './student-wrong-question-ai-analysis.service'
 
 export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean }
@@ -26,36 +26,39 @@ intent=start_practice 表示学生已经点击进入练习：必须返回 decisi
 reply 与 assessment.feedback 各有作用，不重复同一段话。仅 ask 时 question 非空；仅学生确实回答了尚未关闭的当前题时 assessment 非空。没有当前题不能凭空评估。explain 保留当前题供继续回答；ask 在完成当前评估后给新题；finish 仅兼容旧回复，不能改变后端结束规则；只评估当前题有效原话证据。不得引用老师讲解作为学生证据，无法判断时使用 unclear。target 在本次练习中保持既定目标，除非学生明确要求调整。`
 
 export function validateDialogueTurn(value: any, message: string, current?: DialoguePractice['rounds'][number]): DialogueTurn {
-  const fail = () => { throw new ServiceUnavailableException('这次练习回复不完整，你的回答已保留，请重试。') }
-  const text = (v: unknown, max = 6000): string => typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : fail()
-  if (!value || !['ask', 'explain', 'finish'].includes(value.decision)) return fail()
-  if (typeof value.hintProvided !== 'boolean') return fail()
-  const result: DialogueTurn = { hintProvided: value.hintProvided, target: text(value.target, 500), reply: text(value.reply), reason: text(value.reason, 1500), decision: value.decision, question: null, assessment: null }
+  const fail = (reason: DialogueValidationReason): never => { throw new WrongQuestionDialogueValidationError(reason) }
+  const text = (v: unknown, reason: DialogueValidationReason, max = 6000): string => typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : fail(reason)
+  if (!value || !['ask', 'explain', 'finish'].includes(value.decision)) return fail('decision.invalid')
+  if (typeof value.hintProvided !== 'boolean') return fail('hintProvided.invalid')
+  const result: DialogueTurn = { hintProvided: value.hintProvided, target: text(value.target, 'target.invalid_text', 500), reply: text(value.reply, 'reply.invalid_text'), reason: text(value.reason, 'reason.invalid_text', 1500), decision: value.decision, question: null, assessment: null }
   if (value.assessment != null) {
-    if (!current || current.closed || !['correct', 'incorrect', 'unclear'].includes(value.assessment.verdict)) return fail()
-    const quote = text(value.assessment.quote, 4000)
-    if (!message.includes(quote)) return fail()
-    result.assessment = { verdict: value.assessment.verdict, quote, feedback: text(value.assessment.feedback) }
+    if (!current) return fail('assessment.current_missing')
+    if (current.closed) return fail('assessment.current_closed')
+    if (!['correct', 'incorrect', 'unclear'].includes(value.assessment.verdict)) return fail('assessment.verdict.invalid')
+    const quote = text(value.assessment.quote, 'assessment.quote.invalid_text', 4000)
+    if (!message.includes(quote)) return fail('assessment.quote.not_student_answer')
+    result.assessment = { verdict: value.assessment.verdict, quote, feedback: text(value.assessment.feedback, 'assessment.feedback.invalid_text') }
   }
   if (result.decision === 'ask') {
-    if (!value.question || (current && !current.closed && !result.assessment)) return fail()
-    if (!['choice', 'judgment', 'open'].includes(value.question.responseMode)) return fail()
-    result.question = { responseMode: value.question.responseMode, prompt: text(value.question.prompt), answer: text(value.question.answer), rubric: text(value.question.rubric) }
+    if (!value.question) return fail('question.missing')
+    if (current && !current.closed && !result.assessment) return fail('question.current_assessment_required')
+    if (!['choice', 'judgment', 'open'].includes(value.question.responseMode)) return fail('question.responseMode.invalid')
+    result.question = { responseMode: value.question.responseMode, prompt: text(value.question.prompt, 'question.prompt.invalid_text'), answer: text(value.question.answer, 'question.answer.invalid_text'), rubric: text(value.question.rubric, 'question.rubric.invalid_text') }
     if (value.question.responseMode !== 'open') {
-      if (!Array.isArray(value.question.options) || value.question.options.length < 2 || value.question.options.length > 26) return fail()
-      const options = value.question.options.map((o: any) => ({ label: text(o?.label, 8), content: text(o?.content, 2000) }))
-      if (new Set(options.map((o: any) => o.label)).size !== options.length) return fail()
+      if (!Array.isArray(value.question.options) || value.question.options.length < 2 || value.question.options.length > 26) return fail('question.options.invalid')
+      const options = value.question.options.map((o: any) => ({ label: text(o?.label, 'question.options.label.invalid_text', 8), content: text(o?.content, 'question.options.content.invalid_text', 2000) }))
+      if (new Set(options.map((o: any) => o.label)).size !== options.length) return fail('question.options.duplicate_label')
       result.question.options = options
       result.question.multiple = value.question.multiple === true
       const answerLabels = result.question.answer.split(',').map(label => label.trim())
-      if ((!result.question.multiple && answerLabels.length !== 1) || new Set(answerLabels).size !== answerLabels.length || answerLabels.some(label => !options.some((option: any) => option.label === label))) return fail()
+      if ((!result.question.multiple && answerLabels.length !== 1) || new Set(answerLabels).size !== answerLabels.length || answerLabels.some(label => !options.some((option: any) => option.label === label))) return fail('question.answer.invalid_labels')
       result.question.answer = answerLabels.sort().join(',')
     }
 
   }
   // Only ask can introduce a question. Some providers echo the current card
   // with an explain/assessment; ignore that unused data, never replace it.
-  if (result.decision === 'finish' && (result.assessment?.verdict !== 'correct' || /^(懂了|明白了|会了|好的|好|知道了|ok)[。！!\s]*$/i.test(message.trim()))) return fail()
+  if (result.decision === 'finish' && (result.assessment?.verdict !== 'correct' || /^(懂了|明白了|会了|好的|好|知道了|ok)[。！!\s]*$/i.test(message.trim()))) return fail('finish.assessment_required')
   return result
 }
 

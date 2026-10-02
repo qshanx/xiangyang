@@ -1,6 +1,6 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
-import { ConversationContext } from '../rag/conversation-context'
+import { ConversationContext, type CoachImageRecognition } from '../rag/conversation-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -41,10 +41,12 @@ class LearningEvidenceReplayRequired extends Error {}
 
 const processTurn = Symbol('persisted conversation process')
 const nonStreamingTurn = Symbol('non-streaming conversation transport')
+const recognizedImageContext = Symbol('server-recognized image context')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number }
+  [recognizedImageContext]?: CoachImageRecognition
 }
 
 type StudentV1LearningUnitMessage = {
@@ -498,7 +500,8 @@ export class StudentService {
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<StudentV1SendMessageResponse> {
-    if (this.reportTool && !dto[processTurn] && !dto.taskRef && !dto.contentScope) {
+    if ((this.reportTool || (!dto.learningMode && dto.attachments?.some(att => att.type === 'image')))
+      && !dto[processTurn] && !dto.taskRef && !dto.contentScope) {
       for await (const event of this.streamMessage(sessionId, userId, studentName, { ...dto, [nonStreamingTurn]: true }, evidenceContext)) {
         if (event.type === 'completed') return { role: 'assistant', content: event.content, sources: event.sources,
           modelName: event.modelName || 'Seven老师', stateVersion: event.stateVersion, userMessage: event.userMessage,
@@ -570,6 +573,8 @@ export class StudentService {
     selectedKbIds = kbList.map(kb => kb.id)
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content,
+      excludeMessageId: dto[processTurn]?.userMessageId, beforeSequence: dto[processTurn]?.sequence,
+      hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       learningRequirements: session.learningRequirements,
       ordinary: !dto.contentScope && !dto.learningMode && !dto.taskRef,
       subject: session.subject || undefined, grade: session.grade || undefined, studentName,
@@ -582,6 +587,7 @@ export class StudentService {
     if (dto.attachments && dto.attachments.length > 0) {
       try {
         const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[])
+        await this.persistRecognizedImages(sessionId, dto, result.parsed)
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
       } catch (e: any) {
         if (dto.attachments.some(att => att.type === 'image')) throw e
@@ -873,6 +879,7 @@ export class StudentService {
             content: dto.content,
             sequence: nextSeq,
             attachments: dto.attachments as any,
+            ...(dto[recognizedImageContext] ? { sources: { coachImageRecognition: dto[recognizedImageContext] } } : {}),
           },
         })
         if (process) {
@@ -955,6 +962,22 @@ export class StudentService {
         })
       }
       throw error
+    }
+  }
+
+  private async persistRecognizedImages(sessionId: number, dto: LearningUnitMessageDto, parsed: Array<{ type: string; content: string }>) {
+    if (!dto.attachments?.some(att => att.type === 'image')) return
+    const text = parsed.filter(part => part.type === 'image').map(part => part.content).join('\n\n')
+    if (!text.trim()) return
+    dto[recognizedImageContext] = { version: 1, text }
+    const process = dto[processTurn]
+    if (process) {
+      // Recognition belongs to the persisted user turn, even if answering later fails or is stopped.
+      const saved = await this.prisma.chatMessage.updateMany({
+        where: { id: process.userMessageId, sessionId, role: 'user' },
+        data: { sources: { coachImageRecognition: dto[recognizedImageContext] } },
+      })
+      if (saved.count !== 1) throw new ConflictException('题图所属对话已变化，请刷新后重试')
     }
   }
 
@@ -2140,6 +2163,8 @@ async *streamMessage(
       const sequence = (last?.sequence || 0) + 1
       const user = await tx.chatMessage.create({ data: {
         sessionId, role: 'user', content: dto.content, attachments: dto.attachments as any,
+        ...(dto.attachments?.some(att => att.type === 'image')
+          ? { sources: { coachImageRecognition: { version: 1, text: null } } } : {}),
         sequence, requestKey: key, requestHash: hash,
       } })
       const assistant = await tx.chatMessage.create({ data: {
@@ -2306,6 +2331,8 @@ async *streamMessage(
     if (hasAttachments) {
       try {
         const result = await this.aiRouter.parseAttachments(dto.attachments as AttachmentInfo[], signal)
+        signal?.throwIfAborted()
+        await this.persistRecognizedImages(sessionId, dto, result.parsed)
         attachmentParsedContents = result.parsed
         attachmentTextSections = result.textSections
         llmQuestion = this.aiRouter.buildEnrichedQuestion(dto.content, result.parsed, result.textSections)
@@ -2335,6 +2362,7 @@ async *streamMessage(
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       excludeMessageId: dto[processTurn]?.userMessageId,
       beforeSequence: dto[processTurn]?.sequence,
       learningRequirements: session.learningRequirements,

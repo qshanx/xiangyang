@@ -3,6 +3,8 @@ import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
+import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
 test('提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题',async()=>{
  let request:any
@@ -16,6 +18,7 @@ test('提交答案最后一条数据绑定当前题号题干与原话，不从�
  assert.equal(turn.studentAnswer,'中间项不同');assert.equal(turn.intent,'submit_answer')
  assert.equal(turn.currentQuestion.answer,undefined)
  assert.match(request.messages[0].content,/currentQuestion/)
+ assert.equal(request.messages[0].content.split(AI_COACH_FEEDBACK_VERIFICATION_PROMPT).length-1,1)
 })
 test('生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题',async()=>{
  let calls=0
@@ -148,7 +151,114 @@ test('练习协议连续两次不完整时只修复一次且不写入题目', as
  )
  assert.equal(calls, 2)
 })
-function fixture() {
+test('字段校验原因进入一次有界修复，正确修复稿保持完整约束', async () => {
+ const requests:any[]=[]
+ const practice:any={status:'active',target:'',rounds:[]}
+ const before=structuredClone(practice)
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify(requests.length===1?{...ask,question:{...ask.question,answer:null}}:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice})
+ assert.equal(requests.length,2)
+ assert.match(requests[1].messages.at(-1).content,/question\.answer\.invalid_text/)
+ assert.deepEqual(result.question,ask.question)
+ assert.deepEqual(practice,before)
+})
+test('两稿不同字段失败保留安全原因码、503与待处理请求，不增加进度或再换模型', async () => {
+ const requests:any[]=[]
+ const privateText='学生私人题面与模型原文，不得进入诊断'
+ const invalidDrafts=[{...ask,reply:privateText,question:{...ask.question,answer:null}}, {...ask,reply:privateText,question:{...ask.question,rubric:null}}]
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'},{id:2,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify(invalidDrafts[requests.length-1])}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ await assert.rejects(()=>f.command('dialogue_start','开始练习',0,'invalid-fields-0001'),(error:any)=>{
+  assert.equal(error.getStatus(),503)
+  const response=error.getResponse()
+  assert.equal(response.code,'wrong_question_ai_unavailable')
+  assert.equal(response.message,'练习题或评估暂未生成完整，当前进度未改变，请重试。')
+  assert.equal(response.errors.failure,'dialogue_invalid_payload')
+  assert.deepEqual(response.errors.validationDiagnostic,{initial:'question.answer.invalid_text',repair:'question.rubric.invalid_text'})
+  assert.doesNotMatch(JSON.stringify(response),new RegExp(privateText))
+  return true
+ })
+ assert.equal(requests.length,2)
+ assert.ok(f.row.coachingState.dialoguePending)
+ assert.equal(f.row.coachingState.dialoguePending.requestId,'invalid-fields-0001')
+ assert.equal(f.row.coachingState.dialoguePractice,undefined)
+ assert.equal(f.row.coachingState.version,0)
+ assert.equal(f.row.coachingState.messages.length,1)
+})
+test('两稿评估引文不匹配时保留原题和学生待处理作答，不累计评估', async () => {
+ let calls=0
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'模型编造的学生原话',feedback:'模型私有草稿'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ const round={id:'current-1',question:ask.question,hinted:false,responses:[],closed:false}
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[structuredClone(round)]}
+ const studentAnswer='中间项不同'
+ await assert.rejects(()=>f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'current-1',message:studentAnswer,version:1,requestId:'invalid-quote-0001'}),(error:any)=>{
+  const response=error.getResponse()
+  assert.deepEqual(response.errors.validationDiagnostic,{initial:'assessment.quote.not_student_answer',repair:'assessment.quote.not_student_answer'})
+  assert.doesNotMatch(JSON.stringify(response),/中间项不同|模型编造|模型私有/)
+  return true
+ })
+ assert.equal(calls,2)
+ assert.equal(f.row.coachingState.dialoguePending.message,studentAnswer)
+ assert.deepEqual(f.row.coachingState.dialoguePractice.rounds,[round])
+ assert.equal(dialogueProgress(f.row.coachingState.dialoguePractice).assessed,0)
+ assert.equal(f.row.coachingState.version,1)
+})
+test('选项答案与选项编号约束提供固定原因码且继续拒绝无效值',()=>{
+ const choice={...ask,question:{...ask.question,responseMode:'choice',answer:'C',options:[{label:'A',content:'甲'},{label:'B',content:'乙'}]}}
+ assert.throws(()=>validateDialogueTurn(choice,''),(error:any)=>error.validationReason==='question.answer.invalid_labels')
+ assert.throws(()=>validateDialogueTurn({...choice,question:{...choice.question,answer:'A',options:[{label:'A',content:'甲'},{label:'A',content:'乙'}]}},''),(error:any)=>error.validationReason==='question.options.duplicate_label')
+ assert.equal(dialogueValidationReason(new Error('学生原话、供应商私有响应'),true),'payload.invalid')
+ assert.equal(dialogueValidationReason(new WrongQuestionDialogueValidationError('学生原话' as any),true),'payload.invalid')
+ assert.equal(dialogueValidationReason(new Error('供应商语法原文'),false),'json.invalid')
+})
+test('截断 JSON 修复原因区分语法失败，修复后仍需完整练习校验',async()=>{
+ const requests:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:requests.length===1?'{"decision":"ask"':JSON.stringify({...ask,question:null})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await assert.rejects(()=>service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}}),(error:any)=>{
+  assert.deepEqual(error.getResponse().errors.validationDiagnostic,{initial:'json.invalid',repair:'question.missing'})
+  return true
+ })
+ assert.equal(requests.length,2)
+ assert.match(requests[1].messages.at(-1).content,/本次校验原因码：json\.invalid/)
+})
+test('变式判分及费曼实际请求复用反馈核验规则，纯图片转录不混入教学规则',async()=>{
+ const requests:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash',modelTypes:['multimodal']}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify(requests.length===1?{verdict:'correct',feedback:'等价变换正确。'}:requests.length===2?{reply:'等价变换正确。'}:{transcription:'原题完整文字',reply:'原题转录待核对'})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.assessVariant({type:'short_answer',title:'解方程',correctAnswer:'8'},'x=8，两边减去负2等价于加2')
+ await service.discussLearning({mode:'explain',messages:[{role:'user',content:'两边减去负2等价于加2'}]})
+ for(const request of requests) assert.equal(request.messages[0].content.split(AI_COACH_FEEDBACK_VERIFICATION_PROMPT).length-1,1)
+ await service.readCoachingImage({mimeType:'image/png',data:Buffer.from('synthetic-image')},{kind:'source'})
+ assert.ok(!requests[2].messages[0].content.includes(AI_COACH_FEEDBACK_VERIFICATION_PROMPT))
+})
+for(const mode of ['guide','explain']) test(`流式教学请求只附加一次反馈核验规则（mode=${mode}）`,async()=>{
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{stream:async function*(value:any){request=value;yield {content:'等价变换正确。',finishReason:'stop'}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const chunks:string[]=[]
+ for await(const chunk of service.discussLearningStream({mode,messages:[{role:'user',content:'两边减去负2等价于加2'}]}))chunks.push(chunk)
+ assert.equal(chunks.join(''),'等价变换正确。')
+ assert.equal(request.messages[0].content.split(AI_COACH_FEEDBACK_VERIFICATION_PROMPT).length-1,1)
+})
+function fixture(coach?:StudentWrongQuestionAiAnalysisService) {
  const row:any = {id:7,userId:8,coachingState:{version:0,phase:'guide',messages:[{role:'user',content:'我以为只看首尾平方就行'}]},userAnswer:'B',correctAnswer:'A',question:{title:'分解因式',type:'single_choice',options:[],knowledgePoints:[],subject:{name:'数学'}}}
  let failure=false, response:any=ask;const calls:any[]=[]
  const prisma:any = {wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},studentWrongQuestionSourceImage:{findFirst:async()=>null},studentUploadedWrongQuestionTrainingSet:{findFirst:async()=>null}}
@@ -157,7 +267,7 @@ function fixture() {
  prisma.$transaction=async(run:any)=>run(prisma)
  const ai:any={readCoachingImage:async()=>({transcription:'学生手写步骤',reply:'请确认识别内容。'}),dialoguePracticeTurn:async(context:any)=>{calls.push(context);assert.ok(row.coachingState.dialoguePending);if(failure)throw new Error('model failed');return validateDialogueTurn(response,context.message,context.practice.rounds.at(-1))}}
  ai.discussLearning=async(context:any)=>{calls.push(context);if(failure)throw new Error('model failed');return {reply:'请结合刚才的解题，说说下次怎样检查。'}}
- const service=new StudentUploadedWrongQuestionService(prisma,ai)
+ const service=new StudentUploadedWrongQuestionService(prisma,coach || ai)
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
 }
