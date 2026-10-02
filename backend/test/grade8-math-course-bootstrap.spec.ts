@@ -11,7 +11,7 @@ function harness() {
   const versions = [
     {
       id: 101, versionRef: 'document-version:467:1', status: 'ready', document: { knowledgeBaseId: 80 },
-      outlines: [{ id: 201, outlineRef: 'document-outline-version:document-version:467:1:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 0,
+      outlines: [{ id: 201, outlineRef: 'document-outline-version:document-version:467:1:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 0, sourceText: '',
         sections: [
           { id: 301, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:1', sectionNo: '1', sectionTitle: '因式分解', sortOrder: 0 },
           { id: 302, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:2', sectionNo: '2', sectionTitle: '提公因式法', sortOrder: 1 },

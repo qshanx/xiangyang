@@ -13,7 +13,11 @@ async function main(){
  if(!projectRoot)throw Error('PROJECT_ROOT_REQUIRED')
  const identity=(await prisma.$queryRawUnsafe<any[]>("SELECT current_database() AS db,inet_server_port() AS port,current_setting('data_directory') AS data"))[0]
  if(identity.db!=='xiangyang_staging'||identity.port!==55433||identity.data!==resolve(projectRoot,'.local-staging/postgres/data'))throw Error('FIXED_STAGING_IDENTITY_MISMATCH')
- const storageRoot=resolve(projectRoot,'.local-staging/private-assets/document-version-source');const root=join(storageRoot,'teacher-structure-candidates');mkdirSync(root,{recursive:true,mode:0o700})
+ const defaultRoot=resolve(projectRoot,'.local-staging/private-assets/document-version-source')
+ const storageRoot=resolve(flag('source-root')||defaultRoot)
+ const currentMainRoot='/private/tmp/xiangyang-main-integration-knowledge/.local-staging/private-assets/document-version-source'
+ if(![defaultRoot,currentMainRoot].includes(storageRoot)||realpathSync(storageRoot)!==storageRoot)throw Error('FIXED_SOURCE_ROOT_MISMATCH')
+ const root=join(storageRoot,'teacher-structure-candidates');mkdirSync(root,{recursive:true,mode:0o700})
  if(realpathSync(root)!==root)throw Error('CANDIDATE_ROOT_SYMLINK_REJECTED')
  const courseDirectory=join(root,'62');mkdirSync(courseDirectory,{recursive:true,mode:0o700});if(realpathSync(courseDirectory)!==courseDirectory)throw Error('CANDIDATE_COURSE_DIRECTORY_SYMLINK_REJECTED')
  const lock=join(root,'.import-lock');mkdirSync(lock,{mode:0o700})
@@ -34,6 +38,7 @@ async function main(){
   if(expectedBackup&&(expectedBackup.schemaVersion!==1||!Array.isArray(expectedBackup.entries)))throw Error('EXPECTED_BACKUP_INVALID')
   const manifestBytes=readFileSync(flag('manifest')!);const artifact=JSON.parse(readFileSync(flag('artifact')!,'utf8'));const manifest=JSON.parse(manifestBytes.toString());const pdf=readFileSync(flag('pdf')!)
   if(hash(manifestBytes)!==artifact.manifestHash||manifest.source.sha256!==artifact.pdfHash||hash(pdf)!==artifact.pdfHash)throw Error('INPUT_SOURCE_HASH_MISMATCH')
+  for(const candidate of artifact.sections){for(const ref of candidate.reviewReferences||[]){const referenced=artifact.sections.find((section:any)=>section.sectionCode===ref.sectionCode)?.knowledgePoints.find((point:any)=>point.key===ref.knowledgePointKey);if(!referenced||referenced.name!==ref.name)throw Error('REVIEW_REFERENCE_INVALID')}}
   const course=await prisma.course.findUniqueOrThrow({where:{id:62}});if(course.name!=='七年级上册数学·鲁教版（五·四学制）'||course.defaultKnowledgeBaseId!==51)throw Error('TARGET_BOOK_MISMATCH')
   const original=await prisma.knowledgeDocument.findUnique({where:{id:397}});const contentVersion=await prisma.knowledgeDocumentVersion.findUnique({where:{versionRef:'document-version:515:1'},include:{document:true}})
   const lessons=await prisma.chapter.findMany({where:{courseId:62,type:'lesson'}});const entries:any[]=[];const unboundSections:string[]=[]
