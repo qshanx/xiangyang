@@ -139,6 +139,7 @@ test('destructive sync failures invalidate the previous restored source and bloc
    assert.equal(readOccupancy(f.config,{registry:f.registry}).lease.task,'issue:1012')
   }
   const retry=beginOperation(f.config,'sync',{registry:f.registry,probe})
+  assert.equal(retry.lease.snapshot,null)
   const recovered=f.run('success');assert.equal(recovered.status,0,recovered.stderr)
   const valid=finishOperation(f.config,retry.token,'sync',0,{registry:f.registry,probe})
   assert.equal(valid.snapshot.sha256,'b'.repeat(64));assert.notEqual(valid.snapshot.snapshot,f.old.snapshot)

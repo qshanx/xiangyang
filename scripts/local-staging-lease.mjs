@@ -98,7 +98,7 @@ export function beginOperation(config, action, { registry = defaultRegistry, pro
     if (previous?.state === 'released' && active.some(resource => resource !== `port:${config.ports[0]}`)) throw new Error('已释放环境出现新的应用或 gateway 占用，保留环境并先核对来源')
     if (previous?.state === 'released' && action === 'start' && active.length && !previous.snapshot) throw new Error('继承的运行数据库缺少快照身份；请主动 sync，不能直接 start')
     const token = randomUUID(), now = new Date().toISOString()
-    const lease = { ...previous, schema: 1, root: config.root, staging: config.staging, resources: resources(config), businessPorts: config.ports.slice(0, 4), sharedGateway: config.sharedGateway, task: config.task, acquiredAt: previous && previous.task === config.task ? previous.acquiredAt : now, updatedAt: now, state: 'operating', operation: { token, pid: process.pid, action, startedAt: now } }
+    const lease = { ...previous, schema: 1, root: config.root, staging: config.staging, resources: resources(config), businessPorts: config.ports.slice(0, 4), sharedGateway: config.sharedGateway, snapshot: snapshotIdentity(config), task: config.task, acquiredAt: previous && previous.task === config.task ? previous.acquiredAt : now, updatedAt: now, state: 'operating', operation: { token, pid: process.pid, action, startedAt: now } }
     if (gatewayChange) lease.gatewayTransition = { fromResources: previous.resources, toResources: lease.resources, authorizedBy: action === 'start' ? 'start --inherit' : 'sync', at: now }
     writeRecord(occupancy.path, lease)
     return { token, lease, path: occupancy.path }
@@ -123,7 +123,7 @@ export function finishOperation(config, token, action, code, { registry = defaul
       value.state = 'failed'; value.lastExitCode = 1; value.lastError = failure; writeRecord(path, value); throw new Error(failure)
     }
     if (code === 0 && action === 'stop' && release) {
-      const failure = active.some(resource => resource !== `port:${config.ports[0]}`) ? '应用或 gateway 仍在运行，不能释放占用；保留原持有任务' : !value.snapshot ? '数据库仍运行且快照身份未记录，不能释放；保留原持有任务' : null
+      const failure = active.some(resource => resource !== `port:${config.ports[0]}`) ? '应用或 gateway 仍在运行，不能释放占用；保留原持有任务' : null
       if (failure) { value.state = 'failed'; value.lastExitCode = 1; value.lastError = failure; writeRecord(path, value); throw new Error(failure) }
       value.state = 'released'; value.previousTask = lease.task; value.task = null
     }
