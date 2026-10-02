@@ -1,5 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
+import { readPrivateStructureCandidate } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -17,7 +20,7 @@ export type SourceReason = 'no_binding' | 'multiple_bindings' | 'stale_version' 
 export type PointDetail = {
   id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]
   description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason
-  source: ReviewSource | null; canPass: boolean; review: ReviewResult
+  source: ReviewSource | null; canPass: boolean; review: ReviewResult; structure: TextbookStructure | null
 }
 type ReviewInput = { actorId: number; knowledgePointId: number; expectedRevision: number; decision: ReviewDecision; note: string; confirmedBindingId?: number }
 
@@ -120,10 +123,13 @@ export class TextbookKnowledgeReviewService {
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const { source, reason } = this.sourceStatus(point, bindings)
+      const candidateBinding = this.sourceStatus(point, bindings, true).source
+      let structure = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
+      if (structure && !await this.structureIdentity(tx, structure, candidateBinding.documentVersion.document.knowledgeBaseId)) structure = null
       if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
-      return { point, source, reason, current, chapters }
+      return { point, source, reason, current, chapters, structure }
     }, { isolationLevel: 'RepeatableRead' })
     const { point, current, chapters } = snapshot
     let { source, reason } = snapshot
@@ -142,8 +148,33 @@ export class TextbookKnowledgeReviewService {
       description: point.description, bodyState: this.hasReviewableBody(point.description) ? 'present' : 'missing',
       sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
       source: source ? this.publicSource(source) : null,
-      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source),
+      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure: snapshot.structure,
     }
+  }
+
+  async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown) {
+    this.positive(knowledgePointId, 'knowledgePointId'); this.positive(actorId, 'actorId')
+    const structure = await (this.prisma as any).$transaction(async (tx: any) => {
+      const point = await this.point(tx, knowledgePointId)
+      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
+      const candidate = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
+      if (!candidate) throw new NotFoundException('当前没有有效结构候选原书')
+      if (!await this.structureIdentity(tx, candidate, binding.documentVersion.document.knowledgeBaseId)) throw new NotFoundException('候选原书与知识库登记不匹配')
+      if (candidate.batchId !== expectedBatchId) throw new ConflictException('结构候选已变化，请刷新')
+      if (!/^[a-f0-9]{64}$/.test(candidate.source.pdfHash)) throw new NotFoundException('候选原书哈希缺失')
+      return candidate
+    }, { isolationLevel: 'RepeatableRead' })
+    const manifestHash = structure.source.manifestHash
+    const manifestFile = await this.sourceStorage.resolveImmutablePath(`sha256/${manifestHash.slice(0, 2)}/${manifestHash}`).catch(() => null)
+    if (!manifestFile) throw new NotFoundException('候选规范清单原件不可用')
+    const manifest = await readFile((manifestFile as any).trustedPath, 'utf8').then(JSON.parse).catch(() => null)
+    if (manifest?.source?.sha256 !== structure.source.pdfHash) throw new NotFoundException('规范清单与原PDF身份不匹配')
+    const digest = structure.source.pdfHash
+    const storageObjectRef = `sha256/${digest.slice(0, 2)}/${digest}`
+    const inspected = await this.sourceStorage.resolveImmutablePath(storageObjectRef).catch(() => null)
+    if (!inspected) throw new NotFoundException('候选原书文件不可用')
+    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef, sizeBytes: inspected.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
   }
 
   async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
@@ -240,6 +271,12 @@ export class TextbookKnowledgeReviewService {
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
   }
 
+  private async structureIdentity(tx: any, candidate: TextbookStructure, knowledgeBaseId: number): Promise<boolean> {
+    const original = await tx.knowledgeDocument.findUnique({ where: { id: candidate.source.pdfDocumentId } })
+    const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: candidate.source.contentDocumentVersionRef }, include: { document: true } })
+    return structuredSourceIdentityMatches(candidate, knowledgeBaseId, original, version)
+  }
+
   private async point(tx: any, id: number): Promise<any> {
     const point = await tx.knowledgePoint.findUnique({ where: { id }, select: { id: true, name: true, chapterId: true, description: true, chapter: { select: {
       id: true, parentId: true, type: true, course: { select: { id: true, gradeId: true, subjectId: true, textbookId: true, defaultKnowledgeBaseId: true } },
@@ -277,7 +314,7 @@ export class TextbookKnowledgeReviewService {
     return this.sourceStatus(point, bindings).source
   }
 
-  private sourceStatus(point: any, bindings: any[]): { source: any | null; reason: SourceReason } {
+  private sourceStatus(point: any, bindings: any[], allowManifest = false): { source: any | null; reason: SourceReason } {
     if (!bindings.length) return { source: null, reason: 'no_binding' }
     if (bindings.length !== 1) return { source: null, reason: 'multiple_bindings' }
     const binding = bindings[0]
@@ -290,7 +327,7 @@ export class TextbookKnowledgeReviewService {
     if (version?.status !== 'ready' || version.id !== binding.documentVersionId || version.id !== document?.currentReadyVersionId) return { source: null, reason: 'stale_version' }
     if (!course.textbookId || !course.defaultKnowledgeBaseId || document.knowledgeBaseId !== course.defaultKnowledgeBaseId
       || base?.gradeId !== course.gradeId || base?.subjectId !== course.subjectId || base?.textbookId !== course.textbookId) return { source: null, reason: 'wrong_knowledge_base' }
-    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !['pdf', 'application/pdf'].includes(version.source?.mediaType?.toLowerCase())
+    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !(allowManifest ? ['pdf', 'application/pdf', 'json', 'application/json'] : ['pdf', 'application/pdf']).includes(version.source?.mediaType?.toLowerCase())
       || !Number.isSafeInteger(version.source?.sizeBytes) || version.source.sizeBytes < 1) return { source: null, reason: 'source_file_missing' }
     const digest = version.source.sha256
     if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) || version.sourceFileHash !== digest
