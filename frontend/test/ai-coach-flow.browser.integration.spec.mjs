@@ -68,7 +68,7 @@ D. $(x-1)^2 = x^2 + 2$
     await page.click('.ai-coach-submit')
     await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
     await page.reload(); await page.waitForSelector('.ai-coach-question-card')
-    assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]', e => e.checked && e.disabled), true)
+    assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]', e => e.checked && e.matches(':disabled')), true)
     assert.equal((await page.$eval('.messages-area', e => e.innerText)).split(stem).length - 1, 1)
   })
 })
