@@ -20,7 +20,7 @@
         <div id="practice-history" ref="conversationElement" class="conversation" role="log" aria-label="学习对话" @scroll="trackScroll">
           <button v-if="mobilePractice && practiceStartIndex > 0" class="practice-history-toggle quiet" type="button" :aria-expanded="mobileHistoryOpen" aria-controls="practice-history" @click="togglePracticeHistory">{{mobileHistoryOpen?'收起讲解':'查看讲解'}}</button>
           <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy" v-html="renderRichMarkdown(mapContent)" /></details>
-          <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="mapContent&&!snapshot.learningMap?.diagram&&mapReply?.status!=='streaming'" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
+          <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
           <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachAnswerOptions v-if="questionFor(message)!.type==='single_choice'" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :options="optionsFor(message)" :disabled="cardDisabled(message)" />
@@ -36,7 +36,7 @@
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
         <form class="composer" :class="{practice:chat.stage==='practice', 'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
-          <div class="stage-continue"><span>{{ currentStep.label }}</span><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
+          <div class="stage-continue"><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
           <div v-if="isMobile||chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'&&hasReadAloudContent}">
             <button class="mobile-upload quiet" type="button" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">上传解题过程</button>
             <span v-if="isMobile && mobileMoreOpen && voiceInputAvailable" class="voice-input-hint">按住输入框说话</span>
@@ -44,7 +44,7 @@
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy" @click="removeSelectedImage">移除图片</button></div>
-          <div class="input-row"><button class="mobile-more quiet" type="button" aria-label="更多学习操作" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">＋</button><button class="desktop-upload quiet" type="button" aria-label="上传解题图片" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传题目</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="draftTooLong" :aria-describedby="draftTooLong ? 'wrong-draft-limit' : undefined" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : isMobile ? (chat.stage==='practice'?'输入你的答案…':'输入你的想法…') : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="draftTooLong || voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
+          <div class="input-row"><button class="mobile-more quiet" type="button" aria-label="更多学习操作" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">＋</button><button class="desktop-upload quiet" type="button" aria-label="上传解题过程" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传解题过程</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="draftTooLong" :aria-describedby="draftTooLong ? 'wrong-draft-limit' : undefined" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : isMobile ? (chat.stage==='practice'?'输入你的答案…':'输入你的想法…') : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="draftTooLong || voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
           <p v-if="draftTooLong" id="wrong-draft-limit" class="draft-limit-error" role="alert">草稿超过 4000 字，请缩短后发送（当前 {{ input.length }} 字）。</p>
           <p v-if="voiceInputAvailable && voiceInputState !== 'recording' && (!isMobile || voiceInputState !== 'idle')" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInput.holdHint }}</p>
           <div class="composer-preferences"><span>回车发送 · Shift+回车换行</span></div>
@@ -109,6 +109,7 @@ const practiceStartIndex=computed(()=>{
 const visibleMessages=computed(()=>mobilePractice.value&&!mobileHistoryOpen.value?allVisibleMessages.value.slice(Math.max(0,practiceStartIndex.value)):allVisibleMessages.value)
 async function togglePracticeHistory(){mobileHistoryOpen.value=!mobileHistoryOpen.value;await nextTick();if(conversationElement.value)conversationElement.value.scrollTop=0}
 const mapContent=computed(()=>snapshot.value?.learningMap?.content||mapReply.value?.content||'')
+const canPrepareMapDiagram=computed(()=>!!snapshot.value?.learningMap?.content&&!!snapshot.value.question.diagram&&!snapshot.value.learningMap.diagram&&mapReply.value?.status!=='streaming')
 async function prepareMap(){await send(mapPrompt)}
 const cardAnswers=ref<Record<string,string>>({})
 function questionFor(message:Message){return splitAiCoachMessage(message.content).question}
@@ -205,7 +206,7 @@ const waitingForSavedReply=computed(()=>snapshot.value?.conversation.messages.so
 const localDrafts:Partial<Record<Phase,string>>={}
 function apply(value:any){value=value.data||value;if(value.wrongQuestionId!==id||!value.conversation||!steps.some(s=>s.phase===value.conversation.stage))throw new Error('学习记录不完整');if(!snapshot.value||value.conversation.revision>=chat.value.revision)snapshot.value=value}
 async function prepareMapDiagram(){
- if(!snapshot.value||snapshot.value.learningMap?.diagram||drawingMapDiagram.value||busy.value)return
+ if(!canPrepareMapDiagram.value||drawingMapDiagram.value||busy.value)return
  drawingMapDiagram.value=true;error.value=''
  try{apply(await request.post(base+'/map/diagram'));await scroll(true)}
  catch(e:any){error.value=e?.response?.data?.message||'示意图暂时无法补绘，请稍后重试。'}
@@ -303,10 +304,10 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 @media (max-width:640px) { .coach-page { padding:10px; }.coach-header { gap:8px; }.coach-header h1 { font-size:18px; }.coach-header > .quiet { padding:8px 0; font-size:12px; }.saved-note { display:none; }.phase-steps { justify-content:space-between; gap:4px; padding:8px; }.phase-steps > span { gap:4px; font-size:11px; }.phase-steps b { width:20px; height:20px; }.source-panel { padding:8px 12px; }.source-panel summary { font-size:13px; }.source-panel summary > span { font-size:11px; }.conversation { padding:18px 14px; }.composer { padding:8px 10px; }.composer-actions .quiet { padding:8px 6px; }.message { font-size:14px; }.practice-actions button { padding:10px 12px; } }
 .upload-confirmed { padding:12px 16px; border:1px solid #cadab8; border-radius:8px; background:#eef5e5; color:#34432e; font-size:14px; line-height:1.6; }
 /* The directory shares one compact row with the back action. */
-.coach-topbar { display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; flex-shrink:0; align-items:center; margin-bottom:8px; }
+.coach-topbar { display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; flex-shrink:0; align-items:center; margin-bottom:4px; }
 .coach-topbar .coach-header { margin:0; min-height:44px; }
 .coach-topbar .phase-steps { margin:0; padding:0; gap:0; background:transparent; border:0; border-bottom:1px solid #dfe5d8; border-radius:0; box-shadow:none; }
-.coach-topbar .phase-steps > button { flex:1; min-width:0; min-height:44px; padding:8px 4px; border-radius:0; border-bottom:2px solid transparent; font-size:13px; }
+.coach-topbar .phase-steps > button { flex:1; min-width:0; min-height:40px; padding:6px 4px; border-radius:0; border-bottom:2px solid transparent; font-size:13px; }
 .coach-topbar .phase-steps > button:first-child, .coach-topbar .phase-steps > button:last-child { flex:1; }
 .coach-topbar .phase-steps > button.active { background:transparent; border-bottom-color:#476335; color:#36581f; }
 .coach-topbar .phase-steps b { width:auto; height:auto; background:transparent; color:inherit; }
@@ -352,14 +353,14 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 <style scoped>
 /* Let the learning column use the available desktop width. */
 .learning-panel { background:#f7f9fa; }
-.conversation { padding:24px 20px 16px; gap:24px; scrollbar-gutter:stable both-edges; }
+.conversation { padding:16px 20px 12px; gap:20px; scrollbar-gutter:stable both-edges; }
 .conversation > .learning-map,
 .conversation > .thinking,
 .conversation > details,
 .conversation > .messages { width:100%; max-width:none; margin-inline:auto; box-sizing:border-box; }
 .message { max-width:100%; }
 .learning-map .rich-copy { max-width:none; font-size:17px; }
-.message .rich-copy { color:#29363c; font-size:17px; line-height:1.9; overflow-wrap:anywhere; }
+.message .rich-copy { max-width:1000px; color:#29363c; font-size:17px; line-height:1.9; overflow-wrap:anywhere; }
 .message .rich-copy :deep(h2),
 .message .rich-copy :deep(h3),
 .message .rich-copy :deep(h4) { border:0; padding:0; color:#29363c; }
@@ -387,8 +388,13 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 .speaker { margin-bottom:12px; font-size:13px; font-weight:600; }
 .message.user .rich-copy { font-size:16px; line-height:1.85; }
 .conversation > .thinking { padding:0 0 0 40px; margin-block:0; }
-.composer > .stage-continue { margin:0 auto 8px; }
-.composer > .quick-actions { margin:0 auto 6px; }
+@media(min-width:769px) {
+ .composer { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:4px 0 max(6px,env(safe-area-inset-bottom)); }
+ .composer > * { grid-column:1 / -1; }
+ .composer > .stage-continue { grid-column:2; grid-row:1; justify-content:flex-end; width:auto; margin:0; }
+ .composer > .quick-actions { grid-column:1; grid-row:1; margin:0; align-self:center; }
+}
+.composer > .stage-continue,.composer > .quick-actions { margin-block:0; }
 .composer > .input-row { margin:0 auto; border-color:var(--color-control-border); padding:8px 12px; gap:8px; border-radius:12px; box-shadow:none; }
 .voice-input-hint { margin:5px 4px 0; color:#70818b; font-size:12px; }
 .draft-limit-error { margin:6px 4px 0; color:var(--color-danger); font-size:var(--font-size-sm); }
@@ -403,7 +409,7 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
  .input-row textarea { min-height:44px; }
 }
 
-.composer > .composer-preferences { justify-content:flex-end; min-height:16px; margin-top:4px; padding:0 2px; color:#70818b; font-size:12px; }
+.composer > .composer-preferences { justify-content:flex-end; min-height:16px; margin-top:0; padding:0 2px; color:#70818b; font-size:12px; }
 .preview-draft { border:0; background:transparent; padding:0; cursor:zoom-in; }
 .draft-viewer { max-width:90vw; max-height:90dvh; border:0; border-radius:12px; padding:16px; }
 .draft-viewer::backdrop { background:#0009; }
