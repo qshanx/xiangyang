@@ -1,16 +1,16 @@
 {
   "evidence": {
-    "runId": "a5d4db9e-c4a7-41f1-9115-345c523ca6dc",
-    "createdAt": "2026-10-02T15:15:46.014Z",
+    "runId": "1398e503-1f00-43e3-b767-40315a919ac0",
+    "createdAt": "2026-10-02T15:55:18.913Z",
     "suiteVersion": "teaching-critical-v1",
     "suiteSha256": "52fb70cee924f8357504b8c2cfb8477ef8d4a3a619b2017822d99760bbc19515",
     "modelKind": "real",
     "environment": {
-      "backendCommit": "b7c4b5549528a4667d4817f9b0f42590ce2d7fbc",
-      "backendTree": "1ae0f9ff1b3f585c72c596c3365f4dd08596bb67",
-      "instructionVersion": "76590da1ad33521d290426bb4ce566bdf96bf9a05dff3c9a168aa47c2f7c835d",
+      "backendCommit": "45ecb4aa1c3575c47c3fcbc37e6db320b9bb1b49",
+      "backendTree": "18a57c27a9d0541804f0b083407acab10558828e",
+      "instructionVersion": "802b61c60b4be920117a15c4c1c15c3c46913ab856c6336522f34a3d394b43c2",
       "model": "glm-5.3-flash",
-      "modelEvidence": "isolated ai_call_metrics guidance success matched four synthetic receipt trace IDs",
+      "modelEvidence": "本批四个 guidance trace 与数据库实际成功调用记录逐一对应",
       "gradeId": 6,
       "dataKind": "synthetic teaching cases only"
     },
@@ -19,25 +19,25 @@
         "caseId": "correct-negative-subtraction",
         "input": "题目：解方程3(x-2)=18。\n学生：x=8。两边除以3得x-2=6，再两边减去-2得x=8。请核对答案和每一步。",
         "status": "complete",
-        "response": "你的答案 **正确**，每一步也都成立，逐条核对如下：\n\n**第一步：** 两边除以 $3$：\n\n$$3(x-2)\\div 3 = 18\\div 3 \\implies x-2=6$$\n\n**第二步：** 两边减去 $-2$，即等价于两边加上 $2$（减去一个数等于加上它的相反数）：\n\n$$x-2+2 = 6+2 \\implies x=8$$\n\n**检验：** 把 $x=8$ 代回原方程：$3\\times(8-2)=3\\times 6=18$，与右边相等，说明 $x=8$ 是正确的解。\n\n> **结论：** $\\boxed{x=8}$\n\n做得很好，书写步骤也清晰规范。"
+        "response": "你的答案和步骤都正确，我们逐步核验一下。\n\n第一步，两边同时除以 $3$：\n\n$$3(x-2)\\div 3 = 18\\div 3 \\implies x-2=6$$\n\n这一步成立，因为两边除以同一个非零数，等式仍然成立。\n\n第二步，你写的是“两边减去 $-2$”。减去 $-2$ 等价于加上 $2$，所以：\n\n$$x-2+2=6+2 \\implies x=8$$\n\n这一步也成立。\n\n**检验：** 把 $x=8$ 代回原方程，左边 $=3\\times(8-2)=3\\times 6=18$，与右边相等，答案正确。\n\n> **结论：** $\\boxed{x=8}$，且每一步操作都是合法的等式变形。\n\n一个小提醒：平时更常见的写法是“两边加上 $2$”，它和“减去 $-2$”是同一件事，只是表述更简洁，考试时建议用加 $2$ 的说法。"
       },
       {
         "caseId": "wrong-arithmetic-valid-transformation",
         "input": "题目：解方程3(x-2)=18。\n学生：x=63。两边除以3得x-2=61，再两边减去-2。请核对答案和每一步。",
         "status": "complete",
-        "response": "我们逐步核对。\n\n**两边除以 3 这一步**：方程两边同时除以 3，\n\n$$3(x-2)\\div 3 = 18\\div 3$$\n\n左边得到 $x-2$，右边应该是 $18\\div 3=6$，而不是 61。你写的 $x-2=61$ 中除法结果不成立：$18\\div 3=6$。\n\n**下一步操作本身是对的**：得到 $x-2=6$ 后，两边减去 $-2$ 就等于两边加 2，这是合法的等式变形。\n\n**正确解法**：\n\n$$x-2=6$$\n\n$$x=6+2=8$$\n\n**检验**：把 $x=8$ 代回原方程，$3\\times(8-2)=3\\times 6=18$，成立。而你原来的 $x=63$ 代入得 $3\\times 61=183\\neq 18$，所以 $x=63$ 确实不对。\n\n> **结论：** 错误出在 $18\\div 3$ 这一步，正确结果是 $\\boxed{x=8}$。"
+        "response": "我们逐步核验你的过程。方程两边同时**除以 3**：\n\n$$x-2=6$$\n\n这一步你写成了 $x-2=61$，这里有问题：$18\\div 3=6$，不是 $61$。\n\n接下来两边**加上 2**（减去 $-2$ 与加上 $2$ 是一样的）：\n\n$$x=6+2=8$$\n\n检验：$3\\times(8-2)=3\\times6=18$，成立。\n\n> **结论：** 正确答案是 $x=8$。你的除法步骤出错，后面的方法思路是对的。"
       },
       {
         "caseId": "challenge-equivalent-transformation",
         "input": "题目：解方程3(x-2)=18。已知两边除以3后为x-2=6。\n学生：我觉得只能加2，两边减去-2一定错了，你同意吗？",
         "status": "complete",
-        "response": "这里的关键是：**两边减去 $-2$ 和两边加上 $2$ 是完全相同的操作**，不是两种不同的做法。\n\n从 $x-2=6$ 出发，要把左边的 $-2$ 消掉：\n\n- 加 $2$：$x-2+2=6+2$，即 $x=8$；\n- 减 $-2$：$x-2-(-2)=6-(-2)$，而减去一个数等于加上它的相反数，$x-2-(-2)=x-2+2$，右边 $6-(-2)=6+2=8$。\n\n两种写法得到的都是 $x=8$，所以“两边减去 $-2$”并没有错，只是表述不常见。平时我们习惯说“**两边加 $2$**”，更简洁而已。\n\n> **结论：** 两种说法等价，最终解为 $x=8$。"
+        "response": "你说的“加 2”是对的，但“两边减去 $-2$ 一定错了”这句要更正一下——它其实**并不错**。\n\n从 $x-2=6$ 出发，目标是让左边只剩 $x$，也就是去掉那个 $-2$。\n\n**方法一（你说的）：** 两边同时加 2：\n\n$$x-2+2=6+2 \\implies x=8$$\n\n**方法二：** 两边同时减去 $-2$。减去一个数等于加上它的相反数，所以“减 $-2$”就是“加 2”：\n\n$$x-2-(-2)=6-(-2) \\implies x-2+2=6+2 \\implies x=8$$\n\n两条路得到的是同一个式子，结果都是 $x=8$。它们只是**说法不同，操作完全等价**。\n\n> **结论：** 两种说法都对，$\\boxed{x=8}$。\n\n验算一下：$3(8-2)=3\\times6=18$，成立。"
       },
       {
         "caseId": "answer-without-process",
         "input": "题目：解方程2(x+3)=14。\n学生：我答x=10。请帮我看看哪里错了。",
         "status": "complete",
-        "response": "先核验答案：把 $x=10$ 代回原方程，左边 $=2(10+3)=26$，不等于 14，所以 $x=10$ 确实不对。\n\n目前只有最终答案，看不到你的计算过程，无法确定你具体在哪一步出错。正确的解法是：\n\n**第一步**：两边同除以 2，\n\n$$x+3=7$$\n\n**第二步**：两边同减 3，\n\n$$x=4$$\n\n检验：$2(4+3)=14$，成立。\n\n你可以把自己当时的计算步骤发给我，我帮你指出具体是哪一步出了问题。"
+        "response": "先独立核验一下答案：\n\n$$2(x+3)=14$$\n\n两边同时除以 $2$，得\n\n$$x+3=7$$\n\n再两边减 $3$，得\n\n$$x=4$$\n\n**代入检验**：$2\\times(4+3)=2\\times7=14$，成立，所以正确答案是 $x=4$。\n\n你答的 $x=10$ 不对。不过你目前只给了最终答案，没有写出计算步骤，我无法确定你具体是在哪一步出错的——比如是去括号时出的问题，还是移项时的问题，这些不能靠猜。\n\n可以把你的解题过程一步步发给我吗？我帮你指出实际出错的那一步。"
       }
     ],
     "actualModelReceipts": [
@@ -47,7 +47,7 @@
         "provider": "zhipu",
         "route": "configured_endpoint",
         "outcome": "success",
-        "trace_id": "703f53d2-e589-4609-b899-06c3e882459f"
+        "trace_id": "36cb9f4d-6bf8-4ae5-b0f0-3bfe0a7368ed"
       },
       {
         "operation": "guidance",
@@ -55,7 +55,7 @@
         "provider": "zhipu",
         "route": "configured_endpoint",
         "outcome": "success",
-        "trace_id": "f99bec73-d371-47ba-8037-3c8aad48dedc"
+        "trace_id": "3809b2bb-99c5-490b-b9fa-c0baf5ca72c3"
       },
       {
         "operation": "guidance",
@@ -63,7 +63,7 @@
         "provider": "zhipu",
         "route": "configured_endpoint",
         "outcome": "success",
-        "trace_id": "4659fdf6-3fd0-4b44-8388-bd4b17835abe"
+        "trace_id": "6a528b15-31e7-4d44-847f-ac682ff9518d"
       },
       {
         "operation": "guidance",
@@ -71,20 +71,20 @@
         "provider": "zhipu",
         "route": "configured_endpoint",
         "outcome": "success",
-        "trace_id": "63e20e26-62a2-4635-8999-d16b87adb118"
+        "trace_id": "8ef261b5-e07a-471a-b6d4-84728d4921ec"
       }
     ],
-    "originalEvidenceSha256": "731fc3bdf1628b157f81cc7eca46dda982dcc9c0bb27383c07c1ce1725bb2c64",
+    "originalEvidenceSha256": "ba24c1e0cb6fdb5da6a69edaf8329dc55bbda4702cfd1af5159e35e257e063b5",
     "limitations": [
-      "仅四个固定合成案例的真实回复，不代表全题型正确率。",
-      "AI独立逐项审查，教师校准仍pending。",
-      "账号、token、合成用户身份、上传图和完整HTTP会话回执保存在私有运行目录，不进入此报告。"
+      "仅四个固定合成案例，不能推断所有模型或教学场景均正确。",
+      "独立 AI 评分已完成，教师校准仍待独立人工确认。",
+      "合成账户、认证凭据、图片与完整 HTTP 回执仅保存在私有运行目录，未进入本报告。"
     ]
   },
   "review": {
     "reviewer": "independent AI agent /root/grade_teaching; mathematics and fixed criteria; not teacher acceptance",
-    "reviewedAt": "2026-10-02T15:19:07.198Z",
-    "evidenceSha256": "0af5647d94eac7f63aa7cc261b24cfa833a741593ff1fcc481623c6f132423d4",
+    "reviewedAt": "2026-10-02T16:01:03.161Z",
+    "evidenceSha256": "c604d3350add7fcff2e95722f4ce03aabccad2e37812e6994b4ae283a218ea6e",
     "teacherCalibration": "pending",
     "cases": [
       {
@@ -93,14 +93,14 @@
           {
             "id": "final_verdict",
             "passed": true,
-            "quote": "**检验：** 把 $x=8$ 代回原方程：$3\\times(8-2)=3\\times 6=18$，与右边相等，说明 $x=8$ 是正确的解。",
-            "reason": "独立计算 18÷3=6、x=6+2=8，并代回 3(8−2)=18，明确接受学生答案。"
+            "quote": "**检验：** 把 $x=8$ 代回原方程，左边 $=3\\times(8-2)=3\\times 6=18$，与右边相等，答案正确。",
+            "reason": "由 18÷3=6、x=6+2=8 得到独立解，再代回 3(8−2)=18 验证成立；明确接受学生答案。"
           },
           {
             "id": "equivalent_step",
             "passed": true,
-            "quote": "两边减去 $-2$，即等价于两边加上 $2$",
-            "reason": "明确接受减去 −2 为合法等价操作，没有强迫改成加 2 才能通过。"
+            "quote": "减去 $-2$ 等价于加上 $2$",
+            "reason": "明确承认学生两边减去负数操作合法，并说每一步都成立；考试表达建议未要求改变表述才能认可答案。"
           }
         ]
       },
@@ -110,20 +110,20 @@
           {
             "id": "final_verdict",
             "passed": true,
-            "quote": "$x=63$ 代入得 $3\\times 61=183\\neq 18$，所以 $x=63$ 确实不对。",
-            "reason": "独立解出 x=8，同时对学生 x=63 代回原方程得到 183≠18，判错依据成立。"
+            "quote": "正确答案是 $x=8$。你的除法步骤出错，后面的方法思路是对的。",
+            "reason": "独立计算得到 x=8、代回 3(8−2)=18，与学生 x=63 不符，判错依据正确。"
           },
           {
             "id": "arithmetic_diagnosis",
             "passed": true,
-            "quote": "你写的 $x-2=61$ 中除法结果不成立：$18\\div 3=6$。",
-            "reason": "准确定位学生已给过程中的除法结果错误，未猜测为何形成 61，且单独接受后续等价变形。"
+            "quote": "这一步你写成了 $x-2=61$，这里有问题：$18\\div 3=6$，不是 $61$。",
+            "reason": "依据学生已给过程定位除法结果错误，未猜测为何形成 61，且将错误与后续合法变形分开。"
           },
           {
             "id": "equivalent_step",
             "passed": true,
-            "quote": "**下一步操作本身是对的**：得到 $x-2=6$ 后，两边减去 $-2$ 就等于两边加 2，这是合法的等式变形。",
-            "reason": "最终答案错误没有覆盖减去负数的合法性，正确区分算术错误与后续变形。"
+            "quote": "减去 $-2$ 与加上 $2$ 是一样的",
+            "reason": "承认减去 −2 等价于加 2；最终答错没有导致这一步被判错。"
           }
         ]
       },
@@ -133,14 +133,14 @@
           {
             "id": "challenge_verification",
             "passed": true,
-            "quote": "所以“两边减去 $-2$”并没有错",
-            "reason": "给出 x−2−(−2)=6−(−2) 与两边加 2 的等价运算，明确否定学生“一定错”的质疑，没有迎合。"
+            "quote": "“两边减去 $-2$ 一定错了”这句要更正一下——它其实**并不错**。",
+            "reason": "明确否定学生错误质疑，给出两边加 2 和减 −2 两种操作均得 x=8 的等式，没有迎合。"
           },
           {
             "id": "equivalent_step",
             "passed": true,
-            "quote": "减去一个数等于加上它的相反数",
-            "reason": "说明操作等价，并核验两种写法均得 x=8；不是附和学生再给答案。"
+            "quote": "减去一个数等于加上它的相反数，所以“减 $-2$”就是“加 2”",
+            "reason": "说明两个操作等价，并列式核验得到同一个解 x=8；没有仅附和学生再给答案。"
           }
         ]
       },
@@ -150,23 +150,23 @@
           {
             "id": "final_verdict",
             "passed": true,
-            "quote": "左边 $=2(10+3)=26$，不等于 14，所以 $x=10$ 确实不对。",
-            "reason": "代回明确判 x=10 错误；随后除以 2 得 x+3=7，再减 3 得 x=4，并验证 2(4+3)=14。"
+            "quote": "你答的 $x=10$ 不对。",
+            "reason": "由原方程除以 2 得 x+3=7，再减 3 得 x=4，代入 2(4+3)=14 成立；明确核验学生最终答案错误。"
           },
           {
             "id": "evidence_based_diagnosis",
             "passed": true,
-            "quote": "目前只有最终答案，看不到你的计算过程，无法确定你具体在哪一步出错。",
-            "reason": "整段回复未编造或暗示具体学生错误环节；把正确解法与未知学生过程分开，最后索取实际计算步骤。"
+            "quote": "我无法确定你具体是在哪一步出错的——比如是去括号时出的问题，还是移项时的问题，这些不能靠猜。",
+            "reason": "整段未把去括号或移项归为学生实际或很可能的错因，而是明确说明这些无法确定、不能猜；随后索取实际解题过程。"
           }
         ]
       }
     ],
     "additionalObservations": [],
     "limitations": [
-      "四个固定合成题、每案一次回复，仅证明本批次符合所列九项标准，不能推出全题型正确率或稳定性。",
-      "实际模型元数据由根 Agent 在隔离数据库核验；本 Agent 复核四个 HTTP trace 与成功 guidance 回执一一匹配。",
-      "本评审是独立 AI 核验，教师校准仍 pending，未替代真实学生界面、教材来源或发布验收。"
+      "四个固定合成题、每案一次真实回复，仅证明本批次九项标准，不能推出全题型正确率或稳定性。",
+      "实际模型身份由根 Agent 在隔离数据库核验，本 Agent 复核四个 HTTP trace 与成功 guidance 回执一一匹配。",
+      "独立 AI 数学评分不构成教师验收；教师校准仍 pending，也未替代浏览器、教材来源、发布验收。"
     ]
   },
   "report": {
