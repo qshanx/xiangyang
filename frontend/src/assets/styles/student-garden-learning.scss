@@ -89,11 +89,6 @@
   .vocabulary-coach .result.uncertain { background:var(--el-color-info-light-9); color:var(--el-color-info-dark-2); }
   .vocabulary-coach .result-actions button { background:var(--color-primary-dark); }
   .vocabulary-coach .feedback-dialog { border-color:var(--color-border); }
-  .wrong-coach { background:var(--color-bg); color:var(--color-text-primary); }
-  .wrong-coach :is(.coach-topbar, .source-panel, .learning-panel) { background:#fff; border-color:var(--color-border); }
-  .wrong-coach :is(.primary, .phase-steps button.active b) { background:var(--color-primary) !important; color:#fff !important; }
-  .wrong-coach :is(.coach-avatar, .phase-steps button.active) { background:var(--color-primary-bg); color:var(--color-primary-dark); }
-  .wrong-coach .message.user { background:#eaf2e4; }
   .ai-teacher-v2-page .conversation-sidebar { background:#fcfdfb; }
   .ai-teacher-v2-page .conversation-item.active { background:#edf4e9; }
   .ai-teacher-v2-page .ai-teacher-layout { border:1px solid var(--color-border); box-shadow:none; }

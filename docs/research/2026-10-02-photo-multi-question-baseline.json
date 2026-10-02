@@ -1,0 +1,159 @@
+{
+  "A": {
+    "elapsedMs": 10851,
+    "status": 200,
+    "expectedCount": 4,
+    "locatedCount": 4,
+    "error": null
+  },
+  "recognitionA": [
+    {
+      "candidateId": "22a92edb-a3b3-46dd-acf7-018a199884ba",
+      "httpStatus": 200,
+      "elapsedMs": 6934,
+      "state": "failed",
+      "title": "【多选】下列数中，是方程 $x^2 = 4$ 的解的是（　）。",
+      "type": "multiple_choice",
+      "options": [
+        {
+          "label": "A",
+          "content": "−2"
+        },
+        {
+          "label": "B",
+          "content": "0"
+        },
+        {
+          "label": "C",
+          "content": "2"
+        },
+        {
+          "label": "D",
+          "content": "4"
+        }
+      ],
+      "userAnswer": "A、C",
+      "error": "题卡不完整，请手动调整题目区域或题干后重试识别"
+    },
+    {
+      "candidateId": "38318cab-5532-467c-b895-3a23eb38b4ac",
+      "httpStatus": 200,
+      "elapsedMs": 8511,
+      "state": "ready",
+      "title": "分解因式：$x^2-6x+9=$______。",
+      "type": "fill_blank",
+      "options": [],
+      "userAnswer": "$(x-3)^2$",
+      "error": null
+    },
+    {
+      "candidateId": "857791bb-c70a-465c-b1c3-4c76f8424313",
+      "httpStatus": 200,
+      "elapsedMs": 8818,
+      "state": "ready",
+      "title": "下列数中，最小的数是（　）。",
+      "type": "single_choice",
+      "options": [
+        {
+          "label": "A",
+          "content": "−3"
+        },
+        {
+          "label": "B",
+          "content": "−1"
+        },
+        {
+          "label": "C",
+          "content": "0"
+        },
+        {
+          "label": "D",
+          "content": "2"
+        }
+      ],
+      "userAnswer": "A",
+      "error": null
+    },
+    {
+      "candidateId": "f0dab4ce-7c2d-4ae6-8d6d-a8aa986f17ea",
+      "httpStatus": 200,
+      "elapsedMs": 5821,
+      "state": "ready",
+      "title": "解方程：$3(x-2)=12$。请写出过程。",
+      "type": "short_answer",
+      "options": [],
+      "userAnswer": "$3x-6=12$，$3x=18$，$x=6$。",
+      "error": null
+    }
+  ],
+  "B": [
+    {
+      "page": 1,
+      "httpStatus": 200,
+      "elapsedMs": 3525,
+      "locatedOnPage": 3,
+      "error": null
+    },
+    {
+      "page": 2,
+      "httpStatus": 200,
+      "elapsedMs": 2052,
+      "locatedOnPage": 2,
+      "error": null
+    }
+  ],
+  "recognitionB": [
+    {
+      "candidateId": "4624f72f-2f93-4597-b4bd-f8f97638fa22",
+      "httpStatus": 200,
+      "elapsedMs": 8560,
+      "state": "ready",
+      "title": "第7题（原题干未随图给出，据作答推断：长比宽多3厘米、周长为30厘米的矩形，求长与宽）",
+      "type": "short_answer",
+      "userAnswer": "(1) 2[(x+3)+x]=30；(2) 4x+6=30，x=6。长为9厘米，宽为6厘米。",
+      "error": null
+    },
+    {
+      "candidateId": "5060f746-e525-4a05-be8d-03e34ad04e2d",
+      "httpStatus": 200,
+      "elapsedMs": 4609,
+      "state": "ready",
+      "title": "小明前三天每天阅读的页数依次为：10页、20页、30页。小明三天一共读了多少页？",
+      "type": "short_answer",
+      "userAnswer": "60页",
+      "error": null
+    },
+    {
+      "candidateId": "7d7a5cf7-2c77-429c-bbeb-4d3c4ce76d11",
+      "httpStatus": 200,
+      "elapsedMs": 4622,
+      "state": "ready",
+      "title": "长方形长为 $x+3$ 厘米，宽为 $x$ 厘米，周长为 30 厘米。(1) 列出关于 $x$ 的方程；(2) 求长方形的长与宽。",
+      "type": "short_answer",
+      "userAnswer": "未填写",
+      "error": null
+    },
+    {
+      "candidateId": "cac7b4ec-07cf-4e83-8eb6-8447b66b6f0b",
+      "httpStatus": 200,
+      "elapsedMs": 5095,
+      "state": "ready",
+      "title": "长方形长为 x + 3 厘米，宽为 x 厘米，周长为 30 厘米。(1) 列出关于 x 的方程；(2) 求长方形的长与宽",
+      "type": "short_answer",
+      "userAnswer": "未填写",
+      "error": null
+    },
+    {
+      "candidateId": "f06b6bf0-34fe-40b2-a2f0-00c2a8e70e1b",
+      "httpStatus": 200,
+      "elapsedMs": 4403,
+      "state": "ready",
+      "title": "计算：$-2+5=$ ______。",
+      "type": "fill_blank",
+      "userAnswer": "留空",
+      "error": null
+    }
+  ],
+  "batchA": "1ab2cf6b-ea7d-4401-a28a-93549bfae39a",
+  "batchB": "c302f867-4af3-46b4-86bc-018aa7f31605"
+}

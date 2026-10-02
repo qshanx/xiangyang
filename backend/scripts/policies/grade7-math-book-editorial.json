@@ -1,0 +1,2129 @@
+{
+  "schemaVersion": "math-editorial-draft/v1",
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "state": "needs_review",
+  "scope": "其余教学小节AI组织候选；1-1使用独立原页核对稿",
+  "sections": [
+    {
+      "sectionCode": "1-2",
+      "points": [
+        {
+          "slug": "congruent-figures",
+          "name": "全等图形的定义",
+          "blockKeys": [
+            "1-2:p23:b2"
+          ],
+          "explanation": "能够完全重合的两个图形是全等图形。判断时要同时比较形状和大小；只看轮廓相似还不够。",
+          "goal": "能判断两个图形是否全等",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            23
+          ]
+        },
+        {
+          "slug": "congruent-correspondence",
+          "name": "全等三角形与对应关系",
+          "blockKeys": [
+            "1-2:p24:b3"
+          ],
+          "explanation": "能完全重合的两个三角形叫全等三角形。重合的顶点、边和角分别对应；写全等关系时，应按对应顶点的顺序书写字母。",
+          "goal": "能找对应顶点、边和角",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            24
+          ]
+        },
+        {
+          "slug": "congruent-properties",
+          "name": "全等三角形的对应边与对应角",
+          "blockKeys": [
+            "1-2:p24:b3"
+          ],
+          "explanation": "全等三角形的对应边相等、对应角相等。先确定对应关系，再用这些相等关系求长度或角度。",
+          "goal": "能使用全等三角形的性质",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            24
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "1-3",
+      "points": [
+        {
+          "slug": "sss",
+          "name": "三角形全等的边边边判定",
+          "blockKeys": [
+            "1-3:p27:b5"
+          ],
+          "explanation": "三边分别相等的两个三角形全等，简称SSS。三组相等的边必须按对应关系匹配。",
+          "goal": "能按三组对应边证明全等",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            27
+          ]
+        },
+        {
+          "slug": "triangle-rigidity",
+          "name": "三角形的稳定性",
+          "blockKeys": [
+            "1-3:p28:b6"
+          ],
+          "explanation": "三边长度确定后，三角形的大小与形状固定。这种稳定性可用于解释支架等结构的加固。",
+          "goal": "能解释三角形稳定性的用途",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            28
+          ]
+        },
+        {
+          "slug": "asa",
+          "name": "三角形全等的角边角判定",
+          "blockKeys": [
+            "1-3:p31:b20"
+          ],
+          "explanation": "两角及其夹边分别相等的两个三角形全等，简称ASA。要检查使用的边是否夹在这两个角之间。",
+          "goal": "能区分夹边并运用ASA",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            31
+          ]
+        },
+        {
+          "slug": "aas",
+          "name": "三角形全等的角角边判定",
+          "blockKeys": [
+            "1-3:p32:b21"
+          ],
+          "explanation": "两角分别相等且其中一组等角的对边相等的两个三角形全等，简称AAS。可以借助内角和将它转化为角边角条件。",
+          "goal": "能运用AAS证明全等",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            32
+          ]
+        },
+        {
+          "slug": "sas",
+          "name": "三角形全等的边角边判定",
+          "blockKeys": [
+            "1-3:p34:b32"
+          ],
+          "explanation": "两边及其夹角分别相等的两个三角形全等，简称SAS。夹角应由已知相等的两条边组成。",
+          "goal": "能识别并运用SAS",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            34
+          ]
+        },
+        {
+          "slug": "insufficient-conditions",
+          "name": "三角形全等判定的条件限制",
+          "blockKeys": [
+            "1-3:p27:b4",
+            "1-3:p35:b34"
+          ],
+          "explanation": "一组或两组边角条件一般不能确定三角形全等；两边及其中一边的对角相等也不一定全等。不能把边角边的夹角换成任意角。",
+          "goal": "能避免使用不充分条件",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            27,
+            35
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "1-4",
+      "points": [
+        {
+          "slug": "distance-congruence",
+          "name": "利用全等三角形转移不可直接测量的距离",
+          "blockKeys": [
+            "1-4:p41:b2",
+            "1-4:p41:b3"
+          ],
+          "explanation": "把不能直接量出的AB转化为能量出的DE：构造两组三角形对应边相等及夹角相等，用SAS证明全等，再由对应边相等得到AB=DE。",
+          "goal": "能说明测距方案的几何依据",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            41
+          ]
+        },
+        {
+          "slug": "fixed-view-distance",
+          "name": "保持观察姿态的等距离测量",
+          "blockKeys": [
+            "1-4:p40:b1"
+          ],
+          "explanation": "教材用保持帽檐与观察姿态的故事提出测距问题。需要把相同的观察条件转化为相应三角形的边角条件，再说明为什么两处距离相等；故事本身不等于证明。",
+          "goal": "能将观察活动转化为待证明的数学关系",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            40
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "1-5",
+      "points": [
+        {
+          "slug": "specialization",
+          "name": "用特殊化策略探索问题",
+          "blockKeys": [
+            "1-5:p43:b1",
+            "1-5:p44:b2",
+            "1-5:p45:b3"
+          ],
+          "explanation": "面对复杂的一般问题，先研究容易计算或画图的特殊情形，寻找规律，再回到一般情形说明理由。特殊例子能启发猜想，但几个例子不能代替一般证明。",
+          "goal": "能从特殊情形形成并验证猜想",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            43,
+            44,
+            45
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "1-7",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "1-1",
+          "pointSlug": null
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-figures"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-correspondence"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-properties"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sss"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "triangle-rigidity"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "asa"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "aas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "insufficient-conditions"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "distance-congruence"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "fixed-view-distance"
+        },
+        {
+          "sectionCode": "1-5",
+          "pointSlug": "specialization"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "2-1",
+      "points": [
+        {
+          "slug": "axisymmetric-figure",
+          "name": "轴对称图形与对称轴",
+          "blockKeys": [
+            "2-1:p51:b2"
+          ],
+          "explanation": "一个图形沿某条直线折叠后，两部分能完全重合，它就是轴对称图形，这条直线是对称轴。",
+          "goal": "能按折叠重合判断轴对称图形",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            51
+          ]
+        },
+        {
+          "slug": "reflection-pair",
+          "name": "两个图形成轴对称",
+          "blockKeys": [
+            "2-1:p52:b4"
+          ],
+          "explanation": "两个图形沿一条直线折叠后能够完全重合，称它们成轴对称。判断时要明确两个图形之间的对应关系和对称轴。",
+          "goal": "能区分图形自身轴对称与两个图形成轴对称",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            52
+          ]
+        },
+        {
+          "slug": "reflection-properties",
+          "name": "轴对称的对应点、线段和角",
+          "blockKeys": [
+            "2-1:p53:b5"
+          ],
+          "explanation": "轴对称中，对应点的连线被对称轴垂直平分，对应线段相等，对应角相等。这些性质可以帮助找对称点、求长度与角度。",
+          "goal": "能应用轴对称性质",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            53
+          ]
+        },
+        {
+          "slug": "construct-reflection",
+          "name": "画出图形的轴对称图形",
+          "blockKeys": [
+            "2-1:p53:b6",
+            "2-1:p54:b10"
+          ],
+          "explanation": "先找关键顶点的对称点：过原点作对称轴的垂线，在另一侧取等距离的点；再按原来的连接顺序连接。",
+          "goal": "能依对应点作轴对称图形",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            53,
+            54
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "2-2",
+      "points": [
+        {
+          "slug": "perpendicular-bisector",
+          "name": "线段的垂直平分线",
+          "blockKeys": [
+            "2-2:p57:b1"
+          ],
+          "explanation": "同时垂直于线段且经过其中点的直线，叫这条线段的垂直平分线，也叫中垂线。只满足垂直或只经过中点都不够。",
+          "goal": "能辨认线段的垂直平分线",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            57
+          ]
+        },
+        {
+          "slug": "bisector-distance",
+          "name": "垂直平分线上的点到两端点的距离",
+          "blockKeys": [
+            "2-2:p57:b2"
+          ],
+          "explanation": "线段垂直平分线上的点到该线段两个端点的距离相等。应用时先确认点在线上，再建立两条距离相等的关系。",
+          "goal": "能使用中垂线的等距性质",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            57
+          ]
+        },
+        {
+          "slug": "construct-perpendicular-bisector",
+          "name": "尺规作线段垂直平分线",
+          "blockKeys": [
+            "2-2:p58:b4"
+          ],
+          "explanation": "分别以两个端点为圆心、以相同且大于线段一半的长度为半径作弧，连接两弧交点即可得到垂直平分线。",
+          "goal": "能完成并解释尺规作图",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            58
+          ]
+        },
+        {
+          "slug": "angle-bisector-distance",
+          "name": "角平分线上的点到角两边的距离",
+          "blockKeys": [
+            "2-2:p60:b13",
+            "2-2:p60:b14"
+          ],
+          "explanation": "角平分线所在直线是角的对称轴；角平分线上的点到角两边的距离相等。这里的距离指作垂线得到的垂线段长度。",
+          "goal": "能正确理解并应用到两边的距离",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            60
+          ]
+        },
+        {
+          "slug": "construct-angle-bisector",
+          "name": "尺规作角平分线",
+          "blockKeys": [
+            "2-2:p61:b16"
+          ],
+          "explanation": "在角的两边截取到顶点距离相等的两点，再以这两点为圆心、用相同合适半径作弧，连接顶点与角内弧交点。",
+          "goal": "能尺规作角平分线",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            61
+          ]
+        },
+        {
+          "slug": "isosceles-properties",
+          "name": "等腰三角形的等底角与三线合一",
+          "blockKeys": [
+            "2-2:p63:b23"
+          ],
+          "explanation": "等腰三角形的两个底角相等；顶角平分线、底边中线、底边上的高重合。三线合一限定在顶角和底边对应的位置。",
+          "goal": "能使用等腰三角形性质",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            63
+          ]
+        },
+        {
+          "slug": "isosceles-test",
+          "name": "等角对等边与等腰三角形判定",
+          "blockKeys": [
+            "2-2:p66:b37"
+          ],
+          "explanation": "三角形中两个角相等，则这两个角所对的边相等。利用这个结论可以判定等腰三角形；三个角相等时三边也相等。",
+          "goal": "能从角相等推出边相等",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            66
+          ]
+        },
+        {
+          "slug": "equilateral-symmetry",
+          "name": "等边三角形的对称性",
+          "blockKeys": [
+            "2-2:p64:b26",
+            "2-2:p66:b37"
+          ],
+          "explanation": "等边三角形有三条对称轴，三个内角均为60°。可结合等腰三角形性质与三角形内角和理解这些结论。",
+          "goal": "能说明等边三角形的对称与角度特征",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            64,
+            66
+          ]
+        },
+        {
+          "slug": "thirty-degree-triangle",
+          "name": "直角三角形中30°角所对的边",
+          "blockKeys": [
+            "2-2:p67:b38"
+          ],
+          "explanation": "直角三角形中，30°锐角所对的直角边等于斜边的一半。使用前要同时确认直角、30°角和它的对边。",
+          "goal": "能按对应关系求边长",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            67
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "2-3",
+      "points": [
+        {
+          "slug": "symmetric-design",
+          "name": "利用轴对称设计图案",
+          "blockKeys": [
+            "2-3:p69:b2",
+            "2-3:p70:b5"
+          ],
+          "explanation": "设计时先确定对称轴和基本图案，再利用折叠或对应点作图得到对称部分。作品的美观与是否符合轴对称性质应分别检查。",
+          "goal": "能制作并解释轴对称图案",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            69,
+            70
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "2-4",
+      "points": [
+        {
+          "slug": "transformation-strategy",
+          "name": "用转化策略解决问题",
+          "blockKeys": [
+            "2-4:p72:b1",
+            "2-4:p73:b2"
+          ],
+          "explanation": "将暂时难解决的问题转化成已知或易解决的问题，保持目标和必要条件的对应关系，最后把结果解释回原问题。",
+          "goal": "能说明转化前后的等价关系",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            72,
+            73
+          ]
+        },
+        {
+          "slug": "reflection-shortest-path",
+          "name": "用轴对称转化最短路径问题",
+          "blockKeys": [
+            "2-4:p72:b1",
+            "2-4:p73:b2"
+          ],
+          "explanation": "把一个端点关于目标直线反射到另一侧，用对称保持距离，再利用两点之间线段最短寻找折线路径的最短位置。",
+          "goal": "能说明反射法最短路径的依据",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            72,
+            73
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "2-6",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "axisymmetric-figure"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-pair"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-properties"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "construct-reflection"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "angle-bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-angle-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-properties"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-test"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "equilateral-symmetry"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "thirty-degree-triangle"
+        },
+        {
+          "sectionCode": "2-3",
+          "pointSlug": "symmetric-design"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "transformation-strategy"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "reflection-shortest-path"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "3-1",
+      "points": [
+        {
+          "slug": "pythagorean-theorem",
+          "name": "勾股定理",
+          "blockKeys": [
+            "3-1:p82:b2"
+          ],
+          "explanation": "直角三角形中，两条直角边长度的平方和等于斜边长度的平方。若直角边为a、b，斜边为c，则a²+b²=c²。先识别斜边再代入。",
+          "goal": "能在直角三角形中求未知边",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            82
+          ]
+        },
+        {
+          "slug": "pythagorean-area-proof",
+          "name": "用拼图面积关系解释勾股定理",
+          "blockKeys": [
+            "3-1:p84:b14"
+          ],
+          "explanation": "将同样的直角三角形拼成不同布局，比较相同整体面积或剩余面积，得到三边平方之间的关系。每一步要说明面积的组成与相等依据。",
+          "goal": "能读懂面积拼图证明",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            84
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "3-2",
+      "points": [
+        {
+          "slug": "pythagorean-converse",
+          "name": "勾股定理的逆向判定",
+          "blockKeys": [
+            "3-2:p88:b3",
+            "3-2:p89:b4"
+          ],
+          "explanation": "若三角形三边满足两条较短边的平方和等于最长边的平方，它是直角三角形，最长边是斜边。此处由边长条件判断角度。",
+          "goal": "能用三边长判断直角三角形",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            88,
+            89
+          ]
+        },
+        {
+          "slug": "pythagorean-triples",
+          "name": "勾股数",
+          "blockKeys": [
+            "3-2:p89:b4"
+          ],
+          "explanation": "满足a²+b²=c²的三个正整数称为勾股数，例如3、4、5。核对时要检查正整数条件和平方关系。",
+          "goal": "能辨认并验证勾股数",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            89
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "3-3",
+      "points": [
+        {
+          "slug": "surface-shortest-path",
+          "name": "展开曲面求最短路径",
+          "blockKeys": [
+            "3-3:p92:b1"
+          ],
+          "explanation": "把圆柱侧面展开成平面图形，将表面上的路线转化为展开图中的线段，再结合勾股定理计算。展开图中横向长度要按端点位置确定。",
+          "goal": "能把空间路径转化为平面直角三角形",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            92
+          ]
+        },
+        {
+          "slug": "pythagorean-modeling",
+          "name": "建立直角三角形解决测量问题",
+          "blockKeys": [
+            "3-3:p94:b14",
+            "3-3:p94:b15",
+            "3-3:p95:b16",
+            "3-3:p95:b18"
+          ],
+          "explanation": "根据问题中的垂直关系画出直角三角形，明确未知量在哪条边，用勾股定理列式，再检查长度单位和结果是否符合实际情境。",
+          "goal": "能解释实际测量模型中的边与条件",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            94,
+            95
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "3-5",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-theorem"
+        },
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-area-proof"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-converse"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-triples"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "surface-shortest-path"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "pythagorean-modeling"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "4-1",
+      "points": [
+        {
+          "slug": "rational-decimals",
+          "name": "有理数的小数表示",
+          "blockKeys": [
+            "4-1:p105:b22"
+          ],
+          "explanation": "有理数能表示为有限小数或无限循环小数；反过来，这两类小数都是有理数。无限小数不能一概当作无理数。",
+          "goal": "能区分有限、循环与不循环小数",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            105
+          ]
+        },
+        {
+          "slug": "irrational-definition",
+          "name": "无理数的定义",
+          "blockKeys": [
+            "4-1:p106:b23",
+            "4-1:p107:b28"
+          ],
+          "explanation": "无限不循环小数称为无理数。圆周率π是例子；带根号的表达式是否表示无理数，要先看它能否化成有理数。",
+          "goal": "能辨认无理数并说明理由",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            106,
+            107
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "4-2",
+      "points": [
+        {
+          "slug": "arithmetic-square-root",
+          "name": "算术平方根",
+          "blockKeys": [
+            "4-2:p108:b3"
+          ],
+          "explanation": "非负数a的非负平方根称为算术平方根，记作√a。它的平方等于a；0的算术平方根是0。不要把√a写成正负两个值。",
+          "goal": "能求并辨认算术平方根",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            108
+          ]
+        },
+        {
+          "slug": "square-root",
+          "name": "平方根与开平方",
+          "blockKeys": [
+            "4-2:p111:b20"
+          ],
+          "explanation": "若x²=a，则x是a的平方根。正数有两个互为相反数的平方根，0只有平方根0，负数在实数范围内没有平方根。求平方根的运算叫开平方。",
+          "goal": "能区分平方根与算术平方根",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            111
+          ]
+        },
+        {
+          "slug": "cube-root",
+          "name": "立方根与开立方",
+          "blockKeys": [
+            "4-2:p113:b34",
+            "4-2:p114:b35"
+          ],
+          "explanation": "若x³=a，则x是a的立方根。每个实数只有一个实数立方根，其正负与被开方数一致。求立方根的运算叫开立方。",
+          "goal": "能计算并判断立方根的符号",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            113,
+            114
+          ]
+        },
+        {
+          "slug": "root-estimation",
+          "name": "估计平方根与立方根的大小",
+          "blockKeys": [
+            "4-2:p116:b48"
+          ],
+          "explanation": "用相邻的整数平方或立方夹住被开方数，先确定根所在的整数区间，再用更细的数值逐步缩小范围。",
+          "goal": "能解释根的估计区间",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            116
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "4-3",
+      "points": [
+        {
+          "slug": "calculator-roots",
+          "name": "使用计算器开方与取近似值",
+          "blockKeys": [
+            "4-3:p119:b1",
+            "4-3:p120:b4"
+          ],
+          "explanation": "按所用计算器的说明选择平方根或立方根功能，输入被开方数，核对结果的数量级与正负，再按要求取近似值。不同型号的按键顺序可能不同。",
+          "goal": "能正确使用计算器并合理取近似值",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            119,
+            120
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "4-4",
+      "points": [
+        {
+          "slug": "real-definition",
+          "name": "实数与分类",
+          "blockKeys": [
+            "4-4:p121:b2",
+            "4-4:p122:b3"
+          ],
+          "explanation": "有理数和无理数统称实数。也可按符号分成正实数、0、负实数；两种分类依据不同。",
+          "goal": "能按不同依据分类实数",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            121,
+            122
+          ]
+        },
+        {
+          "slug": "real-opposites",
+          "name": "实数的相反数、倒数与绝对值",
+          "blockKeys": [
+            "4-4:p122:b3"
+          ],
+          "explanation": "相反数的和为0，非零实数与其倒数的积为1，绝对值表示数轴上对应点到原点的距离。0没有倒数。",
+          "goal": "能在实数范围内求相反数、倒数、绝对值",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            122
+          ]
+        },
+        {
+          "slug": "real-arithmetic",
+          "name": "实数运算与运算律",
+          "blockKeys": [
+            "4-4:p122:b3"
+          ],
+          "explanation": "实数的加减乘除和乘方遵循已有的运算法则与运算律；除数不能为0。运算时保留准确值与近似值的区别。",
+          "goal": "能按运算顺序和运算律计算",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            122
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "4-5",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "rational-decimals"
+        },
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "irrational-definition"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "arithmetic-square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "cube-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "root-estimation"
+        },
+        {
+          "sectionCode": "4-3",
+          "pointSlug": "calculator-roots"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-definition"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-opposites"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-arithmetic"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "4-6",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "rational-decimals"
+        },
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "irrational-definition"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "arithmetic-square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "cube-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "root-estimation"
+        },
+        {
+          "sectionCode": "4-3",
+          "pointSlug": "calculator-roots"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-definition"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-opposites"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-arithmetic"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "5-1",
+      "points": [
+        {
+          "slug": "ordered-location",
+          "name": "用有序数对描述位置",
+          "blockKeys": [
+            "5-1:p133:b1"
+          ],
+          "explanation": "先约定参照与顺序，再用两个数据描述位置，例如排数和座位号。调换两个数的顺序通常会改变位置。",
+          "goal": "能按约定顺序表示位置",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            133
+          ]
+        },
+        {
+          "slug": "bearing-distance",
+          "name": "用方向和距离确定位置",
+          "blockKeys": [
+            "5-1:p133:b2",
+            "5-1:p134:b4"
+          ],
+          "explanation": "从确定的参照点出发，同时给出方向和距离，才能确定目标的位置。只给方向或只给距离通常不能唯一定位。",
+          "goal": "能读写方向与距离定位信息",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            133,
+            134
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "5-2",
+      "points": [
+        {
+          "slug": "cartesian-system",
+          "name": "平面直角坐标系",
+          "blockKeys": [
+            "5-2:p139:b11"
+          ],
+          "explanation": "两条互相垂直且有公共原点的数轴组成平面直角坐标系，通常水平轴为x轴、竖直轴为y轴，向右与向上为正方向。",
+          "goal": "能识别坐标轴、原点与正方向",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            139
+          ]
+        },
+        {
+          "slug": "point-coordinates",
+          "name": "点的坐标与描点",
+          "blockKeys": [
+            "5-2:p139:b11",
+            "5-2:p141:b23"
+          ],
+          "explanation": "坐标按横坐标在前、纵坐标在后写成有序实数对。每个点对应唯一坐标，每个有序实数对也对应唯一点。",
+          "goal": "能从图读坐标并按坐标描点",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            139,
+            141
+          ]
+        },
+        {
+          "slug": "quadrants",
+          "name": "四个象限与坐标符号",
+          "blockKeys": [
+            "5-2:p140:b19",
+            "5-2:p145:b64"
+          ],
+          "explanation": "从右上起逆时针依次为第一到第四象限，坐标符号依次是(+,+)、(-,+)、(-,-)、(+,-)。坐标轴上的点不属于任何象限。",
+          "goal": "能用坐标符号判断象限",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            140,
+            145
+          ]
+        },
+        {
+          "slug": "axis-parallel-coordinates",
+          "name": "坐标轴与平行线段上点的坐标特征",
+          "blockKeys": [
+            "5-2:p144:b61"
+          ],
+          "explanation": "x轴上的点纵坐标为0，y轴上的点横坐标为0；平行于x轴的线段上各点纵坐标相同，平行于y轴的线段上各点横坐标相同。",
+          "goal": "能由坐标特征判断位置关系",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            144
+          ]
+        },
+        {
+          "slug": "choose-coordinate-system",
+          "name": "建立适当坐标系表示图形",
+          "blockKeys": [
+            "5-2:p147:b83",
+            "5-2:p147:b84",
+            "5-2:p148:b89",
+            "5-2:p148:b90"
+          ],
+          "explanation": "结合图形的边、对称性选择原点和坐标轴，可让顶点坐标更容易计算。不同坐标系下同一点的坐标可能不同，需说明所用坐标系。",
+          "goal": "能选坐标系并表示图形顶点",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            147,
+            148
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "5-3",
+      "points": [
+        {
+          "slug": "x-reflection",
+          "name": "关于x轴对称的坐标变化",
+          "blockKeys": [
+            "5-3:p155:b35"
+          ],
+          "explanation": "点(x,y)关于x轴的对称点是(x,-y)：横坐标保持不变，纵坐标变为相反数。x轴上的点映到自身。",
+          "goal": "能求关于x轴的对称点",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            155
+          ]
+        },
+        {
+          "slug": "y-reflection",
+          "name": "关于y轴对称的坐标变化",
+          "blockKeys": [
+            "5-3:p154:b32",
+            "5-3:p155:b35"
+          ],
+          "explanation": "点(x,y)关于y轴的对称点是(-x,y)：纵坐标保持不变，横坐标变为相反数。可对各顶点分别变换再连接。",
+          "goal": "能求关于y轴的对称点与图形",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            154,
+            155
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "5-5",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "ordered-location"
+        },
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "bearing-distance"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "cartesian-system"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "point-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "quadrants"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "axis-parallel-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "choose-coordinate-system"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "x-reflection"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "y-reflection"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "6-1",
+      "points": [
+        {
+          "slug": "function-definition",
+          "name": "函数、自变量与因变量",
+          "blockKeys": [
+            "6-1:p164:b5"
+          ],
+          "explanation": "变化过程中，给定自变量x在允许范围内的每个值，因变量y都有唯一对应值，称y是x的函数。唯一对应是判断函数关系的关键。",
+          "goal": "能识别函数关系及两种变量",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            164
+          ]
+        },
+        {
+          "slug": "function-representations",
+          "name": "函数的三种表示方法",
+          "blockKeys": [
+            "6-1:p164:b5"
+          ],
+          "explanation": "函数可以用列表、表达式或图象表示。同一个关系的不同表示要对应相同的自变量和函数值。",
+          "goal": "能从表、式、图读取对应关系",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            164
+          ]
+        },
+        {
+          "slug": "function-value-range",
+          "name": "函数值与自变量的可取值",
+          "blockKeys": [
+            "6-1:p164:b6"
+          ],
+          "explanation": "自变量在可取值范围内取一个确定的值时，唯一对应的结果称为函数值。实际情境中的自变量范围还需符合时间、长度等条件。",
+          "goal": "能求函数值并检查实际取值范围",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            164
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "6-2",
+      "points": [
+        {
+          "slug": "uniform-change",
+          "name": "均匀变化的数量关系",
+          "blockKeys": [
+            "6-2:p168:b6"
+          ],
+          "explanation": "一个变量每增加相同的量，另一个变量改变的量也相同，这称为均匀变化。可以从等间隔表格数据或表达式中的变化量理解。",
+          "goal": "能识别均匀变化并解释变化率",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            168
+          ]
+        },
+        {
+          "slug": "linear-function",
+          "name": "一次函数的定义",
+          "blockKeys": [
+            "6-2:p170:b21",
+            "6-2:p171:b23"
+          ],
+          "explanation": "能写成y=kx+b且k不为0的函数是一次函数。k描述每增加1个单位自变量时函数值的改变量，b对应x=0时的值；实际意义需结合情境。",
+          "goal": "能判断一次函数并解释k、b",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            170,
+            171
+          ]
+        },
+        {
+          "slug": "proportional-function",
+          "name": "正比例函数与一次函数的关系",
+          "blockKeys": [
+            "6-2:p170:b21",
+            "6-2:p171:b23"
+          ],
+          "explanation": "一次函数中b=0时得到y=kx（k≠0），称正比例函数。正比例函数是一次函数的特殊情形，判断时检查是否存在非零常数项。",
+          "goal": "能区分正比例函数与一般一次函数",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            170,
+            171
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "6-3",
+      "points": [
+        {
+          "slug": "plot-function",
+          "name": "函数图象与列表描点",
+          "blockKeys": [
+            "6-3:p178:b1"
+          ],
+          "explanation": "把自变量及其对应函数值组成坐标点，按关系作出图象。作图的一般步骤是列表、描点、连线；不能随意连接与函数关系不符的点。",
+          "goal": "能从表达式画图并读图",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            178
+          ]
+        },
+        {
+          "slug": "proportional-graph",
+          "name": "正比例函数的图象",
+          "blockKeys": [
+            "6-3:p179:b6"
+          ],
+          "explanation": "正比例函数y=kx（k≠0）的图象是经过原点的直线。作图可取原点与另一个符合表达式的点，两点确定直线。",
+          "goal": "能画正比例函数图象",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            179
+          ]
+        },
+        {
+          "slug": "linear-graph",
+          "name": "一次函数的直线图象与截距",
+          "blockKeys": [
+            "6-3:p182:b25",
+            "6-3:p182:b26"
+          ],
+          "explanation": "一次函数y=kx+b（k≠0）的图象是一条经过(0,b)的直线。k相同、b不同的两条图象平行；b也相同时两条图象重合。",
+          "goal": "能用两点画图并理解b的作用",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            182
+          ]
+        },
+        {
+          "slug": "linear-monotonicity",
+          "name": "一次函数的增减与变化快慢",
+          "blockKeys": [
+            "6-3:p179:b7",
+            "6-3:p180:b8",
+            "6-3:p182:b26"
+          ],
+          "explanation": "k>0时，y随x增大而增大；k<0时，y随x增大而减小。每单位自变量对应改变量为k，比较变化快慢时看其绝对值并区分方向。",
+          "goal": "能由k判断增减并比较变化率",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            179,
+            180,
+            182
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "6-4",
+      "points": [
+        {
+          "slug": "determine-linear-expression",
+          "name": "根据条件确定一次函数表达式",
+          "blockKeys": [
+            "6-4:p184:b4",
+            "6-4:p185:b5",
+            "6-4:p185:b6"
+          ],
+          "explanation": "设y=kx+b，把两个横坐标不同的已知对应值代入，求出k、b，再代回检查。正比例函数只需一个横坐标非零的对应点即可确定k。",
+          "goal": "能用对应数据求函数表达式",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            184,
+            185
+          ]
+        },
+        {
+          "slug": "linear-equation-link",
+          "name": "一次函数图象与一元一次方程",
+          "blockKeys": [
+            "6-4:p188:b28"
+          ],
+          "explanation": "一次函数y=kx+b取值为0时，相应x满足方程kx+b=0。图象与x轴交点的横坐标就是这个方程的解。",
+          "goal": "能用图象理解方程的解",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            188
+          ]
+        },
+        {
+          "slug": "compare-linear-models",
+          "name": "用函数图象比较变化过程",
+          "blockKeys": [
+            "6-4:p190:b46",
+            "6-4:p191:b50"
+          ],
+          "explanation": "把不同过程表示在同一坐标系中；比较同一自变量下的函数值，交点表示两者相等，交点两侧的高低反映大小关系。结果要回到实际量与单位解释。",
+          "goal": "能从图象比较两个变化过程",
+          "origin": "ai_organized",
+          "state": "needs_review",
+          "sourceReview": "ocr_support_not_pdf_verified",
+          "sourcePages": [
+            190,
+            191
+          ]
+        }
+      ],
+      "reviewReferences": []
+    },
+    {
+      "sectionCode": "6-5",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-definition"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-representations"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-value-range"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "uniform-change"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "linear-function"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "proportional-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "plot-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "proportional-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-monotonicity"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "determine-linear-expression"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "linear-equation-link"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "compare-linear-models"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "6-6",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-definition"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-representations"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-value-range"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "uniform-change"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "linear-function"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "proportional-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "plot-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "proportional-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-monotonicity"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "determine-linear-expression"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "linear-equation-link"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "compare-linear-models"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "P1-1",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "2-1",
+          "pointSlug": null
+        },
+        {
+          "sectionCode": "2-3",
+          "pointSlug": null
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "综合实践，保留活动全文并复用已有概念；具体关联待教师复核"
+    },
+    {
+      "sectionCode": "P1-2",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "6-1",
+          "pointSlug": null
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "综合实践，保留活动全文并复用已有概念；具体关联待教师复核"
+    },
+    {
+      "sectionCode": "TOTAL-1",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "1-1",
+          "pointSlug": null
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-figures"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-correspondence"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-properties"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sss"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "triangle-rigidity"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "asa"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "aas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "insufficient-conditions"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "distance-congruence"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "fixed-view-distance"
+        },
+        {
+          "sectionCode": "1-5",
+          "pointSlug": "specialization"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "axisymmetric-figure"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-pair"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-properties"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "construct-reflection"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "angle-bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-angle-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-properties"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-test"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "equilateral-symmetry"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "thirty-degree-triangle"
+        },
+        {
+          "sectionCode": "2-3",
+          "pointSlug": "symmetric-design"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "transformation-strategy"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "reflection-shortest-path"
+        },
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-theorem"
+        },
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-area-proof"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-converse"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-triples"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "surface-shortest-path"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "pythagorean-modeling"
+        },
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "rational-decimals"
+        },
+        {
+          "sectionCode": "4-1",
+          "pointSlug": "irrational-definition"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "arithmetic-square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "square-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "cube-root"
+        },
+        {
+          "sectionCode": "4-2",
+          "pointSlug": "root-estimation"
+        },
+        {
+          "sectionCode": "4-3",
+          "pointSlug": "calculator-roots"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-definition"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-opposites"
+        },
+        {
+          "sectionCode": "4-4",
+          "pointSlug": "real-arithmetic"
+        },
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "ordered-location"
+        },
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "bearing-distance"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "cartesian-system"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "point-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "quadrants"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "axis-parallel-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "choose-coordinate-system"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "x-reflection"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "y-reflection"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-definition"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-representations"
+        },
+        {
+          "sectionCode": "6-1",
+          "pointSlug": "function-value-range"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "uniform-change"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "linear-function"
+        },
+        {
+          "sectionCode": "6-2",
+          "pointSlug": "proportional-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "plot-function"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "proportional-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-graph"
+        },
+        {
+          "sectionCode": "6-3",
+          "pointSlug": "linear-monotonicity"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "determine-linear-expression"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "linear-equation-link"
+        },
+        {
+          "sectionCode": "6-4",
+          "pointSlug": "compare-linear-models"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "1-6",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "1-1",
+          "pointSlug": null
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-figures"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-correspondence"
+        },
+        {
+          "sectionCode": "1-2",
+          "pointSlug": "congruent-properties"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sss"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "triangle-rigidity"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "asa"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "aas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "sas"
+        },
+        {
+          "sectionCode": "1-3",
+          "pointSlug": "insufficient-conditions"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "distance-congruence"
+        },
+        {
+          "sectionCode": "1-4",
+          "pointSlug": "fixed-view-distance"
+        },
+        {
+          "sectionCode": "1-5",
+          "pointSlug": "specialization"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "2-5",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "axisymmetric-figure"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-pair"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "reflection-properties"
+        },
+        {
+          "sectionCode": "2-1",
+          "pointSlug": "construct-reflection"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-perpendicular-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "angle-bisector-distance"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "construct-angle-bisector"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-properties"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "isosceles-test"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "equilateral-symmetry"
+        },
+        {
+          "sectionCode": "2-2",
+          "pointSlug": "thirty-degree-triangle"
+        },
+        {
+          "sectionCode": "2-3",
+          "pointSlug": "symmetric-design"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "transformation-strategy"
+        },
+        {
+          "sectionCode": "2-4",
+          "pointSlug": "reflection-shortest-path"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "3-4",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-theorem"
+        },
+        {
+          "sectionCode": "3-1",
+          "pointSlug": "pythagorean-area-proof"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-converse"
+        },
+        {
+          "sectionCode": "3-2",
+          "pointSlug": "pythagorean-triples"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "surface-shortest-path"
+        },
+        {
+          "sectionCode": "3-3",
+          "pointSlug": "pythagorean-modeling"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    },
+    {
+      "sectionCode": "5-4",
+      "points": [],
+      "reviewReferences": [
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "ordered-location"
+        },
+        {
+          "sectionCode": "5-1",
+          "pointSlug": "bearing-distance"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "cartesian-system"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "point-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "quadrants"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "axis-parallel-coordinates"
+        },
+        {
+          "sectionCode": "5-2",
+          "pointSlug": "choose-coordinate-system"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "x-reflection"
+        },
+        {
+          "sectionCode": "5-3",
+          "pointSlug": "y-reflection"
+        }
+      ],
+      "relationState": "needs_review",
+      "note": "章节复习范围引用；不是逐题已确认关系，不新增重复知识点"
+    }
+  ],
+  "reviewPolicy": "名称/讲解/目标均为AI整理；完整OCR支撑保留，未逐页核对的公式、图文与题目关系不得标为人工通过。",
+  "counts": {
+    "points": 66,
+    "nodes": 37
+  }
+}

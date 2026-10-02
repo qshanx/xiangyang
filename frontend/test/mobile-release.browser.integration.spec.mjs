@@ -163,7 +163,7 @@ test('手机默认进入 AI 教练，四栏按教练、错题本、工具、我�
       : void r.continue())
     await page.goto(base)
     await page.waitForSelector('.mobile-bottom-navigation')
-    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['学习教练', '错题本', '工具', '我的'])
     await page.waitForSelector('.chat-input', { visible: true })
     await page.click('.mobile-bottom-navigation button:nth-child(3)')
     await page.waitForSelector('.mobile-tools-page', { visible: true })
@@ -212,7 +212,7 @@ test('手机从官网进入独立四栏首页，游客登录后不返回旧体�
       await page.goBack()
       await page.waitForSelector('.chat-input', { visible: true })
     }
-    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['学习教练', '错题本', '工具', '我的'])
     assert.equal(await page.$('.home-navigation'), null, '不再套用桌面三栏体验导航')
     await page.click('.mobile-bottom-navigation button:nth-child(4)')
     await page.waitForSelector('.mobile-guest-profile', { visible: true })
@@ -223,7 +223,7 @@ test('手机从官网进入独立四栏首页，游客登录后不返回旧体�
     await page.type('#login-password', 'synthetic-password')
     await page.click('.el-dialog button[type=submit]')
     await page.waitForFunction(() => location.pathname === '/student/ai-teacher')
-    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+    assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['学习教练', '错题本', '工具', '我的'])
     await page.goto(base)
     await page.waitForSelector('.chat-input', { visible: true })
     if (shots) await page.screenshot({ path: join(shots, 'student-mobile-chat.png') })
@@ -255,7 +255,7 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
       await page.goto(`${base}/student/dashboard`)
       await page.waitForSelector('.mobile-bottom-navigation')
       assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
-      assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['AI 教练', '错题本', '工具', '我的'])
+      assert.deepEqual(await page.$$eval('.mobile-bottom-navigation button', els => els.map(e => e.textContent.trim())), ['学习教练', '错题本', '工具', '我的'])
       await page.click('.mobile-bottom-navigation button:nth-child(3)')
       await page.waitForSelector('.mobile-tools-page', { visible: true })
       assert.equal(await page.$('.mobile-tools-page input[type=file]'), null, '工具页不再承担拍照上传')
@@ -287,14 +287,14 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机拍题接入批次上传识别，解题和教练模式、原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机双入口多图采集需明确开始识别，原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
-  const source = join(temp,'question.png')
+  const source = join(temp,'question.png'), secondSource = join(temp,'question-2.png')
   const batchId = 'mobile-batch-fixture', pageId = 'mobile-page-fixture', candidateId = 'mobile-candidate-fixture'
   const card = { title: '计算 2 + 3', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }
-  let batch = null, image
+  let batch = null, image, secondImage
   const writes = [], unexpected = []
   try {
     const page=await browser.newPage();page.setDefaultTimeout(8000)
@@ -304,15 +304,20 @@ test('手机拍题接入批次上传识别，解题和教练模式、原图核�
         getUserMedia: () => Promise.reject(new DOMException('Synthetic fixture has no camera', 'NotAllowedError')),
       } })
     })
-    image = Buffer.from(await page.evaluate(() => {
+    const generatedImages = await page.evaluate(() => {
       const canvas = document.createElement('canvas')
       canvas.width = 240; canvas.height = 160
       const context = canvas.getContext('2d')
       context.fillStyle = '#fff'; context.fillRect(0, 0, 240, 160)
       context.fillStyle = '#000'; context.font = '24px sans-serif'; context.fillText('2 + 3 = ?', 20, 80)
-      return canvas.toDataURL('image/png').split(',')[1]
-    }), 'base64')
+      const first = canvas.toDataURL('image/png').split(',')[1]
+      context.fillText('page 2', 20, 130)
+      return [first, canvas.toDataURL('image/png').split(',')[1]]
+    })
+    image = Buffer.from(generatedImages[0], 'base64')
+    secondImage = Buffer.from(generatedImages[1], 'base64')
     await writeFile(source, image)
+    await writeFile(secondSource, secondImage)
     await page.setRequestInterception(true)
     page.on('request',r=>{
       const path=new URL(r.url()).pathname
@@ -328,16 +333,23 @@ test('手机拍题接入批次上传识别，解题和教练模式、原图核�
         }else if(photoPath==='/drafts' && r.method()==='GET'){
           data={items:[],nextOffset:null}
         }else if(photoPath==='/batches' && r.method()==='POST'){
-          batch={id:batchId,revision:1,mode:'solve',targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
+          batch={id:batchId,revision:1,contractVersion:2,acquisitionStatus:'collecting',decisionRevision:1,collectionStyle:'batch',mode:JSON.parse(r.postData()).mode,targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
         }else if(photoPath===`/batches/${batchId}/pages` && r.method()==='POST'){
-          batch={...batch,revision:2,pages:[{id:pageId,order:1,width:240,height:160}]};data=batch
-        }else if(photoPath===`/pages/${pageId}/image` && r.method()==='GET'){
-          return void r.respond({status:200,contentType:'image/png',body:image})
-        }else if(photoPath===`/pages/${pageId}/locate` && r.method()==='POST'){
-          batch={...batch,revision:3,candidates:[{id:candidateId,revision:1,regions:[{pageId,rect:{x:10,y:30,width:220,height:80}}],selected:true,status:'located',card:null,wrongQuestionId:null,error:null}]};data=batch
-        }else if(photoPath===`/candidates/${candidateId}/recognize` && r.method()==='POST'){
-          const candidate={...batch.candidates[0],revision:2,status:'ready',card}
-          batch={...batch,revision:4,candidates:[candidate]};data=candidate
+          batch={...batch,revision:batch.revision+1,pages:[...batch.pages,{id:batch.pages.length ? `${pageId}-2` : pageId,order:batch.pages.length+1,width:240,height:160}]};data=batch
+        }else if(photoPath===`/batches/${batchId}/acquisition` && r.method()==='POST'){
+          batch={...batch,revision:batch.revision+1,acquisitionStatus:'ended'};data=batch
+        }else if(/^\/pages\/[^/]+\/image$/.test(photoPath) && r.method()==='GET'){
+          return void r.respond({status:200,contentType:'image/png',body:photoPath.split('/')[2]===pageId ? image : secondImage})
+        }else if(/^\/pages\/[^/]+\/locate$/.test(photoPath) && r.method()==='POST'){
+          const locatedPageId=photoPath.split('/')[2]
+          const id=locatedPageId===pageId ? candidateId : `${candidateId}-2`
+          batch={...batch,revision:batch.revision+1,candidates:[...batch.candidates,{id,revision:1,regions:[{pageId:locatedPageId,rect:{x:10,y:30,width:220,height:80}}],selected:true,status:'located',card:null,wrongQuestionId:null,error:null}]};data=batch
+        }else if(/^\/candidates\/[^/]+\/recognize$/.test(photoPath) && r.method()==='POST'){
+          const id=photoPath.split('/')[2]
+          const candidate={...batch.candidates.find(item=>item.id===id),revision:2,status:'ready',card}
+          batch={...batch,revision:batch.revision+1,candidates:batch.candidates.map(item=>item.id===id ? candidate : item)};data=candidate
+        }else if(photoPath===`/batches/${batchId}/presentation` && r.method()==='POST'){
+          batch={...batch,revision:batch.revision+1,viewState:JSON.parse(r.postData()).viewState};data=batch
         }else if(photoPath===`/batches/${batchId}` && r.method()==='GET'){
           data=batch
         }else{
@@ -355,19 +367,17 @@ test('手机拍题接入批次上传识别，解题和教练模式、原图核�
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
-    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single')
-    assert.equal(await page.$('.mode-switch'), null, '错题本录入保持专用逐题裁剪，不混入解题模式')
-    await page.goto(`${base}/student/photo-study?mode=solve`)
-    await page.waitForSelector('.photo-camera .mode-switch', { visible: true })
-    assert.deepEqual(await page.$$eval('.mode-switch button', els => els.map(e => e.textContent.trim())), ['解题', 'AI 教练', '录错题'])
-    assert.equal(await page.$eval('.mode-switch button[aria-pressed=true]', e => e.textContent.trim()), '解题')
-    for(const { index, label, mode } of [{index:2,label:'AI 教练',mode:'teacher'},{index:1,label:'解题',mode:'solve'}]){
-      await page.click(`.photo-camera .mode-switch button:nth-child(${index})`)
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
+    assert.deepEqual(await page.$$eval('.mode-switch option', els=>els.map(e=>e.textContent.trim())), ['解题','识别题目'])
+    assert.equal(await page.$eval('.mode-switch select',e=>e.value),'collect','错题本入口保留识别题目意图')
+    await page.goto(`${base}/student/photo-study`)
+    await page.waitForSelector('.photo-camera .mode-switch select', { visible: true })
+    assert.equal(await page.$eval('.mode-switch select',e=>e.value),'teacher','解题入口默认映射四步教学')
+    for(const {label,mode} of [{label:'识别题目',mode:'collect'},{label:'解题',mode:'teacher'}]){
+      await page.select('.photo-camera .mode-switch select',mode)
       await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode
-        && document.querySelector('.photo-camera .mode-switch button[aria-pressed=true]')?.textContent.trim()===label, {}, {label,mode})
-      assert.deepEqual(await page.$$eval('.photo-camera .mode-switch button[aria-pressed=true]',els=>els.map(e=>e.textContent.trim())),[label])
-      assert.equal(await page.$eval('.camera-top > span',e=>e.textContent.trim()),label,'相机标题跟随当前模式')
-      assert.equal(new URL(page.url()).searchParams.get('mode'),mode)
+        && document.querySelector('.photo-camera .mode-switch select')?.value===mode, {}, {label,mode})
+      assert.equal(await page.$eval('.camera-top > span',e=>e.textContent.trim()),label,'相机标题跟随当前入口')
     }
     assert.equal(writes.length,0,'仅切换模式不创建拍题批次')
     for(const size of [{width:320,height:700},{width:390,height:844},{width:667,height:375}]){
@@ -377,16 +387,23 @@ test('手机拍题接入批次上传识别，解题和教练模式、原图核�
     }
     await page.setViewport({width:390,height:844})
     const [picker]=await Promise.all([page.waitForFileChooser(),page.click('[aria-label="从相册选图"]')])
-    await picker.accept([source])
+    await picker.accept([source,secondSource])
+    await page.waitForFunction(()=>document.querySelector('.camera-count')?.textContent.trim()==='2 张')
+    assert.equal(await page.$eval('.photo-camera input[type=file]',e=>e.multiple),true)
+    assert.deepEqual(writes.map(item=>item.path),['/batches',`/batches/${batchId}/pages`,`/batches/${batchId}/pages`],'多图采集不能自行识别或进入学习')
+    assert.equal(await page.$('.card-fields textarea'),null)
+    await page.$$eval('.captured-pages button',buttons=>buttons.find(button=>button.textContent.trim()==='开始解题').click())
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
     await page.waitForFunction(()=>document.querySelector('.card-actions button:not(:disabled)'))
-    assert.deepEqual(writes.map(item=>item.path), ['/batches',`/batches/${batchId}/pages`,`/pages/${pageId}/locate`,`/candidates/${candidateId}/recognize`])
-    assert.equal(writes[0].body.mode,'solve')
+    assert.deepEqual(writes.map(item=>item.path), ['/batches',`/batches/${batchId}/pages`,`/batches/${batchId}/pages`,`/batches/${batchId}/acquisition`,`/pages/${pageId}/locate`,`/pages/${pageId}-2/locate`,`/candidates/${candidateId}/recognize`,`/candidates/${candidateId}-2/recognize`])
+    assert.equal(writes[0].body.mode,'teacher')
     assert.equal(writes[0].body.targetNotebookId,null)
     assert.ok(writes[0].body.requestId)
-    assert.equal(writes[2].body.expectedBatchRevision,2)
-    assert.equal(writes[3].body.expectedRevision,1)
+    assert.equal(writes[3].body.action,'end')
+    assert.equal(writes[3].body.expectedRevision,3)
+    assert.equal(writes[4].body.expectedBatchRevision,4)
+    assert.equal(writes[6].body.expectedRevision,1)
     assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title)
     assert.equal(await page.$('.mobile-bottom-navigation'),null)
     assert.equal(await page.$('.photo-camera'),null)
@@ -402,7 +419,7 @@ test('手机拍题接入批次上传识别，解题和教练模式、原图核�
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
     assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title,'刷新按批次恢复已识别题目')
-    assert.equal(writes.length,4,'恢复批次不重复上传或识别')
+    assert.equal(writes.filter(item=>!item.path.endsWith('/presentation')).length,8,'恢复批次不重复上传或识别')
     const shots=process.env.MOBILE_RELEASE_ARTIFACTS
     if(shots){await mkdir(shots,{recursive:true});await page.setViewport({width:390,height:844});await page.screenshot({path:join(shots,'photo-review-mobile.png')})}
     await page.setViewport({width:1440,height:1000})

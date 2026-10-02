@@ -508,3 +508,33 @@ test('Nest routes textbook review list before the generic course id route', asyn
     assert.equal(opened, 1)
   } finally { await app.close() }
 })
+
+test('unbound teacher recaps require course permission, same course anchor and current source version',async()=>{
+ const f=fixture(),root=await mkdtemp(join(tmpdir(),'offline-recap-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
+ try{
+  f.point.chapter.course.id=62
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:62,type:'lesson'})
+  f.tx.course={findUnique:async()=>f.point.chapter.course}
+  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})}
+  f.tx.knowledgeDocumentVersion={findUnique:async()=>({...f.binding.documentVersion,document:f.binding.documentVersion.document})}
+  const payload={schemaVersion:1,sectionCode:'1-6',title:'回顾与思考',batchId:'recap',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:fixtureSourceHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor'},blocks:[{key:'b',pageNumber:46,role:'review',column:'回顾与思考',text:'1. 什么是全等？',figureKeys:[],sourceText:'1. 什么是全等？',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
+  const directory=join(root,'teacher-structure-candidates','62');await mkdir(directory,{recursive:true});await writeFile(join(directory,'offline-1-6.json'),JSON.stringify({schemaVersion:1,courseId:62,lessonId:null,sectionCode:'1-6',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
+  assert.equal((await f.service.getOfflineSection(62,'1-6',1)).bindingState,'unbound_course_source_anchor')
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});f.binding.documentVersion.versionRef=payload.source.bindingDocumentVersionRef
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
+ }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
+})
+
+test('grade-eight independent original nodes retain PDF identity and reject stale anchors or missing permission',async()=>{
+ const f=fixture(),root=await mkdtemp(join(tmpdir(),'grade8-private-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
+ try{
+  f.point.chapter.course.id=58;f.tx.course={findUnique:async()=>f.point.chapter.course};f.tx.chapter.findUnique=async()=>({id:21,courseId:58,type:'lesson'});(f.binding.documentVersion as any).sourceFileType='pdf'
+  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})};f.tx.knowledgeDocumentVersion={findUnique:async()=>f.binding.documentVersion}
+  const payload={schemaVersion:1,sectionCode:'TOTAL-1',title:'总复习题',batchId:'grade8',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:'b'.repeat(64),contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor',sourceMode:'registered_pdf'},blocks:[{key:'b',pageNumber:188,role:'review',column:'总复习',text:'原题完整正文',figureKeys:[],sourceText:'原题完整正文',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
+  const dir=join(root,'teacher-structure-candidates','58');await mkdir(dir,{recursive:true});await writeFile(join(dir,'offline-TOTAL-1.json'),JSON.stringify({schemaVersion:1,courseId:58,lessonId:null,sectionCode:'TOTAL-1',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
+  const readback=await f.service.getOfflineSection(58,'TOTAL-1',1);assert.equal(readback.bindingState,'unbound_course_source_anchor');assert.equal(readback.structure.source.bindingScope,'course_source_anchor')
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.document.currentReadyVersionId=72;await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:404});assert.equal(f.state.events.length,0)
+ }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
+})

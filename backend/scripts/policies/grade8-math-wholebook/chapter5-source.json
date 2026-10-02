@@ -1,0 +1,5584 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+  "humanApproval": false,
+  "state": "source_checked_by_ai",
+  "pages": [
+    {
+      "physicalPage": 135,
+      "printedPage": 133,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "chapter-introduction",
+          "role": "activity",
+          "text": "生活中有哪些物体的形状是平行四边形？你想了解平行四边形的哪些方面？怎样研究这些内容呢？\n\n本章将研究平行四边形的概念、性质和判定，三角形中位线的性质，探索多边形内角和与外角和的规律。你将经历观察、实验、构造基本图形等几何发现的过程，进一步感悟图形直观对发现图形性质的作用，理解几何证明的基本形式和规则，体会数学的严谨性，感受几何证明之美，发展几何直观、推理能力等。\n\n在本章学习过程中，你可以持续思考以下问题：\n\n三角形的研究及有关知识对研究平行四边形有哪些帮助？\n\n除了之前的方法外，你认为还可以从哪些方面研究一个平面图形？",
+          "column": "章首导语",
+          "knowledgePointKeys": [],
+          "figures": [
+            "chapter-window"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "chapter-window",
+          "caption": "第五章章首花窗及田野图",
+          "normalizedLTRB": [
+            0.224,
+            0.655,
+            1,
+            1
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 136,
+      "printedPage": 134,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "parallelogram-observation",
+          "role": "activity",
+          "text": "图5-1中含有一些平行四边形。观察这些平行四边形，它们有怎样的共同特点？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [
+            "5-1"
+          ]
+        },
+        {
+          "slug": "parallelogram-definition",
+          "role": "definition",
+          "text": "两组对边分别平行的四边形叫作平行四边形（parallelogram）。平行四边形不相邻的两个顶点连成的线段叫作它的对角线（diagonal）。如图5-2，四边形ABCD是平行四边形，记作$\\square ABCD$，读作“平行四边形ABCD”。线段BD就是$\\square ABCD$的一条对角线。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [
+            "5-2"
+          ]
+        },
+        {
+          "slug": "parallelogram-study-question",
+          "role": "activity",
+          "text": "根据三角形的学习经验，你认为应研究平行四边形的哪些内容？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "parallelogram-symmetry-thinking",
+          "role": "activity",
+          "text": "(1)",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-central-symmetry"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "parallelogram-central-symmetry",
+          "role": "theorem",
+          "text": "平行四边形是中心对称图形吗？如果是，你能找出它的对称中心并验证你的结论吗？\n\n（2）你还发现平行四边形有哪些性质？与同伴进行交流。\n\n平行四边形是中心对称图形，两条对角线的交点是它的对称中心。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-central-symmetry"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "side-angle-conjecture",
+          "role": "activity",
+          "text": "我们还发现：平行四边形的对边相等、对角相等。你能证明这些结论吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-1",
+          "caption": "图5-1 平行四边形生活场景三图",
+          "normalizedLTRB": [
+            0.119,
+            0.32,
+            0.888,
+            0.47
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-2",
+          "caption": "图5-2 平行四边形与对角线",
+          "normalizedLTRB": [
+            0.639,
+            0.51,
+            0.895,
+            0.616
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 137,
+      "printedPage": 135,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "opposite-sides-proof",
+          "role": "explanation",
+          "text": "已知：如图5-3，四边形ABCD是平行四边形。求证：AB=CD，BC=DA。\n分析：要证明两条线段相等，你常用什么方法？在平行四边形中能直接使用这种方法吗？你能构造出可以使用这种方法的图形吗？\n证明：如图5-4，连接AC。\n∵四边形ABCD是平行四边形，∴AB∥CD，BC∥DA（平行四边形的定义）。∴∠1=∠2，∠3=∠4。\n∵AC=CA，∴△ABC≅△CDA。∴AB=CD，BC=DA。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "5-3",
+            "5-4"
+          ]
+        },
+        {
+          "slug": "opposite-angles-proof-question",
+          "role": "activity",
+          "text": "请你证明：平行四边形的对角相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "opposite-sides-theorem",
+          "role": "theorem",
+          "text": "定理 平行四边形的对边相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "opposite-angles-theorem",
+          "role": "theorem",
+          "text": "定理 平行四边形的对角相等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1 已知：如图5-5，在$\\square ABCD$中，E，F是对角线AC上的两点，并且AE=CF。求证：BE=DF。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "5-5"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "证明：∵四边形ABCD是平行四边形，∴AB=CD（平行四边形的对边相等），AB∥CD（平行四边形的定义）。\n∴∠BAE=∠DCF。又∵AE=CF，∴△ABE≅△CDF。∴BE=DF。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "5-5"
+          ],
+          "solutionFor": "example-1"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-3",
+          "caption": "图5-3 平行四边形",
+          "normalizedLTRB": [
+            0.657,
+            0.119,
+            0.878,
+            0.21
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "5-4",
+          "caption": "图5-4 对边性质证明",
+          "normalizedLTRB": [
+            0.655,
+            0.235,
+            0.879,
+            0.33
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "1",
+            "2",
+            "3",
+            "4"
+          ]
+        },
+        {
+          "slug": "5-5",
+          "caption": "图5-5 对角线上的E、F",
+          "normalizedLTRB": [
+            0.583,
+            0.615,
+            0.879,
+            0.722
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 138,
+      "printedPage": 136,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 小斌用一根50 m长的绳子围成一个平行四边形场地，其中一边长16 m。求其他三边的长度。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，在 $\\square A B C D$中， $\\angle A = 1 3 0 ^ { \\circ } 。$求其他内角的度数。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，四边形ABCD是平行四边形。求：\n\n(1) $\\angle A D C$和 $\\angle B C D$的度数；\n\n(2)AB和BC的长度。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "inclass-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 在$\\square ABCD$中，∠A=48°，BC=3 cm。求∠B，∠C的度数及AD边的长度。",
+          "column": "习题5.1.1·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，在 $\\square A B C D$中， $\\angle A = 1 3 0 ^ { \\circ } 。$求其他内角的度数。\n\n3. 如图，四边形ABCD是平行四边形。求：\n\n(1) $\\angle A D C$和 $\\angle B C D$的度数；\n\n(2)AB和BC的长度。\n\n习题 5.1.1\n\n知识技能\n\n1. 在 $\\square A B C D$中， $\\angle A = 4 8 ^ { \\circ } , \\ B C = 3 \\ { \\mathrm { c m } } _ { \\circ }$求 $\\angle B , \\angle C$的度数及 $A D$边的长度。\n\n2. 如图，在 $\\square A B C D$中， $\\angle A D C = 1 2 5 ^ { \\circ } , \\angle C A D = 2 1 ^ { \\circ } 。$求 $\\angle A B C$和 $\\angle C A B$的度数。",
+          "column": "习题5.1.1·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 已知：如图，在$\\square ABCD$中，E，F分别是BC和AD上的点，且BE=DF。求证：AE=CF。",
+          "column": "习题5.1.1·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 平行四边形",
+          "normalizedLTRB": [
+            0.21,
+            0.255,
+            0.463,
+            0.351
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "inclass-1-q3",
+          "caption": "随堂练习第3题 已知边角图",
+          "normalizedLTRB": [
+            0.598,
+            0.255,
+            0.789,
+            0.351
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "30",
+            "25",
+            "56°"
+          ]
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题5.1.1第2题 对角线AC",
+          "normalizedLTRB": [
+            0.25,
+            0.709,
+            0.475,
+            0.809
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.1.1第3题 点E、F",
+          "normalizedLTRB": [
+            0.58,
+            0.709,
+            0.785,
+            0.809
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 139,
+      "printedPage": 137,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4. 已知：如图，在□ABCD中，∠ABC的平分线交CD于点E，∠ADC的平分线交AB于点F。求证：BF=DE。",
+          "column": "习题5.1.1·联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides",
+            "5-1:kp:parallelogram-opposite-angles"
+          ],
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "diagonals-conjecture",
+          "role": "activity",
+          "text": "在上一课的“思考·交流”中，我们还发现：平行四边形的对角线互相平分。请你尝试证明这一结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "diagonals-proof",
+          "role": "explanation",
+          "text": "已知：如图5-6，□ABCD的两条对角线AC与BD相交于点O。求证：OA=OC，OB=OD。\n证明：∵四边形ABCD是平行四边形，∴AB=CD（平行四边形的对边相等），AB∥CD（平行四边形的定义）。\n∴∠BAO=∠DCO，∠ABO=∠CDO。∴△ABO≅△CDO。∴OA=OC，OB=OD。\n你还有其他证法吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-6"
+          ]
+        },
+        {
+          "slug": "diagonals-theorem",
+          "role": "theorem",
+          "text": "定理 平行四边形的对角线互相平分。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2 已知：如图5-7，□ABCD的对角线AC与BD相交于点O，过点O的直线与AD，BC分别相交于点E，F。求证：OE=OF。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-7"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "证明：∵四边形ABCD是平行四边形，∴DO=BO（平行四边形的对角线互相平分），AD∥BC（平行四边形的定义）。\n∴∠ODE=∠OBF。∵∠DOE=∠BOF，∴△DOE≅△BOF。∴OE=OF。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-7"
+          ],
+          "solutionFor": "example-2",
+          "sourcePages": [
+            139,
+            140
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题5.1.1第4题 角平分线",
+          "normalizedLTRB": [
+            0.633,
+            0.15,
+            0.882,
+            0.259
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "5-6",
+          "caption": "图5-6 两条对角线",
+          "normalizedLTRB": [
+            0.622,
+            0.47,
+            0.884,
+            0.597
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        },
+        {
+          "slug": "5-7",
+          "caption": "图5-7 过对角线交点O的直线",
+          "normalizedLTRB": [
+            0.62,
+            0.799,
+            0.885,
+            0.915
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 140,
+      "printedPage": 138,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "diagonal-line-operation",
+          "role": "activity",
+          "text": "在例2中，若将条件“过点O的直线与AD，BC分别相交于点E， $F”$改为“过点O的直线分别交BA的延长线、DC的延长线于点E，F”(如图5-8)，例2的结论还成立吗？你还能获得哪些结论？试说明理由。",
+          "column": "操作·交流",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-8"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 如图，□ABCD的对角线AC与BD相交于点O，BC=8 cm，BD=10 cm，AC=7 cm。求△AOD的周长。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals",
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 已知 $\\square A B C D$的对角线相交于点O，线段OA，OB，AB的长分别为3，4，5。求其他各边及两条对角线的长度。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals",
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q3",
+          "role": "exercise",
+          "text": "3. 已知 $\\square A B C D$的对角线相交于点O，线段OA，OB，AB的长分别为3，5,4。求AD的长度。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 如图， $\\square A B C D$的对角线相交于点O，找出图中的全等三角形，并说明理由。",
+          "column": "习题5.1.2·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-8",
+          "caption": "图5-8 直线与边延长线相交",
+          "normalizedLTRB": [
+            0.664,
+            0.263,
+            0.889,
+            0.441
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第1题 平行四边形对角线",
+          "normalizedLTRB": [
+            0.681,
+            0.491,
+            0.878,
+            0.592
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题5.1.2第1题 全等三角形",
+          "normalizedLTRB": [
+            0.712,
+            0.812,
+            0.902,
+            0.92
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 141,
+      "printedPage": 139,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 如图，在□ABCD中，对角线AC与BD相交于点O，BD⊥AD，AB=10，AD=8。求OB的长度及□ABCD的面积。",
+          "column": "习题5.1.2·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 如图， $\\square A B C D$的对角线AC，BD相交于点O，过点O作BD的垂线交AD于点E，连接BE，若 $\\triangle A B E$的周长为5。求 $\\square A B C D$的周长。",
+          "column": "习题5.1.2·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 如图，直线BD可以将 $\\square A B C D$分成全等的两部分，这样的直线还有很多。\n\n(1)多画几条这样的直线，看看它们有什么共同的特征；\n\n(2)尝试用中心对称图形的性质去解释你的发现。",
+          "column": "习题5.1.2·问题解决",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-central-symmetry"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "railroad-distance-thinking",
+          "role": "activity",
+          "text": "如图5-9，在笔直的铁轨下，夹在两根铁轨之间的平行枕木是否一样长？你能说明理由吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-9"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题5.1.2第2题 对角线垂直于边",
+          "normalizedLTRB": [
+            0.207,
+            0.183,
+            0.495,
+            0.29
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题5.1.2第3题 垂线与点E",
+          "normalizedLTRB": [
+            0.571,
+            0.183,
+            0.757,
+            0.291
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题5.1.2第4题 平分图形直线",
+          "normalizedLTRB": [
+            0.656,
+            0.439,
+            0.884,
+            0.551
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "5-9",
+          "caption": "图5-9 铁轨与枕木",
+          "normalizedLTRB": [
+            0.292,
+            0.72,
+            0.697,
+            0.915
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 142,
+      "printedPage": 140,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "example-3",
+          "role": "example",
+          "text": "例3 已知：如图5-10，直线a∥b，A，B是直线a上任意两点，AC⊥b，BD⊥b，垂足分别为C，D。求证：AC=BD。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-10"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-3",
+          "role": "solution",
+          "text": "证明：∵AC⊥CD，BD⊥CD，∴∠1=∠2=90°。∴AC∥BD。\n∵AB∥CD，∴四边形ACDB是平行四边形（平行四边形的定义）。∴AC=BD（平行四边形的对边相等）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-10"
+          ],
+          "solutionFor": "example-3"
+        },
+        {
+          "slug": "parallel-lines-distance",
+          "role": "definition",
+          "text": "如果两条直线互相平行，那么其中一条直线上所有各点到另一条直线的距离都相等。两条平行线中，一条直线上任意一点到另一条直线的距离称为平行线之间的距离。两条平行线之间的距离处处相等。图5-10中，AC（或BD)的长就是平行线a，b之间的距离。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-10"
+          ]
+        },
+        {
+          "slug": "parallel-segments-thinking",
+          "role": "activity",
+          "text": "夹在两条平行线间的平行线段一定相等吗？为什么？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-4",
+          "role": "example",
+          "text": "例4 已知□ABCD，AB=8 cm，BC=10 cm，∠B=30°。求□ABCD的面积。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-11"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-4",
+          "role": "solution",
+          "text": "解：过点A作BC的垂线，交BC于点E（如图5-11）。\n在Rt△ABE中，∵∠B=30°，AB=8，∴$AE=\\frac{AB}{2}=\\frac{8}{2}=4$。\n∴□ABCD的面积$S_{\\square ABCD}=BC\\cdot AE=10\\times4=40$（cm²）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-11"
+          ],
+          "solutionFor": "example-4"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-10",
+          "caption": "图5-10 两平行线间垂线",
+          "normalizedLTRB": [
+            0.68,
+            0.156,
+            0.894,
+            0.266
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "a",
+            "b",
+            "1",
+            "2"
+          ]
+        },
+        {
+          "slug": "5-11",
+          "caption": "图5-11 平行四边形的高",
+          "normalizedLTRB": [
+            0.373,
+            0.694,
+            0.644,
+            0.787
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "30°"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 143,
+      "printedPage": 141,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "equal-height-area-thinking",
+          "role": "activity",
+          "text": "如图5-12，已知直线 $l / / A B$，点 $P _ { 1 } , P _ { 2 } , P _ { 3 }$都在直线 l 上, $\\triangle A B P _ { 1 }$$\\triangle A B P _ { 2 }$$\\triangle A B P _ { 3 }$的面积是否相等？为什么？",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "5-12"
+          ]
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "text": "1. 如图，已知直线 $a / / b$，度量a，b之间的距离。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "inclass-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，已知 $A B / / C D , A C$，BD相交于点O， $\\triangle A O D$与 $\\triangle B O C$的面积相等吗？为什么？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-3-q3",
+          "role": "exercise",
+          "text": "3. 在 $\\square A B C D$中， $A B = 3 , \\ A D = \\sqrt { 2 } , \\angle B = 135°。$求 $\\square A B C D$的面积。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "text": "1. 如图，某停车场的停车位都是平行四边形，根据图中的尺寸求每个停车位的占地面积。(精确到0.1m²)",
+          "column": "习题5.1.3·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "exercise-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，小明将两张对边平行的纸条随意交叉叠在一起，重合的部分构成了四边形ABCD。小明说：“如果AB=a，BC=b，两张纸条的宽分别为h₁，h₂，那么等式ah₁=bh₂一定成立。”小明说的对吗？为什么？",
+          "column": "习题5.1.3·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "exercise-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-12",
+          "caption": "图5-12 平行线上的P₁、P₂、P₃",
+          "normalizedLTRB": [
+            0.656,
+            0.119,
+            0.89,
+            0.247
+          ],
+          "labels": [
+            "A",
+            "B",
+            "P₁",
+            "P₂",
+            "P₃",
+            "l"
+          ]
+        },
+        {
+          "slug": "inclass-3-q1",
+          "caption": "随堂练习第1题 平行线a、b",
+          "normalizedLTRB": [
+            0.268,
+            0.309,
+            0.45,
+            0.424
+          ],
+          "labels": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第2题 梯形及对角线",
+          "normalizedLTRB": [
+            0.56,
+            0.318,
+            0.767,
+            0.424
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-3-q1",
+          "caption": "习题5.1.3第1题 停车位",
+          "normalizedLTRB": [
+            0.196,
+            0.69,
+            0.49,
+            0.827
+          ],
+          "labels": [
+            "2.4 m",
+            "4 m",
+            "60°"
+          ]
+        },
+        {
+          "slug": "exercise-3-q2",
+          "caption": "习题5.1.3第2题 两纸条重叠",
+          "normalizedLTRB": [
+            0.551,
+            0.685,
+            0.806,
+            0.827
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "a",
+            "b",
+            "h₁",
+            "h₂"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 144,
+      "printedPage": 142,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "text": "3. 求证：平行四边形的两条对角线将平行四边形的面积四等分。",
+          "column": "习题5.1.3·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals",
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "text": "4. 如图，在□ABCD中，P是对角线BD上的任意一点，过点P作BC的平行线，分别与AB，CD相交于点E，F；再过点P作AB的平行线，分别与AD，BC相交于点G， $H。$图中有几个平行四边形？其中哪几对平行四边形的面积相等？为什么？",
+          "column": "习题5.1.3·联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "exercise-3-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q5",
+          "role": "exercise",
+          "text": "※5. 小颖对小明说，你给我任意一个四边形ABCD，我都可以画出一个与你给的四边形面积相等的三角形，方法如下：连接BD，过点C作BD的平行线，交AB的延长线于点E，连接DE，则$S_{\\triangle AED}=S_{\\text{四边形}ABCD}$。请分析小颖说的有道理吗。",
+          "column": "习题5.1.3·联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "exercise-3-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※",
+            "answerState": "original_partial",
+            "originalSolutionText": "连接BD，过点C作BD的平行线，交AB的延长线于点E，连接DE，则S△AED=S四边形ABCD。"
+          }
+        },
+        {
+          "slug": "parallelogram-construction-thinking",
+          "role": "activity",
+          "text": "如图5-13，要画出一个以线段AB，AD为邻边的平行四边形，你有哪些想法？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "5-13"
+          ],
+          "sectionCode": "5-2"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q4",
+          "caption": "习题5.1.3第4题 过对角线点P作平行线",
+          "normalizedLTRB": [
+            0.21,
+            0.312,
+            0.503,
+            0.44
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "P"
+          ]
+        },
+        {
+          "slug": "exercise-3-q5",
+          "caption": "习题5.1.3第5题 等积变形",
+          "normalizedLTRB": [
+            0.541,
+            0.312,
+            0.818,
+            0.44
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "5-13",
+          "caption": "图5-13 邻边AB、AD",
+          "normalizedLTRB": [
+            0.694,
+            0.795,
+            0.894,
+            0.915
+          ],
+          "labels": [
+            "A",
+            "B",
+            "D"
+          ],
+          "belongsToSectionCode": "5-2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 145,
+      "printedPage": 143,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "criteria-thinking",
+          "role": "activity",
+          "text": "依据定义，两组对边分别平行的四边形是平行四边形。除此之外，你还能发现平行四边形的哪些判定条件？你是怎样得到的？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "equal-sides-conjecture",
+          "role": "activity",
+          "text": "我们发现：两组对边分别相等的四边形是平行四边形。请你尝试证明这一结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "equal-sides-proof",
+          "role": "explanation",
+          "text": "已知：如图5-14（1），在四边形ABCD中，AB=CD，AD=CB。求证：四边形ABCD是平行四边形。\n证明：如图5-14（2），连接BD。在△ABD和△CDB中，∵AB=CD，AD=CB，BD=DB，∴△ABD≅△CDB。∴∠1=∠2，∠3=∠4。∴AB∥CD，AD∥CB。∴四边形ABCD是平行四边形（平行四边形的定义）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "5-14"
+          ]
+        },
+        {
+          "slug": "equal-sides-theorem",
+          "role": "theorem",
+          "text": "定理 两组对边分别相等的四边形是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1 已知：如图5-15，E，F，G，H分别是□ABCD四条边上的点，AE=CG，BF=DH。求证：四边形EFGH是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "5-15"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "证明：∵四边形ABCD是平行四边形，∴∠A=∠C，AD=BC。\n∵DH=BF，∴AH=CF。又∵AE=CG，∴△AEH≅△CGF。∴EH=GF。同理，EF=GH。\n∴四边形EFGH是平行四边形（两组对边分别相等的四边形是平行四边形）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "5-15"
+          ],
+          "solutionFor": "example-1",
+          "sourcePages": [
+            145,
+            146
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-14",
+          "caption": "图5-14 对边相等判定两图",
+          "normalizedLTRB": [
+            0.178,
+            0.381,
+            0.803,
+            0.52
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "1",
+            "2",
+            "3",
+            "4",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "5-15",
+          "caption": "图5-15 边上四点构成四边形",
+          "normalizedLTRB": [
+            0.61,
+            0.787,
+            0.879,
+            0.912
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 146,
+      "printedPage": 144,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "parallel-other-sides-equal-thinking",
+          "role": "activity",
+          "text": "一组对边平行，另一组对边相等的四边形是平行四边形吗？为什么？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 如图，AD=BC，AB=CD=EF，CF=DE。图中有哪些互相平行的线段？请说明理由。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，现有两个全等的三角形纸板△ABC和△A₁B₁C₁。用这两个三角形纸板可以拼成几个不同的四边形？其中有几个是平行四边形？拼一拼，试试看。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第1题 两四边形",
+          "normalizedLTRB": [
+            0.386,
+            0.558,
+            0.62,
+            0.695
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 两全等三角形",
+          "normalizedLTRB": [
+            0.317,
+            0.786,
+            0.694,
+            0.904
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A₁",
+            "B₁",
+            "C₁"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 147,
+      "printedPage": 145,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 已知：如图， $\\angle 1 = \\angle 2 , \\angle B = \\angle D .$\n\n求证：四边形ABCD是平行四边形。",
+          "column": "习题5.2.1·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 有一组对边平行，且有一组对角相等的四边形是平行四边形吗？为什么？",
+          "column": "习题5.2.1·联系拓广",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "parallel-equal-conjecture",
+          "role": "activity",
+          "text": "我们还发现：一组对边平行且相等的四边形是平行四边形。请你尝试证明这一结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "parallel-equal-proof",
+          "role": "explanation",
+          "text": "已知：如图5-16（1），在四边形ABCD中，AB∥CD且AB=CD。求证：四边形ABCD是平行四边形。\n证明：如图5-16（2），连接AC。∵AB∥CD，∴∠BAC=∠DCA。又∵AB=CD，AC=CA，∴△ABC≅△CDA。∴BC=DA。\n∴四边形ABCD是平行四边形（两组对边分别相等的四边形是平行四边形）。\n你还有其他证法吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "5-16"
+          ]
+        },
+        {
+          "slug": "parallel-equal-symbol",
+          "role": "explanation",
+          "text": "该符号表示平行且相等，读作“平行且等于”。",
+          "column": "符号说明",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [],
+          "sourceEditorialIssues": [
+            "原书特殊组合符号规范为两个关系，原页可对照。"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题5.2.1第1题 四边形角关系",
+          "normalizedLTRB": [
+            0.535,
+            0.183,
+            0.787,
+            0.299
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "1",
+            "2"
+          ]
+        },
+        {
+          "slug": "5-16",
+          "caption": "图5-16 一组对边平行且相等两图",
+          "normalizedLTRB": [
+            0.173,
+            0.533,
+            0.814,
+            0.653
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 148,
+      "printedPage": 146,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "parallel-equal-theorem",
+          "role": "theorem",
+          "text": "定理 一组对边平行且相等的四边形是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2已知：如图5-17，在 $\\square A B C D$中，E，F分别为AD和CB的中点。\n\n求证：四边形BFDE是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "5-17"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "证明：∵四边形ABCD是平行四边形，∴AD=CB（平行四边形的对边相等），AD∥CB（平行四边形的定义）。\n∵E，F分别为AD和CB的中点，∴$ED=\\frac12AD$，$FB=\\frac12CB$。∴ED=FB，ED∥FB。\n∴四边形BFDE是平行四边形（一组对边平行且相等的四边形是平行四边形）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "5-17"
+          ],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "grid-parallelogram-operation",
+          "role": "activity",
+          "text": "如图5-18，以方格纸的格点为顶点用直尺画出三个平行四边形，并说明你画图的方法和其中的道理。",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "5-18"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-17",
+          "caption": "图5-17 对边中点E、F",
+          "normalizedLTRB": [
+            0.614,
+            0.229,
+            0.895,
+            0.367
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "5-18",
+          "caption": "图5-18 方格纸",
+          "normalizedLTRB": [
+            0.388,
+            0.61,
+            0.623,
+            0.797
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 149,
+      "printedPage": 147,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 已知：如图，四边形ABDC与四边形DCEF都是平行四边形。求证：四边形ABFE是平行四边形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 已知：如图，在□ABCD中，点M，N分别在AD和BC上，点E，F在BD上，DM=BN，DF=BE。求证：四边形MENF是平行四边形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 如图，AC∥DF，点B在AC上，点E在FD上，且AB=BC=DE=EF。找出图中的平行四边形，并说明理由。",
+          "column": "习题5.2.2·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 已知：如图，在□ABCD中，点E，F分别在AB和CD上，AE=CF。求证：四边形DEBF是平行四边形。",
+          "column": "习题5.2.2·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 如图，在□ABCD的一组对边AD，BC上截取EF=MN，连接EM，FN。EM和FN有什么关系？请说明理由。",
+          "column": "习题5.2.2·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第1题 两平行四边形",
+          "normalizedLTRB": [
+            0.214,
+            0.227,
+            0.456,
+            0.357
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第2题 MENF",
+          "normalizedLTRB": [
+            0.515,
+            0.248,
+            0.787,
+            0.357
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "M",
+            "N"
+          ]
+        },
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题5.2.2第1题 平行线等线段",
+          "normalizedLTRB": [
+            0.132,
+            0.669,
+            0.395,
+            0.787
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题5.2.2第2题 DEBF",
+          "normalizedLTRB": [
+            0.407,
+            0.669,
+            0.643,
+            0.787
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题5.2.2第3题 EF与MN",
+          "normalizedLTRB": [
+            0.651,
+            0.669,
+            0.899,
+            0.787
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "M",
+            "N"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 150,
+      "printedPage": 148,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 小明是这样画平行四边形的：如图，将三角板ABC的一边AC贴着直尺推移到 $A _ { 1 } B _ { 1 } C _ { 1 }$的位置，这时四边形 $A B B _ { 1 } A _ { 1 }$就是平行四边形。请说说小明这样做的道理。",
+          "column": "习题5.2.2·问题解决",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise",
+            "answerState": "original_partial",
+            "originalSolutionText": "将三角板ABC的一边AC贴着直尺推移到A₁B₁C₁的位置，四边形ABB₁A₁就是平行四边形。"
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "text": "5. 一张平行四边形纸片ABCD， $AD>AB。$\n\n(1)如图，折叠平行四边形纸片ABCD，可以得到∠BAD和∠BCD的平分线，其中∠BAD的平分线交BC于点 $E , \\angle B C D$的平分线交AD于点$F。$请证明：四边形AECF是平行四边形。\n\n(2)你还有哪些方法能折出一个平行四边形？选择其中一种，说明你的方法的正确性。",
+          "column": "习题5.2.2·问题解决",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-2-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q6",
+          "role": "exercise",
+          "text": "※6.《几何原本》中有这样一道作图题：作一个平行四边形，使它的一个内角等于给定角，面积等于给定多边形的面积。如图，已知四边形ABCD和∠α，如何作 $\\square M N G K$，使 $\\angle M = \\angle a$，且□MNGK的面积等于四边形ABCD的面积？\n\n(1) □MNGK的底和高分别等于什么？\n\n(2) 请用尺规作 $\\square MNGK$。\n\n(3)查阅相关资料，了解《几何原本》解决这一问题的思路和方法。",
+          "column": "习题5.2.2·联系拓广",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal",
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "exercise-2-q6"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "construction",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题5.2.2第4题 三角板沿直尺推移",
+          "normalizedLTRB": [
+            0.585,
+            0.16,
+            0.897,
+            0.362
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "A₁",
+            "B₁",
+            "C₁"
+          ]
+        },
+        {
+          "slug": "exercise-2-q5",
+          "caption": "习题5.2.2第5题 角平分线",
+          "normalizedLTRB": [
+            0.686,
+            0.389,
+            0.895,
+            0.499
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-2-q6",
+          "caption": "习题5.2.2第6题 四边形与给定角",
+          "normalizedLTRB": [
+            0.547,
+            0.728,
+            0.908,
+            0.84
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "α"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 151,
+      "printedPage": 149,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "diagonal-center-operation",
+          "role": "activity",
+          "text": "如图5-19，已知两条直线交于点O，你能在图中画出一个平行四边形使它的对称中心为点O吗？你是怎样画的？由此你发现了什么？能得出哪些猜想？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-19"
+          ]
+        },
+        {
+          "slug": "diagonal-criteria-conjecture",
+          "role": "activity",
+          "text": "我们发现：对角线互相平分的四边形是平行四边形。请你尝试证明这一结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "diagonal-criteria-proof",
+          "role": "explanation",
+          "text": "已知：如图5-20，四边形ABCD的两条对角线AC与BD相交于点O，并且OA=OC，OB=OD。求证：四边形ABCD是平行四边形。\n证明：∵OA=OC，OD=OB，∠AOD=∠COB，∴△AOD≅△COB。∴AD=CB，∠ADO=∠CBO。∴AD∥CB。\n∴四边形ABCD是平行四边形（一组对边平行且相等的四边形是平行四边形）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-20"
+          ]
+        },
+        {
+          "slug": "diagonal-criteria-theorem",
+          "role": "theorem",
+          "text": "定理 对角线互相平分的四边形是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-3",
+          "role": "example",
+          "text": "例3 已知：如图5-21（1），E，F是□ABCD对角线AC上的两点，且AE=CF。求证：四边形BFDE是平行四边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-21"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "example"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-19",
+          "caption": "图5-19 两相交直线",
+          "normalizedLTRB": [
+            0.682,
+            0.115,
+            0.884,
+            0.24
+          ],
+          "labels": [
+            "O"
+          ]
+        },
+        {
+          "slug": "5-20",
+          "caption": "图5-20 四边形对角线互相平分",
+          "normalizedLTRB": [
+            0.645,
+            0.316,
+            0.882,
+            0.442
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        },
+        {
+          "slug": "5-21",
+          "caption": "图5-21 对角线点E、F两图",
+          "normalizedLTRB": [
+            0.175,
+            0.761,
+            0.818,
+            0.911
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O",
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 152,
+      "printedPage": 150,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "example-3-analysis",
+          "role": "explanation",
+          "text": "分析：要证明一个四边形是平行四边形，如果从对角线的角度考虑，需要满足什么条件？如果从对边的角度考虑呢？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [],
+          "exampleFor": "example-3",
+          "sourcePages": [
+            151,
+            152
+          ]
+        },
+        {
+          "slug": "solution-3",
+          "role": "solution",
+          "text": "证明：如图5-21（2），连接BD，交AC于点O。\n∵四边形ABCD是平行四边形，∴OA=OC，OB=OD（平行四边形的对角线互相平分）。\n∵AE=CF，∴OA−AE=OC−CF，即OE=OF。\n∴四边形BFDE是平行四边形（对角线互相平分的四边形是平行四边形）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-21"
+          ],
+          "solutionFor": "example-3",
+          "sourcePages": [
+            151,
+            152
+          ]
+        },
+        {
+          "slug": "example-3-other-proof",
+          "role": "activity",
+          "text": "还有其他证法吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "criteria-property-comparison",
+          "role": "activity",
+          "text": "比较平行四边形的性质定理和判定定理，它们有怎样的关系？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "proof-reflection",
+          "role": "activity",
+          "text": "回顾平行四边形性质定理和判定定理的证明过程，你积累了哪些分析证明思路的经验？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "text": "1. 已知：如图，延长△ABC的中线BD到点E，使DE=BD，连接AE，CE。求证：∠BAE=∠BCE。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "inclass-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，在 $\\square A B C D$中，对角线AC与BD相交于点O，点E，F分别是OA和OC的中点，四边形BFDE是平行四边形吗？请说明理由。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q1",
+          "caption": "随堂练习第1题 延长中线",
+          "normalizedLTRB": [
+            0.213,
+            0.7,
+            0.376,
+            0.84
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第2题 对角线中点",
+          "normalizedLTRB": [
+            0.485,
+            0.719,
+            0.766,
+            0.84
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 153,
+      "printedPage": 151,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "life-parallelogram-reading",
+          "role": "explanation",
+          "text": "生活中的平行四边形\n\n平行四边形是日常生活中常见的图形，如扶梯护栏、居民小区大门的栅栏道闸等。此外，如图5-22所示的缩放尺的结构也是平行四边形。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-22"
+          ]
+        },
+        {
+          "slug": "linkage-design-thinking",
+          "role": "activity",
+          "text": "实际上，平行四边形连杆是机械结构中常见的一种部件。这种连杆在移动时，两对边始终保持平行，能方便地进行往复运动。\n\n下面有三组平行四边形连杆机械的实例设计图（如图5-23），它们分别是：（A）指针式弹簧秤；（B）活动工具箱；（C)儿童荡板。每一组设计图中有一幅是合理的，有一幅有一点问题，你知道哪一幅有问题吗？",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "5-23"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-22",
+          "caption": "图5-22 缩放尺",
+          "normalizedLTRB": [
+            0.306,
+            0.255,
+            0.679,
+            0.408
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-23",
+          "caption": "图5-23 三组连杆机械设计",
+          "normalizedLTRB": [
+            0.147,
+            0.572,
+            0.852,
+            0.865
+          ],
+          "labels": [
+            "A₁",
+            "A₂",
+            "B₁",
+            "B₂",
+            "C₁",
+            "C₂"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 154,
+      "printedPage": 152,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "text": "1. 已知：如图，□ABCD的对角线AC，BD相交于点O，BM⊥AC，DN⊥AC，垂足分别为M，N。求证：四边形BMDN是平行四边形。",
+          "column": "习题5.2.3·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "exercise-3-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "text": "2. 如图，已知□ABCD的对角线AC与BD相交于点O，E，F是BD上的两点。\n\n(1) 当 $B E , D F$满足什么条件时，四边形AECF是平行四边形？请说明理由。\n\n(2) 当 $\\angle A E B$与 $\\angle C F D$满足什么条件时，四边形AECF是平行四边形？请说明理由。",
+          "column": "习题5.2.3·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "text": "3. 如图，点A，B，C，D都在正方形方格的格点上，试用多种方法说明四边形ABCD是平行四边形。",
+          "column": "习题5.2.3·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides",
+            "5-2:kp:parallelogram-criteria-diagonals",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-3-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q1",
+          "caption": "习题5.2.3第1题 BMDN",
+          "normalizedLTRB": [
+            0.376,
+            0.313,
+            0.621,
+            0.414
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M",
+            "N",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-3-q2",
+          "caption": "习题5.2.3第2题 AECF",
+          "normalizedLTRB": [
+            0.24,
+            0.61,
+            0.452,
+            0.73
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-3-q3",
+          "caption": "习题5.2.3第3题 方格图",
+          "normalizedLTRB": [
+            0.6,
+            0.575,
+            0.82,
+            0.73
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 155,
+      "printedPage": 153,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "text": "4. 如图，在□ABCD中，对角线AC与BD相交于点O，点E，F，G，H分别在AO，BO，CO，DO上。\n（1）如果AE=1/2AO，BF=1/2BO，CG=1/2CO，DH=1/2DO，那么四边形EFGH是平行四边形吗？请证明你的结论。\n（2）如果AE=1/3AO，BF=1/3BO，CG=1/3CO，DH=1/3DO，那么四边形EFGH是平行四边形吗？请证明你的结论。\n（3）如果AE=1/nAO，BF=1/nBO，CG=1/nCO，DH=1/nDO，其中n为大于1的正整数，那么上述结论还成立吗？",
+          "column": "习题5.2.3·联系拓广",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "exercise-3-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q5",
+          "role": "exercise",
+          "text": "5. 如图，小刚在做作业时，发现一道题中有部分文字被污染了。请在被污染的位置补充适当条件，并完成证明。\n已知：如图，在四边形ABCD中，点E，F在AC上，[原书此处文字被污染]，∠1=∠2，∠3=∠4。\n求证：四边形ABCD是平行四边形。",
+          "column": "习题5.2.3·联系拓广",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-3-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "exploration",
+            "kind": "exercise"
+          },
+          "sourceEditorialIssues": [
+            "原书有意遮盖条件，保留原图，不补造被污染内容。"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q4",
+          "caption": "习题5.2.3第4题 对角线比例点",
+          "normalizedLTRB": [
+            0.392,
+            0.214,
+            0.603,
+            0.335
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "O"
+          ]
+        },
+        {
+          "slug": "exercise-3-q5",
+          "caption": "习题5.2.3第5题 被污染条件原题",
+          "normalizedLTRB": [
+            0.115,
+            0.623,
+            0.882,
+            0.9
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "1",
+            "2",
+            "3",
+            "4"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 156,
+      "printedPage": 154,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "midline-introduction",
+          "role": "activity",
+          "text": "你能将任意一个三角形分成四个全等的三角形吗？你能通过剪拼的方式，将一个三角形拼成一个与其面积相等的平行四边形吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "triangle-cut-operation",
+          "role": "activity",
+          "text": "小明的做法是：如图5-24（1），在△ABC中，连接每两边的中点，看上去就得到了四个全等的三角形。如图5-24（2），将△ADE绕点E按顺时针方向旋转180°到△CFE的位置，这样就得到了一个与△ABC面积相等的□DBCF。\n从小明的上述做法中，你能猜想出三角形两边中点的连线与第三边有怎样的关系吗？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "5-24"
+          ]
+        },
+        {
+          "slug": "midline-definition",
+          "role": "definition",
+          "text": "连接三角形两边中点的线段叫作三角形的中位线。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-definition"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "midline-conjecture",
+          "role": "activity",
+          "text": "可以发现：三角形的中位线平行于第三边，且等于第三边的一半。请你尝试证明这一结论。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "midline-proof-given",
+          "role": "explanation",
+          "text": "已知：如图5-25（1），DE是△ABC的中位线。求证：DE∥BC，DE=1/2 BC。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "5-25"
+          ],
+          "sourcePages": [
+            156,
+            157
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-24",
+          "caption": "图5-24 三角形分割和旋转剪拼",
+          "normalizedLTRB": [
+            0.148,
+            0.472,
+            0.88,
+            0.645
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 157,
+      "printedPage": 155,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "midline-proof-analysis",
+          "role": "explanation",
+          "text": "分析：为了证明一条线段等于另一条线段的一半，可否把问题先转化为证明与之有关的某两条线段相等？怎样获得与目标线段相等的线段？前面小明的做法对你有哪些启发？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "5-25"
+          ]
+        },
+        {
+          "slug": "midline-proof",
+          "role": "explanation",
+          "text": "证明：如图5-25（2），延长DE到F，使FE=DE，连接CF。\n在△ADE和△CFE中，∵AE=CE，∠1=∠2，DE=FE，∴△ADE≅△CFE。∴∠A=∠ECF，AD=CF。∴CF∥AB。\n∵BD=AD，∴CF=BD。∴四边形DBCF是平行四边形（一组对边平行且相等的四边形是平行四边形）。\n∴DF∥BC（平行四边形的定义），DF=BC（平行四边形的对边相等）。\n∴DE∥BC，DE=1/2 BC。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "5-25"
+          ],
+          "sourcePages": [
+            156,
+            157
+          ]
+        },
+        {
+          "slug": "midline-theorem",
+          "role": "theorem",
+          "text": "三角形的中位线定理 三角形的中位线平行于第三边，且等于第三边的一半。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "midline-partition-consequence",
+          "role": "explanation",
+          "text": "利用三角形的中位线定理可以证明小明分割的四个小三角形全等。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-25",
+          "caption": "图5-25 中位线定理证明两图",
+          "normalizedLTRB": [
+            0.205,
+            0.196,
+            0.792,
+            0.375
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "1",
+            "2",
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 158,
+      "printedPage": 156,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1 如图 5—26， $\\square A B C D$的对角线AC与BD相交于点O，E为AB的中点， $\\angle A D B = 9 0 ^ { \\circ }$，AC=6，OE=1。求AD和BD的长度。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-26"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：∵□ABCD的对角线AC与BD相交于点O，∴AO=OC，DO=OB（平行四边形的对角线互相平分）。\n∵E为AB的中点，∴OE是△ADB的中位线（三角形的中位线的定义）。∴AD=2OE=2（三角形的中位线定理）。\n∵AC=6，AO=OC，∴AO=1/2 AC=1/2×6=3。\n在Rt△ADO中，由勾股定理可得$OD=\\sqrt{AO^2-AD^2}=\\sqrt{3^2-2^2}=\\sqrt5$。\n∴$BD=2OD=2\\sqrt5$。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-1:kp:parallelogram-diagonals"
+          ],
+          "figures": [
+            "5-26"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "midpoint-quadrilateral-thinking",
+          "role": "activity",
+          "text": "如图5-27，任意画一个四边形 $A B C D$，并将四边的中点E，F，G，H依次连接起来，得到一个新四边形EFGH，四边形EFGH的形状有什么特征？请证明你的结论。",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "5-27"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 已知三角形的各边长分别为8 cm，10 cm和12 cm，求以各边中点为顶点的三角形的周长。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-26",
+          "caption": "图5-26 平行四边形中位线",
+          "normalizedLTRB": [
+            0.342,
+            0.185,
+            0.629,
+            0.299
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O"
+          ]
+        },
+        {
+          "slug": "5-27",
+          "caption": "图5-27 四边形四边中点",
+          "normalizedLTRB": [
+            0.639,
+            0.604,
+            0.89,
+            0.761
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 159,
+      "printedPage": 157,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，A，B两地被池塘隔开，小明通过下面的方法估测出了A，B间的距离：先在AB外选一点C，然后步测出AC，BC的中点M，N，并步测出MN的长，由此他就知道了A，B间的距离。请说说其中的道理。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 已知：在 $\\triangle A B C$中，D，E，F分别是边BC，CA，AB的中点。求证：四边形AFDE的周长等于AB与AC的和。",
+          "column": "习题5.3.1·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 求证：三角形的一条中位线与第三边上的中线互相平分。",
+          "column": "习题5.3.1·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，在四边形ABCD中，E，F，G，H分别为AB，CD，AC，BD的中点。四边形EGFH是平行四边形吗？请证明你的结论。",
+          "column": "习题5.3.1·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4. 在本节随堂练习第2题中，如果M，N两点之间还有阻隔，你有什么解决办法？请说明你的理由。",
+          "column": "习题5.3.1·问题解决",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "text": "5. 已知：如图，在四边形ABCD中，AB∥CD，AB>CD。E，F分别是AC，BD的中点。求证：EF=1/2(AB−CD)。",
+          "column": "习题5.3.1·联系拓广",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "exercise-1-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 池塘测距",
+          "normalizedLTRB": [
+            0.63,
+            0.132,
+            0.866,
+            0.26
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "M",
+            "N"
+          ]
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.3.1第3题 EGFH",
+          "normalizedLTRB": [
+            0.639,
+            0.502,
+            0.883,
+            0.638
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        },
+        {
+          "slug": "exercise-1-q5",
+          "caption": "习题5.3.1第5题 对角线中点",
+          "normalizedLTRB": [
+            0.694,
+            0.783,
+            0.882,
+            0.892
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 160,
+      "printedPage": 158,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "midline-inverse-thinking",
+          "role": "activity",
+          "text": "※如图5-28（1），由三角形中位线定理可知，在△ABC中，若点D，E分别是AB，AC边的中点，则 $D E / / B C .$\n\n反过来，若D是AB边的中点， $D E / / B C$交AC于点E，点E是AC边的中点吗？如果是，怎样证明？你能从证明三角形中位线定理添加辅助线的方法[如图5-28(2)]中得到启发吗？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-28"
+          ],
+          "optional": true,
+          "sourceMarker": "※"
+        },
+        {
+          "slug": "midline-inverse-given",
+          "role": "explanation",
+          "text": "已知：如图5-28（1），在△ABC中，点D，E分别在AB，AC边上，AD=DB，DE∥BC。求证：AE=EC。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-28"
+          ]
+        },
+        {
+          "slug": "midline-inverse-proof-1",
+          "role": "explanation",
+          "text": "证明一：过点C作AB的平行线，交DE的延长线于点F，如图5-28（2）。\n∵DF∥BC，CF∥BD，∴四边形BCFD是平行四边形。∴DB=CF。\n∵AD=DB，∴AD=CF。\n在△ADE与△CFE中，∵CF∥AB，∴∠A=∠ECF，∠ADE=∠F。又∵AD=CF，∴△ADE≅△CFE。∴AE=EC。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-28"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-28",
+          "caption": "图5-28 中位线相关逆命题证明两图",
+          "normalizedLTRB": [
+            0.18,
+            0.227,
+            0.831,
+            0.382
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "(1)",
+            "(2)"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 161,
+      "printedPage": 159,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "midline-inverse-proof-2",
+          "role": "explanation",
+          "text": "证明二：取BC的中点F，连接DF（如图5-29），则DF是△ABC的中位线，∴DF∥AC，AC=2DF。又∵DE∥FC，∴四边形FCED是平行四边形。∴DF=EC。∴AC=2EC。∴AE=EC。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-29"
+          ],
+          "sourcePages": [
+            160,
+            161
+          ]
+        },
+        {
+          "slug": "midline-inverse-thinking-2",
+          "role": "activity",
+          "text": "(1）下面两种添加辅助线的方法可以证明“尝试·思考”中的问题吗？试一试。你还有其他添加辅助线的方法吗？\n\n(2）小明说，由上述证明可以得到一个真命题：经过三角形一边的中点且平行于另一边的直线，必平分三角形的第三边。他说的对吗？",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-30",
+            "5-31"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 本课证明一中，若改成如下添加辅助线的方法：“延长DE到F，使DF=BC，连接FC”，怎样证明AE=EC？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-28"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 本课证明二中，若改成如下添加辅助线的方法：“过点D作AC的平行线，交BC于点F”，怎样证明AE=EC？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "5-29"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-29",
+          "caption": "图5-29 中点辅助线证明",
+          "normalizedLTRB": [
+            0.636,
+            0.159,
+            0.867,
+            0.296
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "5-30",
+          "caption": "图5-30 连结EF辅助线",
+          "normalizedLTRB": [
+            0.207,
+            0.458,
+            0.43,
+            0.601
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "5-31",
+          "caption": "图5-31 延长ED辅助线",
+          "normalizedLTRB": [
+            0.535,
+            0.458,
+            0.78,
+            0.601
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 162,
+      "printedPage": 160,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 已知：如图，在四边形ABCD中，E，F，M分别是AB，CD，BD的中点，AD=BC。求证：∠EFM=∠FEM。",
+          "column": "习题5.3.2·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 如图，在△ABC中，AD是BC边的中线，E是AD的中点，连接BE并延长交AC于点F。用图中添加辅助线的方法（取BF的中点M，连接MD）证明：AF=1/2 FC。",
+          "column": "习题5.3.2·问题解决",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 如图，△ABC的中线BE，CF相交于点G，用图中添加辅助线的方法（延长BE到D，使GD=BG，连接AD）证明：BG=2GE，CG=2GF。",
+          "column": "习题5.3.2·联系拓广",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 已知：如图，△ABC的中线BE，CF相交于点G，P，Q分别是BG，CG的中点。\n求证：（1）四边形EFPQ是平行四边形；（2）BG=2GE，CG=2GF。",
+          "column": "习题5.3.2·联系拓广",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "text": "5. 已知：如图，点D，E，F分别在△ABC的边AB，BC，CA上，且DF∥BC，DE∥AC，EF∥AB。△DEF与△ABC的周长、面积分别有怎样的数量关系？证明你的结论。",
+          "column": "习题5.3.2·联系拓广",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [
+            "exercise-2-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题5.3.2第1题 四边形中点",
+          "normalizedLTRB": [
+            0.687,
+            0.201,
+            0.887,
+            0.322
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "M"
+          ]
+        },
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题5.3.2第2题 中线中点",
+          "normalizedLTRB": [
+            0.655,
+            0.352,
+            0.887,
+            0.486
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "M"
+          ]
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题5.3.2第3题 中线交点",
+          "normalizedLTRB": [
+            0.639,
+            0.514,
+            0.899,
+            0.639
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ]
+        },
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题5.3.2第4题 EFPQ",
+          "normalizedLTRB": [
+            0.665,
+            0.646,
+            0.895,
+            0.77
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "E",
+            "F",
+            "G",
+            "P",
+            "Q"
+          ]
+        },
+        {
+          "slug": "exercise-2-q5",
+          "caption": "习题5.3.2第5题 三边平行",
+          "normalizedLTRB": [
+            0.683,
+            0.783,
+            0.882,
+            0.908
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 163,
+      "printedPage": 161,
+      "sectionCode": "5-4",
+      "items": [
+        {
+          "slug": "trapezoid-observation",
+          "role": "activity",
+          "text": "(1）图5-32中含有一些梯形，你还能举出一些实例吗？\n\n(2）还记得小学学过的梯形与等腰梯形的“样子”吗？画一画，将它们与平行四边形比较，并试着分别给出它们的定义。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-definition"
+          ],
+          "figures": [
+            "5-32"
+          ]
+        },
+        {
+          "slug": "trapezoid-definition",
+          "role": "definition",
+          "text": "一组对边平行，另一组对边不平行的四边形叫作梯形(trapezoid)。如图5-33，平行的两边称为梯形的底，较短的底通常称为上底，较长的底通常称为下底，不平行的两边称为梯形的腰。两腰相等的梯形叫作等腰梯形（isoscelestrapezoid)，有一个角是直角的梯形叫作直角梯形(right trapezoid)。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-definition"
+          ],
+          "figures": [
+            "5-33"
+          ]
+        },
+        {
+          "slug": "isosceles-trapezoid-thinking",
+          "role": "activity",
+          "text": "如图5-34，四边形ABCD是等腰梯形，AD∥BC，AC，BD是它的对角线。\n（1）它是轴对称图形吗？如果是，你能找出它的对称轴吗？\n（2）你还能发现等腰梯形有哪些性质？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-34"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-32",
+          "caption": "图5-32 梯子",
+          "normalizedLTRB": [
+            0.412,
+            0.221,
+            0.578,
+            0.393
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-33",
+          "caption": "图5-33 梯形、等腰梯形、直角梯形",
+          "normalizedLTRB": [
+            0.197,
+            0.628,
+            0.812,
+            0.75
+          ],
+          "labels": [
+            "上底",
+            "下底",
+            "腰",
+            "高",
+            "等腰梯形",
+            "直角梯形"
+          ]
+        },
+        {
+          "slug": "5-34",
+          "caption": "图5-34 等腰梯形对角线",
+          "normalizedLTRB": [
+            0.69,
+            0.791,
+            0.891,
+            0.907
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 164,
+      "printedPage": 162,
+      "sectionCode": "5-4",
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1 证明：等腰梯形在同一底上的两个角相等。\n如图5-35（1），已知，四边形ABCD是梯形，AD∥BC，AB=DC。求证：∠B=∠C。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-35"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "example-1-analysis",
+          "role": "explanation",
+          "text": "分析：要证明两个角相等，你常用哪些方法？等腰梯形有一组对边平行，两腰相等，你能将它分割成一些更熟悉的基本图形吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-35"
+          ],
+          "exampleFor": "example-1"
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "证明：如图5-35（2），过点D作AB的平行线，交BC于点E，∴∠DEC=∠B。\n∵AD∥BC，∴四边形ABED是平行四边形（平行四边形的定义）。∴AB=DE（平行四边形的对边相等）。\n又∵AB=DC，∴DE=DC。∴∠DEC=∠C。∴∠B=∠C。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-35"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "isosceles-trapezoid-property",
+          "role": "explanation",
+          "text": "同样，我们也可以得到∠A=∠D。我们发现：等腰梯形在同一底上的两个角相等。反过来，同一底上两个角相等的梯形是等腰梯形吗？为什么？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2 如图5-36，在梯形ABCD中，BC∥AD，点E在BC上，且DE∥AB，DE=DC，∠A=100°。求梯形其他三个内角的度数。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-36"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "example"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-35",
+          "caption": "图5-35 等腰梯形底角证明两图",
+          "normalizedLTRB": [
+            0.308,
+            0.22,
+            0.701,
+            0.361
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "(1)",
+            "(2)"
+          ]
+        },
+        {
+          "slug": "5-36",
+          "caption": "图5-36 等腰梯形角计算",
+          "normalizedLTRB": [
+            0.718,
+            0.789,
+            0.887,
+            0.917
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 165,
+      "printedPage": 163,
+      "sectionCode": "5-4",
+      "items": [
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "解：∵BC∥AD，DE∥AB，∴四边形ABED是平行四边形（平行四边形的定义）。∴AB=DE。又∵DE=DC，∴AB=DC。∴梯形ABCD是等腰梯形（等腰梯形的定义）。\n∵AD∥BC，∴∠C=∠B=180°−∠A=80°，∠ADC=∠A=100°。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "5-36"
+          ],
+          "solutionFor": "example-2",
+          "sourcePages": [
+            164,
+            165
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 如图，延长等腰梯形ABCD的腰BA与CD，使它们相交于点E。求证：△EBC和△EAD都是等腰三角形。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，四边形ABCD由3个全等的等边三角形组成。四边形ABCD是等腰梯形吗？为什么？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-definition"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 小明为了证明“同一底上的两个角相等的梯形是等腰梯形”，作了梯形ABCD的高AE，DF。请结合图形帮助他完成证明。",
+          "column": "习题5.4.1·知识技能",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第1题 延长腰",
+          "normalizedLTRB": [
+            0.234,
+            0.476,
+            0.425,
+            0.601
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 等边三角形组成",
+          "normalizedLTRB": [
+            0.592,
+            0.493,
+            0.801,
+            0.601
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题5.4.1第1题 作两高",
+          "normalizedLTRB": [
+            0.669,
+            0.806,
+            0.873,
+            0.916
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 166,
+      "printedPage": 164,
+      "sectionCode": "5-4",
+      "items": [
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 如图，在梯形ABCD中，AD∥BC，AD=AB=CD，BC=2AD。求∠B的度数。",
+          "column": "习题5.4.1·知识技能",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 如图，四边形ABCD是等腰梯形，AD∥BC，AC，BD是它的对角线。求证：AC=BD。",
+          "column": "习题5.4.1·知识技能",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4. 如图，四边形ABCD为梯形，AD∥BC，E，F分别是AB，CD的中点，连接EF，像EF这样，我们把连接梯形两腰中点的线段叫作梯形的中位线。观察EF的位置，联想三角形中位线的性质，你能发现梯形的中位线有什么性质吗？证明你的结论。",
+          "column": "习题5.4.1·问题解决",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-midline",
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "text": "5. 如图，一块梯形玻璃破损成三块，测量发现a∥b，∠1=110°，∠4=125°。求∠2和∠3的度数。",
+          "column": "习题5.4.1·问题解决",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-definition"
+          ],
+          "figures": [
+            "exercise-1-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题5.4.1第2题 梯形",
+          "normalizedLTRB": [
+            0.256,
+            0.195,
+            0.415,
+            0.284
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.4.1第3题 对角线",
+          "normalizedLTRB": [
+            0.579,
+            0.18,
+            0.797,
+            0.284
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题5.4.1第4题 梯形中位线",
+          "normalizedLTRB": [
+            0.731,
+            0.393,
+            0.895,
+            0.502
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "exercise-1-q5",
+          "caption": "习题5.4.1第5题 三块破损玻璃",
+          "normalizedLTRB": [
+            0.286,
+            0.596,
+            0.728,
+            0.761
+          ],
+          "labels": [
+            "a",
+            "b",
+            "1",
+            "2",
+            "3",
+            "4"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 167,
+      "printedPage": 165,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "pentagon-square-activity",
+          "role": "activity",
+          "text": "小明和小亮经常到如图5-37所示的广场进行体育锻炼。\n\n(1)这个广场中心的边缘有一个五边形，你能设法求出它的五个内角的和吗？与同伴进行交流。\n\n（2)小明、小亮分别利用图5-38和图5-39求出了五边形五个内角的和。你知道他们是怎样做的吗？你还有其他的方法吗？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [
+            "5-37",
+            "5-38",
+            "5-39"
+          ]
+        },
+        {
+          "slug": "interior-sum-thinking",
+          "role": "activity",
+          "text": "(1）按照图5-38的方法，六边形能分成多少个三角形？n（n是大于或等于3的自然数）边形呢？你能确定n边形的内角和吗？\n\n(2)按照图5-39的方法再试一试。",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [
+            "5-38",
+            "5-39"
+          ]
+        },
+        {
+          "slug": "interior-sum-theorem",
+          "role": "theorem",
+          "text": "定理 n边形的内角和等于(n−2)·180°。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-37",
+          "caption": "图5-37 五边形广场",
+          "normalizedLTRB": [
+            0.225,
+            0.298,
+            0.763,
+            0.476
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-38",
+          "caption": "图5-38 由顶点分三角形",
+          "normalizedLTRB": [
+            0.235,
+            0.605,
+            0.423,
+            0.7
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-39",
+          "caption": "图5-39 由内部点分三角形",
+          "normalizedLTRB": [
+            0.597,
+            0.605,
+            0.785,
+            0.7
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 168,
+      "printedPage": 166,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1 如图5-40，在四边形ABCD中，∠A+∠C=180°。∠B与∠D有怎样的关系？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [
+            "5-40"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：∵∠A+∠B+∠C+∠D=(4−2)×180°=360°，\n∴∠B+∠D=360°−(∠A+∠C)=360°−180°=180°。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [
+            "5-40"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "opposite-supplementary-consequence",
+          "role": "explanation",
+          "text": "例1说明：如果四边形一组对角互补，那么另一组对角也互补。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "regular-interior-angle-operation",
+          "role": "activity",
+          "text": "(1）正三角形（等边三角形）、正四边形（正方形）、正五边形、正六边形、正八边形的每个内角分别是多少度？\n\n(2)怎样计算正多边形每个内角的度数？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "cut-corner-thinking",
+          "role": "activity",
+          "text": "剪掉一张长方形纸片的一个角后，剩下的纸片是几边形？它的内角和是多少度？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. (1)从八边形ABCDEFGH的顶点A出发，可以作多少条对角线？分别用字母表示出来。\n\n(2)这些对角线将八边形分割成多少个三角形？\n\n(3)你能求出八边形的内角和吗？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 小彬求出一个正多边形的一个内角为145°。他的计算正确吗？如果正确，他求的是正几边形的内角？如果不正确，请说明理由。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-40",
+          "caption": "图5-40 四边形",
+          "normalizedLTRB": [
+            0.726,
+            0.116,
+            0.887,
+            0.239
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 169,
+      "printedPage": 167,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 过某个多边形一个顶点的所有对角线，将这个多边形分成5个三角形。这个多边形是几边形？它的内角和是多少？",
+          "column": "习题5.5.1·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 一个多边形的内角和是1440°，它是几边形？",
+          "column": "习题5.5.1·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 如图所示是三个完全相同的正多边形拼成的无缝隙、不重叠的图形的一部分，这种多边形是几边形？为什么？",
+          "column": "习题5.5.1·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4. 设计一个实验方案（如剪纸、拼图等），说明四边形的内角和是360°。",
+          "column": "习题5.5.1·问题解决",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "text": "5. 求证：两组对角分别相等的四边形是平行四边形。",
+          "column": "习题5.5.1·问题解决",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exterior-walking-activity",
+          "role": "activity",
+          "text": "如图5-41，小刚在公园沿着五边形步道按逆时针方向慢跑。\n\n(1)小刚每次从五边形步道的一条边转到下一条边时，跑步方向改变的角是哪个角？在图上标出这些角。\n\n（2）他每跑完一圈，跑步方向改变的角的总和是多少度？说说你的理由，并与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [
+            "5-41"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.5.1第3题 三正多边形拼图",
+          "normalizedLTRB": [
+            0.431,
+            0.37,
+            0.568,
+            0.491
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-41",
+          "caption": "图5-41 公园五边形步道",
+          "normalizedLTRB": [
+            0.589,
+            0.702,
+            0.886,
+            0.876
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 170,
+      "printedPage": 168,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "exterior-generalization",
+          "role": "activity",
+          "text": "如果公园步道的形状是六边形、八边形，那么结果会怎样？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "exterior-angle-definition",
+          "role": "definition",
+          "text": "多边形内角的一边与另一边的反向延长线所组成的角叫作这个多边形的外角(exteriorangle)。在每个顶点处取这个多边形的一个外角，它们的和叫作这个多边形的外角和。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "exterior-sum-theorem",
+          "role": "theorem",
+          "text": "定理 多边形的外角和等于360°。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2 一个多边形的内角和等于它的外角和的3倍，它是几边形？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "解：设这个多边形是n边形，则它的内角和是(n−2)·180°，外角和等于360°。根据题意，得\n(n−2)·180°=3×360°。\n解得n=8。所以，这个多边形是八边形。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "angle-method-reflection",
+          "role": "activity",
+          "text": "本节研究多边形的内角和与外角和的过程中，采用了哪些方法？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 一个多边形的内角和是外角和的2倍，它是几边形？如果这个多边形的每个内角都相等，那么每个内角等于多少度？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:polygon-exterior-angles",
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 一个多边形能否有4个锐角？为什么？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 171,
+      "printedPage": 169,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "tessellation-introduction",
+          "role": "explanation",
+          "text": "生活中，我们所见的地面、墙面、服装面料等常常是由一种或几种形状相同的图形拼接而成的。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation"
+          ],
+          "figures": [
+            "5-42"
+          ]
+        },
+        {
+          "slug": "tessellation-definition",
+          "role": "definition",
+          "text": "如图5-42，像这样用形状、大小完全相同的一种或几种平面图形进行拼接，彼此之间不留空隙、不重叠地铺成一片，就是平面图形的镶嵌。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation"
+          ],
+          "figures": [
+            "5-42"
+          ]
+        },
+        {
+          "slug": "tessellation-angle-condition",
+          "role": "explanation",
+          "text": "镶嵌平面的图形有很多，值得我们研究的问题也有很多。镶嵌的关键是在每个顶点处，各角的和是360°，比如全等的任意三角形、四边形都可以进行平面镶嵌（如图5-43)。接下来我们重点研究最常见的正多边形的镶嵌。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation"
+          ],
+          "figures": [
+            "5-43"
+          ]
+        },
+        {
+          "slug": "one-regular-polygon-tessellation",
+          "role": "explanation",
+          "text": "根据顶点处的几个角之和为360°，只用一种正多边形进行镶嵌时，应满足360°是该多边形每一个内角的整数倍。通过实验我们发现，满足条件的正多边形只有三种，即正三角形、正方形和正六边形，如图5-44，只用这三种图形中的任意一种，既能实现在一个顶点处镶嵌，也能进行平面镶嵌。比如，正三角形的一个顶点处有6个正三角形，可记作(3，3，3，3，3，3)；另外两种可分别记作（4，4，4，4）和（6，6，6）。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation",
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [
+            "5-44"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-42",
+          "caption": "图5-42 六种生活镶嵌图案",
+          "normalizedLTRB": [
+            0.178,
+            0.265,
+            0.517,
+            0.452
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-43",
+          "caption": "图5-43 全等四边形镶嵌",
+          "normalizedLTRB": [
+            0.605,
+            0.307,
+            0.833,
+            0.452
+          ],
+          "labels": []
+        },
+        {
+          "slug": "5-44",
+          "caption": "图5-44 正三角形正方形正六边形镶嵌",
+          "normalizedLTRB": [
+            0.212,
+            0.789,
+            0.781,
+            0.879
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 172,
+      "printedPage": 170,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "two-polygons-tessellation",
+          "role": "explanation",
+          "text": "研究两种正多边形在一个顶点处的镶嵌问题：只要判断是否存在正整数x和y，使其中一种正多边形的每个内角α的x倍与另一种正多边形的每个内角β的y倍之和等于360°即可。例如，用正三角形和正六边形进行镶嵌，设在一个顶点周围有x个正三角形、y个正六边形，因为正三角形的每个内角是 $6 0 ^ { \\circ }$，正六边形的每个内角是120°，所以有 $x \\times 6 0 ^ { \\circ } + y \\times 1 2 0 ^ { \\circ } = 3 6 0 ^ { \\circ }$，即x+2y=6，这个方程的正整数解是x=4，y=1或x=2，y=2。\n\n可见，用正三角形和正六边形镶嵌时有两种类型：一种是在一个顶点的周围有4个正三角形和1个正六边形，记作(3，3，3，3，6)；另一种是在一个顶点的周围有2个正三角形和2个正六边形，记作(3，3，6，6)。\n\n通过探索，两种正多边形进行镶嵌时有以下六种情形：(3，12，12)，(4,8,8),(5,5, 10),(3,3,6,6),(3,3, 3,4,4),(3,3,3,3,6)。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation",
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "vertex-plane-distinction",
+          "role": "explanation",
+          "text": "其中，正五边形与正十边形的组合（5，5，10）只能实现在一个顶点处镶嵌，却不能进行平面镶嵌。如图5-45所示，在“？”处不能镶嵌。其余五种既能实现在一个顶点处镶嵌，也能进行平面镶嵌。",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation"
+          ],
+          "figures": [
+            "5-45"
+          ]
+        },
+        {
+          "slug": "more-polygons-tessellation-thinking",
+          "role": "activity",
+          "text": "三种正多边形的镶嵌问题，有兴趣的同学可以继续研究。前人经过探究发现共有八种。其中，有五种只能实现在一个顶点处镶嵌，却不能进行平面镶嵌。\n\n对于四种或四种以上的正多边形是不可能进行镶嵌的，你能说出其中的道理吗？",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-45",
+          "caption": "图5-45 正五边形与正十边形在问号处不能镶嵌",
+          "normalizedLTRB": [
+            0.402,
+            0.531,
+            0.608,
+            0.645
+          ],
+          "labels": [
+            "?"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 173,
+      "printedPage": 171,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 一个多边形的每个外角都等于与它相邻的内角，这个多边形是几边形？能确定它的每个外角的度数吗？",
+          "column": "习题5.5.2·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 是否存在一个多边形，它的每个外角都等于相邻内角的 $\\frac { 1 } { 5 } ?$简述你的理由。",
+          "column": "习题5.5.2·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 若两个多边形的边数相差1，则它们的内角和、外角和分别有什么异同？",
+          "column": "习题5.5.2·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 如图，下列四边形是同一个四边形不断缩小(保持形状不变）的结果。\n\n\n\n(1)在图中标出各个四边形的外角。\n\n(2)在缩小的过程中，四边形对应的各个外角的大小是否发生了变化？\n\n(3)如果保持四边形的形状不变，将四边形不断缩小下去，你能想象一下最终的形状吗？你能借助上面的变化过程说明四边形的外角和吗？\n\n(4)你能类似地说明五边形、六边形……一般多边形的外角和吗？",
+          "column": "习题5.5.2·问题解决",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-exterior-angles"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "text": "※5.在四边形的四个内角中，最多能有几个钝角？最多能有几个锐角？简述你的理由。",
+          "column": "习题5.5.2·问题解决",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise",
+            "optional": true,
+            "sourceMarker": "※"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题5.5.2第4题 四边形缩小四图",
+          "normalizedLTRB": [
+            0.176,
+            0.41,
+            0.816,
+            0.558
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 174,
+      "printedPage": 172,
+      "sectionCode": "5-6",
+      "items": [
+        {
+          "slug": "strategy-introduction",
+          "role": "explanation",
+          "text": "在解决问题时，人们常常从正面入手，直接思考、分析，进而得到问题的答案。但有些问题如果从正面入手，难度较大，甚至无法解决。此时若打破思维定式，采用“正难则反”的策略，从问题的相反方向考虑，往往能使人茅塞顿开，找到问题的解决思路。反证法就是“正难则反”策略在问题解决中的典型应用。",
+          "column": "★问题解决策略：正难则反",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "worked-problem",
+          "role": "example",
+          "text": "问题 如图5-46，在△ABC中，点D，E分别在边AC，AB上，BD与CE相交于点O。求证：BD和CE不互相平分。",
+          "column": "问题",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction",
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "5-46"
+          ],
+          "question": {
+            "originalNumber": "问题",
+            "type": "proof",
+            "kind": "worked_activity",
+            "answerState": "original_partial"
+          }
+        },
+        {
+          "slug": "understanding-problem",
+          "role": "activity",
+          "text": "(1)问题中的条件和结论分别是什么？从条件出发能推出结论吗？从结论的反面入手呢？\n\n（2）用反证法证明时，应怎样进行假设？结果和什么产生矛盾？",
+          "column": "理解问题",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction"
+          ],
+          "figures": [],
+          "exampleFor": "worked-problem"
+        },
+        {
+          "slug": "planning-problem",
+          "role": "activity",
+          "text": "（1）假设BD和CE互相平分，连接DE，你能得出四边形EBCD是什么形状的四边形？\n\n（2）由（1）推出的结论与什么产生了矛盾？\n\n写出你的解决方案，并与同伴进行交流。",
+          "column": "拟订计划",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction"
+          ],
+          "figures": [],
+          "exampleFor": "worked-problem"
+        },
+        {
+          "slug": "worked-solution",
+          "role": "solution",
+          "text": "根据下列思路补全证明过程：\n连接DE，假设BD和CE________，\n∴四边形EBCD是________四边形，\n∴BE∥________，即AB∥________。\n这与________矛盾。\n故假设不成立，即原命题正确。",
+          "column": "实施计划",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction"
+          ],
+          "figures": [
+            "5-46"
+          ],
+          "solutionFor": "worked-problem",
+          "sourcePages": [
+            174,
+            175
+          ],
+          "sourceEditorialIssues": [
+            "原书要求补全证明，保留全部空格，仅原书局部推理，不生成空格答案。"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-46",
+          "caption": "图5-46 三角形两线段相交",
+          "normalizedLTRB": [
+            0.736,
+            0.401,
+            0.891,
+            0.514
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 175,
+      "printedPage": 173,
+      "sectionCode": "5-6",
+      "items": [
+        {
+          "slug": "strategy-reflection",
+          "role": "activity",
+          "text": "(1）回顾本题的解题过程，你有哪些感悟？\n\n(2)反证法证明的一般步骤是什么？书写时要注意哪些事项？\n\n（3）除了反证法，你还用到过哪些“正难则反”的策略？请举例说明。",
+          "column": "回顾反思",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "strategy-exercise-q1",
+          "role": "exercise",
+          "text": "1. 用反证法证明本章第3节“尝试·思考”中的问题。",
+          "column": "习题",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction",
+            "5-3:kp:triangle-midline-inverse"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "strategy-exercise-q2",
+          "role": "exercise",
+          "text": "2. 求证：四边形中至少有一个角是钝角或直角。",
+          "column": "习题",
+          "knowledgePointKeys": [
+            "5-6:kp:proof-by-contradiction",
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "recap-1",
+          "role": "activity",
+          "text": "1. 平行四边形是轴对称图形吗？是中心对称图形吗？此外，平行四边形还有哪些性质？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-2",
+          "role": "activity",
+          "text": "2. 一个四边形满足什么条件时是平行四边形？这些结论与平行四边形的性质之间有什么样的关系？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-3",
+          "role": "activity",
+          "text": "3. 平行四边形与梯形之间有怎样的关系？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-4",
+          "role": "activity",
+          "text": "4. 回顾平行四边形的研究过程，你积累了哪些经验？与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-5",
+          "role": "activity",
+          "text": "5. 你是怎样得到三角形中位线定理的？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-6",
+          "role": "activity",
+          "text": "6. 多边形的内角和与边数有怎样的关系？多边形的外角和呢？哪一个更能反映多边形的共同特征？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        },
+        {
+          "slug": "recap-7",
+          "role": "activity",
+          "text": "7. 梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "5-7"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 176,
+      "printedPage": 174,
+      "sectionCode": "5-8",
+      "items": [
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "text": "1. 在□ABCD中，已知AB=6，AD的长为□ABCD周长的2/7。求BC的长度。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "text": "2. 在四边形ABCD中，∠A=30°，∠B=150°，∠C=30°，AB=2。求DC的长度。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition",
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "text": "3. 如图，在□ABCD中，点E，H，F，G分别在边AB，BC，CD，AD上，EF∥AD，GH∥CD，EF与GH相交于点O。图中共有多少个平行四边形？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [
+            "review-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "text": "4. 已知：如图，在□ABCD中，AE⊥BD，CF⊥BD，垂足分别为E，F。求证：∠BAE=∠DCF。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [
+            "review-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "text": "5. 已知：如图，点E在□ABCD的边BC的延长线上，且CE=BC。求证：四边形ACED是平行四边形。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "review-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "text": "6. 如图，在梯形ABCD中，AD∥BC，∠B=90°，AD=2，BC=5，∠C=60°。求CD的长度。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-4:kp:trapezoid-definition"
+          ],
+          "figures": [
+            "review-q6"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "text": "7. 已知：如图，在□ABCD中，E，F分别是边CD和AB上的点，AE∥CF，BE，DF分别交CF，AE于点H，G。求证：四边形FHEG是平行四边形。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "review-q7"
+          ],
+          "question": {
+            "originalNumber": "7",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q3",
+          "caption": "复习第3题 多个平行四边形",
+          "normalizedLTRB": [
+            0.28,
+            0.377,
+            0.47,
+            0.476
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "O"
+          ]
+        },
+        {
+          "slug": "review-q4",
+          "caption": "复习第4题 两垂线",
+          "normalizedLTRB": [
+            0.551,
+            0.374,
+            0.753,
+            0.476
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "review-q5",
+          "caption": "复习第5题 延长边",
+          "normalizedLTRB": [
+            0.16,
+            0.62,
+            0.338,
+            0.756
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "review-q6",
+          "caption": "复习第6题 直角梯形",
+          "normalizedLTRB": [
+            0.417,
+            0.608,
+            0.598,
+            0.756
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "slug": "review-q7",
+          "caption": "复习第7题 FHEG",
+          "normalizedLTRB": [
+            0.665,
+            0.62,
+            0.853,
+            0.756
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 177,
+      "printedPage": 175,
+      "sectionCode": "5-8",
+      "items": [
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "text": "8. 画一个□ABCD，使∠B=45°，AB=2 cm，BC=3 cm。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "8",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "text": "9. 已知：如图，四边形ABCD是平行四边形，P，Q是对角线BD上的两点，且BP=DQ。求证：AP∥QC且AP=QC。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "review-q9"
+          ],
+          "question": {
+            "originalNumber": "9",
+            "type": "proof",
+            "kind": "exercise"
+          },
+          "sourceEditorialIssues": [
+            "原书求证用平行且相等合并符号，此处拆为两个关系，原图可核对。"
+          ]
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "text": "10. 已知：如图，在□ABCD中，∠ABC的平分线交AD于点E，∠BCD的平分线交AD于点F，交BE于点G。求证：AF=DE。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "review-q10"
+          ],
+          "question": {
+            "originalNumber": "10",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "text": "11. 如图， $\\triangle A B C$的三边长分别为a，b，c，以它的三边中点为顶点组成一个新三角形，再以这个新三角形三边中点为顶点又组成一个小三角形。求这个小三角形的周长。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "review-q11"
+          ],
+          "question": {
+            "originalNumber": "11",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "text": "12. 分别确定一般三角形、四边形、五边形、六边形……的内角和，以及正三角形、正四边形、正五边形、正六边形……每个内角的度数，并填入下表：",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles",
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [
+            "review-q12"
+          ],
+          "question": {
+            "originalNumber": "12",
+            "type": "fill_blank",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "边数",
+              "3",
+              "4",
+              "5",
+              "6",
+              "……"
+            ],
+            "rows": [
+              [
+                "多边形的内角和",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ],
+              [
+                "正多边形每个内角的度数",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "text": "13. 过多边形某个顶点的所有对角线，将这个多边形分成七个三角形，这个多边形是几边形？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "13",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "text": "14.以正八边形为“基本图形”构成的一种图案如图所示。图中的白色缝隙所形成的图形的轮廓是怎样的四边形？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-5:kp:tessellation",
+            "5-5:kp:regular-polygon-angle"
+          ],
+          "figures": [
+            "review-q14"
+          ],
+          "question": {
+            "originalNumber": "14",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q9",
+          "caption": "复习第9题 对角线上的两点",
+          "normalizedLTRB": [
+            0.143,
+            0.248,
+            0.364,
+            0.355
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "P",
+            "Q"
+          ]
+        },
+        {
+          "slug": "review-q10",
+          "caption": "复习第10题 角平分线",
+          "normalizedLTRB": [
+            0.407,
+            0.248,
+            0.597,
+            0.355
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ]
+        },
+        {
+          "slug": "review-q11",
+          "caption": "复习第11题 两次连中点",
+          "normalizedLTRB": [
+            0.65,
+            0.219,
+            0.854,
+            0.355
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        {
+          "slug": "review-q12",
+          "caption": "复习第12题 原空白表",
+          "normalizedLTRB": [
+            0.155,
+            0.587,
+            0.883,
+            0.683
+          ],
+          "labels": []
+        },
+        {
+          "slug": "review-q14",
+          "caption": "复习第14题 正八边形图案",
+          "normalizedLTRB": [
+            0.41,
+            0.804,
+            0.58,
+            0.916
+          ],
+          "labels": []
+        }
+      ]
+    },
+    {
+      "physicalPage": 178,
+      "printedPage": 176,
+      "sectionCode": "5-8",
+      "items": [
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "text": "15. 已知：如图，点O是□ABCD的对角线BD的中点，E，F分别是BC和AD上的点，且AE∥FC。求证：EF经过点O。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-diagonals",
+            "5-2:kp:parallelogram-criteria-diagonals"
+          ],
+          "figures": [
+            "review-q15"
+          ],
+          "question": {
+            "originalNumber": "15",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "text": "16. 已知：如图，在四边形ABCD中，DE⊥AC，BF⊥AC，垂足分别为E，F，DE=BF，∠ADB=∠CBD。求证：四边形ABCD是平行四边形。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "review-q16"
+          ],
+          "question": {
+            "originalNumber": "16",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "text": "17. 如图，梯形ABCD中，AD∥BC，点M是AD的中点，且MB=MC。求证：四边形ABCD是等腰梯形。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-4:kp:isosceles-trapezoid-properties"
+          ],
+          "figures": [
+            "review-q17"
+          ],
+          "question": {
+            "originalNumber": "17",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "text": "18. 如图，DE是△ABC的中位线，过点E作AB的平行线交BC于点F；过点A作BC的平行线交直线EF于点G。线段DE，BF，FC之间有怎样的关系？请证明你的结论。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem"
+          ],
+          "figures": [
+            "review-q18"
+          ],
+          "question": {
+            "originalNumber": "18",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "text": "19. 用6个全等的正三角形拼成如图所示的图形，请找出其中所有的平行四边形，并选择其中之一加以证明。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition",
+            "5-2:kp:parallelogram-criteria-sides"
+          ],
+          "figures": [
+            "review-q19"
+          ],
+          "question": {
+            "originalNumber": "19",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "text": "20. 已知：如图，直线MN与□ABCD的对角线AC平行，延长DA，CB，AB，DC，分别交MN于点E，F，G，H。求证：EF=GH。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "review-q20"
+          ],
+          "question": {
+            "originalNumber": "20",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q15",
+          "caption": "复习第15题 过中心O",
+          "normalizedLTRB": [
+            0.162,
+            0.211,
+            0.328,
+            0.316
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        },
+        {
+          "slug": "review-q16",
+          "caption": "复习第16题 两垂线",
+          "normalizedLTRB": [
+            0.408,
+            0.224,
+            0.617,
+            0.316
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        {
+          "slug": "review-q17",
+          "caption": "复习第17题 底中点M",
+          "normalizedLTRB": [
+            0.699,
+            0.201,
+            0.845,
+            0.316
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "M"
+          ]
+        },
+        {
+          "slug": "review-q18",
+          "caption": "复习第18题 中位线",
+          "normalizedLTRB": [
+            0.182,
+            0.576,
+            0.39,
+            0.7
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ]
+        },
+        {
+          "slug": "review-q19",
+          "caption": "复习第19题 六等边三角形",
+          "normalizedLTRB": [
+            0.423,
+            0.569,
+            0.601,
+            0.7
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O"
+          ]
+        },
+        {
+          "slug": "review-q20",
+          "caption": "复习第20题 平行于对角线的MN",
+          "normalizedLTRB": [
+            0.631,
+            0.56,
+            0.841,
+            0.7
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "M",
+            "N"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 179,
+      "printedPage": 177,
+      "sectionCode": "5-8",
+      "items": [
+        {
+          "slug": "review-q21",
+          "role": "exercise",
+          "text": "21. 在四边形ABCD中，将下列条件中的哪两个条件组合，可以判定它是平行四边形？说明理由。\n（1）AB∥CD；（2）AD∥BC；（3）AB=CD；（4）AD=BC；（5）∠A=∠C；（6）∠B=∠D。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "5-2:kp:parallelogram-criteria-sides",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "21",
+            "type": "exploration",
+            "kind": "exercise"
+          },
+          "numberedItemsRole": "conditions"
+        },
+        {
+          "slug": "review-q22",
+          "role": "exercise",
+          "text": "22. 如图，在平行四边形纸片ABCD中，AB=3 cm，将纸片沿对角线AC折叠，BC边与AD边交于点E，此时△CDE恰为等边三角形。\n（1）求AD的长；（2）求重叠部分的面积。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-opposite-sides"
+          ],
+          "figures": [
+            "review-q22"
+          ],
+          "question": {
+            "originalNumber": "22",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q23",
+          "role": "exercise",
+          "text": "23.如图，方格纸上小正方形的边长为1，A，B两点在格点上，请在格点上找到点C，使 $\\triangle A B C$的面积为2。满足条件的点C有几个？",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallel-lines-distance"
+          ],
+          "figures": [
+            "review-q23"
+          ],
+          "question": {
+            "originalNumber": "23",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q24",
+          "role": "exercise",
+          "text": "24. 如图，某村有一个四边形池塘，它的四个顶点A，B，C，D处均有一棵大树，村里准备开挖池塘建鱼塘，想使池塘的面积扩大一倍，又想保持大树在池塘边不动，并要求扩建后的池塘成平行四边形的形状，能否实现这一设想？若能，请你设计出所要求的平行四边形；若不能，请说明理由。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "5-3:kp:triangle-midline-theorem",
+            "5-2:kp:parallelogram-criteria-parallel-equal"
+          ],
+          "figures": [
+            "review-q24"
+          ],
+          "question": {
+            "originalNumber": "24",
+            "type": "construction",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q25",
+          "role": "exercise",
+          "text": "25.人们往往借助三角形来研究平行四边形或一般的多边形，对此你有哪些感悟？请写一篇小短文与同学分享。",
+          "column": "复习题·联系拓广",
+          "knowledgePointKeys": [
+            "5-1:kp:parallelogram-definition",
+            "5-5:kp:polygon-interior-angles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "25",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q22",
+          "caption": "复习第22题 沿AC折叠",
+          "normalizedLTRB": [
+            0.137,
+            0.411,
+            0.365,
+            0.555
+          ],
+          "labels": [
+            "A",
+            "B",
+            "B′",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        {
+          "slug": "review-q23",
+          "caption": "复习第23题 方格图",
+          "normalizedLTRB": [
+            0.422,
+            0.421,
+            0.574,
+            0.555
+          ],
+          "labels": [
+            "A",
+            "B"
+          ]
+        },
+        {
+          "slug": "review-q24",
+          "caption": "复习第24题 池塘四边形",
+          "normalizedLTRB": [
+            0.638,
+            0.399,
+            0.865,
+            0.555
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        }
+      ]
+    }
+  ]
+}

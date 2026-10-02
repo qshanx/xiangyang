@@ -1,0 +1,2167 @@
+{
+  "status": "failed",
+  "scope": "Real UI + real services/model, synthetic print images; mobile viewport is NOT real device/camera acceptance",
+  "base": "[url-redacted]",
+  "backend": "[url-redacted]",
+  "manifestSha256": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+  "codeVersion": "6aedc71b0540486da6c3d147ccba750475a2ae4e",
+  "frozenArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "1c88e62aec2483ece6de2171561ed283d8d20d6c4d859e4bd521871e6742422a",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "880d81718983b45022478aca883a3937c30a4163be5caf23c66226eb2010a03f",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifacts": {
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "880d81718983b45022478aca883a3937c30a4163be5caf23c66226eb2010a03f",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "evidenceArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "1c88e62aec2483ece6de2171561ed283d8d20d6c4d859e4bd521871e6742422a",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+  },
+  "driverSha256": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+  "worktreeDiffSha256": "c0c12a4fab0d3db51fdda812de4b16b7c463db698d72adaf310dcb39890192dd",
+  "costAvailability": "Record only exposed provider/model/token/cost fields in real responses; no estimate if absent",
+  "acceptanceKind": "Exact application commit with separately hashed uncommitted driver/evidence; per-case acceptance only",
+  "runs": [
+    {
+      "scenario": "C",
+      "status": "fail",
+      "startedAt": "2026-10-02T10:01:11.961Z",
+      "network": [
+        {
+          "at": "2026-10-02T10:01:12.233Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8",
+          "status": 200,
+          "elapsedMs": 23,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 14,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "第2题学生作答未填写；第3题（1）（2）的作答在下一页，未拍到"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。(1) 求长方形的长和宽。(2) 利用第 (1) 问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写（作答见下一页）"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。(1) 求长方形的长和宽。(2) 利用第 (1) 问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写（作答见下一页）"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第3题作答：（1）设宽为 x 厘米，则长为 (x+3) 厘米。2×(x+x+3)=26，解得 x=5。所以宽为 5 厘米，长为 8 厘米。（2）面积 = 8×5 = 40 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "1fd8de7d-4a57-4989-941d-e73224e7f314",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第3题作答：（1）设宽为 x 厘米，则长为 (x+3) 厘米。2×(x+x+3)=26，解得 x=5。所以宽为 5 厘米，长为 8 厘米。（2）面积 = 8×5 = 40 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.222Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.247Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/74ffb705-45e6-43f6-b3ee-abfeba90e005/image",
+          "status": 200,
+          "elapsedMs": 14,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:01:12.250Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/fad822ac-311a-4963-9744-3bfe57049a17/image",
+          "status": 200,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:01:12.355Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/structure",
+          "status": 200,
+          "elapsedMs": 37,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "expectedRevision": 14,
+            "requestId": "3af2e51a-5108-4fc9-9e20-ed490898f54a",
+            "allowProtectedRevision": false,
+            "candidates": [
+              {
+                "id": "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                "expectedRevision": 3
+              },
+              {
+                "id": "1fd8de7d-4a57-4989-941d-e73224e7f314",
+                "expectedRevision": 3
+              }
+            ],
+            "groups": [
+              {
+                "regions": [
+                  {
+                    "rect": {
+                      "x": 64,
+                      "y": 1276,
+                      "width": 1472,
+                      "height": 374
+                    },
+                    "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                  },
+                  {
+                    "rect": {
+                      "x": 0,
+                      "y": 0,
+                      "width": 1600,
+                      "height": 2200
+                    },
+                    "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                  }
+                ]
+              }
+            ]
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 15,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "第2题学生作答未填写；第3题（1）（2）的作答在下一页，未拍到"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.350Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.414Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/candidates/5664ca34-4046-4ee6-a2d4-154524997df2",
+          "status": 200,
+          "elapsedMs": 21,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 3,
+            "requestId": "cdc3afa0-b61e-460c-9420-7a8bcc9610bd",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 264,
+                    "width": 1472,
+                    "height": 330
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "role": "material"
+                },
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 16,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 4,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.411Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.507Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/candidates/5664ca34-4046-4ee6-a2d4-154524997df2",
+          "status": 200,
+          "elapsedMs": 28,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 4,
+            "requestId": "504bb1c7-92e2-4f1f-9f00-eb3b5cfeba3a",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 264,
+                    "width": 1472,
+                    "height": 330
+                  },
+                  "role": "material",
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 17,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 5,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.503Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.570Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/candidates/5664ca34-4046-4ee6-a2d4-154524997df2",
+          "status": 200,
+          "elapsedMs": 30,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 5,
+            "requestId": "b2b4c703-6326-47e7-bb17-14ea9877c52e",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 637,
+                    "width": 1472,
+                    "height": 330
+                  },
+                  "role": "material",
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 18,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 6,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 637,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.565Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.630Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/candidates/5664ca34-4046-4ee6-a2d4-154524997df2",
+          "status": 200,
+          "elapsedMs": 25,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 6,
+            "requestId": "ffd4fb23-dc98-4c67-9139-099894b7f388",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 637,
+                    "width": 1430,
+                    "height": 330
+                  },
+                  "role": "material",
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 19,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 7,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 637,
+                        "width": 1430,
+                        "height": 330
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.624Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:12.804Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8/candidates/5664ca34-4046-4ee6-a2d4-154524997df2",
+          "status": 200,
+          "elapsedMs": 139,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 7,
+            "requestId": "333748ad-5648-4479-84f2-39d551a73320",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 637,
+                    "width": 1430,
+                    "height": 170
+                  },
+                  "role": "material",
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 20,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第2题学生作答未填写",
+                      "第3题（1）（2）的作答在下一页，未拍到"
+                    ],
+                    "complete": false,
+                    "answerStatus": "partial"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 8,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 637,
+                        "width": 1430,
+                        "height": 170
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:12.783Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:16.005Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/5664ca34-4046-4ee6-a2d4-154524997df2/recognize",
+          "status": 200,
+          "elapsedMs": 3087,
+          "phase": "after_manual_edit",
+          "sourceKind": "real_model_output",
+          "request": {
+            "expectedRevision": 8
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "sessionId": null,
+              "lineage": null,
+              "verification": null,
+              "rawCard": {
+                "title": "题干未拍到，请补拍",
+                "type": "short_answer",
+                "subject": "数学",
+                "options": [],
+                "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+              },
+              "recognitionEvidence": {
+                "source": "image",
+                "missing": [
+                  "模型未提供完整性依据"
+                ],
+                "complete": false,
+                "answerStatus": "unreadable"
+              },
+              "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+              "revision": 10,
+              "regions": [
+                {
+                  "rect": {
+                    "x": 64,
+                    "y": 637,
+                    "width": 1430,
+                    "height": 170
+                  },
+                  "role": "material",
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 638,
+                    "width": 1472,
+                    "height": 1056
+                  },
+                  "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                }
+              ],
+              "selected": true,
+              "status": "needs_review",
+              "card": {
+                "title": "题干未拍到，请补拍",
+                "type": "short_answer",
+                "subject": "数学",
+                "options": [],
+                "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+              },
+              "wrongQuestionId": null,
+              "error": "模型未提供完整性依据"
+            },
+            "timestamp": "2026-10-02T10:01:16.003Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:01:16.016Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/18331169-1027-4991-a45a-d799f52b23e8",
+          "status": 200,
+          "elapsedMs": 10,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": null,
+              "modelBudget": {
+                "startedAt": "2026-10-02T09:58:36.996Z",
+                "deadlineAt": "2026-10-02T10:08:36.996Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 4,
+              "id": "18331169-1027-4991-a45a-d799f52b23e8",
+              "revision": 22,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "74ffb705-45e6-43f6-b3ee-abfeba90e005",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "fad822ac-311a-4963-9744-3bfe57049a17",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "(2+4+6)÷3=4（册）",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "6887e82b-c9e3-4b4d-84ce-9c8602e46aa3",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 264,
+                        "width": 1472,
+                        "height": 330
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 946,
+                        "width": 1472,
+                        "height": 176
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。2. 根据上表，平均每天收到多少册图书？",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "5664ca34-4046-4ee6-a2d4-154524997df2",
+                  "revision": 10,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 637,
+                        "width": 1430,
+                        "height": 170
+                      },
+                      "role": "material",
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 638,
+                        "width": 1472,
+                        "height": 1056
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": {
+                    "predecessorIds": [
+                      "5bb723c5-7d6e-48d0-abf3-32ef4f05f649",
+                      "1fd8de7d-4a57-4989-941d-e73224e7f314"
+                    ]
+                  },
+                  "verification": null,
+                  "rawCard": null,
+                  "recognitionEvidence": null,
+                  "id": "0f9a1498-d226-41c5-a4e7-74d8c2143f65",
+                  "revision": 1,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 64,
+                        "y": 1276,
+                        "width": 1472,
+                        "height": 374
+                      },
+                      "pageId": "74ffb705-45e6-43f6-b3ee-abfeba90e005"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "fad822ac-311a-4963-9744-3bfe57049a17"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:01:16.012Z"
+          }
+        }
+      ],
+      "states": [
+        {
+          "label": "C-human-overmerged-Q1-frame-corrected",
+          "at": "2026-10-02T10:01:12.819Z",
+          "path": "/student/photo-study",
+          "query": "?batch=18331169-1027-4991-a45a-d799f52b23e8",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 已识别",
+            "第 2 题 · 待识别",
+            "第 3 题 · 待识别"
+          ],
+          "fields": [
+            {
+              "value": "阅读材料：三天收到的图书册数如下表。日期：第一天、第二天、第三天；册数：2、4、6。\n1. 根据上表，三天一共收到多少册图书？\n2. 根据上表，平均每天收到多少册图书？\n3. 一个长方形的长比宽多 3 厘米，周长为 26 厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "short_answer",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "第1题：2 + 4 + 6 = 12 册。第2题：未填写。第3题两小问的作答见下一页。",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "第2题学生作答未填写；第3题（1）（2）的作答在下一页，未拍到",
+          "alerts": [
+            "系统提示：第2题学生作答未填写；第3题（1）（2）的作答在下一页，未拍到。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:08:36，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n1\n2\n2\n3\n题目范围\n已保存\n区域 1\n区域 2\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n3 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n\n一道题被分成多个候选时，选择相关题目合并；独立题不要合并。\n\n第 1 题\n第 2 题\n第 3 题\n合并为同一道题\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n第 2 题 · 待识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：第2题学生作答未填写；第3题（1）（2）的作答在下一页，未拍到。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n识别题目\n第 3 题 · 待识别\n收录此题\n题序上移\n题序下移\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "C-Q1-real-after-association",
+          "at": "2026-10-02T10:01:16.030Z",
+          "path": "/student/photo-study",
+          "query": "?batch=18331169-1027-4991-a45a-d799f52b23e8",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 已识别",
+            "第 2 题 · 需补充核对",
+            "第 3 题 · 待识别"
+          ],
+          "fields": [
+            {
+              "value": "题干未拍到，请补拍",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "short_answer",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "模型未提供完整性依据",
+          "alerts": [
+            "模型未提供完整性依据",
+            "系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:08:36，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n1\n2\n2\n3\n题目范围\n已保存\n区域 1\n区域 2\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n3 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n\n一道题被分成多个候选时，选择相关题目合并；独立题不要合并。\n\n第 1 题\n第 2 题\n第 3 题\n合并为同一道题\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n第 2 题 · 需补充核对\n收录此题\n题序上移\n题序下移\n\n模型未提供完整性依据\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n调整后重试识别\n第 3 题 · 待识别\n收录此题\n题序上移\n题序下移\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "failure",
+          "at": "2026-10-02T10:01:16.090Z",
+          "path": "/student/photo-study",
+          "query": "?batch=18331169-1027-4991-a45a-d799f52b23e8",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 已识别",
+            "第 2 题 · 需补充核对",
+            "第 3 题 · 待识别"
+          ],
+          "fields": [
+            {
+              "value": "题干未拍到，请补拍",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "short_answer",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "第1题作答：2+4+6=12册。第2题：未填写。第3题两小问：未填写（见下一页）。",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "模型未提供完整性依据",
+          "alerts": [
+            "模型未提供完整性依据",
+            "系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:08:36，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n1\n2\n2\n3\n题目范围\n已保存\n区域 1\n区域 2\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n3 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n\n一道题被分成多个候选时，选择相关题目合并；独立题不要合并。\n\n第 1 题\n第 2 题\n第 3 题\n合并为同一道题\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n第 2 题 · 需补充核对\n收录此题\n题序上移\n题序下移\n\n模型未提供完整性依据\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n调整后重试识别\n第 3 题 · 待识别\n收录此题\n题序上移\n题序下移\n继续补拍\n确认收录 0 道"
+        }
+      ],
+      "screenshots": [
+        "C-C-human-overmerged-Q1-frame-corrected.png",
+        "C-C-Q1-real-after-association.png",
+        "C-failure.png"
+      ],
+      "manualEditStarted": true,
+      "limitations": [],
+      "batchId": "18331169-1027-4991-a45a-d799f52b23e8",
+      "resumeExistingInitialC": true,
+      "initialModelUnitCount": 4,
+      "initialModelAggregatedIndependentUnits": true,
+      "manualStructureSource": "Authored truth + observed pixels, not a model-quality correction hidden from initial output",
+      "error": "The input did not match the regular expression /一共|总共/. Input:\n\n'题干未拍到，请补拍'\n",
+      "finishedAt": "2026-10-02T10:01:16.153Z",
+      "elapsedMs": 4192
+    }
+  ],
+  "qualityEvaluations": [
+    {
+      "scenario": "C",
+      "scope": "independent authored truth; printed answers; no real photo quality claim",
+      "rule": "Exact normalized comparison is conservative. review_needed requires independent semantic adjudication; never auto-promote to pass.",
+      "expectedUnitCount": 3,
+      "expectedUnits": [
+        {
+          "unitId": "C-Q1",
+          "expected": {
+            "stem": "根据上表，三天一共收到多少册图书？",
+            "options": {},
+            "studentAnswer": "2+4+6=12册",
+            "answerStatus": "readable",
+            "referenceAnswer": "12册",
+            "materials": [
+              "C-M1"
+            ],
+            "subquestions": []
+          },
+          "outputs": []
+        },
+        {
+          "unitId": "C-Q2",
+          "expected": {
+            "stem": "根据上表，平均每天收到多少册图书？",
+            "options": {},
+            "studentAnswer": null,
+            "answerStatus": "blank",
+            "referenceAnswer": "(2+4+6)÷3=4册",
+            "materials": [
+              "C-M1"
+            ],
+            "subquestions": []
+          },
+          "outputs": []
+        },
+        {
+          "unitId": "C-Q3",
+          "expected": {
+            "stem": "一个长方形的长比宽多3厘米，周长为26厘米。（1）求长方形的长和宽。（2）利用第（1）问的结果，求长方形面积。",
+            "options": {},
+            "studentAnswer": {
+              "1": "设宽为x，2×(x+x+3)=26，x=5；宽5厘米，长8厘米",
+              "2": "面积=8×5=40平方厘米"
+            },
+            "answerStatus": "readable",
+            "referenceAnswer": {
+              "1": "长8厘米，宽5厘米",
+              "2": "40平方厘米"
+            },
+            "materials": [],
+            "subquestions": [
+              {
+                "id": "1",
+                "depends_on": []
+              },
+              {
+                "id": "2",
+                "depends_on": [
+                  "1"
+                ]
+              }
+            ]
+          },
+          "outputs": []
+        }
+      ],
+      "unmatchedCandidates": [
+        {
+          "candidateId": "5664ca34-4046-4ee6-a2d4-154524997df2",
+          "phase": "after_manual_edit",
+          "status": "needs_review",
+          "title": "题干未拍到，请补拍"
+        }
+      ]
+    }
+  ],
+  "artifactsAfterRun": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6753643bfa3f1d69ab7ebd110cffbce82a2cff12cf3cb359d93b88ead95e05f3",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "1c88e62aec2483ece6de2171561ed283d8d20d6c4d859e4bd521871e6742422a",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "d46d4a4b91ac40e6255c386ec24a3b8de871c6db54bdfd772df5d3c6c840f4c4",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "489fef1df625727e91996e5090de4b5c6c681d88b66093ae5e2f5ec0242612d4",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "dd0fb7a5188c1407b1c0ab457d553eccc39fe5b1e865228db6337575ba144601",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "880d81718983b45022478aca883a3937c30a4163be5caf23c66226eb2010a03f",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifactsChangedDuringRun": false,
+  "evidenceArtifactsChangedDuringRun": false,
+  "artifactsChangedDuringRun": false,
+  "provenanceDirty": false
+}

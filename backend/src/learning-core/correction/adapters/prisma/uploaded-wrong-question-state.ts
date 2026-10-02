@@ -41,6 +41,9 @@ export function createPrismaPhotoCollectionOwner(_prisma: PrismaClient): PhotoCo
     const notebook = await tx.studentWrongQuestionNotebook.findFirst({ where: { id: input.notebookId, userId: input.userId }, select: { id: true } })
     if (!notebook) throw new LearningCoreError('not_found', '错题本不存在')
     return createUploadedWrongQuestion(tx, { ...input, card: input.card as Prisma.InputJsonValue, coaching: null })
+  }, async supersede(input, transaction) {
+    const tx = transaction as Prisma.TransactionClient
+    return tx.wrongQuestion.updateMany({ where: { userId: input.userId, id: { in: input.wrongQuestionIds } }, data: { photoSupersededAt: input.supersededAt } })
   } }
 }
 

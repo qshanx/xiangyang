@@ -4779,6 +4779,7 @@ model StudentWrongQuestionNotebookBootstrap {
 
 model WrongQuestion {
   photoStudyCandidate PhotoStudyCandidate?
+  photoSupersededAt DateTime? @map("photo_superseded_at")
   coachingImages WrongQuestionCoachingImage[]
   id                Int       @id @default(autoincrement())
   userId            Int       @map("user_id")
@@ -5331,6 +5332,11 @@ model PhotoStudyBatch {
   userId Int @map("user_id")
   mode String @db.VarChar(20)
   collectionStyle String @default("batch") @map("collection_style") @db.VarChar(20)
+  contractVersion Int @default(1) @map("contract_version")
+  acquisitionStatus String @default("ended") @map("acquisition_status") @db.VarChar(20)
+  decisionRevision Int @default(1) @map("decision_revision")
+  displayName String? @map("display_name") @db.VarChar(120)
+  viewState Json? @map("view_state")
   status String @default("draft") @db.VarChar(20)
   revision Int @default(1)
   targetNotebookId Int? @map("target_notebook_id")
@@ -5370,6 +5376,11 @@ model PhotoStudyCandidate {
   status String @default("located") @db.VarChar(20)
   card Json?
   solution Json?
+  verification Json?
+  rawCard Json? @map("raw_card")
+  recognitionEvidence Json? @map("recognition_evidence")
+  lineage Json?
+  displayOrder Int? @map("display_order")
   wrongQuestionId Int? @unique @map("wrong_question_id")
   error String? @db.Text
   batch PhotoStudyBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)

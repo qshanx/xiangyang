@@ -10,6 +10,10 @@ const readAloudPath = 'backend/src/student/student-read-aloud.service.ts'
 const oldSource = "const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1'\nfunction authorize() { return true }\n"
 const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
 
+test('core learning runner and its regression tests belong to config CI', () => {
+  assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
+})
+
 test('read-aloud exception allows only one version literal and retains every other byte', () => {
   assert.equal(isReadAloudVersionOnly(oldSource, newSource), true)
   assert.equal(isReadAloudVersionOnly(oldSource.replace("voice-v1'", "voice-v1' // keep"), newSource.replace("emily-gb-v2'", "emily-gb-v2' // keep")), true)
