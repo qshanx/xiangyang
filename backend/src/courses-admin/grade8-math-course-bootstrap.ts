@@ -6,6 +6,8 @@ type RunInput = {
   documentVersionRefs: string[]
   courseName: string
   actorId: number
+  /** Candidate textbooks remain review-only and never become student courses. */
+  courseStatus?: 0 | 1
 }
 
 type BindingPlan = {
@@ -13,6 +15,10 @@ type BindingPlan = {
   documentVersionRef: string
   outlineVersionRef: string
   sectionVersionRef?: string
+}
+
+export function isSupplementaryTextbookOutline(outline: { sourceText?: string | null }) {
+  return outline.sourceText?.includes('非课程单元') === true
 }
 
 /**
@@ -42,7 +48,7 @@ export class Grade8MathCourseBootstrap {
           outlines: {
             orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }],
             select: {
-              id: true, outlineRef: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sortOrder: true,
+              id: true, outlineRef: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sortOrder: true, sourceText: true,
               sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { id: true, sectionRef: true, sectionNo: true, sectionTitle: true, sortOrder: true } },
             },
           },
@@ -64,7 +70,7 @@ export class Grade8MathCourseBootstrap {
         course = await tx.course.create({
           data: {
             name: input.courseName, templateType: 'whole_book', gradeId: knowledgeBase.gradeId, subjectId: knowledgeBase.subjectId,
-            textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: 0,
+            textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: input.courseStatus,
             description: `${knowledgeBase.grade?.name || ''}${knowledgeBase.subject?.name || ''}教材 RAG 学习课程；知识点目录待审核后单独接入。`,
           },
         })
@@ -75,6 +81,7 @@ export class Grade8MathCourseBootstrap {
       for (const versionRef of input.documentVersionRefs) {
         const version: any = byRef.get(versionRef)
         for (const outline of version.outlines) {
+          if (isSupplementaryTextbookOutline(outline)) continue
           const unitTitle = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ')
           let unit = existing.find((row: any) => row.parentId === null && row.type === 'unit' && row.sortOrder === unitOrder)
           if (unit && unit.title !== unitTitle) throw new Error('GRADE8_COURSE_EXISTING_TREE_DRIFT')
@@ -110,15 +117,16 @@ export class Grade8MathCourseBootstrap {
       }, input.actorId)
     }
     await this.prisma.$transaction(async tx => {
-      await tx.course.update({ where: { id: prepared.courseId }, data: { status: 1 } })
+      await tx.course.update({ where: { id: prepared.courseId }, data: { status: input.courseStatus } })
     })
-    return { courseId: prepared.courseId, units: prepared.units, lessons: prepared.plans.length, bindings: prepared.plans.length, status: 'published' as const }
+    return { courseId: prepared.courseId, units: prepared.units, lessons: prepared.plans.length, bindings: prepared.plans.length, status: input.courseStatus === 1 ? 'published' as const : 'draft' as const }
   }
 
   private input(value: RunInput): RunInput {
     if (!Number.isSafeInteger(value.knowledgeBaseId) || value.knowledgeBaseId < 1 || !Number.isSafeInteger(value.actorId) || value.actorId < 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length < 1 || value.documentVersionRefs.length > 2 || new Set(value.documentVersionRefs).size !== value.documentVersionRefs.length || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (typeof value.courseName !== 'string' || !value.courseName.trim() || value.courseName.trim().length > 200) throw new Error('GRADE8_COURSE_INPUT_INVALID')
-    return { ...value, courseName: value.courseName.trim() }
+    if (value.courseStatus !== undefined && value.courseStatus !== 0 && value.courseStatus !== 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    return { ...value, courseName: value.courseName.trim(), courseStatus: value.courseStatus ?? 1 }
   }
 }

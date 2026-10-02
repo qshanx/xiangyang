@@ -242,6 +242,25 @@ NODE
 # 八年级上册数学是线上格式参照：发布流程不得再自动对其执行历史 RAG 建课写入。
 # 学生端课程卡由显式教材建课入口生成，参照教材保持只读。
 
+# 八上英语只发布到管理员的候选复核空间。原书、版本化目录、课时 binding 和
+# 正文候选必须同批到齐；候选知识库和课程均保持非学生可见，不能由本钩子代写人工通过。
+grade8_upper_english_candidate_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20261002-grade8-upper-english-candidate
+grade8_upper_english_candidate_marker=/data/xiangyang-grade8-upper-english-candidate-review-v1.done
+if [[ -f "$grade8_upper_english_candidate_root/source.pdf" \
+  && -f "$grade8_upper_english_candidate_root/manifest.pending.json" \
+  && ! -f "$grade8_upper_english_candidate_marker" ]]; then
+  grade8_upper_english_candidate_report="$backup_dir/grade8-upper-english-candidate-review.json"
+  (
+    cd "$release_dir/backend"
+    npx ts-node scripts/import-grade8-upper-english-review-candidate.ts --apply \
+      --source "$grade8_upper_english_candidate_root/source.pdf" \
+      --manifest "$grade8_upper_english_candidate_root/manifest.pending.json" \
+      > "$grade8_upper_english_candidate_report"
+  )
+  install -m 600 /dev/null "$grade8_upper_english_candidate_marker"
+  echo "✅ 八年级上册英语候选复核入库完成，报告: $grade8_upper_english_candidate_report"
+fi
+
 # Seven-grade textbook sources are explicitly staged by the release operator.
 # Keep volumes separate and only mark this batch done after parsing and vector
 # integrity checks complete for every source. This does not scan arbitrary
