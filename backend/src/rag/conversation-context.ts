@@ -72,7 +72,7 @@ export class ConversationContext {
         select: { role: true, sources: true, attachments: true },
       }) : Promise.resolve([]),
     ])
-    const boundAnswer = await coachAnswerContext(this.prisma, input, rows)
+    const boundAnswer = await coachAnswerContext(this.prisma, input)
     const history: History = []
     let remaining = 6000
     for (const row of rows) {

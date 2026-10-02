@@ -830,7 +830,7 @@ export class LlmService {
         const context = this.buildContext(chunks)
         const systemPrompt = this.buildSystemPrompt(context, options)
         let result: string
-        result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
+        result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
         if (result?.trim() && result.trim() !== '（模型返回为空）') return result
       } catch {
         this.logger.warn(`[LLM] ${cfg.provider} env key failed`)
@@ -852,7 +852,7 @@ export class LlmService {
           const context = this.buildContext(chunks)
           const systemPrompt = this.buildSystemPrompt(context, options)
           let result: string
-          result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
+          result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
           if (result?.trim() && result.trim() !== '（模型返回为空）') return result
         } catch {
           this.logger.warn(`[LLM] DB model ${model.name} failed`)

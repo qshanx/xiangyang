@@ -54,3 +54,9 @@ test('a future or incomplete assistant message is not a usable source card',asyn
     await assert.rejects(()=>fixture(source).prepare(submission()),/题目/)
   }
 })
+
+test('legacy duplicate question IDs outside recent history are never guessed',async()=>{
+  let calls=0
+  const prisma:any={chatMessage:{findMany:async()=>++calls===1?[original]:[original,{...original,id:41,sequence:1}],findFirst:async()=>null}}
+  await assert.rejects(()=>new ConversationContext(prisma,{} as any).prepare({sessionId:7,knowledgeBaseIds:[],question:submission({questionMessageId:undefined}),ordinary:false,beforeSequence:200}),/题目/)
+})

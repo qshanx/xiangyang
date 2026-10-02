@@ -1,6 +1,7 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, type CoachImageRecognition } from '../rag/conversation-context'
+import { coachAnswerContext } from '../rag/ai-coach-answer-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -454,7 +455,7 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence)
+      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       try {
         signal?.throwIfAborted()
@@ -1109,7 +1110,7 @@ export class StudentService {
 
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number) {
+  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string) {
     const where: any = { sessionId, role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }] }
     if (excludeMessageId) {
       where.id = { not: excludeMessageId }
@@ -1123,6 +1124,8 @@ export class StudentService {
       orderBy: { createdAt: 'desc' },
       take: 12,
     })
+    const boundAnswer = question === undefined ? undefined
+      : await coachAnswerContext(this.prisma, { sessionId, question, beforeSequence })
 
     // Reverse to chronological order
     recentMessages.reverse()
@@ -1148,7 +1151,7 @@ export class StudentService {
     // cap could discard the user's latest question while still sending stale history.
     const maxHistoryChars = 6000
     let totalChars = 0
-    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-answer' }> = []
     for (let index = historyMessages.length - 1; index >= 0; index--) {
       const h = historyMessages[index]
       if (totalChars + h.content.length > maxHistoryChars) {
@@ -1163,6 +1166,10 @@ export class StudentService {
       totalChars += h.content.length
     }
     const capped = cappedNewestFirst.reverse()
+    if (boundAnswer) {
+      capped.push({ role: 'user', content: boundAnswer, contextKind: 'coach-answer' })
+      totalChars += boundAnswer.length
+    }
 
     this.logger.log(`[CONTEXT_HISTORY] sessionId=${sessionId} messageCount=${capped.length} totalChars=${totalChars}`)
 

@@ -28,7 +28,7 @@ function readQuestion(content: string): Question | undefined {
 /** Resolve a submitted native card from an authorized saved assistant message, outside clipped chat history. */
 export async function coachAnswerContext(prisma: Pick<PrismaClient, 'chatMessage'>, input: {
   sessionId: number; question: string; beforeSequence?: number
-}, recentRows: ReadonlyArray<Source>): Promise<string | undefined> {
+}): Promise<string | undefined> {
   const blocks = [...input.question.matchAll(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/g)]
   if (!blocks.length) return undefined
   if (blocks.length !== 1) throw new BadRequestException('请重新提交题卡作答。')
@@ -49,7 +49,15 @@ export async function coachAnswerContext(prisma: Pick<PrismaClient, 'chatMessage
     })
   } else {
     // Old clients omit message IDs. A reused ID is ambiguous; do not grade a guessed card.
-    const candidates = recentRows.filter(row => row.role === 'assistant' && !row.contentType?.startsWith('process_') && readQuestion(row.content)?.id === questionId)
+    const cards = await prisma.chatMessage.findMany({
+      where: { sessionId: input.sessionId, role: 'assistant', content: { contains: '[AI_COACH_QUESTION]' },
+        ...(input.beforeSequence !== undefined ? { sequence: { lt: input.beforeSequence } } : {}),
+        OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }],
+      },
+      select: { id: true, sessionId: true, role: true, content: true, sequence: true, contentType: true }, take: 201,
+    })
+    if (cards.length > 200) throw new ConflictException('无法确认题目来源，请同步后重新选择题目。')
+    const candidates = cards.filter(row => readQuestion(row.content)?.id === questionId)
     if (candidates.length === 1) source = candidates[0]
   }
   if (!source || source.role !== 'assistant' || source.sessionId !== undefined && source.sessionId !== input.sessionId || input.beforeSequence !== undefined && source.sequence !== undefined && source.sequence >= input.beforeSequence || source.contentType?.startsWith('process_')) throw new ConflictException('题目已变化或无法读取，请同步后重新选择题目。')

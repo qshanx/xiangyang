@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
+import { encrypt } from '../src/common/crypto.util'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 
 for (const streaming of [false, true]) {
@@ -84,4 +85,28 @@ for (const streaming of [false, true]) test(`模型实际请求保留完整已�
   assert.equal((messages[2].content as string).length, 1500, '普通历史继续保留既有长度限制')
   assert.match(messages[3].content as string, /超出.*完整.*重新/)
   assert.ok(!(messages[3].content as string).includes('超长图片。'), '超长上下文不能裁出一段冒充完整题面')
+})
+
+for (const provider of ['env', 'db'] as const) test(`默认${provider}模型保留题面与题卡提醒`, async () => {
+  const keys = ['DEEPSEEK_API_KEY', 'DASHSCOPE_API_KEY', 'OPENAI_API_KEY', 'ENCRYPTION_KEY']
+  const saved = keys.map(key => process.env[key])
+  try {
+    for (const key of keys) delete process.env[key]
+    process.env.ENCRYPTION_KEY = 'synthetic-unit-test-encryption-key-12345'
+    if (provider === 'env') process.env.DEEPSEEK_API_KEY = 'synthetic-test-key-12345'
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const registry = { get: () => ({ buildChatRequest: (_key: string, request: typeof requests[number]) => {
+      requests.push(request)
+      throw new Error('Captured provider request; no network call in this unit test')
+    } }) }
+    const service = new LlmService({ aiModel: { findMany: async () => [{ name: 'fixture', provider: 'openai', modelCode: 'fixture', encryptedApiKey: encrypt('synthetic-test-key-12345') }] } } as any, registry as any, {} as any)
+    const content = '题面条件。'.repeat(400) + '末尾条件：并联6V。'
+    await service.answer('继续核对', [{ content: '教材中的并联电路关系。', fileName: 'fixture.txt', documentId: 1, knowledgeBaseId: 1, similarity: 1 } as any], { promptProfile: 'ai_learning_coach', historyMessages: [
+      { role: 'user', content, contextKind: 'coach-image' }, { role: 'assistant', content: '历史题卡。' },
+    ] })
+    assert.ok(requests[0].messages.some(message => message.content === content), '默认模型也必须读取完整题面')
+    assert.match(requests[0].messages.at(-2)?.content as string, /AI_COACH_QUESTION/)
+  } finally {
+    keys.forEach((key,index) => saved[index] === undefined ? delete process.env[key] : process.env[key] = saved[index])
+  }
 })
