@@ -11,6 +11,9 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
   const savedPath = process.env.PATH
   const previousMode = process.env.REVIEW_FIXTURE_MODE
   const previousIssue = process.env.REVIEW_FIXTURE_ISSUE
+  const previousModel = process.env.PR_REVIEW_MODEL
+  const previousReasoning = process.env.PR_REVIEW_REASONING
+  const previousVersion = process.env.REVIEW_FIXTURE_VERSION
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
     const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim()
@@ -28,10 +31,13 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"${REVIEW_FIXTURE_ISSUE:-fixed}\\"}";; api) echo "[[]]";; *) exit 1;; esac\n', { mode: 0o755 })
     writeFileSync(join(root, 'bin/codex'), `#!/usr/bin/env node
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+if(process.argv.includes('--version')){console.log(process.env.REVIEW_FIXTURE_VERSION||'codex-cli fixture-1');process.exit(0);}
 let input='';for await(const chunk of process.stdin)input+=chunk;
 const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
 const spec=input.includes('审查轴：Spec。');
 appendFileSync(${JSON.stringify(join(root, '.runtime/calls'))},(spec?'spec':'standards')+'\\n');
+appendFileSync(${JSON.stringify(join(root, '.runtime/argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
+if(process.env.REVIEW_FIXTURE_MODE==='cli-fail'){process.stderr.write('unsupported model fixture');process.exit(2);}
 const failed=process.env.REVIEW_FIXTURE_MODE==='fail'&&spec;
 const report={...identity,verdict:failed?'fail':'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],limitations:[]};
 writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(report));
@@ -40,12 +46,38 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     const stub = readFileSync(join(root, 'bin/codex'), 'utf8').replace("import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';", "const {readFileSync,writeFileSync,appendFileSync}=require('node:fs');(async()=>{") + '\n})().catch(()=>process.exit(1));\n'
     writeFileSync(join(root, 'bin/codex'), stub, { mode: 0o755 })
     process.env.PATH = `${root}/bin:${savedPath}`
+    delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING; delete process.env.REVIEW_FIXTURE_VERSION
+    process.env.REVIEW_FIXTURE_MODE = 'cli-fail'
+    await assert.rejects(review(root, body), /独立审查进程失败\(2\)/)
     process.env.REVIEW_FIXTURE_MODE = 'fail'
     await assert.rejects(review(root, body), /spec 审查未通过/)
     process.env.REVIEW_FIXTURE_MODE = 'pass'
     const receipt = await review(root, body)
     assert.doesNotThrow(() => verify(root, body, receipt))
-    assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'standards', 'standards'])
+    assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'spec', 'standards', 'standards', 'standards'])
+    const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
+    assert.deepEqual(runtime, { cliVersion: 'codex-cli fixture-1', model: 'gpt-5.5', reasoningEffort: 'high' })
+    for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.equal(args[0], '--ignore-user-config')
+      assert.equal(args[args.indexOf('-m') + 1], 'gpt-5.5')
+      for (const setting of ['model_reasoning_effort="high"', 'features.apps=false', 'features.multi_agent=false']) {
+        assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === setting))
+      }
+      assert.equal(args[args.indexOf('-s') + 1], 'read-only')
+    }
+    for (const [key, value] of [['PR_REVIEW_MODEL', 'another-model'], ['PR_REVIEW_REASONING', 'medium'], ['REVIEW_FIXTURE_VERSION', 'codex-cli fixture-2']]) {
+      process.env[key] = value
+      assert.throws(() => verify(root, body, receipt), /运行配置/)
+      delete process.env[key]
+    }
+    process.env.PR_REVIEW_MODEL = 'available-model'; process.env.PR_REVIEW_REASONING = 'medium'
+    const selectedReceipt = await review(root, body)
+    assert.deepEqual(JSON.parse(readFileSync(selectedReceipt, 'utf8')).runtime, { cliVersion: 'codex-cli fixture-1', model: 'available-model', reasoningEffort: 'medium' })
+    for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
+      assert.equal(args[args.indexOf('-m') + 1], 'available-model')
+      assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === 'model_reasoning_effort="medium"'))
+    }
+    delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING
     process.env.REVIEW_FIXTURE_ISSUE = 'changed'
     assert.throws(() => verify(root, body, receipt), /requirementsHash/)
     delete process.env.REVIEW_FIXTURE_ISSUE
@@ -55,6 +87,9 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     process.env.PATH = savedPath
     if (previousMode === undefined) delete process.env.REVIEW_FIXTURE_MODE; else process.env.REVIEW_FIXTURE_MODE = previousMode
     if (previousIssue === undefined) delete process.env.REVIEW_FIXTURE_ISSUE; else process.env.REVIEW_FIXTURE_ISSUE = previousIssue
+    if (previousModel === undefined) delete process.env.PR_REVIEW_MODEL; else process.env.PR_REVIEW_MODEL = previousModel
+    if (previousReasoning === undefined) delete process.env.PR_REVIEW_REASONING; else process.env.PR_REVIEW_REASONING = previousReasoning
+    if (previousVersion === undefined) delete process.env.REVIEW_FIXTURE_VERSION; else process.env.REVIEW_FIXTURE_VERSION = previousVersion
     rmSync(root, { recursive: true, force: true })
   }
 })
