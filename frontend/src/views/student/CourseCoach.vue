@@ -1,6 +1,14 @@
 <template>
-  <section class="course-coach">
-    <header class="coach-header"><button class="mobile-back-icon" aria-label="返回课程" @click="back">‹ 返回课程</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
+  <section class="course-coach" :class="{ 'has-animation': animation.lesson.value }">
+    <header class="coach-header"><button class="mobile-back-icon"  :aria-label="route.query.from === 'today' ? '返回今日学习' : '返回课程'" @click="back">‹ {{ route.query.from === 'today' ? '返回今日学习' : '返回课程' }}</button><strong>{{ lesson?.title || '课程学习' }}</strong><router-link :to="{ query: { ...route.query, view: 'content' } }">课文与练习</router-link></header>
+    <LessonAnimationPlayer ref="animationPlayer" v-if="animation.lesson.value" :key="animation.lesson.value.lessonRef + animation.lesson.value.catalogVersion"
+      :lesson="animation.lesson.value" :saving="animation.saving.value" :feedback="animation.feedback.value" :save-error="animation.error.value"
+      @position="animation.savePosition" @checkpoint="animation.confirmOption" @retry-save="animation.retrySave"
+      @source="openSource" @ask-coach="askCoach" />
+    <p v-if="animation.error.value && !animation.lesson.value" class="animation-unavailable" role="status">{{ animation.error.value }} <button @click="animation.load">重试动画</button></p>
+    <p v-if="sourceError" class="animation-unavailable" role="alert">{{ sourceError }}</p>
+    <details class="coach-pane" :open="!animation.lesson.value || coachExpanded" @toggle="onCoachToggle">
+    <summary v-show="animation.lesson.value">问问教练 <span>提问、练习或回顾</span></summary>
     <nav v-if="session" class="coach-modes" aria-label="教学模式">
       <button v-for="(label, i) in courseCoachModes" :key="label" :class="{ active: mode === i }" :aria-current="mode === i ? 'step' : undefined" :disabled="busy || openingFailed" @click="switchMode(i)"><span>{{ i + 1 }}</span>{{ label }}</button>
     </nav>
@@ -21,16 +29,43 @@
         <small class="muted">Enter 发送 · Shift + Enter 换行</small>
       </form>
     </footer>
+    </details>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import LessonAnimationPlayer from './components/LessonAnimationPlayer.vue'
+import { useLessonAnimation } from '@/composables/useLessonAnimation'
+import { lessonAnimationApi } from '@/api/lesson-animation'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { courseCoachOpeningFor, courseCoachOpening, courseCoachKbIds, courseCoachInstruction, courseCoachModes, createCourseCoachSession, readCourseCoachMode, type CoachMessage, type CoachSession, type CoachTransport } from '@/utils/courseCoach'
 const route = useRoute(), router = useRouter()
+const animation = useLessonAnimation(computed(() => `lesson:${route.params.id}`))
+const animationPlayer = ref<{pauseAndSave():void}|null>(null)
+const coachExpanded = ref(false), sourceError = ref('')
+function onCoachToggle(event: Event) {
+  if (!animation.lesson.value) return
+  const open = (event.target as HTMLDetailsElement).open
+  if (open && !coachExpanded.value) animationPlayer.value?.pauseAndSave()
+  coachExpanded.value = open
+}
+function askCoach() { animationPlayer.value?.pauseAndSave(); coachExpanded.value = true }
+async function openSource(page: number) {
+  if (!animation.lesson.value) return
+  sourceError.value = ''
+  const epoch = captureSessionEpoch(), ref = animation.lesson.value.lessonRef
+  const preview = window.open('', '_blank')
+  if (preview) preview.opener = null
+  try {
+    const url = await lessonAnimationApi.source(animation.lesson.value, page)
+    if (!isSessionEpochCurrent(epoch) || animation.lesson.value?.lessonRef !== ref) { preview?.close(); return }
+    if (preview) preview.location.href = url
+    else sourceError.value = '浏览器阻止了教材预览，请允许打开窗口后重试。'
+  } catch { preview?.close(); sourceError.value = '教材暂时打不开，请再次点击来源。' }
+}
 const lesson = ref<{title: string; courseRef: string; courseName: string} | null>(null)
 const session = ref<CoachSession | null>(null), messages = ref<CoachMessage[]>([])
 const draft = ref(''), mode = ref(0), busy = ref(false), loading = ref(false), error = ref(''), openingFailed = ref(false)
@@ -47,7 +82,7 @@ function message(error: any) { return error?.response?.data?.message || error?.m
 async function load() {
   const run = ++generation, epoch = captureSessionEpoch()
   const current = () => run === generation && isSessionEpochCurrent(epoch)
-  openingFailed.value = false; loading.value = true; busy.value = true; error.value = ''; session.value = null; coach = null; messages.value = []; draft.value = ''; lesson.value = null
+  coachExpanded.value = false; sourceError.value = ''; openingFailed.value = false; loading.value = true; busy.value = true; error.value = ''; session.value = null; coach = null; messages.value = []; draft.value = ''; lesson.value = null
   try {
     const lessonRef = `lesson:${route.params.id}`
     if (!/^lesson:[1-9]\d*$/.test(lessonRef)) throw new Error('课时不存在')
@@ -91,6 +126,7 @@ async function retryOpening() {
 }
 async function switchMode(next: number) {
   if (!coach || busy.value) return
+  coachExpanded.value = true
   const run = generation, epoch = captureSessionEpoch(); busy.value = true; error.value = ''
   try { const value = await coach.switchMode(next); if (run === generation && isSessionEpochCurrent(epoch)) mode.value = value }
   catch (e) { if (run === generation && isSessionEpochCurrent(epoch)) error.value = message(e) }
@@ -104,7 +140,10 @@ async function send() {
   finally { if (run === generation && isSessionEpochCurrent(epoch)) busy.value = false }
 }
 function onKeydown(e: KeyboardEvent) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send() } }
-function back() {
+async function back() {
+  animationPlayer.value?.pauseAndSave()
+  await animation.flush()
+  if (route.query.from === 'today') { void router.push('/student/dashboard#today-learning'); return }
   const source = route.query.returnTo
   if (typeof source === 'string' && /^\/student\/learning-courses\/[^/?#]+(?:[?#].*)?$/.test(source)) {
     void router.push(source)
@@ -113,8 +152,12 @@ function back() {
   void router.push(lesson.value ? `/student/courses/${lesson.value.courseRef.split(':')[1]}` : '/student/courses')
 }
 watch(() => route.params.id, load, {immediate: true})
-onBeforeUnmount(() => { generation++ })
+const unsubscribe = subscribeSessionEpoch(() => { generation++; coach = null; session.value = null; messages.value = []; draft.value = ''; lesson.value = null })
+onBeforeRouteLeave(async () => { animationPlayer.value?.pauseAndSave(); await animation.flush() })
+onBeforeUnmount(() => { generation++; unsubscribe() })
 </script>
 <style scoped>
+.coach-pane{display:contents}.has-animation{height:auto!important;min-height:0!important;overflow:visible}.has-animation .animation-class{margin:18px}.has-animation .coach-pane{display:block;border-top:1px solid #e3e8dd}.coach-pane summary{padding:18px 24px;cursor:pointer;font-size:16px;font-weight:600;min-height:44px}.coach-pane summary span{font-weight:400;color:#87917f;font-size:12px;margin-left:12px}.has-animation .coach-conversation{max-height:420px;min-height:160px}.animation-unavailable{padding:10px 20px;font-size:14px;color:#88714e}.animation-unavailable button{border:0;background:none;text-decoration:underline;color:#41694b;min-height:44px}@media(max-width:640px){.has-animation .animation-class{margin:10px 6px}.coach-pane summary{padding:16px}.has-animation .coach-header{flex-wrap:wrap}.has-animation .coach-header strong{order:3;flex-basis:100%}.has-animation .coach-conversation{max-height:55dvh}}
+
 .course-coach{height:calc(100dvh - 110px);min-height:460px;display:flex;flex-direction:column;background:white;border:1px solid #e2e8df;border-radius:12px;overflow:hidden;color:#2b4235}.coach-header{display:flex;align-items:center;gap:22px;padding:16px 24px;border-bottom:1px solid #e6ebe3}.coach-header strong{font-size:17px;flex:1}.coach-header a{font-size:12px;color:#627665;white-space:nowrap}.course-coach button{font:inherit;cursor:pointer}.coach-header button{border:0;background:none;color:#627665;white-space:nowrap}.coach-modes{display:flex;border-bottom:1px solid #e6ebe3;padding:0 20px}.coach-modes button{flex:1;padding:16px 6px;background:none;border:0;border-bottom:2px solid transparent;color:#8a978a;font-size:14px}.coach-modes button.active{color:#3b6c48;border-bottom-color:#3b6c48}.coach-modes span{margin-right:8px}.coach-conversation{flex:1;min-height:0;overflow-y:auto;padding:24px max(24px,calc((100% - 880px)/2))}.message{margin-bottom:24px;line-height:1.8;overflow-wrap:anywhere}.message small{color:#7f8e7f}.message.user{margin-left:auto;max-width:80%;width:fit-content;background:#edf4e8;padding:10px 16px;border-radius:10px}.message p{white-space:pre-wrap;margin:0}.message :deep(pre){overflow-x:auto}.empty,.muted{color:#82917f;font-size:13px}.empty{text-align:center;margin-top:35px}footer{border-top:1px solid #e6ebe3;padding:14px max(24px,calc((100% - 880px)/2)) 18px}.composer-label{display:flex;justify-content:space-between;font-size:12px;color:#71806b;margin-bottom:8px}.composer{border:1px solid #cddcc5;border-radius:8px;display:flex;align-items:flex-end;padding:10px;gap:12px}.composer textarea{flex:1;min-width:0;border:0;outline:none;resize:vertical;background:transparent;font:inherit;line-height:1.7;max-height:180px}.composer button{background:#3b6c48;color:white;border:0;border-radius:6px;padding:9px 18px;white-space:nowrap}.course-coach button:disabled{opacity:.5;cursor:wait}.error{color:#a53939;font-size:13px}.coach-modes button:focus-visible,.course-coach button:focus-visible{outline:2px solid #3b6c48;outline-offset:-3px}@media(max-width:640px){.course-coach{height:calc(100dvh - 100px);min-height:400px}.coach-header{padding:12px;gap:12px}.coach-header strong{font-size:14px}.coach-modes{padding:0 8px}.coach-modes button{font-size:12px}.coach-modes span{display:none}.coach-conversation{padding:18px 14px}footer{padding:12px 14px}.composer-label span{font-size:11px}}
 </style>
