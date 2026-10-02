@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkS
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { candidateRecoveryState } from '../src/courses-admin/textbook-structure-candidate-storage'
+import { candidateRecoveryState, offlineRecapCodes } from '../src/courses-admin/textbook-structure-candidate-storage'
 import { readTextbookStructure, structuredSourceIdentityMatches } from '../src/courses-admin/textbook-structured-content'
 const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex')
 const args=process.argv.slice(2); const flag=(name:string)=>{const i=args.indexOf(`--${name}`);return i<0?undefined:args[i+1]}
@@ -25,12 +25,13 @@ async function main(){
   if(flag('rollback')){
    const backup=JSON.parse(readFileSync(flag('rollback')!,'utf8'));if(backup.schemaVersion!==1||!Array.isArray(backup.entries))throw Error('ROLLBACK_SCHEMA_INVALID')
    const states=backup.entries.map((entry:any)=>{
-    if(entry.courseId!==62||!Number.isSafeInteger(entry.lessonId)||entry.lessonId<1||!(/^[a-f0-9]{64}$/.test(entry.appliedHash))||(entry.previous!==null&&typeof entry.previous!=='string'))throw Error('ROLLBACK_SCOPE_INVALID')
-    const file=join(courseDirectory,`${entry.lessonId}.json`);let current:Buffer|null=null
+    if(entry.courseId!==62||!(Number.isSafeInteger(entry.lessonId)&&entry.lessonId>0 || entry.lessonId===null&&offlineRecapCodes.includes(entry.sectionCode))||!(/^[a-f0-9]{64}$/.test(entry.appliedHash))||(entry.previous!==null&&typeof entry.previous!=='string'))throw Error('ROLLBACK_SCOPE_INVALID')
+    const file=join(courseDirectory,entry.lessonId===null?`offline-${entry.sectionCode}.json`:`${entry.lessonId}.json`);let current:Buffer|null=null
     try{if(lstatSync(file).isSymbolicLink())throw Error('CANDIDATE_FILE_SYMLINK_REJECTED');current=readFileSync(file)}catch(error){if((error as any).code!=='ENOENT')throw error}
     const state=candidateRecoveryState(current?hash(current):null,entry.appliedHash,entry.previous===null?null:hash(Buffer.from(entry.previous,'base64')))
     if(state==='conflict')throw Error('ROLLBACK_CANDIDATE_CHANGED');return {entry,file,state}
    })
+   if(args.includes('--rollback-dry-run')){console.log(JSON.stringify({recoverable:true,applied:states.filter((item:any)=>item.state==='applied').length,unchanged:states.filter((item:any)=>item.state==='unchanged').length,databaseWrites:0,fileWrites:0}));return}
    for(const {entry,file,state} of states){if(state==='unchanged')continue;if(entry.previous===null)unlinkSync(file);else atomic(file,Buffer.from(entry.previous,'base64'))}
    console.log(JSON.stringify({restored:states.filter((item:any)=>item.state==='applied').length,unchanged:states.filter((item:any)=>item.state==='unchanged').length,databaseWrites:0}));return
   }
@@ -42,22 +43,22 @@ async function main(){
   const course=await prisma.course.findUniqueOrThrow({where:{id:62}});if(course.name!=='七年级上册数学·鲁教版（五·四学制）'||course.defaultKnowledgeBaseId!==51)throw Error('TARGET_BOOK_MISMATCH')
   const original=await prisma.knowledgeDocument.findUnique({where:{id:397}});const contentVersion=await prisma.knowledgeDocumentVersion.findUnique({where:{versionRef:'document-version:515:1'},include:{document:true}})
   const lessons=await prisma.chapter.findMany({where:{courseId:62,type:'lesson'}});const entries:any[]=[];const unboundSections:string[]=[]
-  for(const candidate of artifact.sections.filter((s:any)=>!flag('section-code')||s.sectionCode===flag('section-code'))){const lesson=lessons.find(l=>l.title===`${candidate.sectionCode} ${candidate.title}`||(candidate.sectionCode==='TOTAL-1'&&l.title==='总复习题'));if(!lesson){unboundSections.push(candidate.sectionCode);continue}
-   const bindings=await prisma.courseContentScopeBinding.findMany({where:{lessonId:lesson.id,status:'active'},include:{sectionVersion:true,documentVersion:{include:{document:true}}}})
-   if(bindings.length!==1||!bindings[0].sectionVersion||bindings[0].documentVersion.status!=='ready'||bindings[0].documentVersion.document.currentReadyVersionId!==bindings[0].documentVersion.id)throw Error('BINDING_INVALID')
-   const source={documentVersionRef:bindings[0].documentVersion.versionRef,sectionVersionRef:bindings[0].sectionVersion!.sectionRef};candidate.source.bindingDocumentVersionRef=source.documentVersionRef;candidate.source.bindingSectionVersionRef=source.sectionVersionRef
+  for(const candidate of artifact.sections.filter((s:any)=>!flag('section-code')||s.sectionCode===flag('section-code'))){const lesson=lessons.find(l=>l.title===`${candidate.sectionCode} ${candidate.title}`||(candidate.sectionCode==='TOTAL-1'&&l.title==='总复习题'));if(!lesson && !offlineRecapCodes.includes(candidate.sectionCode))throw Error('UNKNOWN_UNBOUND_SECTION');const anchor=lesson||lessons[0];if(!anchor)throw Error('COURSE_SOURCE_ANCHOR_MISSING');if(!lesson)unboundSections.push(candidate.sectionCode)
+   const bindings=await prisma.courseContentScopeBinding.findMany({where:{lessonId:anchor.id,status:'active'},include:{sectionVersion:true,documentVersion:{include:{document:true}}}})
+   if(bindings.length!==1||!bindings[0].sectionVersion||bindings[0].documentVersion.document.knowledgeBaseId!==51||bindings[0].documentVersion.status!=='ready'||bindings[0].documentVersion.document.currentReadyVersionId!==bindings[0].documentVersion.id)throw Error('BINDING_INVALID')
+   const source={documentVersionRef:bindings[0].documentVersion.versionRef,sectionVersionRef:bindings[0].sectionVersion!.sectionRef};candidate.source.bindingDocumentVersionRef=source.documentVersionRef;candidate.source.bindingSectionVersionRef=source.sectionVersionRef;if(!lesson)candidate.source.bindingScope='course_source_anchor'
    if(!readTextbookStructure({textbookStructure:candidate},source)||!structuredSourceIdentityMatches(candidate,51,original,contentVersion))throw Error('CANDIDATE_IDENTITY_INVALID')
-   const file=join(root,'62',`${lesson.id}.json`);if(existsSync(file)&&lstatSync(file).isSymbolicLink())throw Error('CANDIDATE_FILE_SYMLINK_REJECTED');const previous=existsSync(file)?readFileSync(file):null
-   const payload=JSON.stringify({schemaVersion:1,courseId:62,lessonId:lesson.id,payloadHash:hash(JSON.stringify(candidate)),payload:candidate})
-   const expected=expectedBackup?.entries.find((entry:any)=>entry.courseId===62&&entry.lessonId===lesson.id)?.appliedHash??flag('expected-candidate-hash')
+   const file=join(root,'62',lesson?`${lesson.id}.json`:`offline-${candidate.sectionCode}.json`);if(existsSync(file)&&lstatSync(file).isSymbolicLink())throw Error('CANDIDATE_FILE_SYMLINK_REJECTED');const previous=existsSync(file)?readFileSync(file):null
+   const payload=JSON.stringify({schemaVersion:1,courseId:62,lessonId:lesson?.id??null,...(!lesson?{sectionCode:candidate.sectionCode,anchorLessonId:anchor.id}:{}),payloadHash:hash(JSON.stringify(candidate)),payload:candidate})
+   const expected=expectedBackup?.entries.find((entry:any)=>entry.courseId===62&&(lesson?entry.lessonId===lesson.id:entry.sectionCode===candidate.sectionCode))?.appliedHash??flag('expected-candidate-hash')
    if(previous&&previous.toString()!==payload&&expected!==hash(previous))throw Error('EXISTING_CANDIDATE_CONFLICT')
-   entries.push({courseId:62,lessonId:lesson.id,previous:previous?.toString('base64')??null,appliedHash:hash(payload),payload,file})
+   entries.push({courseId:62,lessonId:lesson?.id??null,...(!lesson?{sectionCode:candidate.sectionCode}:{}),previous:previous?.toString('base64')??null,appliedHash:hash(payload),payload,file})
   }
   if(args.includes('--apply')){if(!flag('backup'))throw Error('BACKUP_REQUIRED');const backup={schemaVersion:1,entries:entries.map(({payload,file,...entry})=>entry),unboundSections};writeFileSync(flag('backup')!,JSON.stringify(backup,null,2),{flag:'wx',mode:0o600});mkdirSync(join(root,'62'),{recursive:true,mode:0o700});
    for(const [digest,bytes] of [[artifact.pdfHash,pdf],[artifact.manifestHash,manifestBytes]] as [string,Buffer][]){const file=join(storageRoot,'sha256',digest.slice(0,2),digest);mkdirSync(resolve(file,'..'),{recursive:true,mode:0o700});if(existsSync(file)){if(hash(readFileSync(file))!==digest)throw Error('IMMUTABLE_SOURCE_CORRUPT')}else writeFileSync(file,bytes,{flag:'wx',mode:0o600})}
    for(const entry of entries)atomic(entry.file,entry.payload)
   }
-  console.log(JSON.stringify({applied:args.includes('--apply'),lessons:entries.length,unboundSections,databaseWrites:0}))
+  console.log(JSON.stringify({applied:args.includes('--apply'),lessons:entries.filter(e=>e.lessonId!==null).length,offlineSections:entries.filter(e=>e.lessonId===null).length,unboundSections,databaseWrites:0}))
  }finally{rmdirSync(lock)}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>prisma.$disconnect())

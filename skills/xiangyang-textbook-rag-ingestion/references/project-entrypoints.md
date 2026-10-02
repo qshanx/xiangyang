@@ -86,3 +86,11 @@ worktree 的 `.local-staging` 可以是指向固定根的符号链接。判断�
 - 候选内容的OCR版本/清单hash、当前课程binding版本、原PDF登记与hash分别核验。候选原书接口为 `GET /courses-admin/textbook-reviews/points/:id/structured-source-file?expectedBatchId=...`；它先核既有教师/知识库权限、同KB原PDF登记、当前OCR版本和可信清单的source.sha256，再打开哈希校验的私有原件。
 - 无独立课程binding的回顾节点不造占位知识点；保留全册产物并列为页面缺口。旧正文“通过”不核准结构候选，也不发布学生题库。
 - 已登记整批更新可用 `--expected-current-backup <上批备份>` 对每个目标核对其 appliedHash，再生成本批新备份；部分失败撤回先校验全部目标，第三态冲突拒绝。空教学结构不得替换旧完整正文。同页回顾/复习先按原书栏目锚切分，章节导语不能并入上一节。具体来源及验收边界见 `docs/textbook-ingestion/2026-10-02-math-structured-private-review.md`。
+
+### 整册数学来源政策编译（关联 #984）
+
+七上数学本轮以 `backend/scripts/policies/grade7-math-wholebook/` 的完整逐页政策编译，原始r8及同PDF复用；入口 `backend/scripts/compile-grade7-math-wholebook.js <semantic-base> <manifest> <output> <figure-dir> [200dpi-page-root]`。政策含完整正文、同页归属覆盖、精确裁图、题干/子问/表/原解；不是摘要重OCR。核心知识点依据和逐题语义题型分别有独立映射。批次物理目录及续跑细节见 `docs/textbook-ingestion/2026-10-02-math-wholebook-private-review.md`。
+
+无数据库课时的原书回顾保持独立教师私有侧车 `offline-<sectionCode>.json`，不造Chapter/KnowledgePoint。当前受控代码1-6/2-5/3-4/5-4；同课程当前绑定只作原件/版本锚，显式course_source_anchor，不代表该回顾已有小节绑定。教师API校验课程、KB权限、锚归属及当前来源；旧知识点审批与学生来源均不引用它。
+
+固定私有导入器支持34绑定+4离线回顾原子文件CAS与备份，中断撤回识别已应用/未改/第三态。`--rollback-dry-run`只检查可恢复性，不能报告已实际撤回。`verify-textbook-structure-local.ts --source-root <actual-root> --semantic --wholebook`读回全部节点；实际运行源码/环境/数据库sync变化后必须重验。原页预览与真实裁图分别统计，原例/有原解活动/练习分别计数；缺原解或仅部分原解保持不可评分。
