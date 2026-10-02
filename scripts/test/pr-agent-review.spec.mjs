@@ -1,15 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReviewSources, validateReview, reviewSelection } from '../pr-agent-review.mjs'
+import { parseReviewSources, validateReview, reviewBinary, reviewSelection } from '../pr-agent-review.mjs'
 
 const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64) }
 const pass = () => ({ ...identity, standards: { verdict: 'pass', findings: [] }, spec: { verdict: 'pass', findings: [] }, criteria: [{ id: 'AC-01', verdict: 'pass', evidence: 'fixture public command output' }], limitations: [] })
 
 test('review selection is explicit and validates input without guessing model availability', () => {
-  assert.deepEqual(reviewSelection({}), { model: 'gpt-5.5', reasoningEffort: 'high' })
+  assert.deepEqual(reviewSelection({}), { model: 'gpt-6.1-sol', reasoningEffort: 'high' })
   assert.deepEqual(reviewSelection({ PR_REVIEW_MODEL: 'available-model', PR_REVIEW_REASONING: 'medium' }), { model: 'available-model', reasoningEffort: 'medium' })
   for (const env of [{ PR_REVIEW_MODEL: '' }, { PR_REVIEW_MODEL: '--flag' }, { PR_REVIEW_MODEL: 'model with spaces' }, { PR_REVIEW_REASONING: '' }, { PR_REVIEW_REASONING: 'maybe' }]) {
     assert.throws(() => reviewSelection(env), /PR_REVIEW_/)
+  }
+})
+
+test('explicit CLI binary is an absolute path and is never silently replaced', () => {
+  assert.equal(reviewBinary({ PR_REVIEW_CODEX_BIN: '/unavailable/codex' }), '/unavailable/codex')
+  for (const binary of ['', 'codex', '/some/codex ', '/some/codex\0']) {
+    assert.throws(() => reviewBinary({ PR_REVIEW_CODEX_BIN: binary }), /PR_REVIEW_CODEX_BIN/)
   }
 })
 

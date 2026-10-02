@@ -12,11 +12,11 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 
 入口先核对已提交、干净代码树和 local-ci 证明，再以现有 Codex 登录态自动运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
-审核 CLI 与 Desktop 的模型和推理级别可能不同。2026-10-02 本机 CLI 0.147.0 继承 Desktop 的 `gpt-6.1-sol` / `ultra` 后，实际审查进程失败；原日志保留，失败不能视为通过。同一登录态已实测 `gpt-5.5` / `high` 成功，因此入口暂以此为明确默认值。可用 `PR_REVIEW_MODEL`、`PR_REVIEW_REASONING` 显式指定已在当前账号和 CLI 核验的选择。模型标识不得为空或含空白；推理值只接受已知级别，具体组合是否可用仍由实际 CLI 执行核验，入口不猜模型可用性、不自动换模型重试。不可用时停止 PR 并保留错误日志。
+审核 CLI 与 Desktop 的模型和推理级别可能不同。2026-10-02 本机 PATH 中 CLI 0.147.0 继承 Desktop 的 `gpt-6.1-sol` / `ultra` 后，实际审查进程失败；原日志保留，失败不能视为通过。旧 CLI 显式使用 `gpt-5.5` / `high` 的最小只读 JSON 探测成功，该记录不代表默认配置或正式审查通过。同一登录态使用已安装 Desktop 中 CLI 0.159.2，以 `gpt-6.1-sol` / `high` 运行最小只读 JSON 探测成功，因此入口以此模型与推理级别为明确默认值。
 
-通过 ChatGPT 登录的 Codex 中，GPT-5.5 将于 **2026-10-14** 退役；此前须核验当前 CLI 可用的替代模型，并显式更新 `PR_REVIEW_MODEL` / `PR_REVIEW_REASONING`，必要时由用户更新 CLI。替换后必须重审，不复用旧凭据。官方说明见 [模型与退役迁移](https://learn.chatgpt.com/docs/models)、[推理配置及客户端支持范围](https://learn.chatgpt.com/docs/config-file/config-reference)。
+`PR_REVIEW_CODEX_BIN` 可显式指定 CLI 的绝对路径，优先级最高；未指定时，macOS 优先使用已存在的 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`，其他环境解析 PATH 中的 `codex`。可用 `PR_REVIEW_MODEL`、`PR_REVIEW_REASONING` 显式指定已在当前账号和 CLI 核验的选择。模型标识不得为空或含空白；推理值只接受已知级别，具体组合是否可用仍由实际 CLI 执行核验，入口不猜模型可用性、不自动换二进制或模型重试。不可用时停止 PR 并保留错误日志，不修改全局配置或登录凭据。
 
-审查必须逐项有证据。无源、进程失败、无法解析、P0/P1、任一轴失败或验收项未验证均停止 PR。通过凭据记录 CLI 版本、明确选择的模型与推理级别，并将这三项纳入需求 hash；同时绑定仓库、head、代码树、base、main 及需求内容。PR 操作前再次核对，模型、推理级别或 CLI 版本变化均需重审。凭据和原始日志保存在 `.runtime/pr-agent-review/`，不是代码提交的一部分。此本地凭据防误用，不具备不可伪造的服务端签名。
+审查必须逐项有证据。无源、进程失败、无法解析、P0/P1、任一轴失败或验收项未验证均停止 PR。通过凭据记录 CLI 二进制绝对路径、版本、明确选择的模型与推理级别，并将这四项纳入需求 hash；同时绑定仓库、head、代码树、base、main 及需求内容。PR 操作前再次核对，二进制路径、模型、推理级别或 CLI 版本变化均需重审。凭据和原始日志保存在 `.runtime/pr-agent-review/`，不是代码提交的一部分。此本地凭据防误用，不具备不可伪造的服务端签名。
 
 Codex 原生 hook 的 `agent` / `prompt` handler 当前只被解析而跳过，长审查不能配置为该类型。原生 `command` hook 只拦常见直接 `gh pr create/merge`，同步长审查由入口完成。安装命令：`node scripts/install-pr-review-hook.mjs`，保留并备份其他钩子。用户必须在 `/hooks` 确认信任；配置写入和单测不代表当前会话已激活，Agent 不得伪造 trusted_hash。
 

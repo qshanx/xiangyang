@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -14,6 +14,7 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
   const previousModel = process.env.PR_REVIEW_MODEL
   const previousReasoning = process.env.PR_REVIEW_REASONING
   const previousVersion = process.env.REVIEW_FIXTURE_VERSION
+  const previousBinary = process.env.PR_REVIEW_CODEX_BIN
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
     const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim()
@@ -47,6 +48,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     const stub = readFileSync(join(root, 'bin/codex'), 'utf8').replace("import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';", "const {readFileSync,writeFileSync,appendFileSync}=require('node:fs');(async()=>{") + '\n})().catch(()=>process.exit(1));\n'
     writeFileSync(join(root, 'bin/codex'), stub, { mode: 0o755 })
     process.env.PATH = `${root}/bin:${savedPath}`
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
     delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING; delete process.env.REVIEW_FIXTURE_VERSION
     process.env.REVIEW_FIXTURE_MODE = 'cli-fail'
     await assert.rejects(review(root, body), /独立审查进程失败\(2\)/)
@@ -57,10 +59,10 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     assert.doesNotThrow(() => verify(root, body, receipt))
     assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'spec', 'standards', 'standards', 'standards'])
     const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
-    assert.deepEqual(runtime, { cliVersion: 'codex-cli fixture-1', model: 'gpt-5.5', reasoningEffort: 'high' })
+    assert.deepEqual(runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
       assert.deepEqual(args.slice(0, 4), ['-a', 'never', 'exec', '--ignore-user-config'])
-      assert.equal(args[args.indexOf('-m') + 1], 'gpt-5.5')
+      assert.equal(args[args.indexOf('-m') + 1], 'gpt-6.1-sol')
       for (const setting of ['model_reasoning_effort="high"', 'features.apps=false', 'features.multi_agent=false']) {
         assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === setting))
       }
@@ -71,9 +73,15 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
       assert.throws(() => verify(root, body, receipt), /运行配置/)
       delete process.env[key]
     }
+    copyFileSync(join(root, 'bin/codex'), join(root, 'bin/codex-other'))
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex-other')
+    assert.throws(() => verify(root, body, receipt), /运行配置/)
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/missing-codex')
+    assert.throws(() => verify(root, body, receipt), /ENOENT/)
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
     process.env.PR_REVIEW_MODEL = 'available-model'; process.env.PR_REVIEW_REASONING = 'medium'
     const selectedReceipt = await review(root, body)
-    assert.deepEqual(JSON.parse(readFileSync(selectedReceipt, 'utf8')).runtime, { cliVersion: 'codex-cli fixture-1', model: 'available-model', reasoningEffort: 'medium' })
+    assert.deepEqual(JSON.parse(readFileSync(selectedReceipt, 'utf8')).runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'available-model', reasoningEffort: 'medium' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
       assert.equal(args[args.indexOf('-m') + 1], 'available-model')
       assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === 'model_reasoning_effort="medium"'))
@@ -91,6 +99,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     if (previousModel === undefined) delete process.env.PR_REVIEW_MODEL; else process.env.PR_REVIEW_MODEL = previousModel
     if (previousReasoning === undefined) delete process.env.PR_REVIEW_REASONING; else process.env.PR_REVIEW_REASONING = previousReasoning
     if (previousVersion === undefined) delete process.env.REVIEW_FIXTURE_VERSION; else process.env.REVIEW_FIXTURE_VERSION = previousVersion
+    if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
     rmSync(root, { recursive: true, force: true })
   }
 })
@@ -98,13 +107,19 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
 test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', async () => {
   const root = mkdtempSync(join(tmpdir(), 'review-timeout-'))
   const savedPath = process.env.PATH
+  const previousBinary = process.env.PR_REVIEW_CODEX_BIN
   try {
     mkdirSync(join(root, 'bin'))
     const pidFile = join(root, 'pid')
     writeFileSync(join(root, 'bin/codex'), `#!/bin/bash\ntrap '' TERM\necho $$ > '${pidFile}'\nwhile true; do sleep 1; done\n`, { mode: 0o755 })
     process.env.PATH = `${root}/bin:${savedPath}`
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
     await assert.rejects(invokeCodex(root, 'fixture', join(root, 'schema'), join(root, 'out'), join(root, 'log'), 1000), /超时/)
     const pid = Number(readFileSync(pidFile, 'utf8'))
     assert.throws(() => process.kill(pid, 0), error => error.code === 'ESRCH')
-  } finally { process.env.PATH = savedPath; rmSync(root, { recursive: true, force: true }) }
+  } finally {
+    process.env.PATH = savedPath
+    if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
+    rmSync(root, { recursive: true, force: true })
+  }
 })
