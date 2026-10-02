@@ -165,7 +165,7 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .error { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--color-danger); padding:12px 20px; margin:0; background:color-mix(in srgb,var(--color-danger) 5%,var(--color-bg-card)); }
 .draft-note { font-size:12px; color:var(--color-text-secondary); margin:8px 0 0; text-align:right; }
 .reflection-save { margin-top:12px; }
-@media(max-width:768px) {
+@media(max-width:899px) {
  .photo-session-coach { padding:8px; }
  .workspace { display:flex; flex-direction:column; gap:8px; }
  aside { max-height:25dvh; flex-shrink:0; }

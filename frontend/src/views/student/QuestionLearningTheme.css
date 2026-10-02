@@ -24,21 +24,21 @@
 .question-learning-page .question-card :deep(.coach-options label) { border-color:var(--color-border); background:var(--color-bg-card); font-size:18px; }
 .question-learning-page .question-card :deep(.coach-options label.selected) { border-color:var(--color-secondary); background:var(--color-secondary-bg); }
 .question-learning-page .question-card :deep(.coach-options input) { accent-color:var(--color-secondary-dark); }
-.question-learning-page .composer { background:var(--color-bg-card); border-top:1px solid var(--color-border); }
-.question-learning-page .composer .input-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; margin:0; padding:12px; border:1px solid var(--color-control-border); border-radius:12px; background:var(--color-bg-card); box-shadow:none; }
-.question-learning-page .input-row textarea { grid-column:1/-1; grid-row:1; box-sizing:border-box; width:100%; min-height:52px; max-height:140px; resize:none; padding:0 4px; border:0; border-radius:0; background:transparent; color:var(--color-text-primary); font-size:17px; line-height:1.7; }
+.question-learning-page .composer { background:transparent; border-top:0; }
+.question-learning-page .composer .input-row { display:flex; align-items:end; gap:8px; margin:0; padding:6px 8px; border:1px solid var(--color-control-border); border-radius:12px; background:var(--color-bg-card); box-shadow:none; }
+.question-learning-page .input-row textarea { flex:1; min-width:0; box-sizing:border-box; width:100%; min-height:44px; max-height:140px; resize:none; padding:4px; border:0; border-radius:0; background:transparent; color:var(--color-text-primary); font-size:17px; line-height:1.7; }
 .question-learning-page .input-row textarea:focus-visible { outline:0; }
 .question-learning-page .input-row:focus-within { border-color:var(--color-secondary-dark); outline:2px solid color-mix(in srgb,var(--color-secondary) 18%,transparent); outline-offset:1px; }
 .question-learning-page textarea::placeholder { color:var(--color-text-secondary); }
-.question-learning-page .input-row > button { grid-row:2; min-height:44px; }
-.question-learning-page .input-row > .desktop-upload { justify-self:start; padding:8px 10px; border:0; background:var(--color-bg); color:var(--color-secondary-dark); font-size:14px; }
-.question-learning-page .input-row > :is(.primary,button:last-child) { grid-column:2; min-width:72px; }
+.question-learning-page .input-row > button { flex-shrink:0; min-height:44px; }
+.question-learning-page .input-row > .desktop-upload { padding:8px 10px; border:0; background:var(--color-bg); color:var(--color-secondary-dark); font-size:14px; }
+.question-learning-page .input-row > :is(.primary,button:last-child) { min-width:72px; }
 .question-learning-page :is(.practice-actions,.quick-actions) button { min-height:40px; padding:8px 12px; border:1px solid var(--color-border); border-radius:20px; background:var(--color-bg-card); color:var(--color-secondary-dark); font-size:14px; }
 .question-learning-page :is(.stage-continue button,.stage-next) { min-height:44px; padding:8px 16px; border:1px solid var(--color-secondary); border-radius:8px; background:var(--color-secondary-bg); color:var(--color-secondary-dark); font-size:14px; font-weight:600; }
 .question-learning-page :is(.learning-panel,.page-status[role=alert]) .primary { background:var(--color-secondary-dark); border:1px solid var(--color-secondary-dark); color:var(--color-bg-card); font-weight:600; }
 .question-learning-page button:hover:not(:disabled) { background:var(--color-secondary-bg); color:var(--color-secondary-dark); }
 .question-learning-page .learning-panel .primary:hover:not(:disabled) { background:var(--color-secondary); color:var(--color-bg-card); }
-.question-learning-page button:disabled { opacity:1; color:var(--color-text-secondary); background:var(--color-bg-secondary); border-color:var(--color-border); cursor:default; }
+.question-learning-page button:disabled,.question-learning-page .learning-panel .primary:disabled { opacity:1; color:var(--color-text-secondary); background:var(--color-bg-secondary); border-color:var(--color-border); cursor:default; }
 .question-learning-page :is(button,textarea,input,summary):focus-visible { outline:2px solid var(--color-secondary-dark); outline-offset:2px; }
 @media(max-width:899px) {
  .question-learning-page .coach-topbar { grid-template-columns:1fr; gap:8px; }
@@ -56,7 +56,6 @@
  .question-learning-page .input-row textarea { font-size:16px; min-height:44px; max-height:100px; }
  .question-learning-page .composer .input-row { padding:8px; }
  .question-learning-page :is(.practice-actions,.quick-actions) button { min-height:44px; }
- .question-learning-page .input-row > .mobile-more { grid-column:1; justify-self:start; }
  .question-learning-page .input-row > .desktop-upload { padding:8px; }
  .photo-session-coach .desktop-upload span { display:none; }
  .question-learning-page .phase-steps.mobile-open { display:grid; width:210px; }
