@@ -1,6 +1,8 @@
 import MarkdownIt from 'markdown-it'
 
-const questionMarkdown = new MarkdownIt({ html: false })
+const questionMarkdown = new MarkdownIt({ html: false }) as unknown as {
+  parse(source: string, env: object): Array<{ type: string; map: [number, number] | null }>
+}
 
 export type AiCoachChoice = {
   label: 'A' | 'B' | 'C' | 'D'
