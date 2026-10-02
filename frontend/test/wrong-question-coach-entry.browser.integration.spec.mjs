@@ -203,7 +203,65 @@ test('四步保留右侧下一步，操作区紧凑且桌面手机不溢出',{sk
   },{stage:'guide',learningMap:{content:'先对照完全平方公式。'}})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false}={}) {
+const entryQuestion = (id, stem) => `请作答。\n[AI_COACH_QUESTION]${JSON.stringify({id,type:'single_choice',stem,options:['4','9','16','25'].map((text,index)=>({label:'ABCD'[index],text}))})}[/AI_COACH_QUESTION]`
+
+test('进入费曼主动开场，原讲解与未发送草稿仍可恢复',{skip,timeout:20000},async()=>{
+ await withConversation('原来的讲解记录',async(page,requests)=>{
+  const input='textarea[aria-label="给教练的消息"]'
+  await page.waitForSelector(input)
+  await page.type(input,'尚未发送的解题想法')
+  await page.click('.phase-steps button:nth-child(2)')
+  await page.waitForFunction(()=>document.querySelector('.message.assistant')?.parentElement.textContent.includes('请用自己的话讲讲关键理由'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].stage,'explain')
+  assert.equal(requests[0].message,'我想用自己的话讲解这道题，请听我说。')
+  await page.click('.phase-steps button:first-child')
+  await page.waitForFunction(s=>document.querySelector(s)?.value==='尚未发送的解题想法',{},input)
+  await page.reload()
+  await page.waitForFunction(s=>document.querySelector(s)?.value==='尚未发送的解题想法',{},input)
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的讲解记录/)
+  assert.equal(requests.length,1)
+ },{stage:'guide',learningMap:{content:'已保存的完整学习地图'},streamReply:()=> '请用自己的话讲讲关键理由。'})
+})
+
+for(const failedHistory of [false,true])test(`首次进入变式直接出题${failedHistory?'，失败请求历史不能阻断':''}`,{skip,timeout:20000},async()=>{
+ const history=[{id:'old-guide',role:'assistant',stage:'guide',status:'complete',content:'原来的讲解记录'},...(failedHistory?[{id:'old-request',role:'user',stage:'practice',status:'complete',content:'请出题'},{id:'old-failed',role:'assistant',stage:'practice',status:'failed',content:''}]:[])]
+ await withConversation('',async(page,requests)=>{
+  await page.waitForSelector('.phase-steps')
+  await page.click('.phase-steps button:nth-child(3)')
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].stage,'practice')
+  assert.match(requests[0].message,/出一道条件完整的变式题/)
+  await page.reload()
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的讲解记录/)
+  assert.equal(requests.length,1,'刷新不重复出题')
+ },{stage:'explain',initialMessages:history,streamReply:()=>entryQuestion('entry-1','新变式：2的平方是多少？')})
+})
+
+test('返回已有变式不重复出题，再练一道沿用换题且保留旧题',{skip,timeout:20000},async()=>{
+ await withConversation(entryQuestion('old-1','原来的变式题'),async(page,requests)=>{
+  await page.waitForSelector('[aria-label="练习题卡"]')
+  await page.click('.phase-steps button:first-child')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button:first-child')?.getAttribute('aria-current')==='step')
+  await page.click('.phase-steps button:nth-child(3)')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button:nth-child(3)')?.getAttribute('aria-current')==='step')
+  assert.equal(requests.length,0,'恢复原题，不自动换题')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.quick-actions button')].some(el=>el.textContent==='再练一道'))
+  for(const button of await page.$$('.quick-actions button'))if(await button.evaluate(el=>el.textContent==='再练一道'))await button.click()
+
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('下一道变式题'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].message,'换一道','沿用原换题请求')
+  await page.reload()
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('下一道变式题'))
+  assert.match(await page.$eval('.conversation',el=>el.textContent),/原来的变式题/)
+  assert.equal(requests.length,1)
+ },{learningMap:{content:'原学习地图'},streamReply:()=>entryQuestion('next-1','下一道变式题')})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -211,7 +269,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await page.setViewport({width:1920,height:1080})
     await setupVoice?.(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
-    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}]}}
+    const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
     let diagramRequestCount=0
     await page.setRequestInterception(true)
@@ -224,8 +282,9 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());requests.push(body)
-        snapshot.conversation.messages.push({id:'answer-message',role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId})
-        snapshot.conversation.messages.push({id:'reply-message',role:'assistant',stage:body.stage,status:'complete',content:'作答已收到',replyTo:'answer-message'})
+        const userId='answer-message-'+requests.length,replyId='reply-message-'+requests.length
+        snapshot.conversation.messages.push({id:userId,role:'user',stage:body.stage,status:'complete',content:body.message,requestId:body.requestId})
+        snapshot.conversation.messages.push({id:replyId,role:'assistant',stage:body.stage,status:'complete',content:streamReply?.(body) || '作答已收到',replyTo:userId})
         snapshot.conversation.revision++
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
       }
