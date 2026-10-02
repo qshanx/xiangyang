@@ -3,9 +3,9 @@
     <p v-if="!entryOnly" class="hint">登录后进入你的学习工作台。</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
     <p v-if="selectedRole === 'parent'" class="parent-hint" aria-live="polite">家长请使用学生账号，以家长身份登录后查看学习报告。</p>
+    <p v-else class="login-hint">请选择身份登录。管理员请点击 <router-link to="/admin/login">管理员登录 →</router-link></p>
     <PasswordLoginForm ref="form" :role="selectedRole" @login="signIn" />
     <router-link class="register-link" :to="entryOnly ? '/register' : '/register?homeCoach=continue'">还没有账号？注册账号</router-link>
-    <router-link class="admin-link" to="/admin/login">管理员登录 →</router-link>
   </ElDialog>
 </template>
 <script setup lang="ts">
@@ -13,6 +13,7 @@ import { ref, watch } from 'vue'
 import { ElDialog } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import type { UserRole } from '@/types'
+import { loginErrorMessage } from '@/utils/loginError'
 import RoleSelector from '../auth/components/RoleSelector.vue'
 import PasswordLoginForm from '../auth/components/PasswordLoginForm.vue'
 const props = defineProps<{ modelValue: boolean; role: 'student' | 'teacher'; entryOnly?: boolean }>()
@@ -27,14 +28,11 @@ async function signIn(params: { account: string; password: string; role: UserRol
     await auth.login(params)
     emit('authenticated')
     emit('update:modelValue', false)
-  } catch (error: any) {
-    form.value?.setError(error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED'
-      ? '网络连接未完成，请稍后重试。对话仍在。'
-      : error.response?.status >= 500 ? '服务暂时不可用，请稍后重试。' : '请检查手机号、密码和登录身份后重试。')
+  } catch (error: unknown) {
+    form.value?.setError(loginErrorMessage(error))
   } finally { submitting.value = false; form.value?.setLoading(false) }
 }
 </script>
 <style scoped>
-.parent-hint{margin:12px 0 0;color:#64736a;font-size:13px;line-height:1.6}.hint{margin:0 0 16px;color:#64736a;line-height:1.6}.login-form{margin-top:20px}.register-link{display:block;text-align:center;margin-top:18px;color:#397b3e;font-size:13px}
-.admin-link{display:block;text-align:center;margin-top:12px;color:#617da0;font-size:12px}.admin-link:hover{color:#397b3e}
+.parent-hint,.login-hint{margin:12px 0 0;color:#64736a;font-size:13px;line-height:1.6}.login-hint a{color:#397b3e;font-weight:600}.login-hint a:hover{text-decoration:underline}.hint{margin:0 0 16px;color:#64736a;line-height:1.6}.login-form{margin-top:20px}.register-link{display:block;text-align:center;margin-top:18px;color:#397b3e;font-size:13px}
 </style>
