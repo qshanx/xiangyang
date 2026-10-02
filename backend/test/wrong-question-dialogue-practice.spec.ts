@@ -69,6 +69,33 @@ test('开始动作收到合法 JSON 但只有解释时必须修复出题', async
  assert.equal(calls,2)
  assert.equal(result.question?.prompt,ask.question.prompt)
 })
+test('换题重复历史题干时给模型明确反馈并修复成新题，保留历史', async () => {
+ const requests:any[]=[]
+ const practice:any={status:'active',target:'核对中间项',rounds:[{id:'old',closed:true,hinted:false,responses:[],question:ask.question}]}
+ const before=structuredClone(practice)
+ const fresh={...ask,question:{...ask.question,prompt:'$x^2+6x+9$ 是否等于 $(x-3)^2$？说明理由。'}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?{...ask,question:{...ask.question,prompt:' '+ask.question.prompt.replace(/x/g,'X')+' '}}:fresh)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',practice})
+ assert.equal(requests.length,2,'重复题应进入一次有界修复，而非直接交给保存层报错')
+ assert.equal(result.question?.prompt,fresh.question.prompt)
+ assert.match(requests[1].messages.at(-1).content,/重复.*历史|历史.*重复/)
+ assert.deepEqual(practice,before)
+})
+test('换题连续重复时有界失败，不返回重复题或改变历史', async () => {
+ let calls=0
+ const practice:any={status:'active',target:'核对中间项',rounds:[{id:'old',closed:true,hinted:false,responses:[],question:ask.question}]}
+ const before=structuredClone(practice)
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await assert.rejects(()=>service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',practice}))
+ assert.equal(calls,2)
+ assert.deepEqual(practice,before)
+})
 test('对话变式保存有效几何图，拒绝缺图和引用不存在的点',async()=>{
  const ai:any=Object.create(StudentWrongQuestionAiAnalysisService.prototype)
  const diagram={type:'geometry',points:[{id:'A',label:'A',x:20,y:20},{id:'B',label:'B',x:20,y:80},{id:'C',label:'C',x:80,y:80}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'A'}]}

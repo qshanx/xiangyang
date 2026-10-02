@@ -428,6 +428,10 @@ export class StudentWrongQuestionAiAnalysisService {
           throw new WrongQuestionAnalysisUnavailableError('开始练习需要一道完整新题，不能只返回讲解')
         }
         if (result.question) {
+          const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()
+          if (context.practice.rounds.some(round => round.question.prompt.replace(/\s+/g, '').toUpperCase() === prompt)) {
+            throw new WrongQuestionAnalysisUnavailableError('新题与历史练习题干重复，请围绕同一知识目标重新设计条件和提问，不能重复 practice.rounds 中的题目')
+          }
           const diagram = geometryDiagram(value.question?.diagram)
           if (value.question?.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习图形无效，请重试')
           if ((value.question?.requiresDiagram === true || /如图|下图|图中/.test(result.question.prompt)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习缺少必要图形，请重试')
