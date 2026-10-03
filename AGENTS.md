@@ -1,5 +1,10 @@
 # 协作与可追溯规则
 
+## 项目导航
+
+- 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
+- 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
+
 ## UI 与组件开发入口
 
 - UI 开发先读 [当前设计系统](docs/ui-design-system.md) 和 [组件使用合同](frontend/src/components/README.md)，按正式组件、生产页面范例及主题适用范围实施；根目录 `design.md` 保留为 Meadow 历史设计，当前主题规则以这两个入口及实际源码为准。

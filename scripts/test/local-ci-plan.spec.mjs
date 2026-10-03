@@ -56,7 +56,16 @@ test('planner verifies the complete working tree diff against the real baseline'
 
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
+  assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
+  assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
+})
+test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
+  assert.equal(classify(['scripts/local-staging.sh']), 'partial')
+  assert.equal(isCritical('scripts/local-staging.sh'), true)
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/local-staging-new.sh']), 'full')
+  assert.equal(classify(['scripts/test/local-staging-new.spec.mjs']), 'full')
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')

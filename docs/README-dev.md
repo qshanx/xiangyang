@@ -1,6 +1,6 @@
 # 向阳学力 — 开发环境标准化手册
 
-> 更新: 2026-10-02
+> 更新: 2026-10-03 | 验证与授权见 [local-ci.md](local-ci.md) 和 [AGENTS.md](../AGENTS.md)。
 
 ---
 
@@ -37,12 +37,12 @@ xiangyang/
 │   ├── stop-dev.bat       # Windows 兼容入口
 │   ├── restart-dev.bat    # 拒绝绕过 staging 直启
 │   ├── check-env.bat      # 环境检查（CMD版）
-│   ├── health-check.bat   # 健康检查（CMD版）
+│   ├── health-check.bat   # 转发 staging status，失败返回非零
 │   ├── start-dev.sh       # 转发 staging start
 │   ├── stop-dev.sh        # 转发 staging stop
 │   ├── restart-dev.sh     # 转发 staging start
 │   ├── check-env.sh       # 环境检查（Git Bash版）
-│   └── health-check.sh    # 健康检查（Git Bash版）
+│   └── health-check.sh    # 转发 staging status，失败返回非零
 ├── backend/               # NestJS 后端
 │   ├── src/               # 源码
 │   ├── prisma/            # 数据库 Schema + Seed
@@ -60,6 +60,8 @@ xiangyang/
 
 ## 四、本地部署与数据库
 
+首次 start 前由项目负责人预先配置 `backend/.env`；仅执行 sync 时，还需项目负责人预置快照脚本 `.local-staging/create-remote-snapshot.sh`，并配置 `.local-staging/remote.env` 及对应 SSH 凭据。钩子内部复制基础配置，再隔离覆写数据库、端口和资产路径；Agent 不手工读取或修改真实 `.env`。专用验收实例可由负责人通过 `.local-staging/instance.env` 配置，实际实例、端口和数据库以 status 输出为准。
+
 整套本地联调唯一入口：
 
 ```bash
@@ -73,11 +75,11 @@ bash scripts/local-staging.sh sync    # 显式刷新真实服务器快照，覆�
 
 后端构建信息在启动准备完成后记录。前端读取当前 checkout，源码改变但后端未重建时，status 明确显示不一致。旧数据库若没有恢复元数据则显示未记录；不把目录中最近的 dump 当作实际恢复证明。状态信息不输出数据库连接凭据。
 
-`start-dev.sh` / `stop-dev.sh` / `restart-dev.sh` 是兼容入口；Windows bat 不得绕过 staging 直接启动整套环境。
+`start-dev.sh` / `stop-dev.sh` / `restart-dev.sh` 是兼容入口；Windows bat 不得绕过 staging 直接启动整套环境。`health-check.sh` / `health-check.bat` 只转发同一 status；任一隔离数据库或服务检查失败时返回非零，并继续输出其他状态。
 
 ## 五、修改与验证
 
-任务分支修改完成后运行 `bash scripts/local-ci.sh`，默认按实际影响执行部分 CI；需要诊断失败用例时运行最小检查。完成后合入本地 main，通过上述入口重新部署并验收，再按已授权范围向远端发布。
+源码修改、文档和单组件测试无需先启动整套服务；完整联调和本地验收使用第四节的隔离入口。任务分支稳定后运行 `bash scripts/local-ci.sh`，默认自动规划实际受影响组件的部分 CI；需要诊断失败用例时运行最小检查，全量须阿磊对本次任务明确同意。验证后按第七节的已授权流程发布。
 
 单个 Module 调试可使用其测试命令；单测通过、构建通过和健康就绪均不能替代完整用户路径验收。
 
@@ -93,17 +95,9 @@ UI 修改先读 [当前设计系统](ui-design-system.md) 与 [组件使用合�
 
 ## 七、构建与发布
 
-```bash
-# 后端构建
-cd backend && npm run build
+生产发布使用仓库的已验证 PR 与部署流程，具体证明要求见 [local-ci.md](local-ci.md)。阿磊明确授权提交、推送、合并或发布后，在干净任务提交运行默认 CI，通过 `bash scripts/verified-pr.sh create "标题" 正文文件` 推送并登记证明、创建关联 Issue 的 PR；已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`。
 
-# 前端构建
-cd frontend && npm run build
-
-# 生产启动
-cd backend && node dist/main.js
-# 前端 dist/ 由 Nginx 或静态服务器托管
-```
+合并产生的新提交须重新验证并登记对应 `local-ci` 成功记录，再按已授权发布入口部署。GitHub Actions 保留部署及独立生产验收；本地联调始终使用第四节入口。CI、构建和健康就绪不能替代专项线上路径验收。
 
 ---
 

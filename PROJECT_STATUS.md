@@ -1,6 +1,7 @@
 # PROJECT_STATUS.md —— 当前健康仪表盘
 
 > 本文件只记录“现在怎样”。结构进 `ARCHITECTURE.md`，历史进 `PROJECT_LOG.md`，任务排期不在这里维护。
+> 2026-10-03 下述 Git 状态是本次修复前共享工作区的只读快照，其他 checkout 或版本变化后须重新核验；其余带日期的风险和测试指标为历史观测，本轮未确认生产阻塞已解除。
 
 ## 🔴 红线块（每次进会话必读）
 
@@ -12,13 +13,13 @@
 
 ### 未决违规 / P0 行动
 
-- P0：2026-09-02 核验 GitHub `origin/main` 为 `63ef53c`，本地 `main` 为 `4d6071a`，本地落后 11 个提交。分离当前工作区改动后，必须先 fast-forward 本地 `main`，再把它作为发布或架构审查基线。
+- Git 基线（2026-10-03 共享工作区快照）：当时为 detached HEAD `8267e943`，本地 `main` 为 `8b6d90fe`，`origin/main` 本地缓存为 `39b565dc`；本地 `main` 相对该缓存落后 38 个提交，工作区有未提交改动。本轮未 fetch，缓存不代表实时远端；发布或审查前按对应任务核验实际基线，先保护工作区，本状态记录不指示自动快进。
 - P0：已接受的 ADR 要求“业务服务 → 无状态 AI 网关 → 模型提供商”。P1-C/P1-D 已建立默认关闭的 V2 非流式与 V1 SSE Chat Port 试点，开启后不读取/解密模型 Key、不做国内直连 fallback；但 Courses Admin、Embedding、AI Models 管理和默认关闭的兼容路径仍未迁完，且生产未启用。不得宣称 ADR 已完全落地。详见 `docs/AI调用边界迁移清单-2026-08-23.md`。
 - P0：正式生产发布仍被无效模型 Key、国内 SSH 不可达、域名/证书、GitHub 生产参数、隔离恢复演练和 uploads 异机备份缺失阻断；工作流已改为在发布任何服务器前统一预检，但不得把健康页 200 或代码 CI 当成完整上线成功。详见 `docs/audits/2026-08-24-production-release-review.md`。
 
 ### 审计保鲜度
 
-上次可复核治理审计：2026-08-23 ｜ 基线范围：`f9c7067..origin/main` ｜ 之后提交：528 ｜ 阈值：超过 30 个提交或 30 天必须重审 ｜ 状态：红；本轮仅完成脊柱收敛与主分支静态复核，完整治理审计仍待执行。
+上次可复核治理审计：2026-08-23 ｜ 历史基线范围：`f9c7067..origin/main` ｜ 历史计数：之后提交 528（本轮未刷新）｜ 阈值：超过 30 个提交或 30 天必须重审 ｜ 状态：红；完整治理审计仍待执行。
 
 ---
 
@@ -26,8 +27,8 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 基线 | GitHub `origin/main` 为 `63ef53c`；本地 `main` 落后 11 个提交，当前工作区另有未提交改动 | 分离工作区后保持本地/远程 `main` 同步 | 红 |
-| 最大业务源码文件 | GitHub `origin/main` 的 `backend/src/student/student.service.ts` 为 2523 行 | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
+| Git 基线 | 2026-10-03 共享工作区快照：HEAD `8267e943`（detached）；本地 `main` `8b6d90fe`；`origin/main` 本地缓存 `39b565dc`，本地 main 相对缓存落后 38，工作区有未提交改动；未实时核验远端 | 按任务核验发布或审查基线并保护在制改动 | 红 |
+| 最大业务源码文件 | 历史记录的 `backend/src/student/student.service.ts` 为 2523 行，本轮未复核当前版本 | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 当前合并工作树 43 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
 | 后端测试基线 | #449 当前隔离工作树 `codex/issue-449-mastery-profile` 尚未提交：Insight/Projection/Outbox 定向 21/21、`tsc`、Nest build 通过；未跑无关全量与 CI。#109 教师可发布范围核心/HTTP 定向 13/13、#55 LearningAccess 家长关系管理定向核心/HTTP/Nest 45/45、guardian family 5/5、真实 PostgreSQL 生命周期审计 3/3 通过 | 后续票只跑与改动直接相关的关键集；保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningPlan/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度 | 黄 |
