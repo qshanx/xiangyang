@@ -61,7 +61,7 @@ test('photo and wrongbook changes select their business chain, not whole compone
   for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
     assert.equal(classify([file]), 'backend-student-learning')
   }
-  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudyEntry.vue', 'frontend/src/components/photo-study/PhotoCamera.vue', 'frontend/src/modules/wrong-question-correction.ts']) {
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudyEntry.vue', 'frontend/src/components/photo-study/PhotoCamera.vue', 'frontend/src/modules/wrong-question-correction.ts', 'frontend/test/mobile-release.browser.integration.spec.mjs']) {
     assert.equal(classify([file]), 'frontend-student-learning')
   }
   assert.equal(classify(['backend/src/student/wrong-question-conversation.ts', 'frontend/src/views/student/WrongBook.vue']), 'partial')

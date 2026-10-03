@@ -368,18 +368,10 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
     assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
-    assert.deepEqual(await page.$$eval('.mode-switch option', els=>els.map(e=>e.textContent.trim())), ['解题','识别题目'])
-    assert.equal(await page.$eval('.mode-switch select',e=>e.value),'collect','错题本入口保留识别题目意图')
+    assert.equal(await page.$('.mode-switch'),null,'拍题页只有拍完后的两个下一步动作')
     await page.goto(`${base}/student/photo-study`)
-    await page.waitForSelector('.photo-camera .mode-switch select', { visible: true })
-    assert.equal(await page.$eval('.mode-switch select',e=>e.value),'teacher','解题入口默认映射四步教学')
-    for(const {label,mode} of [{label:'识别题目',mode:'collect'},{label:'解题',mode:'teacher'}]){
-      await page.select('.photo-camera .mode-switch select',mode)
-      await page.waitForFunction(({label,mode}) => new URL(location.href).searchParams.get('mode')===mode
-        && document.querySelector('.photo-camera .mode-switch select')?.value===mode, {}, {label,mode})
-      assert.equal(await page.$eval('.camera-top > span',e=>e.textContent.trim()),label,'相机标题跟随当前入口')
-    }
-    assert.equal(writes.length,0,'仅切换模式不创建拍题批次')
+    await page.waitForSelector('.photo-camera', { visible: true })
+    assert.equal(writes.length,0,'进入拍题不创建批次或触发识别')
     for(const size of [{width:320,height:700},{width:390,height:844},{width:667,height:375}]){
       await page.setViewport(size)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
@@ -392,7 +384,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(await page.$eval('.photo-camera input[type=file]',e=>e.multiple),true)
     assert.deepEqual(writes.map(item=>item.path),['/batches',`/batches/${batchId}/pages`,`/batches/${batchId}/pages`],'多图采集不能自行识别或进入学习')
     assert.equal(await page.$('.card-fields textarea'),null)
-    await page.$$eval('.captured-pages button',buttons=>buttons.find(button=>button.textContent.trim()==='开始解题').click())
+    assert.deepEqual(await page.$$eval('.camera-next button',buttons=>buttons.map(button=>button.textContent.trim())),['解题','识别题目']); await page.$$eval('.camera-next button',buttons=>buttons.find(button=>button.textContent.trim()==='解题').click()); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
     await page.waitForFunction(()=>document.querySelector('.card-actions button:not(:disabled)'))
@@ -416,6 +408,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
       assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().width>200),'核对区域保留可用宽度')
     }
     await page.reload()
+    await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
     assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title,'刷新按批次恢复已识别题目')
@@ -423,7 +416,8 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     const shots=process.env.MOBILE_RELEASE_ARTIFACTS
     if(shots){await mkdir(shots,{recursive:true});await page.setViewport({width:390,height:844});await page.screenshot({path:join(shots,'photo-review-mobile.png')})}
     await page.setViewport({width:1440,height:1000})
-    await page.waitForSelector('.desktop-upload', { visible: true })
+    await page.waitForSelector('.photo-workspace', { visible: true })
+    assert.equal(await page.$('.desktop-upload'),null,'核对题目时不重复显示采集表单')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
     assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().left>=document.querySelector('.original-panel').getBoundingClientRect().right),'桌面保留原图与核对内容并排布局')
     assert.deepEqual(unexpected,[])
