@@ -254,5 +254,14 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
  .photo-session-coach.question-learning-page .coach-topbar .phase-steps > button { flex-direction:column; gap:2px; padding:6px 2px; font-size:15px; min-height:58px; }
  .photo-session-coach.question-learning-page .coach-topbar .phase-steps b { width:20px; height:20px; font-size:13px; }
 }
+@media(max-width:899px) and (max-height:500px) and (orientation:landscape) {
+ .photo-session-coach { gap:8px; }
+ .photo-session-coach.question-learning-page .coach-topbar { display:grid; grid-template-columns:136px minmax(0,1fr); gap:8px; }
+ .photo-session-coach.question-learning-page .coach-topbar .phase-steps { width:auto; min-width:0; }
+ .photo-session-coach.question-learning-page .coach-topbar .phase-steps > button { flex-direction:row; min-height:44px; gap:4px; }
+ .photo-session-coach .workspace { display:grid; grid-template-columns:136px minmax(0,1fr); }
+ .photo-session-coach aside { min-width:0; max-height:none; }
+ .photo-session-coach .conversation { padding:12px; }
+}
 </style>
 <style scoped src="./QuestionLearningTheme.css" />

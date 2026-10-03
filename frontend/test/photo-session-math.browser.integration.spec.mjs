@@ -41,7 +41,7 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
  const sid = '22222222-2222-4222-8222-222222222222'
  const sourceImage = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
  try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 430, height: 932 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 430, height: 932 }, { width: 390, height: 844 }, { width: 320, height: 720 }, { width: 667, height: 375 }]) {
    const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport(viewport)
    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
    await page.setRequestInterception(true)
@@ -74,6 +74,22 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
    if (process.env.PHOTO_LAYOUT_SCREENSHOTS) {
     await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true })
     await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `session-${viewport.width}.png`) })
+   }
+   if (viewport.width === 1440) {
+    for (const resized of [{ width: 390, height: 844 }, { width: 320, height: 720 }, { width: 667, height: 375 }, viewport]) {
+     await page.setViewport(resized)
+     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+     assert.equal(await page.$eval('.workspace aside details', node => node.open), true, '连续缩放保留展开的原题')
+     const layout = await page.evaluate(() => {
+      const input = document.querySelector('[aria-label="给教练的消息"]').getBoundingClientRect()
+      return { inputBottom: input.bottom, conversationHeight: document.querySelector('.conversation').getBoundingClientRect().height, overflow: document.documentElement.scrollWidth > innerWidth,
+       controls: [...document.querySelectorAll('.input-row > button')].map(node => ({ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height })) }
+     })
+     assert.ok(layout.inputBottom <= resized.height + 1, `${resized.width}×${resized.height} 连续缩放、原题展开时输入区可见，实际bottom=${layout.inputBottom}`)
+     assert.equal(layout.overflow, false); assert.ok(layout.conversationHeight >= 60, '保留可滚动阅读的对话空间')
+     assert.ok(layout.controls.every(control => control.width >= 44 && control.height >= 44), '输入操作至少44×44px')
+     if (process.env.PHOTO_LAYOUT_SCREENSHOTS) await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `session-resize-${resized.width}x${resized.height}.png`) })
+    }
    }
    await page.type('[aria-label="给教练的消息"]', '我先检查完全平方公式')
    await page.click('[aria-label="返回错题本"]')
