@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
-const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
+const fixture = new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)
+const image = readFileSync(fixture), png = image.toString('base64')
 for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'manual-desktop', 'manual-mobile', 'single-desktop', 'single-mobile', 'incomplete-desktop', 'incomplete-mobile']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual'), teacherIntent = flow.startsWith('teacher'), incomplete = flow.startsWith('incomplete'), single = incomplete || flow.startsWith('single')
  const { default: puppeteer } = await import('puppeteer-core')
@@ -10,7 +13,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
  let batch = { id: 'new-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'teacher', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000)
-  await page.setViewport({ width: mobile ? 390 : 1440, height: 900 })
+  await page.setViewport({ width: mobile ? 390 : 1440, height: mobile ? 844 : 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
   await page.setRequestInterception(true)
   page.on('request', request => {
@@ -18,18 +21,18 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    if (!path.startsWith('/api/')) return request.continue()
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1, height: 1 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(JSON.parse(request.postData()).mode, 'teacher'); return reply(batch) }
    if (path.endsWith('/intention')) { calls.push('intention'); batch.mode = JSON.parse(request.postData()).mode; batch.revision++; batch.decisionRevision++; return reply(batch) }
-   if (path.endsWith('/acquisition')) { calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { const action = JSON.parse(request.postData()).action; calls.push(action); batch.acquisitionStatus = action === 'end' ? 'ended' : 'collecting'; batch.revision++; return reply(batch) }
    if (path.endsWith('/candidates') && request.method() === 'POST') { calls.push('manual-region'); batch.candidates = [{ id: 'manual', revision: 1, regions: JSON.parse(request.postData()).regions, selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }]; batch.revision++; return reply(batch) }
-   if (path.endsWith('/locate')) { calls.push('locate'); if (!batch.candidates.length) batch.candidates = (single ? [1] : [1, 2]).map(n => ({ id: `c${n}`, revision: 1, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null })); batch.revision++; return reply(batch) }
+   if (path.endsWith('/locate')) { calls.push('locate'); if (!calls.includes('end')) assert.equal(batch.acquisitionStatus, 'collecting', 'upload locates while collection stays open'); if (manual) return request.respond({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 422, message: '未能自动框出题目' }) }); const pageId = path.split('/').at(-2); if (single && !batch.candidates.length) batch.candidates = [{ id: 'c1', revision: 1, regions: batch.pages.map(page => ({ pageId: page.id, rect: { x: 100, y: 240, width: 800, height: 800 } })), selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }]; else if (!single && !batch.candidates.some(candidate => candidate.regions.some(region => region.pageId === pageId))) batch.candidates.push({ id: `c${pageId.slice(1)}`, revision: 1, regions: [{ pageId, rect: { x: 100, y: 240, width: 800, height: 800 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }); batch.revision++; return reply(batch) }
    if (request.method() === 'PATCH' && path.includes('/candidates/')) { const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, JSON.parse(request.postData()).patch); candidate.revision++; batch.revision++; return reply(batch) }
    if (path.endsWith('/recognize')) { calls.push('recognize'); const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, { revision: candidate.revision + 1, status: incomplete ? 'needs_review' : 'ready', recognitionEvidence: { complete: !incomplete, missing: incomplete ? ['必要图表'] : [], answerStatus: 'not_provided', source: 'image' }, card: { title: `测试题 ${candidate.id}`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
    if (path.endsWith('/structure')) { calls.push('structure'); const body = JSON.parse(request.postData()); assert.equal(body.groups.length, 1); assert.equal(body.candidates.length, 2); batch.candidates = [{ ...batch.candidates[0], id: 'merged', revision: 1, status: 'located', card: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
    if (path.endsWith('/verify')) { calls.push('verify'); const candidate = batch.candidates.find(item => path.includes(item.id)); candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { if (!teacherIntent) assert.equal(batch.candidates[0].selected, false); assert.equal(batch.candidates[0].wrongQuestionId, null); calls.push('teacher'); batch.candidates[0].sessionId = '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: batch.candidates[0].sessionId, wrongQuestionId: null }) }
+   if (path.endsWith('/teacher')) { const candidate = batch.candidates.find(item => path.includes(item.id)); if (!teacherIntent) assert.equal(candidate.selected, false); assert.equal(candidate.wrongQuestionId, null); calls.push('teacher'); candidate.sessionId = '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: candidate.sessionId, wrongQuestionId: null }) }
    if (path.endsWith('/coaching')) return reply({ sessionId: '11111111-1111-4111-8111-111111111111', wrongQuestionId: null, version: 1, phase: 'guide', question: { title: '测试题 merged', hasSourceImage: false }, messages: [], learningMap: { content: '未收录题学习地图' } })
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/new-batch')) return reply(batch)
@@ -39,26 +42,29 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   await page.goto(`${base}/student/photo-study`)
   await page.waitForSelector(mobile ? '.photo-camera' : '.desktop-upload')
   assert.equal(await page.$('.mode-switch, .desktop-modes, .source-name'), null, 'capture has no mode selector or naming form')
-  async function upload(count) { await page.evaluate((png, count, mobile) => { const transfer = new DataTransfer(); for (let i = 0; i < count; i++) transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], `q${i}.png`, { type: 'image/png' })); const input = document.querySelector(mobile ? '.photo-camera input[type=file]' : '.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png, count, mobile) }
-  await upload(2); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
-  assert.deepEqual(calls, ['upload', 'upload'], 'uploading all selected images cannot start identification or teaching')
-  await upload(2); await page.waitForFunction(() => document.querySelector('[role=alert]')?.textContent.includes('最多 3 张'))
+  async function upload(count) {
+   if (mobile && !await page.$('.photo-camera')) { await page.click('.capture-toolbar > button'); await page.waitForSelector('.photo-camera') }
+   await page.evaluate((png, count, mobile) => { const transfer = new DataTransfer(); for (let i = 0; i < count; i++) transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], `q${i}.png`, { type: 'image/png' })); const input = document.querySelector(mobile ? '.photo-camera input[type=file]' : 'input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png, count, mobile)
+  }
+  await upload(2); await page.waitForSelector('.capture-pages .region-picker img'); await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
+  assert.equal(batch.pages.length, 2); assert.equal(batch.acquisitionStatus, 'collecting')
+  assert.equal(calls.filter(call => call === 'upload').length, 2); assert.equal(calls.filter(call => call === 'locate').length, single ? 1 : 2)
+  assert.equal(calls.some(call => ['recognize', 'teacher', 'end', 'verify'].includes(call)), false, 'upload automatically locates but cannot recognize, end acquisition, collect, or teach')
+  if (mobile) assert.equal(await page.$('.photo-camera'), null, 'successful upload closes camera and reveals the crop directly')
+  await upload(2); await page.waitForFunction(() => [...document.querySelectorAll('[role=alert]')].some(node => node.textContent.includes('最多 3 张')))
   assert.equal(batch.pages.length, 2)
-  assert.deepEqual(await page.$$eval(mobile ? '.camera-next button' : '.capture-next button', nodes => nodes.map(node => node.textContent)), ['解题', '识别题目'])
+  if (mobile) { await page.click('.photo-camera [aria-label="关闭拍题"]'); await page.waitForSelector('.photo-camera', { hidden: true }) }
+  assert.deepEqual(await page.$$eval('.capture-next button', nodes => nodes.map(node => node.textContent)), ['解题', '识别题目'])
   if (manual) {
-   await page.click(mobile ? '.captured-pages button' : '.capture-thumbnails button'); await page.waitForSelector('[aria-label="图片预览"]')
-   await page.$$eval('.image-preview button', nodes => nodes.find(node => node.textContent === '调整题目范围').click())
-  } else {
-   await page.$$eval(mobile ? '.camera-next button' : '.capture-next button', (nodes, teacherIntent) => { const button = nodes.find(node => node.textContent === (teacherIntent ? '解题' : '识别题目')); button.click(); button.click() }, teacherIntent)
+   await page.click('.simple-empty button'); await page.waitForFunction(() => document.querySelectorAll('.capture-pages .region-box').length === 1 && !document.querySelector('.capture-next button')?.disabled)
+   assert.equal(calls.includes('manual-region'), true); assert.equal(batch.acquisitionStatus, 'collecting'); assert.equal(calls.includes('end'), false); assert.equal(calls.includes('recognize'), false); assert.equal(calls.includes('teacher'), false)
+   await page.$$eval('.capture-next button', nodes => nodes.find(node => node.textContent === '识别题目').click())
+   await page.waitForSelector('[aria-label="核对题目完整性"]')
+   assert.equal(calls.filter(call => call === 'end').length, 1); assert.equal(calls.filter(call => call === 'recognize').length, 1); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false); return
   }
-  if (manual) {
-   await page.waitForSelector('.region-picker img'); assert.equal(calls.includes('locate'), false); assert.equal(calls.includes('recognize'), false); assert.equal(calls.includes('teacher'), false)
-   await page.waitForSelector('.candidate-detail')
-   await page.click('.candidate-detail .card-actions button'); await page.waitForSelector('[aria-label="核对题目完整性"]')
-   assert.equal(calls.includes('manual-region'), true); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false); return
-  }
+  await page.$$eval('.capture-next button', (nodes, teacherIntent) => { const button = nodes.find(node => node.textContent === (teacherIntent ? '解题' : '识别题目')); button.click(); button.click() }, teacherIntent)
   await page.waitForSelector('[aria-label="核对题目完整性"]')
-  assert.equal(calls.filter(c => c === 'end').length, 1); assert.equal(calls.filter(c => c === 'recognize').length, single ? 1 : 2)
+  assert.equal(calls.filter(c => c === 'end').length, 1); assert.equal(calls.filter(c => c === 'recognize').length, single || teacherIntent ? 1 : 2)
   assert.equal(calls.includes('teacher'), false)
   assert.equal(batch.mode, teacherIntent ? 'teacher' : 'collect')
   assert.equal(await page.$('.target-row, .source-filter, .region-tools'), null, 'ordinary review hides management tools')
@@ -68,7 +74,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    assert.equal(await page.$eval('.verification button.primary', button => button.disabled), incomplete)
    if (incomplete) {
     await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click())
-    await page.waitForSelector(mobile ? '.photo-camera' : '.desktop-upload'); await upload(1)
+    await page.waitForSelector(mobile ? '.photo-camera' : '.capture-pages'); await upload(1)
     await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '3 页')
     assert.equal(batch.candidates.length, 1); assert.equal(batch.id, 'new-batch'); assert.equal(calls.includes('teacher'), false)
    }
@@ -77,7 +83,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   if (teacherIntent) {
    assert.equal(await page.$('.candidate-top input'), null, 'learning does not require collection or notebook')
    await page.click('.verification button.primary'); await page.waitForSelector('.learning-map')
-   assert.deepEqual(calls.slice(-2), ['verify', 'teacher']); assert.equal(batch.candidates.length, 2); assert.equal(batch.targetNotebookId, null); return
+   assert.deepEqual(calls.slice(-2), ['verify', 'teacher']); assert.equal(batch.candidates.length, 2); assert.equal(batch.candidates.find(item => item.id === 'c1').card, null, 'learning recognizes only the selected second-page candidate'); assert.equal(batch.candidates.find(item => item.id === 'c2').sessionId, '11111111-1111-4111-8111-111111111111'); assert.equal(batch.targetNotebookId, null); return
   }
   await page.click('.correction-toggle'); await page.waitForSelector('.structure-choices')
   await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input'); await page.click('[data-testid=merge-photo-questions]')
@@ -154,5 +160,98 @@ for (const collected of [false, true]) test(`all upload sources restore the same
   assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid)
   await requestCorrection(); await page.click('[aria-label="确认纠正识别"] button:last-of-type'); await page.waitForFunction(() => !document.querySelector('.candidate-detail textarea'))
   assert.equal(batch.candidates[0].sessionId, null); assert.equal(batch.candidates[0].verification, null); assert.equal(await page.$('.verification'), null)
+ } finally { await browser.close() }
+})
+
+for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`automatic crop layout ${mobile ? 'mobile' : 'desktop'} ${initialCount} images`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const calls = [], savedRegions = []
+ const batch = { id: 'layout-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'teacher', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000)
+  await page.setViewport({ width: mobile ? 390 : 1440, height: mobile ? 844 : 900, hasTouch: mobile })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/locate')) {
+    assert.equal(batch.acquisitionStatus, 'collecting'); calls.push('locate')
+    const pageId = path.split('/').at(-2)
+    for (const [index, rect] of [{ x: 60, y: 140, width: 880, height: 420 }, { x: 60, y: 650, width: 880, height: 400 }].entries()) batch.candidates.push({ id: `${pageId}-q${index + 1}`, revision: 1, regions: [{ pageId, rect }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null })
+    batch.revision++; return reply(batch)
+   }
+   if (request.method() === 'PATCH' && path.includes('/candidates/')) { const candidate = batch.candidates.find(item => path.includes(item.id)), patch = JSON.parse(request.postData()).patch; savedRegions.push({ id: candidate.id, regions: patch.regions }); Object.assign(candidate, patch); candidate.revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/layout-batch')) return reply(batch)
+   if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
+   if (path.endsWith('/recognize') || path.endsWith('/teacher') || path.endsWith('/collect') || path.endsWith('/acquisition')) { calls.push('unexpected-next-step'); assert.fail('crop interactions cannot start recognition, teaching, collection, or end acquisition') }
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study`)
+  await page.waitForSelector(mobile ? '.photo-camera' : '.desktop-upload')
+  await page.evaluate((png, count, mobile) => { const transfer = new DataTransfer(); for (let i = 0; i < count; i++) transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], `paper-${i + 1}.png`, { type: 'image/png' })); const input = document.querySelector(mobile ? '.photo-camera input[type=file]' : 'input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png, initialCount, mobile)
+  await page.waitForFunction(() => document.querySelectorAll('.capture-pages .region-box').length === 2 && !document.querySelector('.capture-next button')?.disabled)
+  assert.equal(batch.acquisitionStatus, 'collecting'); assert.equal(calls.filter(call => call === 'locate').length, initialCount)
+  assert.equal(await page.$('.desktop-upload, .image-preview, .region-tools, .photo-camera'), null, 'upload reveals full-sized crop without a preview or management detour')
+  assert.equal(await page.$$eval('.capture-next button', buttons => buttons.map(button => button.textContent).join('|')), '解题|识别题目')
+  assert.equal(await page.$$eval('.capture-pages .gesture-handle', handles => handles.length), 4, 'selected box has four corner handles')
+  assert.equal(await page.$$eval('.capture-thumbnails button', buttons => buttons.length), initialCount === 1 ? 0 : 3)
+  const layout = await page.evaluate(() => {
+   const stage = document.querySelector('.capture-pages .region-stage').getBoundingClientRect(), next = document.querySelector('.capture-next').getBoundingClientRect(), root = document.querySelector('.content-body')
+   return { width: innerWidth, stage: { width: stage.width, height: stage.height, top: stage.top }, next: { bottom: next.bottom, width: next.width }, overflow: document.documentElement.scrollWidth > innerWidth + 1 || !!root && root.scrollWidth > root.clientWidth + 1 }
+  })
+  assert.equal(layout.overflow, false, 'crop has no horizontal overflow'); assert.ok(layout.stage.width >= (mobile ? 300 : 600), 'image is the primary workspace'); assert.ok(layout.stage.height >= 240 && layout.stage.height <= (mobile ? 480 : 560))
+  if (mobile) assert.ok(layout.next.bottom <= 844, 'crop and next actions fit the mobile viewport')
+  if (process.env.PHOTO_LAYOUT_SCREENSHOTS) { mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `photo-crop-${mobile ? 'mobile' : 'desktop'}-${initialCount}-images.png`), fullPage: true }) }
+
+  const touch = mobile ? await page.createCDPSession() : null
+  async function drag(from, to) {
+   if (touch) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let step = 1; step <= 4; step++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (to.x - from.x) * step / 4, y: from.y + (to.y - from.y) * step / 4 }] })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+   } else { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 4 }); await page.mouse.up() }
+  }
+  if (mobile) await page.evaluate(() => document.querySelector('.region-stage').addEventListener('pointerdown', event => { window.__cropPointerType = event.pointerType }, { once: true }))
+  const candidate = batch.candidates.find(item => item.id === `p${initialCount}-q1`), beforeMove = { ...candidate.regions[0].rect }
+  const box = await page.$('.capture-pages .region-box.active'), bounds = await box.boundingBox(), saveMove = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
+  await drag({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, { x: bounds.x + bounds.width / 2 + 16, y: bounds.y + bounds.height / 2 + 12 }); await saveMove
+  if (mobile) assert.equal(await page.evaluate(() => window.__cropPointerType), 'touch', 'mobile drag follows a real touch pointer')
+  await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
+  assert.ok(candidate.regions[0].rect.x > beforeMove.x && candidate.regions[0].rect.y > beforeMove.y, 'drag saves the adjusted natural-image coordinates')
+  const beforeResize = { ...candidate.regions[0].rect }, handle = await page.$('.capture-pages .gesture-handle.resize'), corner = await handle.boundingBox(), saveResize = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
+  await drag({ x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, { x: corner.x + corner.width / 2 + 8, y: corner.y + corner.height / 2 + 10 }); await saveResize
+  await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
+  assert.ok(candidate.regions[0].rect.width > beforeResize.width && candidate.regions[0].rect.height > beforeResize.height, 'corner resize saves the new width and height')
+  await page.focus('.capture-pages .region-box.active')
+  const beforeKey = candidate.regions[0].rect.x, saveKey = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
+  await page.keyboard.press('ArrowRight'); await saveKey; await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
+  assert.equal(candidate.regions[0].rect.x, beforeKey + 1, 'keyboard can adjust the selected box precisely'); assert.equal(savedRegions.length, 3)
+  const savedRect = { ...candidate.regions[0].rect }
+  await page.click('.capture-pages .region-box:not(.active)'); assert.equal(await page.$eval('.capture-pages .region-box.active span', node => node.textContent), String(initialCount * 2), 'tap selects another box without hiding the first box')
+
+  if (initialCount === 3) { await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active span')?.textContent === '1'); assert.equal(await page.$$eval('.capture-pages .region-box', boxes => boxes.length), 2); assert.equal(await page.$eval('.capture-thumbnails [aria-label="查看第 1 张图片"]', button => button.getAttribute('aria-pressed')), 'true') }
+  await page.waitForFunction(() => !document.querySelector('.capture-toolbar > button')?.disabled)
+  if (mobile) {
+   await page.click('.capture-toolbar > button'); await page.waitForSelector('.photo-camera'); assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
+   const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fixture.pathname])
+  } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fixture.pathname]) }
+  if (initialCount === 1) {
+   await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页' && !document.querySelector('.capture-next button')?.disabled)
+   assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.capture-thumbnails button', buttons => buttons.length), 2)
+   await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active span')?.textContent === '1')
+   assert.deepEqual(batch.candidates.find(item => item.id === candidate.id).regions[0].rect, savedRect, 'adjusted region survives adding an image and returning to its thumbnail')
+  } else {
+   await page.waitForFunction(() => [...document.querySelectorAll('[role=alert]')].some(node => node.textContent.includes('最多 3 张'))); assert.equal(batch.pages.length, 3)
+   if (mobile) { await page.click('.photo-camera [aria-label="关闭拍题"]'); await page.waitForSelector('.photo-camera', { hidden: true }) }
+  }
+  assert.equal(batch.acquisitionStatus, 'collecting'); assert.equal(calls.includes('unexpected-next-step'), false)
  } finally { await browser.close() }
 })
