@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
-for (const flow of ['desktop', 'mobile', 'manual-desktop', 'manual-mobile']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
- const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual')
+for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'manual-desktop', 'manual-mobile', 'single-desktop', 'single-mobile', 'incomplete-desktop', 'incomplete-mobile']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual'), teacherIntent = flow.startsWith('teacher'), incomplete = flow.startsWith('incomplete'), single = incomplete || flow.startsWith('single')
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const calls = []
@@ -24,12 +24,12 @@ for (const flow of ['desktop', 'mobile', 'manual-desktop', 'manual-mobile']) tes
    if (path.endsWith('/intention')) { calls.push('intention'); batch.mode = JSON.parse(request.postData()).mode; batch.revision++; batch.decisionRevision++; return reply(batch) }
    if (path.endsWith('/acquisition')) { calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/candidates') && request.method() === 'POST') { calls.push('manual-region'); batch.candidates = [{ id: 'manual', revision: 1, regions: JSON.parse(request.postData()).regions, selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }]; batch.revision++; return reply(batch) }
-   if (path.endsWith('/locate')) { calls.push('locate'); if (!batch.candidates.length) batch.candidates = [1, 2].map(n => ({ id: `c${n}`, revision: 1, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null })); batch.revision++; return reply(batch) }
+   if (path.endsWith('/locate')) { calls.push('locate'); if (!batch.candidates.length) batch.candidates = (single ? [1] : [1, 2]).map(n => ({ id: `c${n}`, revision: 1, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null })); batch.revision++; return reply(batch) }
    if (request.method() === 'PATCH' && path.includes('/candidates/')) { const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, JSON.parse(request.postData()).patch); candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/recognize')) { calls.push('recognize'); const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, { revision: candidate.revision + 1, status: 'ready', card: { title: `测试题 ${candidate.id}`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
+   if (path.endsWith('/recognize')) { calls.push('recognize'); const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, { revision: candidate.revision + 1, status: incomplete ? 'needs_review' : 'ready', recognitionEvidence: { complete: !incomplete, missing: incomplete ? ['必要图表'] : [], answerStatus: 'not_provided', source: 'image' }, card: { title: `测试题 ${candidate.id}`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
    if (path.endsWith('/structure')) { calls.push('structure'); const body = JSON.parse(request.postData()); assert.equal(body.groups.length, 1); assert.equal(body.candidates.length, 2); batch.candidates = [{ ...batch.candidates[0], id: 'merged', revision: 1, status: 'located', card: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
    if (path.endsWith('/verify')) { calls.push('verify'); const candidate = batch.candidates.find(item => path.includes(item.id)); candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return reply(batch) }
-   if (path.endsWith('/teacher')) { assert.equal(batch.candidates[0].selected, false); assert.equal(batch.candidates[0].wrongQuestionId, null); calls.push('teacher'); batch.candidates[0].sessionId = '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: batch.candidates[0].sessionId, wrongQuestionId: null }) }
+   if (path.endsWith('/teacher')) { if (!teacherIntent) assert.equal(batch.candidates[0].selected, false); assert.equal(batch.candidates[0].wrongQuestionId, null); calls.push('teacher'); batch.candidates[0].sessionId = '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: batch.candidates[0].sessionId, wrongQuestionId: null }) }
    if (path.endsWith('/coaching')) return reply({ sessionId: '11111111-1111-4111-8111-111111111111', wrongQuestionId: null, version: 1, phase: 'guide', question: { title: '测试题 merged', hasSourceImage: false }, messages: [], learningMap: { content: '未收录题学习地图' } })
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/new-batch')) return reply(batch)
@@ -38,32 +38,48 @@ for (const flow of ['desktop', 'mobile', 'manual-desktop', 'manual-mobile']) tes
   })
   await page.goto(`${base}/student/photo-study`)
   await page.waitForSelector(mobile ? '.photo-camera' : '.desktop-upload')
-  if (mobile) assert.deepEqual(await page.$$eval('.mode-switch option', nodes => nodes.map(n => n.textContent)), ['解题', '识别题目'])
-  else assert.deepEqual(await page.$$eval('.desktop-modes button', nodes => nodes.map(n => n.textContent)), ['解题', '识别题目'])
+  assert.equal(await page.$('.mode-switch, .desktop-modes, .source-name'), null, 'capture has no mode selector or naming form')
   async function upload(count) { await page.evaluate((png, count, mobile) => { const transfer = new DataTransfer(); for (let i = 0; i < count; i++) transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], `q${i}.png`, { type: 'image/png' })); const input = document.querySelector(mobile ? '.photo-camera input[type=file]' : '.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png, count, mobile) }
   await upload(2); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
   assert.deepEqual(calls, ['upload', 'upload'], 'uploading all selected images cannot start identification or teaching')
   await upload(2); await page.waitForFunction(() => document.querySelector('[role=alert]')?.textContent.includes('最多 3 张'))
   assert.equal(batch.pages.length, 2)
-  if (mobile) await page.select('.mode-switch select', 'collect')
-  else await page.click('.desktop-modes button:last-child')
-  await page.waitForSelector('[role=alertdialog]'); assert.equal(batch.mode, 'teacher')
-  await page.click('[role=alertdialog] button:first-of-type'); assert.equal(batch.mode, 'teacher')
-  if (mobile) await page.select('.mode-switch select', 'collect')
-  else await page.click('.desktop-modes button:last-child')
-  await page.waitForSelector('[role=alertdialog]'); await page.click('[role=alertdialog] button:last-of-type')
-  await page.waitForFunction(() => document.querySelector('.photo-header h1')?.textContent === '识别题目')
-  assert.equal(batch.pages.length, 2)
-  await page.$$eval(mobile ? '.captured-pages > button' : '.capture-pages > button', (buttons, manual) => buttons.find(button => button.textContent === (manual ? '手动框选题目' : '开始识别')).click(), manual)
+  assert.deepEqual(await page.$$eval(mobile ? '.camera-next button' : '.capture-next button', nodes => nodes.map(node => node.textContent)), ['解题', '识别题目'])
+  if (manual) {
+   await page.click(mobile ? '.captured-pages button' : '.capture-thumbnails button'); await page.waitForSelector('[aria-label="图片预览"]')
+   await page.$$eval('.image-preview button', nodes => nodes.find(node => node.textContent === '调整题目范围').click())
+  } else {
+   await page.$$eval(mobile ? '.camera-next button' : '.capture-next button', (nodes, teacherIntent) => { const button = nodes.find(node => node.textContent === (teacherIntent ? '解题' : '识别题目')); button.click(); button.click() }, teacherIntent)
+  }
   if (manual) {
    await page.waitForSelector('.region-picker img'); assert.equal(calls.includes('locate'), false); assert.equal(calls.includes('recognize'), false); assert.equal(calls.includes('teacher'), false)
-   await page.$$eval('.region-tools button', buttons => buttons.find(button => button.textContent === '添加题目区域').click()); await page.waitForSelector('.candidate-detail')
+   await page.waitForSelector('.candidate-detail')
    await page.click('.candidate-detail .card-actions button'); await page.waitForSelector('[aria-label="核对题目完整性"]')
-   assert.equal(calls.includes('manual-region'), true); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(await page.$eval('.verification button.primary', node => node.disabled), true); return
+   assert.equal(calls.includes('manual-region'), true); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false); return
   }
   await page.waitForSelector('[aria-label="核对题目完整性"]')
-  assert.equal(calls.filter(c => c === 'end').length, 1); assert.equal(calls.filter(c => c === 'recognize').length, 2)
+  assert.equal(calls.filter(c => c === 'end').length, 1); assert.equal(calls.filter(c => c === 'recognize').length, single ? 1 : 2)
   assert.equal(calls.includes('teacher'), false)
+  assert.equal(batch.mode, teacherIntent ? 'teacher' : 'collect')
+  assert.equal(await page.$('.target-row, .source-filter, .region-tools'), null, 'ordinary review hides management tools')
+  if (single) {
+   assert.equal(batch.mode, 'collect', 'one recognized question cannot change the selected intent')
+   assert.equal(batch.candidates.length, 1); assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
+   assert.equal(await page.$eval('.verification button.primary', button => button.disabled), incomplete)
+   if (incomplete) {
+    await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click())
+    await page.waitForSelector(mobile ? '.photo-camera' : '.desktop-upload'); await upload(1)
+    await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '3 页')
+    assert.equal(batch.candidates.length, 1); assert.equal(batch.id, 'new-batch'); assert.equal(calls.includes('teacher'), false)
+   }
+   return
+  }
+  if (teacherIntent) {
+   assert.equal(await page.$('.candidate-top input'), null, 'learning does not require collection or notebook')
+   await page.click('.verification button.primary'); await page.waitForSelector('.learning-map')
+   assert.deepEqual(calls.slice(-2), ['verify', 'teacher']); assert.equal(batch.candidates.length, 2); assert.equal(batch.targetNotebookId, null); return
+  }
+  await page.click('.correction-toggle'); await page.waitForSelector('.structure-choices')
   await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input'); await page.click('[data-testid=merge-photo-questions]')
   await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 1)
   await page.click('.candidate-detail .card-actions button'); await page.waitForSelector('[aria-label="核对题目完整性"]')
@@ -104,7 +120,7 @@ for (const collected of [false, true]) test(`all upload sources restore the same
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    return reply([])
   })
-  await page.goto(`${base}/student/wrong-book`); await page.waitForSelector('.upload-sources > button'); await page.click('.upload-sources > button'); await page.waitForSelector('.source-group'); await page.click('.source-group')
+  await page.goto(`${base}/student/wrong-book`); await page.waitForSelector('.header-actions .source-history-toggle'); await page.click('.header-actions .source-history-toggle'); await page.waitForSelector('.source-group'); await page.click('.source-group')
   await page.waitForSelector('.candidate-detail'); assert.match(await page.$eval('.candidate-detail', node => node.textContent), /继续学习/)
   await page.evaluate(() => { document.querySelector('.photo-study').style.minHeight = '2500px'; const container = document.querySelector('.content-body'); container.scrollTop = 300; container.dispatchEvent(new Event('scroll')) })
   await page.waitForFunction(() => !document.querySelector('.notice[role=status]')?.textContent.includes('正在保存'))
@@ -123,14 +139,14 @@ for (const collected of [false, true]) test(`all upload sources restore the same
   delayPresentation = false
 
 
-  await page.$eval('.source-name input', input => { input.value = '改名保留学习'; input.dispatchEvent(new Event('input', { bubbles: true })) }); await page.click('.source-name button'); await page.waitForFunction(() => document.querySelector('.source-name input')?.value === '改名保留学习' && document.querySelector('.source-name button')?.disabled)
+  assert.equal(await page.$('.source-name'), null); assert.equal(batch.name, '本次上传'); await page.click('.correction-toggle'); await page.waitForSelector('.source-filter')
   await page.click('.candidate-card:first-child > .card-actions button:last-child'); await page.waitForFunction(() => document.querySelector('.candidate-card:last-child textarea')?.value === '保留原题 1'); await page.click('.candidate-card:first-child .candidate-title'); await page.waitForFunction(() => document.querySelector('.candidate-card:first-child textarea')?.value === '保留原题 2')
-  assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid); assert.equal(presentations.filter(body => body.name || body.candidateIds).length, 2)
+  assert.equal(batch.candidates.find(item => item.id === 'c1').sessionId, sid); assert.equal(presentations.filter(body => body.name || body.candidateIds).length, 1)
   await page.click('.candidate-card:last-child .candidate-title'); await page.select('.source-filter select', 'learned')
   await page.$$eval('.candidate-detail button', buttons => buttons.find(button => button.textContent.trim() === '继续学习').click())
   await page.waitForSelector('.learning-map'); await page.waitForSelector('.original-image .preview img'); assert.match(await page.$eval('.learning-map', node => node.textContent), /保留学习地图/)
   assert.equal(teachers.length, 1); assert.equal(teachers[0].expectedRevision, 3)
-  await page.click('[aria-label="返回本次上传"]'); await page.waitForSelector('.candidate-detail'); assert.match(await page.$eval('.candidate-detail textarea', node => node.value), /保留原题 1/); assert.equal(await page.$eval('.source-filter select', node => node.value), 'learned'); assert.equal(batch.viewState.filter, 'learned')
+  await page.click('[aria-label="返回本次上传"]'); await page.waitForSelector('.candidate-detail'); await page.click('.correction-toggle'); await page.waitForSelector('.source-filter'); assert.match(await page.$eval('.candidate-detail textarea', node => node.value), /保留原题 1/); assert.equal(await page.$eval('.source-filter select', node => node.value), 'learned'); assert.equal(batch.viewState.filter, 'learned')
   assert.equal(await page.$eval('.candidate-detail textarea', node => node.readOnly), true)
   if (collected) { await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input') }
   const requestCorrection = () => collected ? page.click('[data-testid=merge-photo-questions]') : page.$$eval('.candidate-detail button', buttons => buttons.find(button => button.textContent.trim() === '纠正识别').click())
