@@ -387,3 +387,30 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 ## 2026-09-26
 
 - 修复 #538 变式判分字符串误判：新增 `answer-normalization.ts` 的 `normalizeAnswer`（先全角 ASCII 转半角保留小数点、去 LaTeX 定界符、去空白、去中文句号、忽略大小写；不做 NFKC 避免上标压平），变式判分（prisma + in-memory）与上传错题五题提交 `submitTraining`（#538 原始复现的真实入口）两处由 `trim().toUpperCase()` 裸比较改为规范化比较。数学正确但 LaTeX 包裹/空白/大小写/全角差异的答案不再误判。数值等价与代数等价明确不在范围；订正与微测判分未动。历经三轮评审修复：改入口、保留半角小数点、去 NFKC、保留全角小数点。基线 `8d0f3066`。
+
+## [2026-10-03] docs | 归档旧仪表盘 Git 基线与测量记录
+
+从 `PROJECT_STATUS.md` 移入以下原文快照，保留当时事实与行动结论供追溯；其中旧版本及快进要求不再作为当前操作指令：
+
+> P0：2026-09-02 核验 GitHub `origin/main` 为 `63ef53c`，本地 `main` 为 `4d6071a`，本地落后 11 个提交。分离当前工作区改动后，必须先 fast-forward 本地 `main`，再把它作为发布或架构审查基线。
+
+| 历史指标 | 原“现在”记录 | 原目标/阈值 | 原状态 |
+|---|---|---|---|
+| Git 基线 | GitHub `origin/main` 为 `63ef53c`；本地 `main` 落后 11 个提交，当前工作区另有未提交改动 | 分离工作区后保持本地/远程 `main` 同步 | 红 |
+| 最大业务源码文件 | GitHub `origin/main` 的 `backend/src/student/student.service.ts` 为 2523 行 | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
+
+原审计保鲜度记录：上次可复核治理审计：2026-08-23 ｜ 基线范围：`f9c7067..origin/main` ｜ 之后提交：528 ｜ 阈值：超过 30 个提交或 30 天必须重审 ｜ 状态：红；本轮仅完成脊柱收敛与主分支静态复核，完整治理审计仍待执行。
+
+## [2026-10-03] fix | #1023 retro 环境入口修复（本地范围诊断通过，未发布）
+
+关联 [#1023](https://github.com/qshanx/xiangyang/issues/1023)。补齐 `AGENTS.md` 到章程、红线、路径地图和架构的按需入口，澄清 MAP 的规则职责；开发守则与 README 改用 `local-staging.sh` 和默认自动部分 CI，健康检查仅作隔离环境 status 兼容入口。移走旧 main 快进指令，保留历史快照。本轮只读核验的共享工作区快照为 HEAD `8267e94302ce2d9d10442f0159023e5fcfd983d2`、本地 main `8b6d90fe6b936f0e68e31190e1a4d24a48d6b782`、origin/main 本地缓存 `39b565dce6011b8fbd44350f019ffb1cb4d64366`；本地 main 相对缓存落后 38 个提交，工作区有其他在制改动，未实时 fetch、未自动快进。生产阻塞和其他历史测试指标未重新验收。
+
+本次脚本修复：Shell/CMD 健康检查仅委派隔离 staging status；status 查询显式隔离数据库并检查三个服务，任一失败返回非零且继续输出全部状态。新确定性回归接入现有 config 检查，精确登记兼容入口与三份治理文档；保留 staging 整文件原有 critical/backend + config 映射及未知范围阻断。全局 AGENTS 去掉重复澄清规则，完整飞书提醒格式迁入按需偏好文档。
+
+验证：原始脚本在全环境 stopped 夹具上仍返回 0 的故障已确定性复现；修复后定向回归 31/31 通过。`bash scripts/local-ci.sh --check config` 通过（TAP 113/113，报告 `.runtime/local-ci/20261003-192506-29995`），`--check docs` 通过（报告 `.runtime/local-ci/20261003-192731-77748`）。实际 `bash scripts/health-check.sh` 返回 0，隔离 PostgreSQL、backend、frontend、OCR 均 ready。文档链接、导航指针、围栏、旧 Git 指令归档及飞书格式逐字保留核验通过。Windows 原生 CMD 未执行。
+
+限制：当前默认规划因共享工作区其他未知变更被阻断（167 个计划文件）；未运行全量或 backend/frontend/OCR/gateway 业务回归、未签发发布证明、未解除自动 CI 暂停。此次只读基础服务状态不构成业务功能线上验收。未提交、未推送、未创建 PR、未部署；Issue #1023 保持打开，最终关闭仍需独立人工验收。
+
+## [2026-10-03] chore | #1023 发布准备（进行中）
+
+按阿磊“验证，然后发布”的授权，将本任务增量移植到基于最新 `origin/main` `39b565dce6011b8fbd44350f019ffb1cb4d64366` 的隔离分支 `codex/issue1023-retro-environment`，保留主干新 UI、双端与 staging 规则。共享工作区快照不代表此分支 HEAD；正式 CI 证明、PR、合并与发布结果待实际执行后追加到 Issue #1023。
