@@ -1,5 +1,5 @@
 <template>
-  <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture' }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
+  <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review' }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
     <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :error="error" :failed-uploads="failedUploads.length" @retry-upload="retryUploads" @discard-uploads="failedUploads=[]" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" />
     <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '核对题目' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
@@ -614,6 +614,7 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
   .is-manual .manual-crop{width:100%;max-width:760px;margin:0 auto;gap:12px}
   .manual-crop>.notice{grid-column:1 / -1}
 }
+.photo-study.is-review{width:100%;box-sizing:border-box}
 .photo-workspace :deep(.simple-picker .region-stage){height:clamp(300px,60svh,560px)}
 @media(max-width:768px){
   .photo-workspace{gap:12px}

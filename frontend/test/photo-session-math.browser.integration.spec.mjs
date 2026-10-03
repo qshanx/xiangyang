@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir, readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 test('independent photo session route loads math styles and hides accessible MathML visually', { skip: !base || !chrome, timeout: 25000 }, async () => {
@@ -39,7 +41,7 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
  const sid = '22222222-2222-4222-8222-222222222222'
  const sourceImage = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
  try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 430, height: 932 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
    const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport(viewport)
    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
    await page.setRequestInterception(true)
@@ -57,12 +59,18 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
    assert.equal(await page.$('.sidebar'), null, `${viewport.width}: 学习时不保留主侧栏`)
    assert.equal(await page.$('.topbar'), null, `${viewport.width}: 学习时不保留搜索顶栏`)
    assert.equal(await page.$('[aria-label="手机主导航"]'), null, `${viewport.width}: 学习时不保留底部主导航`)
+   assert.equal(await page.$('.coach-avatar, .speaker, .draft-note'), null, '不重复展示 AI 身份和键盘脚注')
+   const steps = await page.$$eval('.phase-steps > button', nodes => nodes.map(node => ({ height: node.getBoundingClientRect().height, font: Number.parseFloat(getComputedStyle(node).fontSize) })))
+   assert.equal(steps.length, 4); assert.ok(steps.every(step => step.height >= 44 && step.font >= 15), `${viewport.width}: 四步正常字号、可点击`)
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${viewport.width}: 无横向溢出`)
    const composer = await page.$eval('[aria-label="给教练的消息"]', element => { const r = element.getBoundingClientRect(); return { width: r.width, bottom: r.bottom, height: r.height } })
    assert.ok(composer.width > 0 && composer.height > 0 && composer.bottom <= viewport.height + 1, `${viewport.width}: 输入区在可见视窗内`)
-   if (viewport.width < 900) await page.click('.workspace aside summary')
+   if (viewport.width < 900) { assert.equal(await page.$eval('.workspace aside details', node => node.open), false, '手机原题默认折叠'); await page.click('.workspace aside summary') }
    assert.match(await page.$eval('.workspace aside', element => element.innerText), /分解因式/)
    await page.waitForSelector('.workspace aside .preview img')
+   assert.equal(await page.$eval('.workspace aside .heading span', node => getComputedStyle(node).fontSize), '16px', '隐私提示保留正常字号')
+   assert.equal(await page.$eval('.workspace aside .preview span', node => getComputedStyle(node).display), 'none', '不重复显示放大说明')
+   assert.ok(await page.$eval('[aria-label="给教练的消息"]', node => node.getBoundingClientRect().bottom <= innerHeight + 1), '展开原题不挤掉输入区')
    if (process.env.PHOTO_LAYOUT_SCREENSHOTS) {
     await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true })
     await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `session-${viewport.width}.png`) })
@@ -80,3 +88,164 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
   }
  } finally { await browser.close() }
 })
+
+// Only the stream is served over a real, controllable SSE connection; no model or business API is called.
+async function openMapFixture(browser, changes = {}, options = {}) {
+ const sid = randomUUID(), streams = [], requests = [], readAloudRefs = []
+ let loadFailures = options.loadFailures || 0
+ let snapshot = { sessionId: sid, wrongQuestionId: 27, version: 1, phase: 'guide', question: { title: '求解 $2(x+3)=14$。', hasSourceImage: false }, messages: [], ...changes }
+ const server = createServer((request, response) => {
+  response.setHeader('Access-Control-Allow-Origin', new URL(base).origin)
+  response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+  response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+  if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return }
+  response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }); response.flushHeaders()
+  const send = (event, value) => { if (!response.destroyed) response.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`) }
+  streams.push({ send, done(value, save = true) { if (save) snapshot = value; send('done', value); response.end() }, response })
+ })
+ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+ const port = server.address().port, page = await browser.newPage()
+ page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
+ await page.evaluateOnNewDocument(({ sid, pending }) => {
+  localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student')
+  if (pending) sessionStorage.setItem(`photo-coach-draft:${sid}:pending`, JSON.stringify({ path: '/action', stream: false, body: { action: 'chat', message: '未确认的想法', version: 1, requestId: 'unconfirmed' } }))
+ }, { sid, pending: options.pending })
+ await page.setRequestInterception(true)
+ page.on('request', request => {
+  const url = new URL(request.url()), path = url.pathname
+  if (!path.startsWith('/api/')) return request.continue()
+  const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+  if (path.endsWith('/map/stream')) { requests.push(request.method()); return request.continue({ url: `http://127.0.0.1:${port}/map` }) }
+  if (path.endsWith(`/sessions/${sid}/coaching`)) {
+   if (loadFailures-- > 0) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '读取暂不可用' }) })
+   return reply(snapshot)
+  }
+  if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
+  if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond({ status: 404, contentType: 'application/json', body: '{}' })
+  return reply([])
+ })
+ await page.goto(`${base}/student/photo-study/sessions/${sid}`)
+ await page.waitForSelector(options.loadFailures ? '.photo-session-coach > [role="status"]' : '.workspace')
+ const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+ async function stream(index = 0) {
+  const deadline = Date.now() + 8000
+  while (!streams[index] && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(streams[index], `SSE request ${index + 1} must reach the fixture`); return streams[index]
+ }
+ return { page, sid, requests, readAloudRefs, settled, stream, snapshot: () => snapshot, async close() { await page.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
+}
+
+async function mapBrowser(run) {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ try { await run(browser) } finally { await browser.close() }
+}
+
+test('核对后的 guide 自动生成一次学习地图，delta 在地图内展示，恢复缓存不再请求', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser)
+ try {
+  const { page } = fixture, stream = await fixture.stream()
+  assert.deepEqual(fixture.requests, ['POST'])
+  assert.match(await page.$eval('.learning-map', node => node.innerText), /正在生成学习地图/)
+  stream.send('delta', { content: '先去括号外的系数，' })
+  await page.waitForFunction(() => document.querySelector('.learning-map .map-stream')?.textContent.includes('先去括号'))
+  assert.equal(await page.$$eval('.conversation > article:not(.learning-map)', nodes => nodes.length), 0, '地图流不产生第二条重复消息')
+  stream.done({ ...fixture.snapshot(), version: 2, learningMap: { content: '先除以 2，得到 $x+3=7$，再减 3，得到 $x=4$。' } })
+  await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('再减 3') && !document.querySelector('.map-stream'))
+  assert.deepEqual(fixture.requests, ['POST']); assert.equal(await page.$('.learning-map button'), null)
+  await page.reload(); await page.waitForSelector('.learning-map .katex'); await fixture.settled()
+  assert.deepEqual(fixture.requests, ['POST'], '缓存恢复不 POST')
+ } finally { await fixture.close() }
+}))
+
+test('已保存地图、本地未确认请求、待处理练习、历史和非 guide 不自动生成', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ for (const [changes, options] of [
+  [{ learningMap: { content: '已有讲解' } }, {}], [{}, { pending: true }],
+  [{ dialoguePending: { action: 'dialogue_answer', message: '6', requestId: 'pending-practice' } }, {}],
+  [{ historicalVersion: true }, {}], [{ phase: 'explain' }, {}], [{ phase: 'practice' }, {}], [{ phase: 'review' }, {}], [{ viewPhase: 'practice' }, {}],
+ ]) {
+  const fixture = await openMapFixture(browser, changes, options)
+  try { await fixture.settled(); assert.deepEqual(fixture.requests, [], JSON.stringify({ changes, options })); assert.equal(await fixture.page.$('.map-stream'), null) }
+  finally { await fixture.close() }
+ }
+}))
+
+test('读取失败不发地图请求，首次成功重试读取后才自动生成', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser, {}, { loadFailures: 1 })
+ try {
+  await fixture.page.waitForFunction(() => document.querySelector('.photo-session-coach > [role="status"]')?.textContent.includes('读取暂不可用'))
+  assert.deepEqual(fixture.requests, [])
+  await fixture.page.click('.photo-session-coach > [role="status"] button')
+  const stream = await fixture.stream(); assert.deepEqual(fixture.requests, ['POST'])
+  stream.done({ ...fixture.snapshot(), version: 2, learningMap: { content: '读取恢复后的讲解' } })
+  await fixture.page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('读取恢复后的讲解'))
+ } finally { await fixture.close() }
+}))
+
+test('地图失败后保留显式重试，同步进度不循环自动发起', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser)
+ try {
+  const { page } = fixture, stream = await fixture.stream()
+  stream.send('delta', { content: '失败的旧片段' }); stream.send('error', { message: '模型暂不可用' }); stream.response.end()
+  await page.waitForFunction(() => document.querySelector('.learning-panel > .error[role="alert"]')?.textContent.includes('模型暂不可用'))
+  await page.click('.learning-panel > .error[role="alert"] button'); await fixture.settled()
+  assert.deepEqual(fixture.requests, ['POST'], '同步后不自动重试模型')
+  assert.match(await page.$eval('.learning-map button', node => node.innerText), /重试讲解/)
+  await page.click('.learning-map button')
+  const retry = await fixture.stream(1)
+  assert.equal(await page.$('.learning-panel > .error[role="alert"]'), null, '重试清除旧错误')
+  assert.doesNotMatch(await page.$eval('.learning-map', node => node.innerText), /失败的旧片段/)
+  retry.send('delta', { content: '重试后的新讲解' }); await page.waitForSelector('.map-stream')
+  retry.done({ ...fixture.snapshot(), version: 2, learningMap: { content: '重试后的新讲解' } })
+  await page.waitForFunction(() => !document.querySelector('.map-stream') && document.querySelector('.learning-map')?.textContent.includes('重试后的新讲解'))
+  assert.deepEqual(fixture.requests, ['POST', 'POST'])
+ } finally { await fixture.close() }
+}))
+
+test('主动停止地图、重试和离开页面均不会接受旧流的迟到结果', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser)
+ try {
+  const { page } = fixture, old = await fixture.stream()
+  old.send('delta', { content: '将被停止的片段' }); await page.waitForSelector('.map-stream')
+  await page.click('.input-row button:last-child'); await fixture.settled()
+  assert.match(await page.$eval('.learning-panel > .error[role="alert"]', node => node.innerText), /讲解已停止/)
+  assert.equal(await page.$('.map-stream'), null); assert.deepEqual(fixture.requests, ['POST'])
+  await page.click('.learning-map button'); const retry = await fixture.stream(1)
+  old.done({ ...fixture.snapshot(), version: 99, learningMap: { content: '迟到的旧地图' } }, false)
+  retry.send('delta', { content: '当前讲解的第一步' }); await page.waitForFunction(() => document.querySelector('.map-stream')?.textContent.includes('当前讲解'))
+  assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /迟到的旧地图|将被停止的片段/)
+  await page.click('[aria-label="返回错题本"]'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  retry.done({ ...fixture.snapshot(), version: 3, learningMap: { content: '离开后迟到的地图' } }, false); await fixture.settled()
+  assert.equal(await page.$('.photo-session-coach'), null); assert.doesNotMatch(await page.$eval('body', node => node.innerText), /离开后迟到的地图/)
+ } finally { await fixture.close() }
+}))
+
+test('只隐藏首条准确默认介绍，真实历史与朗读原消息编号保留', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const intro = '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。'
+ const fixture = await openMapFixture(browser, { learningMap: { content: '已保存地图' }, messages: [{ role: 'assistant', content: intro }, { role: 'user', content: '为什么要先除以二？' }, { role: 'assistant', content: 'Divide both sides by two.' }, { role: 'assistant', content: intro, requestId: 'real-history' }] })
+ try {
+  await fixture.page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('Divide both sides'))
+  assert.equal(await fixture.page.$$eval('.conversation > .message:not(.learning-map)', nodes => nodes.length), 3)
+  assert.equal(await fixture.page.$$eval('.conversation > .message:not(.learning-map)', (nodes, intro) => nodes.filter(node => node.textContent.trim() === intro).length, intro), 1, '后续相同文字历史仍显示')
+  await fixture.settled(); assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:2`), '朗读保留原 index 2，不能重编号为 1')
+ } finally { await fixture.close() }
+ for (const marker of [{ requestId: 'original' }, { imageId: 8 }, { roundId: 'original-round' }]) {
+  const preserved = await openMapFixture(browser, { learningMap: { content: '已保存地图' }, messages: [{ role: 'assistant', content: intro, ...marker }] })
+  try { await preserved.settled(); assert.match(await preserved.page.$eval('.conversation', node => node.innerText), /这道题的讲解与对话会保存在这里/) }
+  finally { await preserved.close() }
+ }
+}))
+
+test('登录会话变更取消地图且不接受旧账号流结果', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser)
+ try {
+  const stream = await fixture.stream()
+  stream.send('delta', { content: '旧账号的临时讲解' }); await fixture.page.waitForSelector('.map-stream')
+  await fixture.page.evaluate(async () => { const session = await import('/src/modules/auth-session.ts'); session.invalidateSessionEpoch() })
+  await fixture.page.waitForFunction(() => !document.querySelector('.workspace'))
+  stream.done({ ...fixture.snapshot(), version: 99, learningMap: { content: '旧账号的已保存讲解' } }, false); await fixture.settled()
+  assert.equal(await fixture.page.$('.workspace'), null); assert.doesNotMatch(await fixture.page.$eval('body', node => node.innerText), /旧账号/)
+  assert.deepEqual(fixture.requests, ['POST'])
+ } finally { await fixture.close() }
+}))
