@@ -123,7 +123,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
  const port = server.address().port, page = await browser.newPage()
  page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
  await page.evaluateOnNewDocument(({ sid, pending }) => {
-  localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student')
+  if (location.pathname !== '/login') { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') }
   if (pending) sessionStorage.setItem(`photo-coach-draft:${sid}:pending`, JSON.stringify({ path: '/action', stream: false, body: { action: 'chat', message: '未确认的想法', version: 1, requestId: 'unconfirmed' } }))
  }, { sid, pending: options.pending })
  await page.setRequestInterception(true)
@@ -138,7 +138,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
    return reply(snapshot)
   }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
-  if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond({ status: 404, contentType: 'application/json', body: '{}' })
+  if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond({ status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
   return reply([])
  })
  await page.goto(`${base}/student/photo-study/sessions/${sid}`)
@@ -253,13 +253,19 @@ test('只隐藏首条准确默认介绍，真实历史与朗读原消息编号�
  }
 }))
 
-test('登录会话变更取消地图且不接受旧账号流结果', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
- const fixture = await openMapFixture(browser)
+test('登录失效清除持久化会话并取消地图，不接受旧账号流结果', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const options = {}, fixture = await openMapFixture(browser, {}, options)
  try {
   const stream = await fixture.stream()
   stream.send('delta', { content: '旧账号的临时讲解' }); await fixture.page.waitForSelector('.map-stream')
-  await fixture.page.evaluate(async () => { const session = await import('/src/modules/auth-session.ts'); session.invalidateSessionEpoch() })
-  await fixture.page.waitForFunction(() => !document.querySelector('.workspace'))
+  await fixture.page.click('.workspace aside summary')
+  await fixture.page.waitForSelector('.workspace aside .original-image > button')
+  options.sourceImageStatus = 401
+  const rejected = fixture.page.waitForResponse(response => response.url().endsWith(`/sessions/${fixture.sid}/source-image`) && response.status() === 401)
+  await fixture.page.click('.workspace aside .original-image > button'); await rejected
+  await fixture.page.waitForFunction(() => location.pathname === '/login' && !document.querySelector('.workspace'))
+  assert.deepEqual(await fixture.page.evaluate(() => ['xy-token', 'token', 'xy-refresh-token', 'xy-role'].map(key => localStorage.getItem(key))), [null, null, null, null], '401清除持久化登录')
+  assert.equal(await fixture.page.evaluate(() => new URLSearchParams(location.search).get('redirect')), `/student/photo-study/sessions/${fixture.sid}`, '恢复登录仍返回原学习路径')
   stream.done({ ...fixture.snapshot(), version: 99, learningMap: { content: '旧账号的已保存讲解' } }, false); await fixture.settled()
   assert.equal(await fixture.page.$('.workspace'), null); assert.doesNotMatch(await fixture.page.$eval('body', node => node.innerText), /旧账号/)
   assert.deepEqual(fixture.requests, ['POST'])
