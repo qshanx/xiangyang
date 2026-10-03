@@ -32,8 +32,8 @@ for (const restored of [false, true]) test(`desktop legacy solve preserves direc
   await page.goto(`${base}/student/photo-study?mode=solve${restored ? '&batch=old-batch' : ''}`)
   await page.waitForFunction(() => document.querySelector('.photo-header h1')?.textContent === (document.querySelector('.desktop-upload') ? '拍题' : '直接解答'))
   if (!restored) {
-   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'q.png', { type: 'image/png' })); const input = document.querySelector('.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
-   await page.waitForSelector('.capture-next button'); await page.click('.capture-next button')
+   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'q.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+   await page.waitForSelector('.capture-next button:not(:disabled)'); await page.click('.capture-next button:not(:disabled)')
   }
   await page.waitForSelector('.verification')
   await page.$$eval('.verification button', buttons => buttons.find(button => button.textContent === '查看完整答案和过程').click())
