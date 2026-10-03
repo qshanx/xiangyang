@@ -319,7 +319,87 @@ for (const { mode, size, incomplete } of reviewCases) test(`simple photo review 
   await page.click('.correction-toggle'); await page.waitForSelector('.manual-title-preview'); await page.waitForFunction(() => !document.querySelector('.verification button.primary')?.disabled)
   assert.deepEqual(calls, ['patch']); assert.equal(candidate.verification, null, 'editing the question cannot silently confirm it')
   await page.click('.verification button.primary')
-  if (mode === 'teacher') { await page.waitForSelector('.learning-map'); assert.deepEqual(calls, ['patch', 'verify', 'teacher']); assert.equal(candidate.wrongQuestionId, null) }
+  if (mode === 'teacher') { await page.waitForSelector('.learning-map'); assert.deepEqual(calls, ['patch', 'verify', 'teacher']); assert.equal(candidate.wrongQuestionId, null); assert.equal(await page.$eval('.content-body', node => getComputedStyle(node).overflowY), 'hidden', 'learning keeps its separate conversation scroll owner') }
   else { await page.waitForFunction(() => !document.querySelector('.review-footer button.primary')?.disabled); assert.deepEqual(calls, ['patch', 'verify']); assert.equal(candidate.wrongQuestionId, null); await page.click('.review-footer button.primary'); await page.waitForFunction(() => document.querySelector('.review-footer button:not(.primary)')?.disabled); assert.deepEqual(calls, ['patch', 'verify', 'collect']); assert.equal(candidate.wrongQuestionId, 42) }
+ } finally { await browser.close() }
+})
+
+for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, { width: 320, height: 700 }, { width: 390, height: 844 }, { width: 430, height: 844 }, { width: 667, height: 375 }, { width: 390, height: 844, theme: 'smart-blue' }, { width: 1024, height: 768, theme: 'smart-blue' }]) test(`multi-question review scroll reaches editing and collection ${size.width}x${size.height}${size.theme ? ` ${size.theme}` : ''}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const longTitle = '小明在数学实践活动中记录了相关数据，请根据已知条件说明理由并写出完整解题过程。'.repeat(12)
+ const candidates = [1, 2, 3, 4].map(n => ({ id: `scroll-c${n}`, revision: 1, regions: [{ pageId: 'scroll-p1', rect: { x: 80, y: 100 + n * 250, width: 860, height: 200 } }], selected: true, status: 'ready', wrongQuestionId: null, sessionId: null, error: null, verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, card: { title: `第 ${n} 题：${n === 4 ? longTitle : '解方程：$x+3=8$。'}`, type: 'short_answer', subject: '数学', options: n === 4 ? ['A', 'B', 'C', 'D'].map(label => ({ label, content: '请对照材料中的数据说明这个选项是否成立。' })) : [], userAnswer: '4' } }))
+ const batch = { id: 'scroll-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'ended', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: 7, status: 'draft', pages: [{ id: 'scroll-p1', order: 0, width: 1024, height: 1536 }], candidates }
+ let releaseCollection
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: size.width, height: size.height, hasTouch: size.width < 769 })
+  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'photo-scroll-fixture'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', theme) }, size.theme || 'garden')
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学', count: 0 }])
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/scroll-batch') && request.method() === 'GET') return reply(batch)
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/collect')) {
+    const body = JSON.parse(request.postData()); assert.equal(body.candidates.length, 4); assert.equal(body.targetNotebookId, 7)
+    releaseCollection = () => { for (const [index, candidate] of candidates.entries()) { candidate.status = 'collected'; candidate.wrongQuestionId = 42 + index; candidate.revision++ }; batch.status = 'completed'; batch.revision++; return reply(candidates.map(candidate => ({ candidateId: candidate.id, wrongQuestionId: candidate.wrongQuestionId, error: null }))) }
+    return
+   }
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?mode=collect&batch=scroll-batch&candidate=scroll-c4`)
+  await page.waitForSelector('.manual-title-preview'); await page.waitForSelector('.region-stage img')
+  assert.equal(await page.$eval('.app-main-layout', node => node.dataset.studentStyle), size.theme || 'garden', 'production page inherits the selected student theme')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+  async function screenshot(state) { if (process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `photo-review-scroll-${size.width}${size.theme ? `-${size.theme}` : ''}${state ? `-${state}` : ''}.png`) }) } }
+  await screenshot('first')
+  assert.equal(await page.$eval('.review-footer', node => node.getBoundingClientRect().top > innerHeight), true, 'fixture places the final actions below the first viewport')
+  const scrollTop = () => page.$eval('.content-body', node => node.scrollTop)
+  const bounds = selector => page.$eval(selector, node => { const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, visible: rect.top >= 0 && rect.bottom <= innerHeight } })
+  async function wheelTo(selector) {
+   for (let attempt = 0; attempt < 30; attempt++) {
+    const rect = await bounds(selector)
+    if (rect.visible) return rect
+    const deltaY = rect.y < 0 ? Math.max(-400, rect.y - 20) : Math.min(400, rect.y + rect.height - size.height + 20)
+    await page.mouse.move(size.width - 20, Math.min(size.height - 40, 300)); await page.mouse.wheel({ deltaY }); await new Promise(resolve => setTimeout(resolve, 60))
+   }
+   assert.fail(`ordinary wheel cannot reach ${selector}`)
+  }
+  const source = await page.$eval('.region-stage', node => { const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + Math.min(50, rect.height / 2) } })
+  await page.mouse.move(source.x, source.y); await page.mouse.wheel({ deltaY: 600 })
+  await page.waitForFunction(() => document.querySelector('.content-body').scrollTop > 0, { timeout: 2000 })
+  await wheelTo('.review-footer button.primary')
+  const reachedFooter = await scrollTop(); assert.ok(reachedFooter > 0, 'wheel scrolls the saved workspace owner, not a scripted scrollIntoView')
+  const editButton = await wheelTo('.correction-toggle'); await page.mouse.click(editButton.x + editButton.width / 2, editButton.y + editButton.height / 2)
+  await page.waitForSelector('.card-fields textarea')
+  const editor = await wheelTo('.card-fields textarea'); await page.mouse.click(editor.x + editor.width / 2, editor.y + editor.height / 2)
+  assert.equal(await page.$eval('.card-fields textarea', node => node === document.activeElement), true, 'long-question editor is reachable and focusable')
+  const checkedAction = await wheelTo('.verification button.primary'); assert.ok(checkedAction.visible, 'expanded editing leaves its last confirmation action reachable')
+  const closeEdit = await wheelTo('.correction-toggle'); await page.mouse.click(closeEdit.x + closeEdit.width / 2, closeEdit.y + closeEdit.height / 2); await page.waitForSelector('.card-fields textarea', { hidden: true })
+  if (size.width === 390) {
+   const client = await page.createCDPSession(), beforeTouch = await scrollTop()
+   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: size.width - 30, y: 170 }] })
+   for (const y of [250, 350, 450, 550]) { await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: size.width - 30, y }] }); await new Promise(resolve => setTimeout(resolve, 35)) }
+   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await new Promise(resolve => setTimeout(resolve, 200))
+   assert.ok(await scrollTop() < beforeTouch, 'mobile touch swipe moves the same workspace naturally'); await client.detach()
+  }
+  const collectButton = await wheelTo('.review-footer button.primary')
+  assert.equal(await page.$eval('.review-footer button.primary', node => node.disabled), false)
+  await screenshot('actions')
+  await page.mouse.click(collectButton.x + collectButton.width / 2, collectButton.y + collectButton.height / 2)
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('正在逐题收录')))
+  assert.equal(typeof releaseCollection, 'function')
+  const busyTop = await scrollTop(); await page.mouse.move(size.width - 20, Math.min(size.height - 40, 300)); await page.mouse.wheel({ deltaY: -400 }); await new Promise(resolve => setTimeout(resolve, 150))
+  assert.ok(await scrollTop() < busyTop, 'collection disables commands while keeping page scrolling available')
+  await wheelTo('.review-footer button.primary'); await releaseCollection()
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('已收录 4 道')))
+  const resultButton = await wheelTo('.photo-study > .notice[role=status] button')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+  await screenshot('')
+  await page.mouse.click(resultButton.x + resultButton.width / 2, resultButton.y + resultButton.height / 2); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
  } finally { await browser.close() }
 })

@@ -70,6 +70,15 @@ test('photo and wrongbook changes select their business chain, not whole compone
   assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
 })
 
+test('photo and wrongbook UI changes always retain the voice browser regression gate', () => {
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/WrongQuestionCoach.vue', 'frontend/src/views/student/PhotoStudy.vue', 'frontend/src/views/student/PhotoSessionCoach.vue']) {
+    const component = moduleComponent(file)
+    assert.equal(component, 'frontend-student-learning', file)
+    assert.ok(moduleTests(component).includes('test/wrong-question-coach-entry.browser.integration.spec.mjs'), `${file} must run recording, transcription and manual-send browser cases`)
+    assert.ok(moduleTests(component).includes('test/photo-session-math.browser.integration.spec.mjs'), `${file} must retain photo-session input layout coverage`)
+  }
+})
+
 test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {
   const backend = moduleTests('backend-student-learning')
   for (const file of ['photo-study-batch.postgres.integration.spec.ts', 'wrong-question-source-image-postgres.integration.spec.ts', 'guardian-progress-report.spec.ts', 'learning-core-import-boundary.spec.ts', 'active-role.guard.spec.ts']) assert.ok(backend.includes(`test/${file}`), file)
