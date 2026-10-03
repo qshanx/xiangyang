@@ -446,8 +446,12 @@ async function createStudentPage(context, { environment, token, expired = false,
     if (environment.suppressNativeInstallPrompt) {
       window.addEventListener('beforeinstallprompt', event => { if (event.isTrusted) event.stopImmediatePropagation() }, true)
     }
-    if (resetStorage) localStorage.clear()
-    if (token) localStorage.setItem('xy-token', token)
+    const storageSeedKey = '__install-shortcut-test-session-seeded__'
+    if (!sessionStorage.getItem(storageSeedKey)) {
+      if (resetStorage) localStorage.clear()
+      if (token) localStorage.setItem('xy-token', token)
+      sessionStorage.setItem(storageSeedKey, 'true')
+    }
   }, { environment, token, resetStorage })
   await page.setRequestInterception(true)
   page.on('request', request => void mockApi(request, expired))
