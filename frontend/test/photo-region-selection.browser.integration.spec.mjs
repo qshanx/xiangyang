@@ -24,7 +24,7 @@ test('consecutive coordinate edits retain region 2 after each saved batch respon
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply([])
   })
-  await page.goto(`${base}/student/photo-study?batch=region-batch`)
+  await page.goto(`${base}/student/photo-study?batch=region-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
   await page.waitForSelector('[aria-label="当前题的材料区域"] button:last-child'); await page.click('[aria-label="当前题的材料区域"] button:last-child')
   for (const [index, value] of [210, 310, 410, 510].entries()) {
    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/c1'))
@@ -39,6 +39,14 @@ test('consecutive coordinate edits retain region 2 after each saved batch respon
    assert.deepEqual(patches[index].patch.regions[1].rect, expected, `region 2 must receive ${key}`)
   }
   assert.equal(await page.$eval('[aria-label="当前题的材料区域"] button:last-child', node => node.getAttribute('aria-pressed')), 'true')
+  const box = await (await page.$('.region-box.active')).boundingBox()
+  const dragged = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/c1'))
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 20, { steps: 3 }); await page.mouse.up(); await dragged
+  assert.equal(patches.length, 5, 'dragging the selected frame body saves one change')
+  assert.deepEqual(patches[4].patch.regions[0], material)
+  assert.ok(patches[4].patch.regions[1].rect.x > expected.x && patches[4].patch.regions[1].rect.y > expected.y)
+
  } finally { await browser.close() }
 })
 
@@ -64,7 +72,7 @@ test('adding a sorted-first region selects the new candidate and leaves four ori
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply([])
   })
-  await page.goto(`${base}/student/photo-study?batch=add-batch`); await page.waitForSelector('.region-tools button')
+  await page.goto(`${base}/student/photo-study?batch=add-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.region-tools button')
   await page.$$eval('.region-tools button', buttons => buttons.find(button => button.textContent === '添加题目区域').click())
   await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 5 && !document.querySelector('.region-fields input')?.disabled)
   assert.equal(await page.$eval('.candidate-card:first-child .candidate-title', node => node.getAttribute('aria-pressed')), 'true', 'the new sorted-first candidate must be selected without a manual reselection')
