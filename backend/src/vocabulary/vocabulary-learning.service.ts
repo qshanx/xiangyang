@@ -6,8 +6,13 @@ import { createHash } from 'node:crypto'
 import { scheduleRecall, validateContexts } from './vocabulary-review'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import { chineseAnswerCandidates, normalizeChineseAnswer, normalizeEnglishAnswer, type VocabularyVerdict } from './vocabulary-scheduler'
+import { grade7UpperOrderedVocabulary } from './source-data/grade7-upper.ordered'
+import { grade8UpperOrderedVocabulary } from './source-data/grade8-upper.ordered'
 
-type Scope = { grade: string; edition: string; volume: string; unitCode?: string }
+type LearningMode = 'mixed' | 'ordered' | 'review'
+type Scope = { grade: string; edition: string; volume: string; unitCode?: string; learningMode?: LearningMode }
+type OrderedBook = { scope: Pick<Scope, 'grade' | 'edition' | 'volume'>; sourceHash: string; totalWordCount: number; units: readonly { unitCode: string; unitTitle: string; entries: readonly { word: string; sourceEntryKey: string; position: number; bookOrder: number; physicalPage: number; printedPage: number }[] }[] }
+const ORDERED_BOOKS: readonly OrderedBook[] = [grade7UpperOrderedVocabulary, grade8UpperOrderedVocabulary]
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; contextHintZh?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string; contexts?: unknown; studyContent?: unknown }
 type Direction = 'english_to_chinese' | 'chinese_to_english' | 'context'
 type RoundTask = { id: string; roundId: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any; reviewData?: any }
@@ -57,7 +62,7 @@ export class VocabularyLearningService {
   }
 
   async listPublishedScopes(learnerId?: number) {
-    const rows = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(), select: { id: true, wordId: true, grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }] })
+    const rows = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(), select: { id: true, wordId: true, grade: true, edition: true, volume: true, unitCode: true, unitTitle: true, sortOrder: true, word: true, meaning: true, studyContent: true, status: true, isCurrent: true, wordAudioRef: true, phonetic: true, contentInvalidations: { select: { direction: true } } }, orderBy: [{ sortOrder: 'asc' }] })
     const states = learnerId === undefined ? [] : await this.statesForEntries(learnerId, rows)
     const profile = learnerId === undefined ? undefined : await this.prisma.studentProfile.findUnique({ where: { userId: learnerId }, include: { grade: true } })
     const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entry.wordId, state]))
@@ -68,7 +73,15 @@ export class VocabularyLearningService {
       scope.entries.push(row)
       scopes.set(key, scope)
     }
-    return [...scopes.values()].map(scope => ({ grade: scope.grade, edition: scope.edition, volume: scope.volume, recommended: profile?.grade?.name === scope.grade, lessons: this.lessons(scope.entries, stateByEntry) }))
+    for (const book of ORDERED_BOOKS) {
+      const key = `${book.scope.grade}\u0000${book.scope.edition}\u0000${book.scope.volume}`
+      if (!scopes.has(key)) scopes.set(key, { ...book.scope, entries: [] })
+    }
+    return Promise.all([...scopes.values()].map(async scope => {
+      const book = this.orderedBook(scope)
+      const completed = book && learnerId !== undefined ? await this.firstStudyWordIds(learnerId, scope.entries, states) : new Set<string>()
+      return { grade: scope.grade, edition: scope.edition, volume: scope.volume, recommended: profile?.grade?.name === scope.grade, ...(book ? { learningModes: ['ordered', 'review'], sourceOrder: this.sourceOrder(book) } : {}), lessons: book ? this.orderedLessons(book, scope.entries, completed) : this.lessons(scope.entries, stateByEntry) }
+    }))
   }
 
   async importDrafts(_actorId: number, entries: ImportEntry[]) {
@@ -194,28 +207,37 @@ export class VocabularyLearningService {
   }
 
   async planForLearner(learnerId: number, scope: Scope, newWordQuota?: number, continuous = false) {
-    const open = await this.activeRound(learnerId, scope)
-    if (open) return { status: 'ready', lesson: { code: open.unitCode, title: open.tasks[0]?.entry?.unitTitle || open.unitCode }, dueReviewCount: open.tasks.filter((t: any) => t.kind === 'review').length, newWordCount: new Set(open.tasks.filter((t: any) => t.kind === 'new').map((t: any) => t.entryId)).size, totalTaskCount: open.tasks.length, newWordQuota: open.dailyNewWordQuota, activeRound: { id: open.id, unitCode: open.unitCode } }
+    const open = await this.activeRound(learnerId, { ...scope, unitCode: undefined })
+    if (open && this.roundConflicts(open, scope)) return this.existingRound(open, scope)
+    if (open) { const blocked = await this.orderedRoundInvalidation(open); if (blocked) return blocked }
+    if (open) return { status: 'ready', learningMode: open.learningMode || 'mixed', ...this.orderedRoundPosition(open), lesson: { code: open.unitCode, title: open.tasks[0]?.entry?.unitTitle || open.unitCode }, dueReviewCount: open.tasks.filter((t: any) => t.kind === 'review').length, newWordCount: new Set(open.tasks.filter((t: any) => t.kind === 'new').map((t: any) => t.entryId)).size, totalTaskCount: open.tasks.length, newWordQuota: open.dailyNewWordQuota, activeRound: { id: open.id, unitCode: open.unitCode, learningMode: open.learningMode || 'mixed', paused: await this.roundPaused(learnerId, open.id) } }
     const plan = await this.buildRoundPlan(learnerId, scope, newWordQuota, continuous)
     if ('status' in plan) return plan
     return {
       status: 'ready' as const,
+      learningMode: this.learningMode(plan.scope),
       lesson: plan.lesson,
+      ...(plan.sourceOrder ? { sourceOrder: plan.sourceOrder } : {}),
+      ...(plan.sourceHash && plan.newTasks[0] ? { sourceEntryKey: this.sourceEntry(this.orderedBook(plan.scope)!, plan.lesson.code, plan.newTasks[0].entry.word)!.sourceEntryKey, unitPosition: this.sourceEntry(this.orderedBook(plan.scope)!, plan.lesson.code, plan.newTasks[0].entry.word)!.position, unitTotal: plan.entries.length } : {}),
       dueReviewCount: plan.dueTasks.length,
       newWordCount: new Set(plan.newTasks.map(task => task.entryId)).size,
       totalTaskCount: plan.tasks.length,
       newWordQuota: plan.newWordQuota,
-      activeRound: await this.activeRound(learnerId, plan.scope).then(round => round ? { id: round.id, unitCode: round.unitCode } : null),
+      activeRound: await this.activeRound(learnerId, plan.scope).then(round => round ? { id: round.id, unitCode: round.unitCode, learningMode: round.learningMode || 'mixed' } : null),
     }
   }
 
   async startTargetedRound(learnerId: number, scope: Scope, unitCode?: string, direction?: string) {
     return this.locked(learnerId, async service => {
-      const active = await service.activeRound(learnerId, scope)
+      const sourceBook = service.orderedBook(scope)
+      const targetScope: Scope = sourceBook ? { ...scope, unitCode: unitCode || scope.unitCode, learningMode: 'review' } : scope
+      if (sourceBook && targetScope.unitCode && !sourceBook.units.some(unit => unit.unitCode === targetScope.unitCode)) throw new BadRequestException('课时不存在')
+      const active = await service.activeRound(learnerId, sourceBook ? { ...targetScope, unitCode: undefined } : targetScope)
       if (active) {
+        if (sourceBook && (service.roundConflicts(active, targetScope) || !active.tasks.some((task: any) => task.reviewData?.targeted))) return service.existingRound(active, targetScope)
         if (!active.tasks.some((task: any) => task.reviewData?.targeted)) throw new BadRequestException('请先完成当前学习轮次，再开始针对性学习')
         await service.beginStudySession(learnerId, active, active.dailyNewWordQuota)
-        return service.nextForLearner(learnerId, scope, active.id)
+        return service.nextForLearner(learnerId, targetScope, active.id)
       }
       const weak = await new VocabularyProgressService(service.prisma).weakWords(learnerId, scope, unitCode, direction)
       const entries = await service.prisma.vocabularyEntry.findMany({ where: { ...service.studentFacingContent(scope), id: { in: weak.map(item => item.entryId) } } })
@@ -227,9 +249,9 @@ export class VocabularyLearningService {
         return [{ entryId: entry.id, direction: item.direction, kind: 'review', reviewData: { targeted: true, ...(context ? { context } : {}) } }]
       })
       if (!tasks.length) throw new BadRequestException('当前没有可练习的薄弱单词')
-      const round = await service.prisma.vocabularyLearningRound.create({ data: { learnerId, ...scope, unitCode: unitCode || entries[0].unitCode, dailyNewWordQuota: 5, contents: { create: entries.map((entry: any) => ({ wordId: entry.wordId, entryId: entry.id })) }, tasks: { create: tasks.map((task, index) => ({ ...task, position: index + 1 })) } } })
+      const round = await service.prisma.vocabularyLearningRound.create({ data: { learnerId, ...targetScope, unitCode: unitCode || entries[0].unitCode, dailyNewWordQuota: 5, contents: { create: entries.map((entry: any, index: number) => ({ wordId: entry.wordId, entryId: entry.id, position: index + 1 })) }, tasks: { create: tasks.map((task, index) => ({ ...task, position: index + 1 })) } } })
       await service.beginStudySession(learnerId, round, 5)
-      return service.nextForLearner(learnerId, { ...scope, unitCode: round.unitCode }, round.id)
+      return service.nextForLearner(learnerId, { ...targetScope, unitCode: round.unitCode }, round.id)
     })
   }
 
@@ -239,8 +261,11 @@ export class VocabularyLearningService {
 
   private async startRoundLocked(learnerId: number, scope: Scope, newWordQuota?: number, continuous = false) {
     const requestedQuota = this.newWordQuota(newWordQuota)
-    const requestedActive = await this.activeRound(learnerId, scope)
+    const requestedActive = await this.activeRound(learnerId, { ...scope, unitCode: undefined })
     if (requestedActive) {
+      if (this.roundConflicts(requestedActive, scope)) return this.existingRound(requestedActive, scope)
+      const blocked = await this.orderedRoundInvalidation(requestedActive)
+      if (blocked) return blocked
       if (!continuous) await this.adjustActiveRound(learnerId, requestedActive, requestedQuota)
       await this.beginStudySession(learnerId, requestedActive, requestedQuota)
       return this.nextForLearner(learnerId, scope)
@@ -255,8 +280,8 @@ export class VocabularyLearningService {
     }
     const round = await this.prisma.vocabularyLearningRound.create({
       data: {
-        learnerId, grade: plan.scope.grade, edition: plan.scope.edition, volume: plan.scope.volume, unitCode: plan.lesson.code, dailyNewWordQuota: plan.newWordQuota,
-        contents: { create: plan.entries.map((entry: any) => ({ wordId: entry.wordId, entryId: entry.id })) },
+        learnerId, grade: plan.scope.grade, edition: plan.scope.edition, volume: plan.scope.volume, unitCode: plan.lesson.code, dailyNewWordQuota: plan.newWordQuota, learningMode: this.learningMode(plan.scope), sourceHash: plan.sourceHash,
+        contents: { create: plan.entries.map((entry: any, index: number) => ({ wordId: entry.wordId, entryId: entry.id, position: index + 1, ...(plan.sourceHash ? { sourceEntryKey: this.sourceEntry(this.orderedBook(plan.scope)!, entry.unitCode, entry.word)!.sourceEntryKey } : {}) })) },
         tasks: { create: plan.tasks.map((task, index) => ({ entryId: task.entryId, direction: task.direction, kind: task.kind, position: index + 1, reviewData: task.direction === 'context' ? { context: task.context } : {} })) },
       },
     })
@@ -266,24 +291,33 @@ export class VocabularyLearningService {
   }
 
   async nextForLearner(learnerId: number, scope: Scope, expectedRoundId?: string) {
+    const open = await this.activeRound(learnerId, { ...scope, unitCode: undefined }, expectedRoundId)
+    if (open && this.roundConflicts(open, scope)) return this.existingRound(open, scope)
     const round = await this.activeRound(learnerId, scope, expectedRoundId)
     if (!round) return { status: 'not_started' as const, message: '请先查看本轮任务，再开始学习。' }
+    const blocked = await this.orderedRoundInvalidation(round)
+    if (blocked) return blocked
     if (await this.stopInvalidTasks(round)) return this.nextForLearner(learnerId, scope, expectedRoundId)
     const oldChoices = round.tasks.filter((task: RoundTask) => task.status === 'pending' && task.direction === 'english_to_chinese' && !task.entry.studyContent).map((task: RoundTask) => task.entry)
     if (oldChoices.length && (await this.upgradeLegacyChoices(round, oldChoices)).size) return this.nextForLearner(learnerId, scope, expectedRoundId)
     const task = round.tasks.find((item: RoundTask) => item.status === 'pending' || item.status === 'answered')
     if (!task) {
-      if (!round.tasks.some((item: RoundTask) => item.reviewData?.targeted)) {
-        await this.appendNewTasks(learnerId, round, DEFAULT_DAILY_NEW_WORD_QUOTA)
+      if (round.learningMode !== 'review' && !round.tasks.some((item: RoundTask) => item.reviewData?.targeted)) {
+        await this.appendNewTasks(learnerId, round, round.learningMode === 'ordered' ? round.dailyNewWordQuota : DEFAULT_DAILY_NEW_WORD_QUOTA)
         const continued = await this.activeRound(learnerId, scope, expectedRoundId)
         if (continued?.tasks.some((item: RoundTask) => item.status === 'pending')) return this.nextForLearner(learnerId, scope, expectedRoundId)
       }
       await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { status: 'completed', completedAt: new Date() } })
       await this.finishStudySession(learnerId, round.id, 'completed')
       const state = await this.roundSummary(learnerId, round)
-      return { status: 'round_complete' as const, ...state, message: '这一轮学习完成了；需要巩固的词已安排后续复习。' }
+      const nextUnit = round.learningMode === 'ordered' ? await this.nextOrderedUnit(learnerId, round) : {}
+      return { status: 'round_complete' as const, learningMode: round.learningMode || 'mixed', ...state, ...(round.learningMode === 'ordered' ? { firstStudyComplete: state.lessonFirstStudyComplete, ...this.orderedRoundPosition(round), ...nextUnit } : {}), message: '这一轮学习完成了；需要巩固的词已安排后续复习。' }
     }
-    return this.card(task, round)
+    const card = this.card(task, round)
+    if (round.learningMode !== 'ordered') return { ...card, paused: await this.roundPaused(learnerId, round.id) }
+    const entries = (round.contents || []).map((content: any) => content.entry).filter(Boolean)
+    const completed = await this.firstStudyWordIds(learnerId, entries)
+    return { ...card, paused: await this.roundPaused(learnerId, round.id), progress: { ...card.progress, orderedCompletedWordCount: entries.filter((entry: any) => completed.has(entry.wordId)).length, orderedTotalWordCount: entries.length } }
   }
 
   async next(learnerId: number, scope: Scope, expectedRoundId?: string) {
@@ -298,6 +332,7 @@ export class VocabularyLearningService {
     return this.locked(learnerId, async service => {
       const task = await service.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
       if (!task) throw new BadRequestException('当前题已失效，请重新加载')
+      if (task.round.learningMode === 'ordered') throw new BadRequestException('原书顺序学习不能跳词，请学习或查看答案后继续下一词')
       await service.requireActiveStudySession(learnerId, task.roundId)
       if (task.status === 'skipped') return service.nextForLearner(learnerId, service.roundScope(task.round), task.roundId)
       if (task.status !== 'pending') throw new BadRequestException('本题已经作答，不能跳过')
@@ -311,6 +346,12 @@ export class VocabularyLearningService {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
     await this.requireActiveStudySession(learnerId, task.roundId)
+    if (task.round.learningMode === 'ordered') {
+      const round = await this.activeRound(learnerId, this.roundScope(task.round), task.roundId)
+      if (!round) throw new BadRequestException('学习轮次已改变，请重新加载')
+      const blocked = await this.orderedRoundInvalidation(round)
+      if (blocked) return blocked
+    }
     if (task.status === 'stopped') return this.nextForLearner(learnerId, this.roundScope(task.round), task.roundId)
     if (task.status === 'pending') throw new BadRequestException('请先作答或查看答案')
     if (task.reviewData?.diagnosticPending) throw new BadRequestException('请先完成一次辨义或选择不确定')
@@ -444,9 +485,11 @@ export class VocabularyLearningService {
     })
   }
 
-  async pause(learnerId: number, scope: Scope) {
-    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), dueAt: { lte: new Date() } }, data: { pausedAt: new Date() } })
-    const round = await this.activeRound(learnerId, scope)
+  async pause(learnerId: number, scope: Scope, expectedRoundId?: string) {
+    const round = await this.activeRound(learnerId, { ...scope, unitCode: undefined }, expectedRoundId)
+    if (expectedRoundId && !round) throw new BadRequestException('学习轮次已改变，请重新加载后再暂停')
+    if (round && this.roundConflicts(round, scope)) return this.existingRound(round, scope)
+    const result = this.learningMode(scope) === 'ordered' ? { count: 0 } : await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), dueAt: { lte: new Date() } }, data: { pausedAt: new Date() } })
     await this.expireInactiveStudySessions(learnerId)
     if (round) {
       const now = new Date()
@@ -454,9 +497,11 @@ export class VocabularyLearningService {
     }
     return { pausedCount: result.count }
   }
-  async resume(learnerId: number, scope: Scope) {
-    const result = await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
-    const round = await this.activeRound(learnerId, scope)
+  async resume(learnerId: number, scope: Scope, expectedRoundId?: string) {
+    const round = await this.activeRound(learnerId, { ...scope, unitCode: undefined }, expectedRoundId)
+    if (expectedRoundId && !round) throw new BadRequestException('学习轮次已改变，请重新加载后再继续')
+    if (round && this.roundConflicts(round, scope)) return this.existingRound(round, scope)
+    const result = this.learningMode(scope) === 'ordered' ? { count: 0 } : await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
     if (round) await this.beginStudySession(learnerId, round, round.dailyNewWordQuota)
     return { resumedCount: result.count }
   }
@@ -506,9 +551,13 @@ export class VocabularyLearningService {
   }
 
   private async buildRoundPlan(learnerId: number, requestedScope: Scope, requestedNewWordQuota?: number, continuous = false): Promise<any> {
+    const learningMode = this.learningMode(requestedScope)
+    if (learningMode === 'ordered') return this.buildOrderedPlan(learnerId, requestedScope, requestedNewWordQuota)
     const newWordQuota = this.newWordQuota(requestedNewWordQuota)
     const content = this.studentFacingContent({ grade: requestedScope.grade, edition: requestedScope.edition, volume: requestedScope.volume })
     const entries = await this.prisma.vocabularyEntry.findMany({ where: content, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })
+    const sourceBook = this.orderedBook(requestedScope)
+    if (requestedScope.unitCode && sourceBook && !sourceBook.units.some(unit => unit.unitCode === requestedScope.unitCode)) throw new BadRequestException('课时不存在')
     if (!entries.length) return { status: 'empty' as const, message: '该教材范围还没有可学习的英音词汇。' }
     const [states, dueDirections] = await Promise.all([
       this.statesForEntries(learnerId, entries),
@@ -520,7 +569,7 @@ export class VocabularyLearningService {
     const current = lessons.find(lesson => !lesson.completed) || lessons.at(-1)
     const requested = requestedScope.unitCode ? lessons.find(lesson => lesson.code === requestedScope.unitCode) : current
     if (!requested) throw new BadRequestException('课时不存在')
-    if (requested.locked) return { status: 'locked' as const, message: `请先完成 ${current?.title || '前一课时'}，再学习 ${requested.title}。` }
+    if (learningMode !== 'review' && requested.locked) return { status: 'locked' as const, message: `请先完成 ${current?.title || '前一课时'}，再学习 ${requested.title}。` }
 
     const dueTasks: any[] = []
     const dueEntryIds = new Set<string>()
@@ -528,6 +577,7 @@ export class VocabularyLearningService {
     for (const state of dueDirections) {
       const entry = entryByWord.get(state.entry.wordId)
       if (!entry || stateByEntry.get(state.entry.wordId)?.lastAnsweredAt >= today) continue
+      if (learningMode === 'review' && requestedScope.unitCode && entry.unitCode !== requestedScope.unitCode) continue
       if (dueTasks.length === MAX_DAILY_REVIEW_TASKS || dueEntryIds.has(entry.id)) continue
       const contexts = validateContexts(entry.contexts)
       const context = state.direction === 'context' ? contexts[(contexts.findIndex(c => c.id === state.lastContextId) + 1) % contexts.length] : undefined
@@ -536,9 +586,10 @@ export class VocabularyLearningService {
       dueEntryIds.add(entry.id)
     }
     const currentEntries = entries.filter((entry: any) => entry.unitCode === requested.code)
+    const reverseEntries = learningMode === 'review' && !requestedScope.unitCode ? entries : currentEntries
     const todayNewWordCount = currentEntries.filter((entry: any) => stateByEntry.get(entry.wordId)?.createdAt && stateByEntry.get(entry.wordId).createdAt >= today).length
     const remainingNewWordCount = continuous ? newWordQuota : Math.max(0, newWordQuota - todayNewWordCount)
-    const deferredReverseTasks = currentEntries
+    const deferredReverseTasks = reverseEntries
       .filter((entry: any) => {
         const state = stateByEntry.get(entry.wordId)
         return state?.firstDirectionDone && !state?.reverseDirectionDone && state.createdAt < today && (!state.lastAnsweredAt || state.lastAnsweredAt < today)
@@ -549,11 +600,12 @@ export class VocabularyLearningService {
     const contextStates = await this.prisma.vocabularyDirectionState.findMany({ where: { learnerId, direction: 'context', entry: { wordId: { in: entries.map((entry: any) => entry.wordId) } } }, include: { entry: { select: { wordId: true } } } })
     const used = new Set([...dueTasks, ...deferredReverseTasks].map(task => task.entryId))
     const firstContexts = entries.filter((entry: any) => {
+      if (learningMode === 'review' && requestedScope.unitCode && entry.unitCode !== requestedScope.unitCode) return false
       const state = stateByEntry.get(entry.wordId)
       return state?.firstDirectionDone && state?.reverseDirectionDone && state.lastAnsweredAt < today && !used.has(entry.id) && !contextStates.some((s: any) => s.entry.wordId === entry.wordId) && validateContexts(entry.contexts).length
     }).slice(0, Math.max(0, MAX_DAILY_REVIEW_TASKS - used.size)).map((entry: any) => ({ entryId: entry.id, direction: 'context', kind: 'review', entry, context: validateContexts(entry.contexts)[0] }))
     const reviewTasks = [...dueTasks, ...deferredReverseTasks, ...firstContexts]
-    const newTasks = currentEntries
+    const newTasks = (learningMode === 'review' ? [] : currentEntries)
       .filter((entry: any) => {
         const state = stateByEntry.get(entry.wordId)
         return !state || (!state.firstDirectionDone && !state.reverseDirectionDone && !state.lastAnsweredAt)
@@ -561,9 +613,70 @@ export class VocabularyLearningService {
       .filter((entry: any) => !dueEntryIds.has(entry.id))
       .slice(0, remainingNewWordCount)
       .map((entry: any) => ({ entryId: entry.id, direction: 'english_to_chinese' as const, kind: 'new' as const, entry }))
-    if (!reviewTasks.length && !newTasks.length && remainingNewWordCount === 0) return { status: 'daily_complete' as const, message: '今天的新词已经完成，明天再继续。' }
+    if (learningMode !== 'review' && !reviewTasks.length && !newTasks.length && remainingNewWordCount === 0) return { status: 'daily_complete' as const, message: '今天的新词已经完成，明天再继续。' }
     if (!reviewTasks.length && !newTasks.length) return { status: 'complete' as const, message: '当前没有到期复习或待学新词。' }
-    return { scope: { grade: requestedScope.grade, edition: requestedScope.edition, volume: requestedScope.volume, unitCode: requested.code }, lesson: requested, entries, dueTasks: reviewTasks, newTasks, tasks: [...reviewTasks, ...newTasks], newWordQuota }
+    return { scope: { grade: requestedScope.grade, edition: requestedScope.edition, volume: requestedScope.volume, unitCode: requested.code, learningMode }, lesson: requested, entries, dueTasks: reviewTasks, newTasks, tasks: [...reviewTasks, ...newTasks], newWordQuota }
+  }
+
+  private orderedBook(scope: Pick<Scope, 'grade' | 'edition' | 'volume'>) { return ORDERED_BOOKS.find(book => book.scope.grade === scope.grade && book.scope.edition === scope.edition && book.scope.volume === scope.volume) }
+  private sourceOrder(book: OrderedBook) { return { sourceHash: book.sourceHash, totalWordCount: book.totalWordCount } }
+  private sourceEntry(book: OrderedBook, unitCode: string, word: string) { return book.units.find(unit => unit.unitCode === unitCode)?.entries.find(entry => entry.word === word) }
+  private publishedSourceEntry(entries: any[], book: OrderedBook, unitCode: string, word: string) {
+    const exact = entries.filter(entry => entry.grade === book.scope.grade && entry.edition === book.scope.edition && entry.volume === book.scope.volume && entry.unitCode === unitCode && entry.word === word && entry.status === 'published' && entry.isCurrent && entry.wordAudioRef && entry.phonetic)
+    return exact.length === 1 ? exact[0] : undefined
+  }
+  private readySourceEntry(entries: any[], book: OrderedBook, unitCode: string, word: string) {
+    const entry = this.publishedSourceEntry(entries, book, unitCode, word)
+    if (!entry) return undefined
+    if ((entry.contentInvalidations || []).some((item: any) => !item.direction || item.direction === 'english_to_chinese')) return undefined
+    try { return validateStudyContent(entry.studyContent, entry.meaning) ? entry : undefined } catch { return undefined }
+  }
+  private async firstStudyWordIds(learnerId: number, entries: any[], states?: any[]) {
+    const wordIds = entries.map(entry => entry.wordId)
+    if (!wordIds.length) return new Set<string>()
+    const learningStates = states || await this.statesForEntries(learnerId, entries)
+    const [tasks, awaitingTasks] = await Promise.all([
+      this.prisma.vocabularyLearningRoundTask.findMany({ where: { kind: 'new', status: 'advanced', round: { learnerId }, entry: { wordId: { in: wordIds } } }, include: { entry: { select: { wordId: true, contentInvalidations: { select: { direction: true } } } } } }),
+      this.prisma.vocabularyLearningRoundTask.findMany({ where: { kind: 'new', status: { not: 'advanced' }, round: { learnerId, learningMode: 'ordered', status: 'active' }, entry: { wordId: { in: wordIds } } }, include: { entry: { select: { wordId: true } } } }),
+    ])
+    const awaiting = new Set<string>(awaitingTasks.map((task: any) => task.entry.wordId))
+    return new Set<string>([...learningStates.filter((state: any) => state.firstDirectionDone).map((state: any) => state.entry.wordId), ...tasks.filter((task: any) => task.kind === 'new' && !task.reviewData?.contentInvalidation && !(task.entry.contentInvalidations || []).some((item: any) => !item.direction || item.direction === 'english_to_chinese')).map((task: any) => task.entry.wordId)].filter(wordId => !awaiting.has(wordId)))
+  }
+  private orderedLessons(book: OrderedBook, entries: any[], completed: Set<string>) {
+    const lessons = book.units.map((unit, index) => {
+      const published = unit.entries.map(source => this.publishedSourceEntry(entries, book, unit.unitCode, source.word)).filter(Boolean)
+      const ready = unit.entries.map(source => this.readySourceEntry(entries, book, unit.unitCode, source.word)).filter(Boolean)
+      const contentPending = ready.length !== unit.entries.length
+      return { code: unit.unitCode, title: unit.unitTitle, order: index + 1, expectedWordCount: unit.entries.length, publishedWordCount: published.length, readyWordCount: ready.length, pendingTeachingWordCount: published.length - ready.length, contentPending, completed: !contentPending && published.every(entry => completed.has(entry.wordId)), sourceOrder: this.sourceOrder(book) }
+    })
+    const firstIncomplete = lessons.findIndex(lesson => !lesson.completed)
+    return lessons.map((lesson, index) => ({ ...lesson, locked: firstIncomplete >= 0 && index > firstIncomplete }))
+  }
+  private orderedNextLesson(lessons: any[]) { const next = lessons.find(lesson => !lesson.completed); return next ? { nextUnitCode: next.code, nextUnitStatus: next.contentPending ? 'content_pending' : 'ready' } : { nextUnitStatus: 'complete' } }
+  private async nextOrderedUnit(learnerId: number, scope: Scope) {
+    const book = this.orderedBook(scope)
+    if (!book) return {}
+    const entries = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(book.scope), include: { contentInvalidations: { select: { direction: true } } } })
+    const completed = await this.firstStudyWordIds(learnerId, entries)
+    return this.orderedNextLesson(this.orderedLessons(book, entries, completed))
+  }
+  private async buildOrderedPlan(learnerId: number, scope: Scope, quota?: number) {
+    const book = this.orderedBook(scope)
+    if (!book) throw new BadRequestException('该教材尚未提供原书词序，请重新选择教材')
+    const newWordQuota = this.newWordQuota(quota)
+    const published = await this.prisma.vocabularyEntry.findMany({ where: this.studentFacingContent(book.scope), include: { contentInvalidations: { select: { direction: true } } } })
+    const completed = await this.firstStudyWordIds(learnerId, published)
+    const lessons = this.orderedLessons(book, published, completed)
+    const current = lessons.find(lesson => !lesson.completed)
+    const lesson = scope.unitCode ? lessons.find(item => item.code === scope.unitCode) : current
+    if (!lesson && scope.unitCode) throw new BadRequestException('课时不存在')
+    if (!lesson || lesson.completed) return { status: 'complete' as const, learningMode: 'ordered', firstStudyComplete: true, ...this.orderedNextLesson(lessons), sourceOrder: this.sourceOrder(book), message: '所选范围的原书新词首次学习已完成，请进入复习巩固。' }
+    if (lesson.locked) return { status: 'locked' as const, learningMode: 'ordered', message: `请先完成 ${current?.title || '前一课时'}，再学习 ${lesson.title}。` }
+    if (lesson.contentPending) return { status: 'content_pending' as const, learningMode: 'ordered', lesson, sourceOrder: this.sourceOrder(book), message: `该单元原书词表共 ${lesson.expectedWordCount} 词，已发布 ${lesson.publishedWordCount} 词，逐词讲解已就绪 ${lesson.readyWordCount} 词，其余内容待复核。` }
+    const unit = book.units.find(item => item.unitCode === lesson.code)!
+    const entries = unit.entries.map(source => this.readySourceEntry(published, book, unit.unitCode, source.word))
+    const newTasks = entries.filter(entry => !completed.has(entry.wordId)).slice(0, newWordQuota).map(entry => ({ entryId: entry.id, direction: 'english_to_chinese' as const, kind: 'new' as const, entry }))
+    return { scope: { ...book.scope, unitCode: lesson.code, learningMode: 'ordered' }, lesson, sourceOrder: this.sourceOrder(book), entries, dueTasks: [], newTasks, tasks: newTasks, newWordQuota, sourceHash: book.sourceHash }
   }
 
   private async activeRound(learnerId: number, scope: Scope, expectedRoundId?: string) {
@@ -571,6 +684,24 @@ export class VocabularyLearningService {
       where: { ...(expectedRoundId ? { id: expectedRoundId } : {}), learnerId, grade: scope.grade, edition: scope.edition, volume: scope.volume, unitCode: scope.unitCode, status: 'active' },
       include: { tasks: { include: { entry: true }, orderBy: { position: 'asc' } }, contents: { include: { entry: true } } }, orderBy: { createdAt: 'desc' },
     })
+  }
+
+  private roundConflicts(round: any, scope: Scope) { return (round.learningMode || 'mixed') !== this.learningMode(scope) || Boolean(scope.unitCode && scope.unitCode !== round.unitCode) }
+  private existingRound(round: any, scope: Scope) { return { status: 'existing_round' as const, learningMode: round.learningMode || 'mixed', requestedLearningMode: this.learningMode(scope), activeRound: { id: round.id, unitCode: round.unitCode, learningMode: round.learningMode || 'mixed' }, message: '你还有未完成的学习轮次，请先继续原轮次，完成后再切换学习方式或单元。' } }
+  private async roundPaused(learnerId: number, roundId: string) { await this.expireInactiveStudySessions(learnerId); return !await this.prisma.vocabularyStudySession.findFirst({ where: { learnerId, roundId, status: 'active' }, orderBy: { createdAt: 'desc' } }) }
+  private orderedRoundPosition(round: any, task?: RoundTask) {
+    if (round.learningMode !== 'ordered') return {}
+    const current = task || round.tasks.find((item: RoundTask) => item.status === 'pending' || item.status === 'answered')
+    const source = (round.contents || []).find((content: any) => content.wordId === current?.entry.wordId)
+    return { sourceOrder: { sourceHash: round.sourceHash, totalWordCount: this.orderedBook(round)?.totalWordCount }, unitTotal: (round.contents || []).length, ...(source ? { sourceEntryKey: source.sourceEntryKey, sourcePosition: source.position, unitPosition: source.position } : {}) }
+  }
+  private async orderedRoundInvalidation(round: any) {
+    if (round.learningMode !== 'ordered') return null
+    const entryIds = (round.contents || []).map((content: any) => content.entryId)
+    if (!entryIds.length) return null
+    const invalidation = await this.prisma.vocabularyContentInvalidation.findFirst({ where: { entryId: { in: entryIds }, OR: [{ direction: null }, { direction: 'english_to_chinese' }] }, orderBy: { createdAt: 'desc' } })
+    if (!invalidation) return null
+    return { status: 'content_pending' as const, reason: 'content_invalidated', learningMode: 'ordered', ...this.orderedRoundPosition(round), activeRound: { id: round.id, unitCode: round.unitCode, learningMode: 'ordered' }, lesson: { code: round.unitCode, title: round.tasks[0]?.entry?.unitTitle || round.unitCode, contentPending: true }, message: '该单元有词条内容已失效，首次学习暂停，等待内容复核；本轮保留原书顺序和已保存的内容版本。' }
   }
 
   private async beginStudySession(learnerId: number, round: any, newWordQuota: number) {
@@ -623,6 +754,11 @@ export class VocabularyLearningService {
   }
 
   private async adjustActiveRound(learnerId: number, round: any, quota: number) {
+    if (round.learningMode === 'review') return
+    if (round.learningMode === 'ordered') {
+      if (round.dailyNewWordQuota !== quota) await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { dailyNewWordQuota: quota } })
+      return
+    }
     if (this.isLegacyRound(round)) {
       if (round.dailyNewWordQuota !== quota) await this.prisma.vocabularyLearningRound.update({ where: { id: round.id }, data: { dailyNewWordQuota: quota } })
       return
@@ -645,14 +781,17 @@ export class VocabularyLearningService {
   }
 
   private async appendNewTasks(learnerId: number, round: any, count: number) {
-    const entries = (round.contents || []).map((content: any) => content.entry).filter(Boolean)
+    if (round.learningMode === 'review') return
+    const entries = [...(round.contents || [])].sort((left: any, right: any) => (left.position ?? left.entry?.sortOrder ?? 0) - (right.position ?? right.entry?.sortOrder ?? 0) || String(left.entryId).localeCompare(String(right.entryId))).map((content: any) => content.entry).filter(Boolean)
     const states = await this.statesForEntries(learnerId, entries)
+    const firstStudyCompleted = round.learningMode === 'ordered' ? await this.firstStudyWordIds(learnerId, entries, states) : undefined
     const stateByEntry = new Map<string, any>(states.map((state: any) => [state.entry.wordId, state]))
     const usedWordIds = new Set((round.tasks as RoundTask[]).map(task => task.entry.wordId))
     const candidates = entries
       .filter((entry: any) => entry.unitCode === round.unitCode)
       .filter((entry: any) => !usedWordIds.has(entry.wordId))
       .filter((entry: any) => {
+        if (firstStudyCompleted) return !firstStudyCompleted.has(entry.wordId)
         const state = stateByEntry.get(entry.wordId)
         return !state || (!state.firstDirectionDone && !state.reverseDirectionDone && !state.lastAnsweredAt)
       })
@@ -667,6 +806,7 @@ export class VocabularyLearningService {
 
   private async upgradeLegacyChoices(round: any, entries: any[]) {
     const upgraded = new Map<string, any>()
+    if (round.learningMode && round.learningMode !== 'mixed') return upgraded
     if (!Object.entries(CHOICE_UPGRADE_SCOPE).every(([key, value]) => round[key] === value)) return upgraded
     const legacy = [...new Map(entries.filter(entry => !entry.studyContent).map(entry => [entry.wordId, entry])).values()]
     if (!legacy.length) return upgraded
@@ -709,9 +849,11 @@ export class VocabularyLearningService {
     const result = task.status === 'answered' && task.verdict ? this.taskFeedback(task, data.result || this.answerResult(task.entry, task.direction, task.verdict, undefined, false)) : undefined
     const studyContent = this.studyContent(task)
     const contextPrompt = task.direction === 'chinese_to_english' ? this.clozeExample(task.entry.example, task.entry.word) : undefined
+    const source = round.learningMode === 'ordered' ? (round.contents || []).find((content: any) => content.wordId === task.entry.wordId) : undefined
     return {
-      status: 'ready' as const, roundId: round.id, taskId: task.id, mode: task.kind, entryId: task.entryId,
-      lesson: { code: task.entry.unitCode, title: task.entry.unitTitle, order: task.entry.sortOrder },
+      status: 'ready' as const, roundId: round.id, roundUnitCode: round.unitCode, taskId: task.id, mode: task.kind, entryId: task.entryId, learningMode: round.learningMode || 'mixed',
+      lesson: { code: task.entry.unitCode, title: task.entry.unitTitle, order: source?.position ?? task.entry.sortOrder },
+      ...this.orderedRoundPosition(round, task),
       prompt: task.direction === 'context' ? context?.question : task.direction === 'english_to_chinese' ? task.entry.word : task.entry.meaning, direction: task.direction,
       draft: data.draft || '', hintUsed: Boolean(data.hintUsed), ...(data.choiceUpgrade?.fromEntryId && data.legacyDraft && !data.draft ? { choiceUpgradeNotice: '题型已更新为四选一，原输入未提交，请重新选择。' } : {}),
       ...(task.direction === 'english_to_chinese' || (result && !result.diagnostic) ? { ipa: task.entry.phonetic, audioRef: task.entry.wordAudioRef } : {}),
@@ -738,7 +880,7 @@ export class VocabularyLearningService {
   }
 
   private summarySchedule(_current: any, scheduled: any) { return { state: scheduled.state, correctStreak: scheduled.correctStreak, intervalDays: scheduled.intervalDays, dueAt: scheduled.dueAt } }
-  private roundScope(round: any): Scope { return { grade: round.grade, edition: round.edition, volume: round.volume, unitCode: round.unitCode } }
+  private roundScope(round: any): Scope { return { grade: round.grade, edition: round.edition, volume: round.volume, unitCode: round.unitCode, learningMode: round.learningMode || 'mixed' } }
   private async roundSummary(learnerId: number, round: any) {
     const tasks = round.tasks as RoundTask[]
     const advanced = tasks.filter(task => task.status === 'advanced')
@@ -746,6 +888,10 @@ export class VocabularyLearningService {
   }
   private async lessonFirstStudyComplete(learnerId: number, round: any) {
     const entries = (round.contents || []).map((content: any) => content.entry).filter(Boolean)
+    if (round.learningMode === 'ordered') {
+      const completed = await this.firstStudyWordIds(learnerId, entries)
+      return entries.length > 0 && entries.every((entry: any) => completed.has(entry.wordId))
+    }
     const states = await this.statesForEntries(learnerId, entries)
     return entries.every((entry: any) => this.isComplete(states.find((state: any) => state.entry.wordId === entry.wordId)))
   }
@@ -759,7 +905,8 @@ export class VocabularyLearningService {
   private isComplete(state: any) { return Boolean(state?.firstDirectionDone && state?.reverseDirectionDone) }
   private newWordQuota(value?: number) { return value === undefined ? DEFAULT_DAILY_NEW_WORD_QUOTA : DAILY_NEW_WORD_QUOTAS.has(value) ? value : (() => { throw new BadRequestException('今日新词数量请选择 5、8 或 10') })() }
   private isLegacyRound(round: any) { return round.tasks.length > MAX_DAILY_REVIEW_TASKS + MAX_DAILY_NEW_WORD_QUOTA || new Set(round.tasks.map((task: RoundTask) => task.entryId)).size !== round.tasks.length }
-  private studentFacingContent(scope: Partial<Scope> = {}) { return { status: 'published', isCurrent: true, wordAudioRef: { not: null }, ...scope, NOT: LOCAL_DEMO_SCOPE } }
+  private learningMode(scope: Scope): LearningMode { return scope.learningMode || 'mixed' }
+  private studentFacingContent(scope: Partial<Scope> = {}) { const { learningMode: _mode, ...contentScope } = scope; return { status: 'published', isCurrent: true, wordAudioRef: { not: null }, ...contentScope, NOT: LOCAL_DEMO_SCOPE } }
   private async statesForEntries(learnerId: number, entries: any[]) {
     const wordIds = entries.map(entry => entry.wordId).filter(Boolean)
     if (!wordIds.length) return []

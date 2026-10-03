@@ -2,7 +2,7 @@
   <main class="vocabulary-coach" :class="{ 'map-mode': view === 'prepare', 'is-studying': view === 'study' }">
     <header class="vocabulary-header">
       <div><router-link class="back mobile-back-icon" :to="mobileReturnPath" aria-label="返回上一级">← 返回 AI 教练</router-link><h1>背单词</h1></div>
-      <span v-if="view === 'study' && card?.progress" class="mobile-study-progress"><strong>{{ card.lesson.title }} · 第 {{ card.progress.currentTaskNumber }} 词</strong><small>{{ directionLabel(card.direction) }} · 已完成 {{ card.progress.completedTaskCount }} 题</small></span>
+      <span v-if="view === 'study' && card?.progress" class="mobile-study-progress"><strong>{{ card.lesson.title }} · 第 {{ card.unitPosition || card.progress.currentTaskNumber }} 词</strong><small>{{ card.learningMode === 'ordered' ? `已引导 ${card.progress.orderedCompletedWordCount || 0}/${card.progress.orderedTotalWordCount || card.unitTotal || 0} 词` : `${directionLabel(card.direction)} · 已完成 ${card.progress.completedTaskCount} 题` }}</small></span>
       <button v-if="view === 'study' && scope" class="pause" type="button" @click="togglePause">{{ paused ? '继续学习' : '暂停学习' }}</button>
     </header>
     <section v-if="loading" class="vocabulary-card state">正在准备你的词汇学习…</section>
@@ -10,15 +10,22 @@
     <section v-else-if="scopes.length === 0" class="vocabulary-card state">管理员还没有发布可学习的英音词库。</section>
 
     <section v-else-if="view === 'prepare'" class="map-entry">
-      <label class="scope-label">教材范围<select v-model="scopeKey" @change="selectScope"><option v-for="item in scopes" :key="scopeId(item)" :value="scopeId(item)">{{ item.grade }} · {{ item.edition }} · {{ item.volume }}</option></select></label>
-      <p v-if="notice" class="inline-notice" role="alert">{{ notice }}</p>
-      <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :learnable-unit-codes="learnableUnitCodes" @study="startUnit" />
+      <label class="scope-label">教材范围<select v-model="scopeKey" :disabled="submitting" @change="selectScope"><option v-for="item in scopes" :key="scopeId(item)" :value="scopeId(item)">{{ item.grade }} · {{ item.edition }} · {{ item.volume }}</option></select></label>
+      <div v-if="plan?.status === 'existing_round'" class="existing-round" role="status"><p>{{ plan.message }}</p><el-button type="primary" :disabled="submitting" @click="continueExistingRound">继续原轮次</el-button></div>
+      <section v-if="scope?.sourceOrder" class="learning-mode-entry" aria-label="选择词汇学习方式">
+        <button type="button" :aria-pressed="learningMode === 'ordered'" :disabled="submitting" @click="selectMode('ordered')"><strong>按教材顺序学新词</strong><small>从原书下一词继续，逐词学习</small></button>
+        <button type="button" :aria-pressed="learningMode === 'review'" :disabled="submitting" @click="selectMode('review')"><strong>复习到期单词</strong><small>单独巩固已学词，不插入新词</small></button>
+        <p>新词按原书词表顺序推进；学习进度与熟练程度分别记录。</p>
+      </section>
+      <p v-if="notice && plan?.status !== 'existing_round' && plan?.status !== 'content_pending'" class="inline-notice" role="alert">{{ notice }}</p>
+      <div v-if="plan?.status === 'content_pending'" class="content-pending" role="status"><strong>本单元教材词条待复核发布</strong><p>{{ plan.message }}</p></div>
+      <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :selected-unit-code="scope.sourceOrder || route.query.unitCode ? lessonCode : undefined" :study-label="studyLabel" :learnable-unit-codes="learnableUnitCodes" @select="selectUnit" @study="startUnit" />
     </section>
 
     <section v-else-if="view === 'study' && card?.status === 'ready'" class="vocabulary-card study-card" :class="{ 'choice-card': isStagedChoice }" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
-      <template v-if="paused"><div class="paused-state"><h2>休息一下，进度留在这里</h2><p>回来后会从当前题继续。</p><button class="primary" type="button" @click="togglePause">继续学习</button></div></template>
+      <template v-if="paused"><div class="paused-state"><h2>休息一下，进度留在这里</h2><p>回来后会从当前题继续。</p><p v-if="notice" class="inline-notice" role="alert">{{ notice }}</p><button class="primary" type="button" :disabled="submitting" @click="togglePause">继续学习</button></div></template>
       <template v-else>
-        <div class="card-meta"><span>{{ directionLabel(card.direction) }} · {{ card.mode === 'review' ? '复习' : '新词' }}</span><span class="desktop-study-progress">{{ card.lesson.title }} · 第 {{ card.progress.currentTaskNumber }} 词</span></div>
+        <div class="card-meta"><span>{{ directionLabel(card.direction) }} · {{ card.learningMode === 'ordered' ? '原书顺序新词' : card.mode === 'review' ? '复习' : '新词' }}</span><span class="desktop-study-progress">{{ card.lesson.title }} · 第 {{ card.unitPosition || card.progress.currentTaskNumber }} 词<span v-if="card.learningMode === 'ordered'"> · 已引导 {{ card.progress.orderedCompletedWordCount || 0 }}/{{ card.progress.orderedTotalWordCount || card.unitTotal || 0 }} 词</span></span></div>
         <p v-if="card.progress.stoppedTaskCount" class="content-error" role="status">有 {{ card.progress.stoppedTaskCount }} 道题因内容问题停止，不计入你的成绩；修正后会在后续轮次再练。</p>
         <div class="study-workspace" :class="{ 'has-choices': isStagedChoice && !result }">
         <div class="word-area"><template v-if="card.direction === 'context'"><p class="context-prompt">{{ card.sentence }}</p><h2>{{ card.prompt }}</h2><button v-if="card.hasContextHint && !contextHintVisible && !result" class="context-hint" type="button" :disabled="submitting" @click="showContextHint">需要一点提示</button><p v-if="contextHintVisible" class="context-hint-text">{{ card.contextHintZh }}</p></template><template v-else-if="card.direction === 'chinese_to_english' && card.contextPrompt"><p class="context-label">根据语境，写出英文单词</p><strong class="context-prompt">{{ card.contextPrompt }}</strong><button v-if="card.hasContextHint && !contextHintVisible" class="context-hint" type="button" @click="showContextHint">需要一点中文提示</button><p v-if="contextHintVisible" class="context-hint-text">中文提示：{{ card.contextHintZh }}</p></template><template v-else><strong>{{ card.prompt }}<button v-if="card.direction === 'english_to_chinese' && canPlayAudio && (!isStagedChoice || result)" class="speaker" :class="audioStatus" type="button" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" :title="audioStatus === 'failed' ? '播放失败，点击重试' : '播放英音'" @click="playAudio"><span v-if="audioStatus === 'loading'">◌</span><span v-else-if="audioStatus === 'playing'">◖</span><span v-else>🔊</span></button></strong><span v-if="card.direction === 'english_to_chinese' && canPlayAudio" class="ipa">{{ card.ipa }}</span></template><div v-if="result && card.direction === 'chinese_to_english'" class="revealed-word"><strong>{{ result.correctAnswer }}<button class="speaker" :class="audioStatus" type="button" aria-label="播放英音" title="播放英音" @click="playAudio">🔊</button></strong><span class="ipa">{{ card.ipa }}</span></div><button v-if="canPlayAudio && !result && !isStagedChoice" class="audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button><audio ref="audio" :src="card.audioRef" preload="none" @playing="audioStatus = 'playing'" @ended="audioStatus = 'idle'" @error="audioStatus = 'failed'" /></div>
@@ -42,22 +49,23 @@
             <button v-if="canPlayAudio" type="button" @click="feedbackOpen = true">读音有问题</button>
           </details>
         </section>
-        <div v-if="isStagedChoice && !result" class="study-controls" role="group" aria-label="背单词操作"><button class="study-skip" type="button" :disabled="submitting || saving || draftFailed" @click="skipWord"><strong>斩</strong><small>跳过此词</small></button><button class="study-hint-control" type="button" :disabled="submitting || card.hintLevel >= card.maxHintLevel" @click="showStudyHint"><strong>提示</strong><small>{{ card.hintLevel }}/{{ card.maxHintLevel }}</small></button><button class="study-audio-control" type="button" :disabled="!canPlayAudio" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" @click="playAudio"><strong aria-hidden="true">🔊</strong><small>读音</small></button></div>
+        <div v-if="isStagedChoice && !result" class="study-controls" role="group" aria-label="背单词操作"><button v-if="card.learningMode === 'ordered'" class="study-reveal" type="button" :disabled="submitting || saving || draftFailed" @click="reveal"><strong>看答案</strong><small>先记住，再继续</small></button><button v-else class="study-skip" type="button" :disabled="submitting || saving || draftFailed" @click="skipWord"><strong>斩</strong><small>跳过此词</small></button><button class="study-hint-control" type="button" :disabled="submitting || card.hintLevel >= card.maxHintLevel" @click="showStudyHint"><strong>提示</strong><small>{{ card.hintLevel }}/{{ card.maxHintLevel }}</small></button><button class="study-audio-control" type="button" :disabled="!canPlayAudio" :aria-label="audioStatus === 'playing' ? '正在播放英音' : '播放英音'" @click="playAudio"><strong aria-hidden="true">🔊</strong><small>读音</small></button></div>
         <button v-if="isStagedChoice && !result && canPlayAudio" class="audio-problem choice-audio-problem" type="button" @click="feedbackOpen = true">读音有问题</button>
         </div>
       </template>
     </section>
-    <section v-else-if="view === 'complete'" class="vocabulary-card completion"><span class="completion-mark">✓</span><h2>{{ completedRound?.status === 'unit_complete' ? '本单元新词已学完' : '这一段学完了' }}</h2><p>需要巩固的词会按复习安排再次出现。</p><div v-if="completedRound?.round" class="plan-counts"><div><strong>{{ completedRound.round.completedWordCount || 0 }}</strong><span>完成词数</span></div><div><strong>{{ completedRound.round.needsReviewWordCount || 0 }}</strong><span>需再复习</span></div></div><ul v-if="completedRound?.reviewPlan?.length" class="review-plan"><li v-for="(item, index) in completedRound.reviewPlan" :key="index">{{ item.word }} · {{ directionLabel(item.direction) }} · {{ dueLabel(item.nextDueAt) }}复习</li></ul><button v-if="completedRound?.status !== 'unit_complete'" class="primary wide" type="button" @click="continueLearning">继续学习</button><button class="wide" type="button" @click="view = 'prepare'; loadPlan()">返回学习地图</button></section>
+    <section v-else-if="view === 'complete'" class="vocabulary-card completion"><span class="completion-mark">✓</span><h2>{{ learningMode === 'review' ? '本次到期复习已完成' : firstStudyComplete ? '本单元新词已学完' : '这一段学完了' }}</h2><p>需要巩固的词会按复习安排再次出现。</p><div v-if="completedRound?.round" class="plan-counts"><div><strong>{{ completedRound.round.completedWordCount || 0 }}</strong><span>完成词数</span></div><div><strong>{{ completedRound.round.needsReviewWordCount || 0 }}</strong><span>需再复习</span></div></div><ul v-if="completedRound?.reviewPlan?.length" class="review-plan"><li v-for="(item, index) in completedRound.reviewPlan" :key="index">{{ item.word }} · {{ directionLabel(item.direction) }} · {{ dueLabel(item.nextDueAt) }}复习</li></ul><button v-if="completedRound?.status !== 'unit_complete' || (learningMode === 'ordered' && completedRound?.nextUnitCode)" class="primary wide" type="button" @click="continueLearning">{{ learningMode === 'ordered' && firstStudyComplete ? '继续下一单元' : '继续学习' }}</button><button class="wide" type="button" @click="returnToMap">返回学习地图</button></section>
     <dialog ref="feedbackDialog" class="feedback-dialog" @close="feedbackOpen = false"><h2>读音有问题</h2><p>提交后不离开当前题，也不会改变学习进度。</p><label>问题类型<select v-model="feedbackReason"><option value="audio_unclear">没有声音／听不清</option><option value="pronunciation_incorrect">发音不对</option><option value="other">其他</option></select></label><label>补充说明（可不填）<textarea v-model="feedbackDetail" rows="3" maxlength="500" /></label><p v-if="feedbackMessage" class="feedback-message">{{ feedbackMessage }}</p><div><button type="button" @click="feedbackOpen = false">取消</button><button class="primary" type="button" @click="submitFeedback">提交反馈</button></div></dialog>
   </main>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import VocabularyProgressMap from '@/components/VocabularyProgressMap.vue'
-import { vocabularyApi, type VocabularyScope } from '@/api/student'
+import { vocabularyApi, type VocabularyScope, type VocabularyLearningMode } from '@/api/student'
 const route = useRoute()
+const router = useRouter()
 const mobileViewport = ref(window.innerWidth <= 768)
 function updateViewport() { mobileViewport.value = window.innerWidth <= 768 }
 const mobileReturnPath = computed(() => mobileViewport.value ? '/student/mobile-tools' : '/student/ai-teacher')
@@ -79,29 +87,104 @@ onBeforeRouteLeave(() => !submitting.value && (!hasUnsaved() || window.confirm('
 onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.addEventListener('resize', updateViewport) })
 onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
-const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
+const learningMode = ref<VocabularyLearningMode>('mixed'), activeRoundId = ref('')
+const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), ...(learningMode.value !== 'mixed' ? { learningMode: learningMode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
 const isStagedChoice = computed(() => card.value?.direction === 'english_to_chinese' && card.value?.maxHintLevel === 3 && Array.isArray(card.value?.options))
-const learnableUnitCodes = computed(() => plan.value?.activeRound ? [plan.value.activeRound.unitCode] : scope.value?.lessons.filter(lesson => !lesson.locked).map(lesson => lesson.code) || [])
-function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || scope.value?.lessons.find(lesson => !lesson.locked)?.code || '' } function unwrap(response: any) { return response?.data ?? response }
+const firstStudyComplete = computed(() => Boolean(completedRound.value?.firstStudyComplete || completedRound.value?.lessonFirstStudyComplete || completedRound.value?.status === 'unit_complete'))
+const studyLabel = computed(() => scope.value?.sourceOrder ? (learningMode.value === 'review' ? '复习本单元到期单词' : '按教材顺序学习本单元') : undefined)
+const learnableUnitCodes = computed(() => !plan.value || plan.value?.status === 'existing_round' ? [] : plan.value?.activeRound ? [plan.value.activeRound.unitCode] : scope.value?.lessons.filter(lesson => learningMode.value === 'review' || (!lesson.locked && !lesson.contentPending && !(plan.value?.status === 'content_pending' && lesson.code === lessonCode.value))).map(lesson => lesson.code) || [])
+function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || (learningMode.value === 'ordered' ? '' : scope.value?.lessons.find(lesson => !lesson.locked)?.code) || '' } function unwrap(response: any) { return response?.data ?? response }
 let targetedQueryHandled = false
-async function load() { loading.value = true; error.value = ''; try { scopes.value = unwrap(await vocabularyApi.scopes()); if (!scopeKey.value && scopes.value[0]) { const requested = scopes.value.find(item => item.grade === route.query.grade && item.edition === route.query.edition && item.volume === route.query.volume); if (route.query.from === 'today' && !requested) throw new Error('教材范围已变更，请返回今日安排重新选择。'); const preferred = requested || scopes.value.find(item => item.recommended) || scopes.value[0]; scopeKey.value = scopeId(preferred) } if (!lessonCode.value) lessonCode.value = currentLessonCode(); await loadPlan(); if (route.query.targeted === '1' && !targetedQueryHandled) { targetedQueryHandled = true; await startTargeted() } } catch (cause: any) { error.value = cause?.response?.data?.message || '词汇学习暂时不可用' } finally { loading.value = false } }
-async function loadPlan() { if (!scope.value) return; plan.value = unwrap(await vocabularyApi.plan(selectedScope()!)); if (plan.value?.activeRound) lessonCode.value = plan.value.activeRound.unitCode } async function selectScope() { lessonCode.value = currentLessonCode(); await loadPlan() } async function selectLesson() { await loadPlan() }
+let planRequest = 0
+async function syncRoute() {
+  if (!scope.value) return
+  await router.replace({ query: { ...route.query, grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, unitCode: lessonCode.value || undefined, learningMode: learningMode.value !== 'mixed' ? learningMode.value : undefined, roundId: activeRoundId.value || undefined } })
+}
+async function load() {
+  loading.value = true; error.value = ''
+  try {
+    scopes.value = unwrap(await vocabularyApi.scopes())
+    if (!scopeKey.value) {
+      const hasTarget = route.query.from === 'today' || route.query.from === 'coach' || ['grade', 'edition', 'volume', 'unitCode'].some(key => route.query[key] !== undefined)
+      const requested = scopes.value.find(item => item.grade === route.query.grade && item.edition === route.query.edition && item.volume === route.query.volume)
+      if (hasTarget && !requested) throw new Error('指定教材当前不可学习，请返回 AI 教练重新选择教材。')
+      const preferred = requested || scopes.value.find(item => item.recommended) || scopes.value[0]
+      if (!preferred) return
+      const requestedMode = route.query.learningMode
+      if (requestedMode !== undefined && (typeof requestedMode !== 'string' || !['mixed', 'ordered', 'review'].includes(requestedMode))) throw new Error('学习方式无效，请重新选择。')
+      if ((requestedMode === 'ordered' || requestedMode === 'review') && !preferred.sourceOrder) throw new Error('指定教材尚未提供原书顺序学习，请重新选择教材。')
+      learningMode.value = preferred.sourceOrder && route.query.targeted === '1' ? 'review' : requestedMode as VocabularyLearningMode || (preferred.sourceOrder ? 'ordered' : 'mixed')
+      if (route.query.unitCode !== undefined) {
+        if (typeof route.query.unitCode !== 'string' || !preferred.lessons.some(lesson => lesson.code === route.query.unitCode)) throw new Error('指定单元当前不可学习，请重新选择单元。')
+        lessonCode.value = route.query.unitCode
+      }
+      scopeKey.value = scopeId(preferred)
+      if (route.query.roundId !== undefined && (typeof route.query.roundId !== 'string' || !route.query.roundId)) throw new Error('学习轮次无效，请重新选择。')
+      if (typeof route.query.roundId === 'string') activeRoundId.value = route.query.roundId
+    }
+    if (!scope.value) throw new Error('指定教材当前不可学习，请重新选择教材。')
+    if (!lessonCode.value) lessonCode.value = currentLessonCode()
+    if (lessonCode.value && !scope.value.lessons.some(lesson => lesson.code === lessonCode.value)) throw new Error('指定单元当前不可学习，请重新选择单元。')
+    await loadPlan()
+    if (activeRoundId.value && plan.value?.status !== 'existing_round') applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: activeRoundId.value }))
+    else if (route.query.targeted === '1' && !targetedQueryHandled && plan.value?.status !== 'existing_round') { targetedQueryHandled = true; await startTargeted({ unitCode: typeof route.query.unitCode === 'string' ? lessonCode.value : undefined }) }
+  } catch (cause: any) { error.value = cause?.response?.data?.message || cause?.message || '词汇学习暂时不可用' }
+  finally { loading.value = false }
+}
+async function loadPlan() {
+  if (!scope.value) return
+  const seq = ++planRequest
+  plan.value = undefined
+  const value = unwrap(await vocabularyApi.plan(selectedScope()!))
+  if (seq !== planRequest) return
+  plan.value = value
+  if (plan.value?.status !== 'ready') notice.value = plan.value?.message || ''
+}
+async function selectScope() { learningMode.value = scope.value?.sourceOrder ? 'ordered' : 'mixed'; lessonCode.value = currentLessonCode(); activeRoundId.value = ''; card.value = undefined; notice.value = ''; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法读取教材学习安排，请重试' } }
+async function selectMode(mode: VocabularyLearningMode) { if (submitting.value) return; learningMode.value = mode; activeRoundId.value = ''; notice.value = ''; submitting.value = true; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法切换学习方式，请重试' } finally { submitting.value = false } }
+async function selectUnit(code: string) { if (submitting.value) return; lessonCode.value = code; activeRoundId.value = ''; notice.value = ''; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法读取本单元学习安排，请重试' } }
+async function continueExistingRound() {
+  const round = plan.value?.activeRound
+  if (!round || submitting.value) return
+  lessonCode.value = round.unitCode; learningMode.value = round.learningMode || 'mixed'; activeRoundId.value = round.id; notice.value = ''; submitting.value = true
+  try { applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: round.id })) }
+  catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法继续原轮次，请重试' }
+  finally { submitting.value = false }
+}
 async function startUnit(unitCode: string) {
   if (!scope.value || submitting.value || !learnableUnitCodes.value.includes(unitCode)) return
   lessonCode.value = unitCode
   notice.value = ''
   submitting.value = true
-  try { await loadPlan(); await startRound() }
+  try { await loadPlan(); if (plan.value?.status === 'ready') await startRound() }
   catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法开始本单元，请重试' }
   finally { submitting.value = false }
 }
-function newRequestId() { return globalThis.crypto?.randomUUID?.() || `vocabulary-${Date.now()}-${Math.random().toString(16).slice(2)}` } function applyCard(response: any) { const data = unwrap(response); if (data.status === 'round_complete' || data.status === 'daily_complete') { completedRound.value = data; view.value = 'complete'; return } if (data.status === 'complete') { completedRound.value = { status: 'unit_complete' }; view.value = 'complete'; return } if (data.status === 'ready') { card.value = data; newWordQuota.value = data.progress?.newWordQuota || newWordQuota.value; result.value = data.result; answer.value = data.draft || ''; draftFailed.value = false; notice.value = data.choiceUpgradeNotice || ''; answerRequestId.value = ''; retrying.value = false; audioStatus.value = 'idle'; contextHintVisible.value = Boolean(data.hintUsed); hintUsed.value = Boolean(data.hintUsed); view.value = 'study' } else error.value = data.message || '暂时无法继续学习' }
-async function startTargeted(target: { unitCode?: string; direction?: string } = {}) { if (!scope.value || submitting.value) return; submitting.value = true; try { applyCard(await vocabularyApi.targeted({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...target })); lessonCode.value = card.value?.lesson?.code || lessonCode.value } catch (cause: any) { error.value = cause?.response?.data?.message || '暂时无法开始针对性学习' } finally { submitting.value = false } }
+function newRequestId() { return globalThis.crypto?.randomUUID?.() || `vocabulary-${Date.now()}-${Math.random().toString(16).slice(2)}` }
+function applyCard(response: any) {
+  const data = unwrap(response)
+  if (data.learningMode && data.status !== 'existing_round') learningMode.value = data.learningMode
+  if (['round_complete', 'daily_complete', 'complete', 'unit_complete'].includes(data.status)) {
+    completedRound.value = data.status === 'complete' ? { ...data, status: 'unit_complete' } : data
+    activeRoundId.value = ''; paused.value = false; view.value = 'complete'; void syncRoute(); return
+  }
+  if (data.status === 'ready') {
+    card.value = data; activeRoundId.value = data.roundId; lessonCode.value = data.roundUnitCode || data.lesson.code; paused.value = Boolean(data.paused)
+    newWordQuota.value = data.progress?.newWordQuota || newWordQuota.value; result.value = data.result; answer.value = data.draft || ''; draftFailed.value = false; notice.value = data.choiceUpgradeNotice || ''; answerRequestId.value = ''; retrying.value = false; audioStatus.value = 'idle'; contextHintVisible.value = Boolean(data.hintUsed); hintUsed.value = Boolean(data.hintUsed); view.value = 'study'; void syncRoute()
+  } else if (['existing_round', 'content_pending', 'locked'].includes(data.status)) {
+    plan.value = data; notice.value = data.message || ''; activeRoundId.value = ''; view.value = 'prepare'; void syncRoute()
+  } else error.value = data.message || '暂时无法继续学习'
+}
+async function startTargeted(target: { unitCode?: string; direction?: string } = {}) { if (!scope.value || submitting.value) return; submitting.value = true; try { applyCard(await vocabularyApi.targeted({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(scope.value.sourceOrder ? { learningMode: 'review' as const } : {}), ...target })); } catch (cause: any) { error.value = cause?.response?.data?.message || '暂时无法开始针对性学习' } finally { submitting.value = false } }
 async function showStudyHint() { if (submitting.value) return; submitting.value = true; try { const data:any = unwrap(await vocabularyApi.taskInput(card.value.taskId, { hint: true })); card.value.hints = data.hints; card.value.hintLevel = data.hintLevel; hintUsed.value = true } catch { notice.value = '提示未加载，请重试' } finally { submitting.value = false } }
-async function skipWord() { if (!card.value || submitting.value || saving.value || draftFailed.value) return; submitting.value = true; notice.value = ''; audio.value?.pause(); try { applyCard(await vocabularyApi.skip(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法跳过，请重试' } finally { submitting.value = false } }
-async function continueLearning() { await load(); await startRound() }
+async function skipWord() { if (!card.value || card.value.learningMode === 'ordered' || submitting.value || saving.value || draftFailed.value) return; submitting.value = true; notice.value = ''; audio.value?.pause(); try { applyCard(await vocabularyApi.skip(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法跳过，请重试' } finally { submitting.value = false } }
+async function returnToMap() {
+  if (learningMode.value === 'ordered' && firstStudyComplete.value) lessonCode.value = completedRound.value?.nextUnitCode || ''
+  activeRoundId.value = ''; card.value = undefined; view.value = 'prepare'; await load(); await syncRoute()
+}
+async function continueLearning() { await returnToMap(); if (!error.value && plan.value?.status === 'ready' && lessonCode.value) await startRound() }
 async function startRound() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { error.value = cause?.response?.data?.message || '无法开始本轮学习' } } async function adjustNewWordQuota() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法调整今日新词数量'; newWordQuota.value = card.value?.progress?.newWordQuota || 5 } } async function showContextHint() { submitting.value = true; try { const response: any = unwrap(await vocabularyApi.taskInput(card.value.taskId, { hint: true })); card.value.contextHintZh = response.hint; contextHintVisible.value = true; hintUsed.value = true } catch { notice.value = '提示暂不可用，请重试' } finally { submitting.value = false } } async function reloadAfterContentError(message:string) { notice.value=message; if(scope.value) applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: card.value?.roundId })) } async function submit() { if (!card.value || submitting.value || !answer.value.trim()) return; submitting.value = true; notice.value = ''; if (!answerRequestId.value) answerRequestId.value = newRequestId(); try { await draftQueue; result.value = unwrap(await vocabularyApi.answer({ taskId: card.value.taskId, direction: card.value.direction, answer: answer.value, isRetry: retrying.value, requestId: answerRequestId.value, hintUsed: hintUsed.value })); if (!result.value.diagnostic) { card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa } } catch (cause: any) { const message=cause?.response?.data?.message || '暂时无法判定；答案已保留，请重试'; if(String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value=message } finally { submitting.value = false } } async function reveal() { if (retrying.value) { result.value = retryOriginal.value; retrying.value = false; return } if (submitting.value) return; submitting.value = true; try { await draftQueue; result.value = unwrap(await vocabularyApi.reveal(card.value.taskId, hintUsed.value)); card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa } catch (cause: any) { const message=cause?.response?.data?.message || '暂时无法显示答案，请重试'; if(String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value=message } finally { submitting.value = false } } function retry() { retryOriginal.value = result.value; result.value = undefined; answer.value = ''; notice.value = ''; answerRequestId.value = ''; retrying.value = true } async function advance() { if (submitting.value || result.value?.diagnostic) return; submitting.value = true; audio.value?.pause(); try { applyCard(await vocabularyApi.advance(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法切换下一词，请重试' } finally { submitting.value = false } }
-async function togglePause() { if (!scope.value) return; if (paused.value) { await vocabularyApi.resume(selectedScope()!); paused.value = false } else { await vocabularyApi.pause(selectedScope()!); paused.value = true; audio.value?.pause() } } function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; audioStatus.value = 'loading'; audio.value.play().catch(() => { audioStatus.value = 'failed' }) } async function submitFeedback() { try { await vocabularyApi.audioFeedback({ entryId: card.value.entryId, rating: 'unsatisfied', reason: feedbackReason.value, detail: feedbackDetail.value || undefined }); feedbackMessage.value = '已提交，继续当前题。'; setTimeout(() => { feedbackOpen.value = false; feedbackMessage.value = '' }, 700) } catch { feedbackMessage.value = '提交失败，请稍后重试。' } } function onTouchStart(event: TouchEvent) { touchStartX.value = event.changedTouches[0]?.clientX } function onTouchEnd(event: TouchEvent) { const start = touchStartX.value; const end = event.changedTouches[0]?.clientX; touchStartX.value = undefined; if (result.value && !result.value.diagnostic && start !== undefined && end !== undefined && start - end > 72) void advance() } function verdictLabel(verdict: string) { return ({ correct: '答对了', partial: '接近答案', incorrect: '先记一记', uncertain: '暂时无法判定', revealed: '先看答案，之后再复习' } as Record<string, string>)[verdict] || verdict } watch(feedbackOpen, open => { if (open) feedbackDialog.value?.showModal(); else if (feedbackDialog.value?.open) feedbackDialog.value.close() }); onMounted(load)
+async function togglePause() { if (!scope.value || submitting.value) return; submitting.value = true; try { const query = { ...selectedScope()!, roundId: activeRoundId.value }; const data = unwrap(await (paused.value ? vocabularyApi.resume(query) : vocabularyApi.pause(query))); if (data.status === 'existing_round') { applyCard(data); return } paused.value = !paused.value; if (paused.value) audio.value?.pause() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法保存暂停状态，请重试' } finally { submitting.value = false } } function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; audioStatus.value = 'loading'; audio.value.play().catch(() => { audioStatus.value = 'failed' }) } async function submitFeedback() { try { await vocabularyApi.audioFeedback({ entryId: card.value.entryId, rating: 'unsatisfied', reason: feedbackReason.value, detail: feedbackDetail.value || undefined }); feedbackMessage.value = '已提交，继续当前题。'; setTimeout(() => { feedbackOpen.value = false; feedbackMessage.value = '' }, 700) } catch { feedbackMessage.value = '提交失败，请稍后重试。' } } function onTouchStart(event: TouchEvent) { touchStartX.value = event.changedTouches[0]?.clientX } function onTouchEnd(event: TouchEvent) { const start = touchStartX.value; const end = event.changedTouches[0]?.clientX; touchStartX.value = undefined; if (result.value && !result.value.diagnostic && start !== undefined && end !== undefined && start - end > 72) void advance() } function verdictLabel(verdict: string) { return ({ correct: '答对了', partial: '接近答案', incorrect: '先记一记', uncertain: '暂时无法判定', revealed: '先看答案，之后再复习' } as Record<string, string>)[verdict] || verdict } watch(feedbackOpen, open => { if (open) feedbackDialog.value?.showModal(); else if (feedbackDialog.value?.open) feedbackDialog.value.close() }); onMounted(load)
 </script>
 
 <style scoped>
@@ -255,7 +338,16 @@ async function togglePause() { if (!scope.value) return; if (paused.value) { awa
 .map-entry{display:grid;gap:8px}
 .map-entry .scope-label{display:grid;gap:8px;max-width:400px}
 .map-entry .scope-label select{min-height:44px}
-@media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}}
+.learning-mode-entry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 4px;max-width:760px}
+.learning-mode-entry button{display:grid;gap:6px;text-align:left;min-height:72px;padding:14px 16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card);color:var(--color-text-primary);cursor:pointer}
+.learning-mode-entry button[aria-pressed="true"]{border-color:var(--color-secondary);background:var(--color-secondary-bg)}
+.learning-mode-entry button:focus-visible,.existing-round button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.learning-mode-entry small,.learning-mode-entry p{color:var(--color-text-secondary);line-height:1.5}
+.learning-mode-entry p{grid-column:1/-1;margin:0;font-size:13px}
+.content-pending,.existing-round{padding:12px 16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card);line-height:1.6}
+.content-pending p,.existing-round p{margin:4px 0;font-size:14px}
+.existing-round .el-button{min-height:44px;margin-top:8px}
+@media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}.learning-mode-entry{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}.learning-mode-entry button{min-height:64px;padding:10px 12px}.learning-mode-entry p{font-size:12px}}
 </style>
 
 <style scoped>

@@ -52,6 +52,7 @@ export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
+export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.

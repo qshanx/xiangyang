@@ -5,8 +5,13 @@ import { LEARNING_ACCESS, type LearningAccess } from '../learning-core/public/v1
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { DAILY_NEW_WORD_QUOTAS, VocabularyLearningService } from './vocabulary-learning.service'
 
-type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string; newWordQuota?: number | string; continuous?: boolean | string }
-function scope(query: Partial<ScopeQuery>): ScopeQuery { if (!query.grade || !query.edition || !query.volume) throw new Error('请选择年级、教材版本和册别'); return { grade: query.grade, edition: query.edition, volume: query.volume, ...(query.unitCode?.trim() ? { unitCode: query.unitCode.trim() } : {}) } }
+type ScopeQuery = { grade: string; edition: string; volume: string; unitCode?: string; learningMode?: 'mixed' | 'ordered' | 'review'; newWordQuota?: number | string; continuous?: boolean | string }
+function scope(query: Partial<ScopeQuery>): ScopeQuery {
+  if (![query.grade, query.edition, query.volume].every(value => typeof value === 'string' && value.trim())) throw new BadRequestException('请选择年级、教材版本和册别')
+  if (query.learningMode !== undefined && !['mixed', 'ordered', 'review'].includes(query.learningMode)) throw new BadRequestException('学习方式无效')
+  if (query.unitCode !== undefined && (typeof query.unitCode !== 'string' || !query.unitCode.trim())) throw new BadRequestException('请选择有效课时')
+  return { grade: query.grade!.trim(), edition: query.edition!.trim(), volume: query.volume!.trim(), ...(query.unitCode ? { unitCode: query.unitCode.trim() } : {}), ...(query.learningMode ? { learningMode: query.learningMode } : {}) }
+}
 function newWordQuota(query: Partial<ScopeQuery>) { if (query.newWordQuota === undefined) return undefined; const value = Number(query.newWordQuota); if (!DAILY_NEW_WORD_QUOTAS.has(value)) throw new BadRequestException('今日新词数量请选择 5、8 或 10'); return value }
 
 @ActiveRole('student')
@@ -24,8 +29,8 @@ export class StudentVocabularyController {
   @Post('round-tasks/:taskId/reveal') reveal(@Param('taskId') taskId: string, @Body() body: { hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.revealRoundTask(req.user.id, taskId, body?.hintUsed === true) }
   @Post('round-tasks/:taskId/input') input(@Param('taskId') taskId: string, @Body() body: { draft?: string; hint?: boolean; diagnostic?: string }, @Req() req: any) { return this.vocabulary.saveTaskInput(req.user.id, taskId, body) }
   @Post('answers') answer(@Body() body: { taskId: string; direction: 'english_to_chinese' | 'chinese_to_english' | 'context'; answer: string; isRetry?: boolean; requestId?: string; hintUsed?: boolean }, @Req() req: any) { return this.vocabulary.answer(req.user.id, body.taskId, body.direction, body.answer, Boolean(body.isRetry), body.requestId, body.hintUsed === true) }
-  @Post('pause') pause(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body)) }
-  @Post('resume') resume(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body)) }
+  @Post('pause') pause(@Body() body: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.pause(req.user.id, scope(body), body.roundId) }
+  @Post('resume') resume(@Body() body: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.resume(req.user.id, scope(body), body.roundId) }
   @Post('audio-feedback') feedback(@Body() body: { entryId: string; rating: 'satisfied' | 'unsatisfied'; reason?: string; detail?: string }, @Req() req: any) { return this.vocabulary.saveAudioFeedback(req.user.id, body.entryId, body.rating, body.reason, body.detail) }
 }
 

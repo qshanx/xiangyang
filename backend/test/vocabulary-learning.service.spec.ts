@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
+import { grade7UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade7-upper.ordered'
 
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
 const word = (id: string, text: string, sortOrder: number) => ({ id, wordId: `stable:${id}`, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
@@ -59,9 +60,10 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     },
     vocabularyContentInvalidation: { findFirst: async () => null, findMany: async () => [] },
     vocabularyLearningRound: {
-      findFirst: async () => activeRound(),
+      findFirst: async ({ where }: any) => { const active = activeRound(); return active && (!where.id || where.id === active.id) ? active : null },
       create: async ({ data }: any) => {
         created = true
+        Object.assign(round, { grade: data.grade, edition: data.edition, volume: data.volume, unitCode: data.unitCode, dailyNewWordQuota: data.dailyNewWordQuota, learningMode: data.learningMode || 'mixed', sourceHash: data.sourceHash })
         round.contents = data.contents.create.map((content: any) => ({ ...content, entry: entries.find(entry => entry.id === content.entryId) }))
         round.tasks = data.tasks.create.map((task: any, index: number) => ({ id: `task:${index + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) }))
         return round
@@ -76,11 +78,12 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     },
     vocabularyLearningRoundTask: {
       findFirst: async ({ where }: any) => { const task = taskById(where.id); return task && task.status !== 'advanced' ? { ...task, round } : null },
-      findMany: async () => round.tasks.filter((task: any) => task.status === 'advanced'),
-      update: async ({ where, data }: any) => { const task = taskById(where.id); Object.assign(task, data); return task },
+      findMany: async ({ where }: any = {}) => where?.round?.learningMode === 'ordered' ? (round.learningMode === 'ordered' && round.status === 'active' ? round.tasks.filter((task: any) => task.kind === 'new' && task.status !== 'advanced') : []) : round.tasks.filter((task: any) => task.status === 'advanced'),
+      update: async ({ where, data }: any) => { const task = taskById(where.id); Object.assign(task, data); if (data.entryId) task.entry = entries.find(entry => entry.id === data.entryId); return task },
       deleteMany: async ({ where }: any) => { const ids = new Set(where.id.in); const before = round.tasks.length; round.tasks = round.tasks.filter((task: any) => !ids.has(task.id)); return { count: before - round.tasks.length } },
       createMany: async ({ data }: any) => { for (const task of data) round.tasks.push({ id: `task:${round.tasks.length + 1}`, ...task, status: 'pending', entry: entries.find(entry => entry.id === task.entryId) }); return { count: data.length } },
     },
+    vocabularyLearningRoundContent: { updateMany: async ({ where, data }: any) => { for (const content of round.contents || []) if (content.wordId === where.wordId && content.entryId === where.entryId) Object.assign(content, data, { entry: entries.find(entry => entry.id === data.entryId) }); return { count: 1 } } },
     $transaction: async (run: any) => run(prisma),
     $queryRawUnsafe: async () => [],
   }
@@ -259,6 +262,301 @@ test('连续学习学完第五词后同一轮次继续领取新词', async () =>
   assert.equal(prisma.__round.tasks.length, 10)
 })
 
+test('冻结关系以乱序返回时，第五词后仍继续字面词序第六词', async () => {
+  const entries = ['apple', 'book', 'cat', 'dog', 'egg', 'fish', 'goat'].map((text, index) => word(`word:${text}`, text, index + 1))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope, 5)
+  prisma.__round.contents = [prisma.__round.contents[6], prisma.__round.contents[5], ...prisma.__round.contents.slice(0, 5).reverse()]
+  for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+  const continued: any = await service.next(7, scope, 'round:one')
+  assert.equal(continued.prompt, 'fish')
+  await service.pause(7, scope)
+  await service.resume(7, scope)
+  const resumed: any = await service.next(7, scope, 'round:one')
+  assert.equal(resumed.prompt, 'fish')
+})
+
+test('复习模式只领取已学词，不混入或自动追加新词', async () => {
+  const prisma: any = roundPrisma()
+  prisma.__states.push({ id: 'state:now', entryId: 'word:now', firstDirectionDone: true, reverseDirectionDone: true, lastAnsweredAt: new Date(0), createdAt: new Date(0) })
+  prisma.vocabularyDirectionState.findMany = async () => [{ learnerId: 7, entryId: 'word:now', direction: 'english_to_chinese', entry: prisma.__entries[0], dueAt: new Date(0) }]
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const reviewScope = { ...scope, learningMode: 'review' as const }
+  const plan: any = await service.planForLearner(7, reviewScope)
+  assert.equal(plan.newWordCount, 0)
+  const first: any = await service.startRound(7, reviewScope)
+  assert.equal(first.learningMode, 'review')
+  await service.revealRoundTask(7, first.taskId)
+  const complete: any = await service.advanceRoundTask(7, first.taskId)
+  assert.equal(complete.status, 'round_complete')
+})
+
+test('明确选择复习单元时不领取其他单元的到期词', async () => {
+  const prisma: any = roundPrisma()
+  const other = { ...word('word:other', 'other unit', 1), unitCode: 'UNIT-2', unitTitle: 'Unit 2' }
+  prisma.__entries.push(other)
+  prisma.__states.push({ id: 'state:now', entryId: 'word:now', firstDirectionDone: true, reverseDirectionDone: true, lastAnsweredAt: new Date(0), createdAt: new Date(0) }, { id: 'state:other', entryId: other.id, firstDirectionDone: true, reverseDirectionDone: true, lastAnsweredAt: new Date(0), createdAt: new Date(0) })
+  prisma.vocabularyDirectionState.findMany = async () => [{ learnerId: 7, entryId: other.id, direction: 'english_to_chinese', entry: other, dueAt: new Date(0) }, { learnerId: 7, entryId: 'word:now', direction: 'english_to_chinese', entry: prisma.__entries[0], dueAt: new Date(0) }]
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const plan: any = await service.planForLearner(7, { ...scope, learningMode: 'review' })
+  assert.equal(plan.dueReviewCount, 1)
+  const first: any = await service.startRound(7, { ...scope, learningMode: 'review' })
+  assert.equal(first.prompt, 'right now')
+})
+
+test('整册复习能领取其他已学单元的待完成反向任务', async () => {
+  const prisma: any = roundPrisma()
+  const other = { ...word('word:review-unit2', 'other unit', 3), unitCode: 'UNIT-2', unitTitle: 'Unit 2' }
+  prisma.__entries.push(other)
+  prisma.__states.push({ id: 'state:other', entryId: other.id, firstDirectionDone: true, reverseDirectionDone: false, lastAnsweredAt: new Date(Date.now() - 48 * 3600_000), createdAt: new Date(Date.now() - 48 * 3600_000) })
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const bookScope = { grade: scope.grade, edition: scope.edition, volume: scope.volume, learningMode: 'review' as const }
+  const plan: any = await service.planForLearner(7, bookScope)
+  assert.equal(plan.status, 'ready')
+  assert.equal(plan.dueReviewCount, 1)
+  const first: any = await service.startRound(7, bookScope)
+  assert.equal(first.entryId, 'word:review-unit2')
+  assert.equal(first.direction, 'chinese_to_english')
+  assert.equal(first.lesson.code, 'UNIT-2')
+  assert.equal(first.roundUnitCode, 'UNIT-1')
+})
+
+test('独立复习轮次冻结旧版本，不自动升级后发布的选择题版本', async () => {
+  const old: any = { ...word('old:now', 'right now', 1), ...grade7UpperOrderedVocabulary.scope, version: 1, example: 'Use right now.' }
+  const prisma: any = roundPrisma([old])
+  prisma.__states.push({ id: 'past:now', entryId: old.id, firstDirectionDone: true, reverseDirectionDone: true, lastAnsweredAt: new Date(0), createdAt: new Date(0) })
+  prisma.vocabularyDirectionState.findMany = async () => [{ learnerId: 7, entryId: old.id, direction: 'english_to_chinese', entry: old, dueAt: new Date(0) }]
+  prisma.vocabularyEntry.findMany = async ({ where }: any) => where.wordId?.in ? prisma.__entries : [old]
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const reviewScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'review' as const }
+  const first: any = await service.startRound(7, reviewScope)
+  prisma.__entries.push({ ...old, id: 'revision:now', version: 2, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: 'Use right now.', translation: old.meaning, options: [old.meaning, '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '审核', generationBatch: 'grade7-lujiao-top-v1' } })
+  const refreshed: any = await service.next(7, reviewScope, first.roundId)
+  assert.equal(refreshed.entryId, 'old:now')
+  assert.equal(refreshed.options, undefined)
+})
+
+test('已有历史混合轮次时切复习只提示继续原轮次，不静默接续', async () => {
+  const prisma: any = roundPrisma()
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, scope)
+  const conflictingScope = { ...scope, learningMode: 'review' as const }
+  const plan: any = await service.planForLearner(7, conflictingScope)
+  assert.equal(plan.status, 'existing_round')
+  assert.equal(plan.activeRound.learningMode, 'mixed')
+  const start: any = await service.startRound(7, conflictingScope, 10)
+  assert.equal(start.status, 'existing_round')
+  const next: any = await service.next(7, conflictingScope, 'round:one')
+  assert.equal(next.status, 'existing_round')
+  const unchanged: any = await service.next(7, scope, 'round:one')
+  assert.equal(unchanged.prompt, 'right now')
+})
+
+test('原书单元有缺词或只有草稿时，整单元待处理并保留全书单元数', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true }))
+  entries[10].status = 'draft'
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const plan: any = await service.planForLearner(7, orderedScope)
+  assert.equal(plan.status, 'content_pending')
+  assert.equal(plan.lesson.expectedWordCount, 58)
+  assert.equal(plan.lesson.publishedWordCount, 57)
+  const scopes: any[] = await service.listPublishedScopes(7)
+  const book = scopes.find(item => item.edition === orderedScope.edition && item.grade === '七年级')
+  assert.equal(book.lessons.length, 7)
+  assert.equal(book.lessons[0].completed, false)
+  assert.equal(book.lessons[1].locked, true)
+})
+
+test('原书首次引导复用已学事实，按源序继续并拒绝跳词', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true }))
+  for (const entry of entries) Object.assign(entry, { studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${entry.word}.`, translation: entry.meaning, options: [entry.meaning, '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } })
+  const prisma: any = roundPrisma(entries)
+  prisma.__states.push({ id: 'past:first', entryId: entries[0].id, firstDirectionDone: true, reverseDirectionDone: false, createdAt: new Date(0) })
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, orderedScope)
+  assert.equal(first.prompt, 'ride')
+  assert.equal(first.sourcePosition, 2)
+  await assert.rejects(() => service.skipRoundTask(7, first.taskId), /原书顺序/)
+  for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+  prisma.__round.contents.reverse()
+  const continued: any = await service.next(7, orderedScope, 'round:one')
+  assert.equal(continued.prompt, 'hold on')
+  assert.equal(continued.sourcePosition, 7)
+  await service.pause(7, orderedScope)
+  const paused: any = await service.next(7, orderedScope, 'round:one')
+  assert.equal(paused.paused, true)
+  await service.resume(7, orderedScope)
+  const resumed: any = await service.next(7, orderedScope, 'round:one')
+  assert.equal(resumed.prompt, 'hold on')
+  assert.equal(resumed.progress.orderedCompletedWordCount, 6)
+  assert.equal(resumed.progress.orderedTotalWordCount, 58)
+})
+
+test('原书单元虽已发布音频，逐词讲解尚未复核时也不能开始裸问答', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true }))
+  const service = new VocabularyLearningService(roundPrisma(entries), {} as any)
+  const plan: any = await service.planForLearner(7, orderedScope)
+  assert.equal(plan.status, 'content_pending')
+  assert.equal(plan.lesson.publishedWordCount, 58)
+  assert.equal(plan.lesson.pendingTeachingWordCount, 58)
+  assert.match(plan.message, /讲解/)
+})
+
+test('原书单元首次方向内容已失效时待复核，单独反向失效不阻断首次引导', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' }, contentInvalidations: [] as any[] }))
+  entries[10].contentInvalidations.push({ direction: 'english_to_chinese' })
+  const service = new VocabularyLearningService(roundPrisma(entries), {} as any)
+  const invalid: any = await service.planForLearner(7, orderedScope)
+  assert.equal(invalid.status, 'content_pending')
+  entries[10].contentInvalidations[0].direction = 'chinese_to_english'
+  const valid: any = await service.planForLearner(7, orderedScope)
+  assert.equal(valid.status, 'ready')
+})
+
+test('原序进行中冻结单元的后续词失效，整轮暂停待复核而不越词继续', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, orderedScope)
+  await service.revealRoundTask(7, first.taskId)
+  const invalidation = { id: 'invalid:later', entryId: entries[30].id, direction: 'english_to_chinese', reason: '词义错误', createdAt: new Date() }
+  prisma.vocabularyContentInvalidation.findFirst = async ({ where }: any) => where.entryId?.in?.includes(invalidation.entryId) || where.entryId === invalidation.entryId ? invalidation : null
+  const blocked: any = await service.next(7, orderedScope, first.roundId)
+  assert.equal(blocked.status, 'content_pending')
+  assert.equal(blocked.reason, 'content_invalidated')
+  assert.equal(blocked.activeRound.id, first.roundId)
+  const staleAdvance: any = await service.advanceRoundTask(7, first.taskId)
+  assert.equal(staleAdvance.status, 'content_pending')
+  assert.equal(staleAdvance.unitPosition, 1)
+  assert.equal(staleAdvance.sourceEntryKey, 'grade7-english-upper-main:u1:e001')
+  assert.equal(staleAdvance.unitTotal, 58)
+  assert.equal(staleAdvance.sourceOrder.sourceHash, first.sourceOrder.sourceHash)
+  const plan: any = await service.planForLearner(7, orderedScope)
+  assert.equal(plan.status, 'content_pending')
+  const restarted: any = await service.startRound(7, orderedScope)
+  assert.equal(restarted.status, 'content_pending')
+})
+
+test('暂停原书首次学习只暂停会话，保留独立复习的到期安排', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  const due = { entry: entries[0], pausedAt: null, dueAt: new Date(0) }
+  prisma.vocabularyDirectionState.findMany = async () => [due]
+  prisma.vocabularyDirectionState.updateMany = async ({ data }: any) => { Object.assign(due, data); return { count: 1 } }
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, orderedScope)
+  await service.pause(7, orderedScope)
+  const overview: any = await service.overviewForLearner(7)
+  assert.equal(overview.scopes[0].pausedCount, 0)
+  assert.equal(overview.scopes[0].dueCount, 1)
+})
+
+test('原序轮次推进十词后刷新开始继续第十一词，发布修订不换冻结队列', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, orderedScope)
+  for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+  await service.next(7, orderedScope, 'round:one')
+  for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+  prisma.vocabularyEntry.findMany = async () => entries.map(entry => ({ ...entry, id: `revision:${entry.id}`, sortOrder: 1 }))
+  const resumed: any = await service.startRound(7, orderedScope)
+  assert.equal(resumed.prompt, 'somebody')
+  assert.equal(resumed.entryId, 'source:10')
+  assert.equal(resumed.sourcePosition, 11)
+  assert.equal(resumed.sourceOrder.sourceHash, '19af6fe9189e859eca13be1c57ffa427f1dbc5ac51995e366a492524c45c6513')
+})
+
+test('原序轮次进行中，薄弱词入口提示继续原轮次而不另建针对性轮次', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const service = new VocabularyLearningService(roundPrisma(entries), {} as any)
+  await service.startRound(7, orderedScope)
+  const targeted: any = await service.startTargetedRound(7, grade7UpperOrderedVocabulary.scope, 'UNIT-1')
+  assert.equal(targeted.status, 'existing_round')
+  assert.equal(targeted.activeRound.learningMode, 'ordered')
+  const unchanged: any = await service.next(7, orderedScope)
+  assert.equal(unchanged.prompt, 'right now')
+})
+
+test('原书整单元仍有缺口时，薄弱词入口可独立复习已发布已练词', async () => {
+  const entries = ['right now', 'ride'].map((text, index) => ({ ...word(`word:${index}`, text, index), ...grade7UpperOrderedVocabulary.scope, status: 'published', isCurrent: true }))
+  const prisma: any = roundPrisma(entries)
+  prisma.$queryRaw = async () => [{ id: 1, wordId: entries[0].wordId, direction: 'english_to_chinese', verdict: 'incorrect', isRetry: false, createdAt: new Date(0) }]
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startTargetedRound(7, grade7UpperOrderedVocabulary.scope, 'UNIT-1', 'english_to_chinese')
+  assert.equal(first.learningMode, 'review')
+  assert.equal(first.prompt, 'right now')
+  await service.revealRoundTask(7, first.taskId)
+  const complete: any = await service.advanceRoundTask(7, first.taskId)
+  assert.equal(complete.status, 'round_complete')
+})
+
+test('旧页面提交错误轮次标识不能暂停或恢复当前新轮次', async () => {
+  const service = new VocabularyLearningService(roundPrisma(), {} as any)
+  const first: any = await service.startRound(7, scope)
+  await assert.rejects(() => service.pause(7, scope, 'old:round'), /轮次/)
+  const unchanged: any = await service.next(7, scope, first.roundId)
+  assert.equal(unchanged.paused, false)
+  await service.pause(7, scope)
+  await assert.rejects(() => service.resume(7, scope, 'old:round'), /轮次/)
+  const paused: any = await service.next(7, scope, first.roundId)
+  assert.equal(paused.paused, true)
+})
+
+test('原序单元实际推进全部词后返回下一单元及待复核状态', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  const service = new VocabularyLearningService(prisma, {} as any)
+  await service.startRound(7, orderedScope)
+  let result: any
+  do {
+    for (const task of prisma.__round.tasks) Object.assign(task, { status: 'advanced', completedAt: new Date() })
+    result = await service.next(7, orderedScope, 'round:one')
+  } while (result.status === 'ready')
+  assert.equal(result.status, 'round_complete')
+  assert.equal(result.firstStudyComplete, true)
+  assert.equal(result.nextUnitCode, 'UNIT-2')
+  assert.equal(result.nextUnitStatus, 'content_pending')
+})
+
+test('原序最后词答对尚未明确推进时不标完成或解锁，旧合法首方向历史继续复用', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  for (const entry of entries.slice(0, 57)) prisma.__states.push({ id: `past:${entry.id}`, entryId: entry.id, firstDirectionDone: true, reverseDirectionDone: false, createdAt: new Date(0) })
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const last: any = await service.startRound(7, orderedScope)
+  assert.equal(last.prompt, 'Central Park')
+  assert.equal(last.progress.orderedCompletedWordCount, 57)
+  const answer: any = await service.answer(7, last.taskId, last.direction, String(last.options.indexOf('书法')))
+  assert.equal(answer.verdict, 'correct')
+  const before: any[] = await service.listPublishedScopes(7)
+  const beforeBook = before.find(item => item.grade === '七年级' && item.edition === orderedScope.edition)
+  assert.equal(beforeBook.lessons[0].completed, false)
+  assert.equal(beforeBook.lessons[1].locked, true)
+  const plan: any = await service.planForLearner(7, orderedScope)
+  assert.notEqual(plan.firstStudyComplete, true)
+  const refreshed: any = await service.next(7, orderedScope, last.roundId)
+  assert.equal(refreshed.progress.orderedCompletedWordCount, 57)
+  const complete: any = await service.advanceRoundTask(7, last.taskId)
+  assert.equal(complete.firstStudyComplete, true)
+  const after: any[] = await service.listPublishedScopes(7)
+  const afterBook = after.find(item => item.grade === '七年级' && item.edition === orderedScope.edition)
+  assert.equal(afterBook.lessons[0].completed, true)
+  assert.equal(afterBook.lessons[1].locked, false)
+})
+
 test('词汇学习从第一课时顺序解锁，并只固定当天的新词任务', async () => {
   const prisma = roundPrisma(); const service = new VocabularyLearningService(prisma, {} as any)
   const plan: any = await service.planForLearner(7, scope)
@@ -332,7 +630,9 @@ test('学生可见范围不返回本机验收样例', async () => {
   let query: any
   const prisma: any = { vocabularyEntry: { findMany: async (input: any) => { query = input; return [] } } }
   const service = new VocabularyLearningService(prisma, {} as any)
-  assert.deepEqual(await service.listPublishedScopes(), [])
+  const scopes: any[] = await service.listPublishedScopes()
+  assert.equal(scopes.some(item => item.edition === '人教版（本机样例）'), false)
+  assert.ok(scopes.every(item => item.lessons.every((lesson: any) => lesson.contentPending && lesson.publishedWordCount === 0)))
   assert.deepEqual(query.where.NOT, { grade: '七年级', edition: '人教版（本机样例）', volume: '上册', unitCode: 'LOCAL-DEMO' })
 })
 

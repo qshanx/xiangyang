@@ -1,12 +1,35 @@
 import * as assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { PrismaClient } from '@prisma/client'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
+import { grade7UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade7-upper.ordered'
 
 const databaseUrl = process.env.VOCABULARY_LEARNING_TEST_DATABASE_URL || process.env.WRONG_QUESTION_ACCEPTANCE_DATABASE_URL
 const databaseTest = databaseUrl ? test : test.skip
 const scope = { grade: '七年级', edition: '词汇真实库验收', volume: '上册', unitCode: 'UNIT-1' }
+
+databaseTest('真实 PostgreSQL：实际原序迁移保留历史版本，旧轮次默认 mixed 且词序留 NULL', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const namespace = `ordered_migration_${randomUUID().replace(/-/g, '')}`
+  const migration = readFileSync(resolve('prisma/migrations/20261003010000_vocabulary_original_order/migration.sql'), 'utf8')
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe(`CREATE SCHEMA "${namespace}"`)
+      await tx.$executeRawUnsafe(`CREATE TABLE "${namespace}"."vocabulary_learning_rounds" (id text PRIMARY KEY, status text)`)
+      await tx.$executeRawUnsafe(`CREATE TABLE "${namespace}"."vocabulary_learning_round_contents" (round_id text, word_id text, entry_id text)`)
+      await tx.$executeRawUnsafe(`INSERT INTO "${namespace}"."vocabulary_learning_rounds" VALUES ('legacy-round', 'active')`)
+      await tx.$executeRawUnsafe(`INSERT INTO "${namespace}"."vocabulary_learning_round_contents" VALUES ('legacy-round', 'stable-word', 'frozen-old-version')`)
+      // Only relocate the migration's namespace; run the shipped ALTER statements unchanged.
+      for (const statement of migration.replaceAll('"public".', `"${namespace}".`).split(';').filter(statement => /\bALTER TABLE\b/.test(statement))) await tx.$executeRawUnsafe(statement)
+      const rows: any[] = await tx.$queryRawUnsafe(`SELECT r.learning_mode AS "learningMode", r.source_hash AS "sourceHash", c.entry_id AS "entryId", c.position, c.source_entry_key AS "sourceEntryKey" FROM "${namespace}"."vocabulary_learning_rounds" r JOIN "${namespace}"."vocabulary_learning_round_contents" c ON c.round_id=r.id`)
+      assert.deepEqual(rows, [{ learningMode: 'mixed', sourceHash: null, entryId: 'frozen-old-version', position: null, sourceEntryKey: null }])
+      await tx.$executeRawUnsafe(`DROP SCHEMA "${namespace}" CASCADE`)
+    })
+  } finally { await prisma.$disconnect() }
+})
 
 databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍持久化为待确认，不返回 500', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
@@ -75,6 +98,119 @@ databaseTest('真实 PostgreSQL：语义判别不可用时首次词汇作答仍�
     assert.equal(current.progress.currentTaskNumber, 6)
     assert.equal(await prisma.vocabularyLearningRoundTask.count({ where: { roundId: card.roundId } }), 10)
   } finally {
+    await prisma.$disconnect()
+  }
+})
+
+databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍从第六词继续，首次完成与反向掌握分开', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID(), testScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  let learnerId: number | undefined
+  const wordIds: string[] = []
+  try {
+    const learner = await prisma.user.create({ data: { username: `ordered-${suffix}`, password: 'test-only', name: '原序数据库验收' } })
+    learnerId = learner.id
+    const entries: any[] = []
+    for (const source of grade7UpperOrderedVocabulary.units[0].entries) {
+      const identity = await prisma.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`${suffix}:${source.sourceEntryKey}`).digest('hex'), ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', word: source.word } })
+      wordIds.push(identity.id)
+      const entry = await prisma.vocabularyEntry.create({ data: { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', unitTitle: 'Unit 1 Here and Now', wordId: identity.id, word: source.word, partOfSpeech: 'test', meaning: '测试释义', phonetic: '/test/', wordAudioRef: '/uploads/test/ordered.mp3', example: `We use ${source.word}.`, sortOrder: 100 - source.position, status: 'published', isCurrent: true, publishedAt: new Date(), sourceNote: 'isolated database test fixture', contentHash: createHash('sha256').update(`${suffix}:${source.word}`).digest('hex'), studyContent: { schemaVersion: 1, mnemonic: '测试拼写提示', example: `We use ${source.word}.`, translation: '测试释义', options: ['测试释义', '别的释义一', '别的释义二', '别的释义三'], correctIndex: 0, source: 'isolated fixture' } } })
+      await prisma.vocabularyWord.update({ where: { id: identity.id }, data: { currentEntryId: entry.id } })
+      entries.push(entry)
+    }
+    let service = new VocabularyLearningService(prisma as any, {} as any)
+    let current: any = await service.startRound(learner.id, testScope)
+    assert.equal(current.prompt, 'right now')
+    assert.equal(current.unitTotal, 58)
+    for (const expected of ['right now', 'ride', 'moment', 'at the moment', 'work on']) {
+      assert.equal(current.prompt, expected)
+      await service.revealRoundTask(learner.id, current.taskId)
+      current = await service.advanceRoundTask(learner.id, current.taskId)
+    }
+    assert.equal(current.prompt, 'hold')
+    assert.equal(current.unitPosition, 6)
+    await service.pause(learner.id, testScope)
+    service = new VocabularyLearningService(prisma as any, {} as any)
+    assert.equal((await service.next(learner.id, testScope, current.roundId) as any).paused, true)
+    await service.resume(learner.id, testScope)
+    const draft: any = await service.createRevision(learner.id, entries[5].id)
+    await service.publish(learner.id, draft.id, 'isolated fixture revision')
+    current = await service.startRound(learner.id, testScope)
+    assert.equal(current.prompt, 'hold')
+    assert.equal(current.entryId, entries[5].id)
+    assert.equal(current.sourceOrder.sourceHash, '19af6fe9189e859eca13be1c57ffa427f1dbc5ac51995e366a492524c45c6513')
+    while (current.status === 'ready') {
+      if (current.unitPosition === 58) {
+        const result: any = await service.answer(learner.id, current.taskId, current.direction, String(current.options.indexOf('测试释义')))
+        assert.equal(result.verdict, 'correct')
+        const beforeAdvance: any[] = await service.listPublishedScopes(learner.id)
+        const unfinished = beforeAdvance.find(item => item.grade === '七年级' && item.edition === testScope.edition)
+        assert.equal(unfinished.lessons[0].completed, false)
+        assert.equal(unfinished.lessons[1].locked, true)
+        const beforePlan: any = await service.planForLearner(learner.id, testScope)
+        assert.notEqual(beforePlan.firstStudyComplete, true)
+        const pending: any = await service.next(learner.id, testScope, current.roundId)
+        assert.equal(pending.progress.orderedCompletedWordCount, 57)
+      } else await service.revealRoundTask(learner.id, current.taskId)
+      current = await service.advanceRoundTask(learner.id, current.taskId)
+    }
+    assert.equal(current.status, 'round_complete')
+    assert.equal(current.lessonFirstStudyComplete, true)
+    assert.equal(current.firstStudyComplete, true)
+    assert.equal(current.nextUnitCode, 'UNIT-2')
+    assert.equal(current.nextUnitStatus, 'content_pending')
+    const scopes: any[] = await service.listPublishedScopes(learner.id)
+    const book = scopes.find(item => item.grade === '七年级' && item.edition === testScope.edition)
+    assert.equal(book.lessons[0].completed, true)
+    assert.equal(book.lessons[1].locked, false)
+    assert.equal(book.lessons[1].contentPending, true)
+    const nextUnit: any = await service.planForLearner(learner.id, { ...testScope, unitCode: 'UNIT-2' })
+    assert.equal(nextUnit.status, 'content_pending')
+  } finally {
+    if (learnerId) await prisma.user.delete({ where: { id: learnerId } })
+    if (wordIds.length) {
+      await prisma.vocabularyWord.updateMany({ where: { id: { in: wordIds } }, data: { currentEntryId: null } })
+      await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
+      await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
+    }
+    await prisma.$disconnect()
+  }
+})
+
+databaseTest('真实 PostgreSQL：历史 NULL 词序轮次保留 mixed 及冻结版本，乱序关系不改变第六词', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID(), testScope = { ...scope, edition: `历史原序验收-${suffix.slice(0, 12)}` }
+  let learnerId: number | undefined
+  const wordIds: string[] = []
+  try {
+    const learner = await prisma.user.create({ data: { username: `legacy-order-${suffix}`, password: 'test-only', name: '历史原序数据库验收' } })
+    learnerId = learner.id
+    const entries: any[] = []
+    for (const [index, word] of ['apple', 'book', 'cat', 'dog', 'egg', 'fish', 'goat'].entries()) {
+      const identity = await prisma.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`${suffix}:${word}`).digest('hex'), ...testScope, word } })
+      wordIds.push(identity.id)
+      entries.push(await prisma.vocabularyEntry.create({ data: { ...testScope, wordId: identity.id, word, partOfSpeech: 'test', unitTitle: '旧第一课时', sortOrder: index + 1, meaning: '测试释义', example: word, phonetic: '/test/', wordAudioRef: '/uploads/test/legacy.mp3', status: 'published', isCurrent: true, sourceNote: 'isolated legacy fixture', contentHash: createHash('sha256').update(`${suffix}:entry:${word}`).digest('hex') } }))
+    }
+    const round = await prisma.vocabularyLearningRound.create({ data: { learnerId: learner.id, ...testScope, contents: { create: [entries[6], entries[5], ...entries.slice(0, 5).reverse()].map(entry => ({ wordId: entry.wordId, entryId: entry.id })) }, tasks: { create: entries.slice(0, 5).map((entry, index) => ({ entryId: entry.id, direction: 'english_to_chinese', kind: 'new', position: index + 1, status: 'advanced', completedAt: new Date() })) } } })
+    const service = new VocabularyLearningService(prisma as any, {} as any)
+    const conflict: any = await service.planForLearner(learner.id, { ...testScope, learningMode: 'review' })
+    assert.equal(conflict.status, 'existing_round')
+    assert.equal(conflict.activeRound.learningMode, 'mixed')
+    const continued: any = await service.startRound(learner.id, testScope)
+    assert.equal(continued.prompt, 'fish')
+    assert.equal(continued.learningMode, 'mixed')
+    assert.equal(continued.roundId, round.id)
+    await service.pause(learner.id, testScope)
+    await service.resume(learner.id, testScope)
+    const refreshed: any = await new VocabularyLearningService(prisma as any, {} as any).next(learner.id, testScope, round.id)
+    assert.equal(refreshed.prompt, 'fish')
+  } finally {
+    if (learnerId) await prisma.user.delete({ where: { id: learnerId } })
+    if (wordIds.length) {
+      await prisma.vocabularyWord.updateMany({ where: { id: { in: wordIds } }, data: { currentEntryId: null } })
+      await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
+      await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
+    }
     await prisma.$disconnect()
   }
 })
