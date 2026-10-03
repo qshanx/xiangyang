@@ -26,7 +26,9 @@ test('domestic frontend release is a fixed static-only target', () => {
   assert.match(release, /trap 'exit 1' HUP INT QUIT TERM/)
   assert.match(release, /had_frontend_dist/)
   assert.match(release, /had_public_frontend_dist/)
-  assert.doesNotMatch(release, /backend\//)
+  const publicTypeArchive = /^git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts \| tar -x -C "\$release_dir"$/m
+  assert.match(release, publicTypeArchive)
+  assert.doesNotMatch(release.replace(publicTypeArchive, ''), /backend\//)
   assert.match(release, /deploy\/targets\/domestic-production\.env/)
   assert.doesNotMatch(release, /backend\/\.env|frontend\/\.env/)
   assert.doesNotMatch(release, /prisma/)
