@@ -152,6 +152,12 @@ test('shared, schema and dependency changes select components; unknown paths blo
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
 })
 
+test('frontend archive release and its regression test select config without exempting adjacent deployment files', () => {
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'deploy/scripts/frontend-build-context.spec.mjs']), 'config')
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'backend/prisma/schema.prisma']), 'partial')
+  assert.equal(classify(['deploy/scripts/unknown-frontend-release.sh']), 'full')
+})
+
 test('reviewed release probe scripts select configuration without widening unknown deployment files', () => {
   const files = [
     'deploy/scripts/ai-gateway-release-lib.sh', 'deploy/scripts/ai-gateway-release-lib.spec.sh',
