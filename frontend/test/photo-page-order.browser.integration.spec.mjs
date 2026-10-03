@@ -40,7 +40,11 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
   await page.click('.capture-thumbnails [aria-label="查看第 2 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-thumbnails [aria-label="查看第 2 张图片"]')?.getAttribute('aria-pressed') === 'true')
   assert.equal(await page.$('.image-preview'), null, 'capture thumbnails switch the main image directly')
   await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-thumbnails [aria-label="查看第 1 张图片"]')?.getAttribute('aria-pressed') === 'true')
-  if (!existing) assert.equal(await page.$eval('.capture-pages .region-stage img', image => image.src), firstSource, 'returning to a thumbnail restores the same source image')
+  await page.waitForFunction(() => document.querySelector('.capture-pages .region-stage img')?.complete)
+  const pageOneSource = await page.$eval('.capture-pages .region-stage img', image => image.src)
+  if (!existing) assert.equal(pageOneSource, firstSource, 'returning to a thumbnail restores the same source image')
+  await page.click('.capture-thumbnails [aria-label="查看第 2 张图片"]'); await page.waitForFunction(source => document.querySelector('.capture-pages .region-stage img')?.complete && document.querySelector('.capture-pages .region-stage img')?.src !== source, {}, pageOneSource)
+  await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(source => document.querySelector('.capture-pages .region-stage img')?.src === source, {}, pageOneSource)
   assert.equal(await page.$$eval('.capture-pages button', buttons => buttons.some(button => ['移除此图', '上移', '下移'].includes(button.textContent.trim()))), false, 'ordinary capture does not expose source-removal or reordering controls')
   assert.deepEqual(batch.pages.map(item => item.id), ['p1', 'p2']); assert.equal(pageOrders.length, 0)
   if (!existing) { assert.equal(batch.acquisitionStatus, 'collecting'); return }
