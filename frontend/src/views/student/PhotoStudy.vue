@@ -278,9 +278,21 @@ async function finishCapture() {
       activity.value = `正在识别第 ${view.candidates.findIndex(item => item.id === candidate.id) + 1} 题（${index + 1} / ${unfinished.length}）…`
       try { const result = await recognizeCandidate(candidate); if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { error.value = photoError(cause); if (error.value.includes('10分钟预算')) break }
     }
+    const selected = mode.value === 'teacher' ? batch.value?.candidates.find(item => item.id === candidateId.value) : null
+    const verification = selected && automaticVerification(selected)
+    if (selected && verification) {
+      busy.value = false
+      if (!await confirmLearning(selected.id, verification)) stage.value = 'review'
+      return
+    }
     stage.value = 'review'
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
+}
+function automaticVerification(candidate: CandidateView): PhotoVerification | null {
+  const evidence = candidate.recognitionEvidence
+  if (candidate.status !== 'ready' || !candidate.card?.title.trim() || !candidate.card.type || !evidence || evidence.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length) return null
+  return { complete: true, structureConfirmed: true, missing: [], answerStatus: evidence.answerStatus, source: 'image' }
 }
 async function resumeCapture() {
   if (!batch.value || busy.value || hasLocalChanges()) return
@@ -390,7 +402,7 @@ let learningIntent: { id: string; revision: number; batchRevision: number; verif
 async function confirmLearning(id: string, verification: PhotoVerification) {
   await persistViewState()
   const candidate = batch.value?.candidates.find(item => item.id === id)
-  if (!batch.value || !candidate || busy.value || hasLocalChanges()) return
+  if (!batch.value || !candidate || busy.value || hasLocalChanges()) return false
   if (!learningIntent || learningIntent.id !== id || (learningIntent.verified ? learningIntent.verified.revision !== candidate.revision : learningIntent.revision !== candidate.revision) || JSON.stringify(learningIntent.verification) !== JSON.stringify(verification)) learningIntent = { id, revision: candidate.revision, batchRevision: batch.value.revision, verification, verifyRequestId: crypto.randomUUID(), teacherRequestId: crypto.randomUUID() }
   const intent = learningIntent
   busy.value = true; error.value = ''; activity.value = '正在确认题目…'
@@ -400,7 +412,8 @@ async function confirmLearning(id: string, verification: PhotoVerification) {
     const target = { name: 'StudentPhotoSessionCoach', params: { sessionId: result.sessionId }, query: { returnTo: `/student/photo-study?batch=${batch.value!.id}&candidate=${id}`, candidate: id } }
     internalRoutePath = router.resolve(target).fullPath
     try { await router.push(target) } finally { internalRoutePath = null }
-  } catch (cause) { error.value = photoError(cause) }
+    return true
+  } catch (cause) { error.value = photoError(cause); return false }
   finally { busy.value = false; activity.value = '' }
 }
 async function openCropCoach(candidate: CandidateView) {

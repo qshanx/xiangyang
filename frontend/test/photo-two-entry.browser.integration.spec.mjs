@@ -31,7 +31,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    if (request.method() === 'PATCH' && path.includes('/candidates/')) { const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, JSON.parse(request.postData()).patch); candidate.revision++; batch.revision++; return reply(batch) }
    if (path.endsWith('/recognize')) { calls.push('recognize'); const candidate = batch.candidates.find(item => path.includes(item.id)); Object.assign(candidate, { revision: candidate.revision + 1, status: incomplete ? 'needs_review' : 'ready', recognitionEvidence: { complete: !incomplete, missing: incomplete ? ['必要图表'] : [], answerStatus: 'not_provided', source: 'image' }, card: { title: `测试题 ${candidate.id}`, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
    if (path.endsWith('/structure')) { calls.push('structure'); const body = JSON.parse(request.postData()); assert.equal(body.groups.length, 1); assert.equal(body.candidates.length, 2); batch.candidates = [{ ...batch.candidates[0], id: 'merged', revision: 1, status: 'located', card: null, regions: body.groups[0].regions }]; batch.revision++; return reply(batch) }
-   if (path.endsWith('/verify')) { calls.push('verify'); const candidate = batch.candidates.find(item => path.includes(item.id)); candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/verify')) { const verification = JSON.parse(request.postData()).verification; if (teacherIntent) assert.deepEqual(verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'not_provided', source: 'image' }); calls.push('verify'); const candidate = batch.candidates.find(item => path.includes(item.id)); candidate.verification = verification; candidate.revision++; batch.revision++; return reply(batch) }
    if (path.endsWith('/teacher')) { const candidate = batch.candidates.find(item => path.includes(item.id)); if (!teacherIntent) assert.equal(candidate.selected, false); assert.equal(candidate.wrongQuestionId, null); calls.push('teacher'); candidate.sessionId = '11111111-1111-4111-8111-111111111111'; return reply({ sessionId: candidate.sessionId, wrongQuestionId: null }) }
    if (path.endsWith('/coaching')) return reply({ sessionId: '11111111-1111-4111-8111-111111111111', wrongQuestionId: null, version: 1, phase: 'guide', question: { title: '测试题 merged', hasSourceImage: false }, messages: [], learningMap: { content: '未收录题学习地图' } })
    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
@@ -63,11 +63,12 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    assert.equal(calls.filter(call => call === 'end').length, 1); assert.equal(calls.filter(call => call === 'recognize').length, 1); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false); return
   }
   await page.$$eval('.capture-next button', (nodes, teacherIntent) => { const button = nodes.find(node => node.textContent === (teacherIntent ? '解题' : '识别题目')); button.click(); button.click() }, teacherIntent)
-  await page.waitForSelector('[aria-label="核对题目完整性"]')
+  if (teacherIntent) await page.waitForSelector('.learning-map')
+  else await page.waitForSelector('[aria-label="核对题目完整性"]')
   assert.equal(calls.filter(c => c === 'end').length, 1); assert.equal(calls.filter(c => c === 'recognize').length, single || teacherIntent ? 1 : 2)
-  assert.equal(calls.includes('teacher'), false)
+  assert.equal(calls.includes('teacher'), teacherIntent)
   assert.equal(batch.mode, teacherIntent ? 'teacher' : 'collect')
-  assert.equal(await page.$('.target-row, .source-filter, .region-tools'), null, 'ordinary review hides management tools')
+  if (!teacherIntent) assert.equal(await page.$('.target-row, .source-filter, .region-tools'), null, 'ordinary review hides management tools')
   if (single) {
    assert.equal(batch.mode, 'collect', 'one recognized question cannot change the selected intent')
    assert.equal(batch.candidates.length, 1); assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
@@ -82,7 +83,6 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   }
   if (teacherIntent) {
    assert.equal(await page.$('.candidate-top input'), null, 'learning does not require collection or notebook')
-   await page.click('.verification button.primary'); await page.waitForSelector('.learning-map')
    assert.deepEqual(calls.slice(-2), ['verify', 'teacher']); assert.equal(batch.candidates.length, 2); assert.equal(batch.candidates.find(item => item.id === 'c1').card, null, 'learning recognizes only the selected second-page candidate'); assert.equal(batch.candidates.find(item => item.id === 'c2').sessionId, '11111111-1111-4111-8111-111111111111'); assert.equal(batch.targetNotebookId, null); return
   }
   await page.click('.correction-toggle'); await page.waitForSelector('.structure-choices')
@@ -97,6 +97,48 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   await page.click('.verification button.primary'); await page.waitForSelector('.learning-map'); assert.match(await page.$eval('.learning-map', node => node.textContent), /未收录题学习地图/)
   assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(batch.candidates[0].selected, false); assert.match(new URL(page.url()).pathname, /photo-study\/sessions\//)
   assert.deepEqual(calls.slice(-2), ['verify', 'teacher'])
+ } finally { await browser.close() }
+})
+
+test('single selected question enters the learning map when 解题 is clicked', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid = '11111111-1111-4111-8111-111111111111', calls = []
+ const candidate = { id: 'direct-c1', revision: 1, regions: [{ pageId: 'direct-p1', rect: { x: 100, y: 240, width: 800, height: 800 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }
+ const batch = { id: 'direct-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'teacher', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages = [{ id: 'direct-p1', order: 0, width: 1024, height: 1536 }]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   if (path.endsWith('/locate')) { calls.push('locate'); batch.candidates = [candidate]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { assert.equal(JSON.parse(request.postData()).action, 'end'); calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/recognize')) { calls.push('recognize'); Object.assign(candidate, { revision: candidate.revision + 1, status: 'ready', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' }, card: { title: '解方程：$2(x+3)=14$', type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }); batch.revision++; return reply(candidate) }
+   if (path.endsWith('/verify')) { const body = JSON.parse(request.postData()); assert.deepEqual(body.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' }); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); calls.push('verify'); candidate.verification = body.verification; candidate.revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/teacher')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(candidate.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' }); calls.push('teacher'); candidate.sessionId = sid; return reply({ sessionId: sid, wrongQuestionId: null }) }
+   if (path.endsWith(`/sessions/${sid}/coaching`)) return reply({ sessionId: sid, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: '解方程：$2(x+3)=14$', hasSourceImage: false }, messages: [], learningMap: { content: '先两边同除以 2，再减去 3。' } })
+   if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); if (body.viewState) batch.viewState = body.viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/direct-batch') && request.method() === 'GET') return reply(batch)
+   if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study`)
+  await page.waitForSelector('.desktop-upload')
+  await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'one-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+  await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active') && !document.querySelector('.capture-next button')?.disabled)
+  await page.$$eval('.capture-next button', buttons => buttons.find(button => button.textContent === '解题').click())
+  await page.waitForFunction(sid => location.pathname === `/student/photo-study/sessions/${sid}`, {}, sid)
+  await page.waitForSelector('.learning-map')
+  assert.match(await page.$eval('.learning-map', node => node.textContent), /先两边同除以 2/)
+  assert.equal(await page.$('.verification'), null, 'single direct solve has no manual confirmation stop')
+  assert.deepEqual(calls, ['upload', 'locate', 'end', 'recognize', 'verify', 'teacher'])
  } finally { await browser.close() }
 })
 
