@@ -47,6 +47,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    })
    await page.goto(`${base}/student/photo-study?mode=teacher&batch=inline-batch`)
    await page.waitForSelector('.capture-pages .gesture-handle.resize:not(:disabled)');await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+   assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
    const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()

@@ -314,7 +314,7 @@ async function finishCapture(explicitCandidateId?: string) {
 function automaticVerification(candidate: CandidateView): PhotoVerification | null {
   const evidence = candidate.recognitionEvidence
   if (candidate.status !== 'ready' || !candidate.card?.title.trim() || !candidate.card.type || !evidence || evidence.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length) return null
-  return { complete: true, structureConfirmed: true, missing: [], answerStatus: evidence.answerStatus, source: 'image' }
+  return { complete: true, structureConfirmed: true, missing: [], answerStatus: evidence.answerStatus, source: evidence.source }
 }
 async function resumeCapture() {
   if (!canSwitchStudy()) return

@@ -614,3 +614,38 @@ test('photo wait state: an open leave dialog unlocks after recognition succeeds 
   assert.equal(state.calls.filter(call => call === 'recognize').length, 1, 'leaving cannot repeat the completed model request')
  })
 })
+
+
+test('pointing at a user-edited question preserves recognition provenance', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sessionId = '11111111-1111-4111-8111-111111111111', calls = []
+ const candidate = { id: 'user-c1', revision: 2, status: 'ready', selected: true, sessionId: null, wrongQuestionId: null, regions: [{ pageId: 'user-p1', role: 'stem', rect: { x: 80, y: 300, width: 860, height: 650 } }], card: { title: '人工修正：解方程 $x+3=8$', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'user' }, verification: null }
+ const batch = { id: 'user-batch', revision: 3, contractVersion: 2, acquisitionStatus: 'ended', mode: 'teacher', collectionStyle: 'batch', status: 'draft', pages: [{ id: 'user-p1', order: 0, width: 1024, height: 1536 }], candidates: [candidate] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'user-source-fixture'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/user-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/recognize')) { calls.push('recognize'); return reply(candidate) }
+   if (path.endsWith('/verify')) { candidate.verification = JSON.parse(request.postData()).verification; calls.push('verify'); candidate.revision++; batch.revision++; return reply(batch) }
+   if (path.endsWith('/teacher')) { calls.push('teacher'); candidate.sessionId = sessionId; return reply({ sessionId, wrongQuestionId: null }) }
+   if (path.endsWith('/coaching')) return reply({ sessionId, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: false }, messages: [], learningMap: { content: '两边减去 3，得到 $x=5$。' } })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?mode=teacher&batch=user-batch`)
+  await page.waitForSelector('.capture-pages .region-box:not(:disabled)'); assert.deepEqual(calls, [], 'opening edited history does not silently start learning')
+  await page.click('.capture-pages .region-box'); await page.waitForSelector('.inline-study .learning-map')
+  assert.deepEqual(calls, ['verify', 'teacher'], 'a ready edited question is verified before teaching without repeated recognition')
+  assert.deepEqual(candidate.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'user' })
+  assert.equal(new URL(page.url()).pathname, '/student/photo-study')
+ } finally { await browser.close() }
+})

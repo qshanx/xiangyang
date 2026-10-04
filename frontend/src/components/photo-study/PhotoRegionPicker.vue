@@ -3,8 +3,9 @@
     <div class="region-stage" ref="stage" @pointermove="movePointer" @pointerup="endPointer" @pointercancel="cancelPointer">
       <img v-if="imageUrl" :src="imageUrl" alt="当前题图" draggable="false" />
       <button v-for="item in visibleRegions" :key="`${item.candidate.id}-${item.index}`" type="button" class="region-box" :class="{ active: item.candidate.id === candidateId && region?.index === item.index }" :style="regionStyle(item.candidate, item.index)" :aria-label="activateOnSelect ? `学习第 ${candidates.indexOf(item.candidate) + 1} 题` : `选择第 ${candidates.indexOf(item.candidate) + 1} 题的第 ${item.index + 1} 个区域`" :disabled="saving" :aria-pressed="item.candidate.id === candidateId && region?.index === item.index" @click="clickRegion($event, item.candidate.id, item.index)" @pointerdown="startRegionPointer($event, item.candidate.id, item.index)">
-        <span v-if="!manualSingle || simple">{{ candidates.indexOf(item.candidate) + 1 }}</span>
+        <span v-if="!simple && !manualSingle">{{ candidates.indexOf(item.candidate) + 1 }}</span>
       </button>
+      <template v-if="simple"><span v-for="item in visibleRegions" :key="`number-${item.candidate.id}-${item.index}`" class="region-index" :class="{ active: item.candidate.id === candidateId }" :style="{ top: `clamp(0px, ${regionStyle(item.candidate, item.index).top}, calc(100% - 24px))` }" aria-hidden="true">{{ candidates.indexOf(item.candidate) + 1 }}</span></template>
       <template v-if="currentRect && currentCandidate">
         <button v-if="!manualSingle && !simple" type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="editingDisabled" @pointerdown="startPointer($event, 'move')"><Rank /></button>
         <button type="button" class="gesture-handle resize" :style="handleStyle('resize')" aria-label="调整题框大小" :disabled="editingDisabled" @pointerdown="startPointer($event, 'resize')"><FullScreen /></button>
@@ -35,7 +36,10 @@ const pageRegions = computed(() => currentCandidate.value?.regions.map((region, 
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
 const visibleRegions = computed(() => props.candidates.filter(candidate => props.simple || !props.manualSingle || candidate.id === props.candidateId).flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
-const bounds = computed(() => displayedImageBounds(props.page.width, props.page.height, size.value.width || 1, size.value.height || 1))
+const bounds = computed(() => {
+  const image = displayedImageBounds(props.page.width, props.page.height, size.value.width || 1, size.value.height || 1)
+  return props.simple ? { ...image, left: image.left + 32 } : image
+})
 const fields = computed<Array<{ key: keyof Rect; label: string; max: number }>>(() => [
   { key: 'x', label: '左', max: props.page.width - 1 }, { key: 'y', label: '上', max: props.page.height - 1 },
   { key: 'width', label: '宽', max: props.page.width }, { key: 'height', label: '高', max: props.page.height },
@@ -132,11 +136,11 @@ onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('ke
 .manual-picker .bottom-left span{transform:rotate(90deg)}
 .manual-picker .top-right,.manual-picker .bottom-left{cursor:nesw-resize}
 .simple-picker{gap:8px}
-.simple-picker .region-stage{box-sizing:border-box;background:var(--color-bg-secondary);border:1px solid var(--color-border);height:clamp(280px,calc(100svh - 260px),560px)}
+.simple-picker .region-stage{box-sizing:border-box;padding-left:32px;background:var(--color-bg-secondary);border:1px solid var(--color-border);height:clamp(280px,calc(100svh - 260px),560px)}
 .simple-picker .region-box{touch-action:none;background:transparent;border-color:var(--color-control-border)}
 .simple-picker .region-box.active{border-color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 8%,transparent)}
-.simple-picker .region-box span{position:absolute;top:0;left:50%;transform:translateX(-50%);min-width:24px;height:24px;border-radius:0 0 4px 4px;background:var(--color-bg-card);color:var(--color-text-primary);border:1px solid var(--color-control-border);border-top:0;font-size:13px}
-.simple-picker .region-box.active span{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-text-on-bright)}
+.region-index{position:absolute;left:4px;display:grid;place-items:center;box-sizing:border-box;width:24px;height:24px;border-radius:5px;background:var(--color-bg-card);color:var(--color-text-primary);border:1px solid var(--color-control-border);font-size:13px;font-weight:700;pointer-events:none}
+.region-index.active{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-text-on-bright)}
 .simple-picker .gesture-handle.resize::after,.simple-picker .corner span{filter:none}
 .simple-empty{display:flex;justify-content:center}
 .simple-empty button{min-height:44px;padding:0 16px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}
