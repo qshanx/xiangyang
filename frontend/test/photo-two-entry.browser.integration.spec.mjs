@@ -277,9 +277,9 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`aut
   await page.keyboard.press('ArrowRight'); await saveKey; await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
   assert.equal(candidate.regions[0].rect.x, beforeKey + 1, 'keyboard can adjust the selected box precisely'); assert.equal(savedRegions.length, 3)
   const savedRect = { ...candidate.regions[0].rect }
-  await page.click('.capture-pages .region-box:not(.active)'); assert.equal(await page.$eval('.capture-pages .region-box.active span', node => node.textContent), String(initialCount * 2), 'tap selects another box without hiding the first box')
+  await page.click('.capture-pages .region-box:not(.active)'); assert.equal(await page.$eval('.capture-pages .region-index.active', node => node.textContent), String(initialCount * 2), 'tap selects another box without hiding the first box')
 
-  if (initialCount === 3) { await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active span')?.textContent === '1'); assert.equal(await page.$$eval('.capture-pages .region-box', boxes => boxes.length), 2); assert.equal(await page.$eval('.capture-thumbnails [aria-label="查看第 1 张图片"]', button => button.getAttribute('aria-pressed')), 'true') }
+  if (initialCount === 3) { await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-index.active')?.textContent === '1'); assert.equal(await page.$$eval('.capture-pages .region-box', boxes => boxes.length), 2); assert.equal(await page.$eval('.capture-thumbnails [aria-label="查看第 1 张图片"]', button => button.getAttribute('aria-pressed')), 'true') }
   await page.waitForFunction(() => !document.querySelector('.capture-toolbar > button')?.disabled)
   if (mobile) {
    await page.click('.capture-toolbar > button'); await page.waitForSelector('.photo-camera'); assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
@@ -288,7 +288,7 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`aut
   if (initialCount === 1) {
    await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页' && !document.querySelector('.capture-next button')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.capture-thumbnails button', buttons => buttons.length), 2)
-   await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active span')?.textContent === '1')
+   await page.click('.capture-thumbnails [aria-label="查看第 1 张图片"]'); await page.waitForFunction(() => document.querySelector('.capture-pages .region-index.active')?.textContent === '1')
    assert.deepEqual(batch.candidates.find(item => item.id === candidate.id).regions[0].rect, savedRect, 'adjusted region survives adding an image and returning to its thumbnail')
   } else {
    await page.waitForFunction(() => [...document.querySelectorAll('[role=alert]')].some(node => node.textContent.includes('最多 3 张'))); assert.equal(batch.pages.length, 3)
