@@ -18,12 +18,15 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
   const batch = { id:'inline-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[], candidates:[] }
   let releaseLocate, locateStarted
   const locating = new Promise(resolve=>{locateStarted=resolve})
+  const mapWaiters = []
+  const nextMap = () => new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('selected map request did not arrive')),8000);mapWaiters.push(sid=>{clearTimeout(timeout);resolve(sid)})})
   const server = createServer(async (request, response) => {
    response.setHeader('Access-Control-Allow-Origin', new URL(base).origin); response.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type'); response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS')
    if(request.method==='OPTIONS'){response.writeHead(204);response.end();return}
    assert.equal(request.method,'POST');const sid=new URL(request.url,'http://fixture').pathname.slice(1);assert.ok(snapshots[sid],'map stream must target an existing selected session');mapRequests.push(sid);for await(const chunk of request){}
    response.writeHead(200,{'Content-Type':'text/event-stream'});response.flushHeaders()
    streams.push({response,send(event,data){if(!response.destroyed)response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)}})
+   mapWaiters.shift()?.(sid)
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   try {
@@ -84,7 +87,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
-   await page.click('.region-box.active')
+   const firstMap=nextMap();await page.click('.region-box.active')
+   assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
    await page.waitForSelector('.inline-study .learning-map')
    assert.equal(new URL(page.url()).pathname,'/student/photo-study','teaching remains on the original page')
    assert.equal(await page.$('.inline-study aside, .inline-study .coach-back'),null,'original and return controls are not duplicated')
@@ -102,7 +106,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await page.waitForSelector('.inline-study textarea:not([readonly])')
    const draft='第一题保留的草稿'
    await page.$eval('.inline-study textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
-   await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   const secondMap=nextMap();await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
    assert.equal(streams.length,2)
    const sid2=batch.candidates[1].sessionId
    snapshots[sid2]={...snapshots[sid2],version:2,learningMap:{content:'第二题的学习地图'}};streams[1].send('done',snapshots[sid2]);streams[1].response.end()
