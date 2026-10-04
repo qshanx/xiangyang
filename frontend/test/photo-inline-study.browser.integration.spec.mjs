@@ -3,27 +3,36 @@ import test from 'node:test'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { withVoiceReceiver, voiceBrowserArgs } from './helpers/voice-input-browser.mjs'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
-const image = readFileSync(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+const imagePath = fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+const image = readFileSync(imagePath)
 
 for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024,'garden'],[1440,'garden'],[320,'smart-blue'],[390,'smart-blue'],[430,'smart-blue'],[1024,'smart-blue'],[1440,'smart-blue']]) test(`inline boxed study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
  await withVoiceReceiver(async ({ setupVoice, received }) => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...voiceBrowserArgs] })
   const calls = [], streams = [], actions = [], snapshots = {}, loads = [], mapRequests = []
-  const batch = { id:'inline-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[{id:'p1',order:0,width:1024,height:1536}], candidates:[1,2].map(n=>({id:`c${n}`,revision:1,status:'located',selected:true,card:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:100,y:n===1?200:760,width:800,height:420}}]})) }
+  const locatedCandidates = [1,2].map(n=>({id:`c${n}`,revision:1,status:'located',selected:true,card:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:100,y:n===1?200:760,width:800,height:420}}]}))
+  const batch = { id:'inline-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[], candidates:[] }
+  let releaseLocate, locateStarted
+  const locating = new Promise(resolve=>{locateStarted=resolve})
+  const mapWaiters = []
+  const nextMap = () => new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('selected map request did not arrive')),8000);mapWaiters.push(sid=>{clearTimeout(timeout);resolve(sid)})})
   const server = createServer(async (request, response) => {
    response.setHeader('Access-Control-Allow-Origin', new URL(base).origin); response.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type'); response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS')
    if(request.method==='OPTIONS'){response.writeHead(204);response.end();return}
    assert.equal(request.method,'POST');const sid=new URL(request.url,'http://fixture').pathname.slice(1);assert.ok(snapshots[sid],'map stream must target an existing selected session');mapRequests.push(sid);for await(const chunk of request){}
    response.writeHead(200,{'Content-Type':'text/event-stream'});response.flushHeaders()
    streams.push({response,send(event,data){if(!response.destroyed)response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)}})
+   mapWaiters.shift()?.(sid)
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   try {
    const page=await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({width,height:width<768?844:900})
    await setupVoice(page)
+   if(width===320)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
    await page.evaluateOnNewDocument(theme=>{localStorage.setItem('xy-token','photo-inline-test');localStorage.setItem('xy-role','student');localStorage.setItem('xy-student-style-theme',theme)},theme)
    await page.setRequestInterception(true)
    page.on('request',request=>{
@@ -34,6 +43,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(path.endsWith('/voice-input/availability'))return reply({enabled:true})
     if(path.endsWith('/image'))return request.respond({status:200,contentType:'image/png',body:image})
     if(path.endsWith('/inline-batch'))return reply(batch)
+    if(request.method()==='POST'&&path.endsWith('/pages')){calls.push('upload:p1');batch.pages.push({id:'p1',order:0,width:1024,height:1536});batch.revision++;return reply(batch)}
+    if(path.endsWith('/locate')){calls.push('locate:p1');releaseLocate=()=>{if(width===430&&calls.filter(call=>call==='locate:p1').length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'框选暂时失败，请重试'})});batch.candidates=locatedCandidates;batch.revision++;return reply(batch)};locateStarted();return}
     if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
     if(path.endsWith('/acquisition')){batch.acquisitionStatus=JSON.parse(request.postData()).action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
     if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
@@ -46,14 +57,38 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     return reply([])
    })
    await page.goto(`${base}/student/photo-study?mode=teacher&batch=inline-batch`)
+   await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+   await (await page.$('input[aria-label="选择题图"]')).uploadFile(imagePath)
+   await locating;await page.waitForFunction(()=>{const img=document.querySelector('.capture-pages .region-picker img');return img?.complete&&img.naturalWidth>0})
+   if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-locating-${width}-${theme}.png`),fullPage:true})}
+   assert.equal(await page.$('.inline-study'),null,'before selecting a question, locating keeps the original image without an empty teaching panel')
+   assert.equal(await page.$('.inline-status,.inline-placeholder'),null,'technical page progress is not rendered as a large card')
+   assert.ok(await page.$('.original-panel [role="status"]'),'image-side waiting feedback remains accessible')
+   assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el).pointerEvents),'none','waiting feedback does not intercept the image')
+   if(width===320)assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el,'::before').animationName),'none','reduced motion disables the waiting animation')
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'waiting state fits the viewport')
+   assert.deepEqual(calls,['upload:p1','locate:p1'],'upload and a single locate run without premature recognition or teaching')
+   await releaseLocate()
+   if(width===430){
+    await page.waitForSelector('.original-panel .capture-retry button:not(:disabled)')
+    assert.equal(await page.$('.inline-study'),null,'failed locating does not create an empty teaching panel')
+    assert.equal(await page.$eval('.simple-empty button',el=>el.disabled),false,'failed locating preserves manual selection')
+    const retry=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/locate'))
+    await page.click('.original-panel .capture-retry button');await retry;await releaseLocate()
+    assert.equal(calls.filter(call=>call==='locate:p1').length,2,'retry remains available once requested by the user')
+    assert.deepEqual(calls.filter(call=>/recognize|teacher/.test(call)),[])
+   }
    await page.waitForSelector('.capture-pages .gesture-handle.resize:not(:disabled)');await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+   assert.equal(await page.$('.inline-study'),null,'ready frames stay on the image until a question is selected')
+   assert.equal(await page.$('.original-panel [role="status"]'),null,'waiting feedback ends when locating finishes')
    assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
    const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
-   await page.click('.region-box.active')
+   const firstMap=nextMap();await page.click('.region-box.active')
+   assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
    await page.waitForSelector('.inline-study .learning-map')
    assert.equal(new URL(page.url()).pathname,'/student/photo-study','teaching remains on the original page')
    assert.equal(await page.$('.inline-study aside, .inline-study .coach-back'),null,'original and return controls are not duplicated')
@@ -71,7 +106,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await page.waitForSelector('.inline-study textarea:not([readonly])')
    const draft='第一题保留的草稿'
    await page.$eval('.inline-study textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
-   await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   const secondMap=nextMap();await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
    assert.equal(streams.length,2)
    const sid2=batch.candidates[1].sessionId
    snapshots[sid2]={...snapshots[sid2],version:2,learningMap:{content:'第二题的学习地图'}};streams[1].send('done',snapshots[sid2]);streams[1].response.end()
@@ -112,6 +148,9 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     await page.click('.inline-study button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.inline-study textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
    }
    if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-inline-${width}-${theme}.png`),fullPage:true})}
+   await page.click('.inline-correction');await page.waitForSelector('.inline-study .correction-toggle:not(:disabled)')
+   assert.equal(await page.$('.inline-study .photo-session-coach'),null,'correction replaces the coach with the review panel')
+   assert.ok(await page.$('.inline-study .batch-review'),'explicit correction keeps manual review accessible')
   } catch(error) {console.error({calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error((await page.evaluate(()=>document.body.innerText)).slice(-3000))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
  })
 })

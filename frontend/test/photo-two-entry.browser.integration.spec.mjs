@@ -178,10 +178,14 @@ for (const collected of [false, true]) test(`all upload sources restore the same
   await new Promise(resolve => setTimeout(resolve, 1500))
   assert.equal(presentations.filter(body => body.viewState).length, stateWrites, 'unchanged scroll events must not write presentation again')
   delayPresentation = true
+  const positionRequest = position => request => request.url().endsWith('/presentation') && JSON.parse(request.postData()).viewState?.scrollTop === position
+  const firstPositionWrite = page.waitForRequest(positionRequest(450))
   await page.evaluate(() => { document.querySelector('.content-body').scrollTop = 450 })
-  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('正在保存本次上传')))
+  await firstPositionWrite
+  const finalPositionWrite = page.waitForResponse(response => positionRequest(650)(response.request()))
   await page.evaluate(() => { document.querySelector('.content-body').scrollTop = 650 })
-  await new Promise(resolve => setTimeout(resolve, 2200))
+  assert.equal((await finalPositionWrite).status(), 200)
+  await page.waitForFunction(() => { const edit = document.querySelector('.correction-toggle'); return edit && !edit.disabled })
   assert.equal(batch.viewState.scrollTop, 650, 'scroll changed during a write must be saved after that response')
   assert.equal(presentations.filter(body => body.viewState).length - stateWrites, 2, 'each changed position writes once')
   delayPresentation = false
