@@ -69,7 +69,7 @@ for (const mode of ['solve', 'teacher']) test(`batch restore transient failure r
   await page.click('[aria-label="批次读取失败"] button:first-of-type')
   await page.waitForSelector('.candidate-detail'); if (mode === 'teacher') { await page.click('.correction-toggle') }; await page.waitForSelector('.candidate-detail textarea'); await page.waitForSelector('.original-panel img')
   assert.equal(await page.$eval('.candidate-detail textarea', node => node.value), '保留原题')
-  assert.equal(await page.$eval('.photo-header h1', node => node.textContent), mode === 'solve' ? '直接解答' : '核对题目')
+  assert.equal(await page.$eval('.photo-header h1', node => node.textContent), mode === 'solve' ? '直接解答' : '拍题')
   assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch'); assert.equal(reads, 2); assert.equal(creates, 0)
  } finally { await browser.close() }
 })

@@ -38,7 +38,9 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
   assert.equal(await page.$eval('[data-testid=exclude-photo-region]', button => button.disabled), true)
   assert.equal(await page.$eval('.verification button.primary', button => button.disabled), true, 'removing a region cannot retain old readiness')
   await page.click('.candidate-detail .card-actions button'); await page.waitForFunction(() => document.querySelector('.candidate-detail textarea')?.value === '下列数哪个是偶数？')
-  await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input'); await page.click('.verification button.primary'); await page.waitForSelector('.learning-map')
+  assert.deepEqual(calls, ['patch', 'recognize'], 'an explicit correction stays in manual verification until confirmed')
+  await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input'); await page.click('.verification button.primary'); await page.waitForSelector('.inline-study .learning-map')
+  assert.equal(new URL(page.url()).pathname, '/student/photo-study', 'correcting and teaching keep the original source workspace open')
   assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'teacher']); assert.equal(candidate.wrongQuestionId, null); assert.deepEqual(batch.pages.map(item => item.id), ['old-crop', 'clear-page'])
  } finally { await browser.close() }
 })

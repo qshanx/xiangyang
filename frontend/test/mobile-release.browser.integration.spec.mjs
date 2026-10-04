@@ -382,14 +382,14 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(await page.$eval('.photo-camera input[type=file]',e=>e.multiple),true)
     await picker.accept([source,secondSource])
     await page.waitForSelector('.capture-pages .region-stage img')
-    await page.waitForFunction(()=>document.querySelector('.photo-header span')?.textContent.trim()==='2 页' && !document.querySelector('.capture-next button')?.disabled)
+    await page.waitForFunction(()=>document.querySelector('.photo-header span')?.textContent.trim()==='2 页' && !!document.querySelector('.capture-pages .region-box:not(:disabled)'))
     assert.equal(await page.$('.photo-camera'),null,'上传成功即收起相机，直接在主图调整题框')
     assert.equal(batch.acquisitionStatus,'collecting')
     assert.deepEqual(writes.filter(item=>!item.path.endsWith('/presentation')).map(item=>item.path),['/batches',`/batches/${batchId}/pages`,`/batches/${batchId}/pages`,`/pages/${pageId}/locate`,`/pages/${pageId}-2/locate`],'多图采集仅自动框选，不提前结束采集、识别题面或进入学习')
     assert.equal(await page.$('.card-fields textarea'),null)
-    assert.deepEqual(await page.$$eval('.capture-next button',buttons=>buttons.map(button=>button.textContent.trim())),['解题','识别题目'])
+    assert.deepEqual(await page.$$eval('.capture-intent button',buttons=>buttons.map(button=>button.textContent.trim())),['解题','识别题目'])
     const captureRevision=batch.revision
-    await page.$$eval('.capture-next button',buttons=>buttons.find(button=>button.textContent.trim()==='解题').click()); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
+    await page.click('.capture-pages .region-box.active'); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
     await page.waitForFunction(()=>document.querySelector('.card-actions button:not(:disabled)'))
@@ -431,7 +431,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     const shots=process.env.MOBILE_RELEASE_ARTIFACTS
     if(shots){await mkdir(shots,{recursive:true});await page.setViewport({width:390,height:844});await page.screenshot({path:join(shots,'photo-review-mobile.png')})}
     await page.setViewport({width:1440,height:1000})
-    await page.waitForSelector('.photo-workspace', { visible: true })
+    await page.waitForSelector('.inline-workspace', { visible: true })
     assert.equal(await page.$('.desktop-upload'),null,'核对题目时不重复显示采集表单')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
     assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().left>=document.querySelector('.original-panel').getBoundingClientRect().right),'桌面保留原图与核对内容并排布局')

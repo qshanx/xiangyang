@@ -62,6 +62,7 @@
     "test/wrong-question-coach-entry.browser.integration.spec.mjs",
     "test/desktop-photo-study.browser.integration.spec.mjs",
     "test/photo-two-entry.browser.integration.spec.mjs",
+    "test/photo-inline-study.browser.integration.spec.mjs",
     "test/photo-region-selection.browser.integration.spec.mjs",
     "test/photo-protected-merge-navigation.browser.integration.spec.mjs",
     "test/photo-session-math.browser.integration.spec.mjs",
