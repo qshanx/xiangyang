@@ -145,7 +145,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
-  if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|PROJECT_LOG\.md)$/.test(file)) return []
+  if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file)) return []
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']

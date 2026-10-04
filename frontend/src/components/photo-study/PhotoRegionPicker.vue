@@ -1,17 +1,18 @@
 <template>
-  <section class="region-picker" aria-label="题目区域" :class="{ 'manual-picker': manualSingle }">
+  <section class="region-picker" aria-label="题目区域" :class="{ 'manual-picker': manualSingle || simple, 'simple-picker': simple }">
     <div class="region-stage" ref="stage" @pointermove="movePointer" @pointerup="endPointer" @pointercancel="cancelPointer">
       <img v-if="imageUrl" :src="imageUrl" alt="当前题图" draggable="false" />
       <button v-for="item in visibleRegions" :key="`${item.candidate.id}-${item.index}`" type="button" class="region-box" :class="{ active: item.candidate.id === candidateId && region?.index === item.index }" :style="regionStyle(item.candidate, item.index)" :aria-label="`选择第 ${candidates.indexOf(item.candidate) + 1} 题的第 ${item.index + 1} 个区域`" :aria-pressed="item.candidate.id === candidateId && region?.index === item.index" @click="selectRegion(item.candidate.id, item.index)" @pointerdown="item.candidate.id === candidateId && region?.index === item.index && startPointer($event, 'move')">
-        <span v-if="!manualSingle">{{ candidates.indexOf(item.candidate) + 1 }}</span>
+        <span v-if="!manualSingle || simple">{{ candidates.indexOf(item.candidate) + 1 }}</span>
       </button>
       <template v-if="currentRect && currentCandidate">
-        <button v-if="!manualSingle" type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="editingDisabled" @pointerdown="startPointer($event, 'move')"><Rank /></button>
+        <button v-if="!manualSingle && !simple" type="button" class="gesture-handle move" :style="handleStyle('move')" aria-label="拖动题框" :disabled="editingDisabled" @pointerdown="startPointer($event, 'move')"><Rank /></button>
         <button type="button" class="gesture-handle resize" :style="handleStyle('resize')" aria-label="调整题框大小" :disabled="editingDisabled" @pointerdown="startPointer($event, 'resize')"><FullScreen /></button>
-        <button v-for="corner in manualSingle ? corners : []" :key="corner" type="button" class="gesture-handle corner" :class="corner" :style="handleStyle(corner)" :aria-label="cornerLabels[corner]" :disabled="editingDisabled" @pointerdown="startPointer($event, corner)"><span aria-hidden="true"></span></button>
+        <button v-for="corner in manualSingle || simple ? corners : []" :key="corner" type="button" class="gesture-handle corner" :class="corner" :style="handleStyle(corner)" :aria-label="cornerLabels[corner]" :disabled="editingDisabled" @pointerdown="startPointer($event, corner)"><span aria-hidden="true"></span></button>
       </template>
     </div>
-    <div v-if="!manualSingle" class="region-tools">
+    <div v-if="simple && !visibleRegions.length" class="simple-empty"><button type="button" :disabled="saving" @click="$emit('add-region')">手动框选题目</button></div>
+    <div v-if="!manualSingle && !simple" class="region-tools">
       <div class="region-heading"><strong>题目范围</strong><span v-if="saving || draft" role="status">未保存</span><span v-else>已保存</span></div>
       <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
       <template v-else><div v-if="pageRegions.length > 1" class="region-buttons" role="group" aria-label="当前题的材料区域"><button v-for="(_, index) in pageRegions" :key="index" type="button" :aria-pressed="activeRegionIndex === index" :disabled="saving" @click="activeRegionIndex = index">区域 {{ index + 1 }}</button></div><div class="region-fields"><label v-for="field in fields" :key="field.key">{{ field.label }}<input type="number" min="0" :max="field.max" :value="currentRect?.[field.key]" :disabled="editingDisabled" @change="changeField(field.key, $event)" /></label></div></template>
@@ -24,7 +25,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { FullScreen, Rank } from '@element-plus/icons-vue'
 import { displayedImageBounds, naturalRectToDisplay, type CandidateView, type Rect } from '@/modules/photo-study'
-const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean }>()
+const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean; simple?: boolean }>()
 const emit = defineEmits<{ 'select-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'add-material': [string] }>()
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null
@@ -33,7 +34,7 @@ const editingDisabled = computed(() => props.saving || !!currentCandidate.value?
 const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
-const visibleRegions = computed(() => props.candidates.filter(candidate => !props.manualSingle || candidate.id === props.candidateId).flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
+const visibleRegions = computed(() => props.candidates.filter(candidate => props.simple || !props.manualSingle || candidate.id === props.candidateId).flatMap(candidate => candidate.regions.map((region, index) => ({ candidate, region, index })).filter(item => item.region.pageId === props.page.id)))
 const bounds = computed(() => displayedImageBounds(props.page.width, props.page.height, size.value.width || 1, size.value.height || 1))
 const fields = computed<Array<{ key: keyof Rect; label: string; max: number }>>(() => [
   { key: 'x', label: '左', max: props.page.width - 1 }, { key: 'y', label: '上', max: props.page.height - 1 },
@@ -106,4 +107,15 @@ onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('ke
 .manual-picker .top-right span{transform:rotate(270deg)}
 .manual-picker .bottom-left span{transform:rotate(90deg)}
 .manual-picker .top-right,.manual-picker .bottom-left{cursor:nesw-resize}
+.simple-picker{gap:8px}
+.simple-picker .region-stage{box-sizing:border-box;background:var(--color-bg-secondary);border:1px solid var(--color-border);height:clamp(280px,calc(100svh - 260px),560px)}
+.simple-picker .region-box{background:transparent;border-color:var(--color-control-border)}
+.simple-picker .region-box.active{border-color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 8%,transparent)}
+.simple-picker .region-box span{position:absolute;top:0;left:50%;transform:translateX(-50%);min-width:24px;height:24px;border-radius:0 0 4px 4px;background:var(--color-bg-card);color:var(--color-text-primary);border:1px solid var(--color-control-border);border-top:0;font-size:13px}
+.simple-picker .region-box.active span{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-text-on-bright)}
+.simple-picker .gesture-handle.resize::after,.simple-picker .corner span{filter:none}
+.simple-empty{display:flex;justify-content:center}
+.simple-empty button{min-height:44px;padding:0 16px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}
+.simple-picker .gesture-handle:disabled,.simple-empty button:disabled{opacity:.55;cursor:default}
+@media(max-width:767px){.simple-picker .region-stage{height:clamp(240px,calc(100svh - 290px),480px)}}
 </style>

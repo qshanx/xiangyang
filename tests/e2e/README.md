@@ -13,7 +13,7 @@
 
 ## 执行
 
-本地完整服务必须通过仓库入口 `bash scripts/local-staging.sh status` / `start` 管理；测试配置不启动或替换服务。本地模式只允许已确认连接隔离数据库的本机5181/3011环境。复用正在运行的环境，不能为测试同步生产快照或重启其他任务依赖的服务。
+本地完整服务必须通过仓库入口 `bash scripts/local-staging.sh status` / `start` 管理；测试配置不启动或替换服务。本地模式默认只允许已确认连接隔离数据库的本机5181/3011环境；受管 `.local-staging/instance.env` 声明端口覆盖时，前端和后端会同时改用同一实例端口。复用正在运行的环境，不能为测试同步生产快照或重启其他任务依赖的服务。
 
 ```sh
 npm --prefix tests/e2e ci
@@ -28,7 +28,7 @@ E2E_RUN_ID=baseline-YYYYMMDD npm --prefix tests/e2e test
 node tests/e2e/evals/report.mjs baseline-YYYYMMDD
 ```
 
-若 E2E 脚本在独立 worktree、而隔离服务由主工作树启动，创建本地测试账号时可设置 `E2E_STAGING_ENV=/主工作树绝对路径/.local-staging/backend.env`；脚本仍强制核对数据库为 `127.0.0.1:55433/xiangyang_staging`。
+若 E2E 脚本在独立 worktree、而隔离服务由主工作树启动，创建本地测试账号时可设置 `E2E_STAGING_ENV=/主工作树绝对路径/.local-staging/backend.env`。该变量只能指向受管的 `.local-staging/backend.env`；脚本从其同目录 `instance.env` 读取受限的 PostgreSQL、后端和前端端口覆盖，并强制核对 `DATABASE_URL` 仍是 `127.0.0.1:<该实例 PostgreSQL 端口>/xiangyang_staging`。它不会接受任意地址、数据库或端口环境变量。
 真实本地运行还会核对该隔离服务的 `runtime/backend-build.json`：构建提交必须与 E2E 工作树 HEAD 完全相同，运行源码不得有未提交应用改动。`--list` 和纯单测不需服务版本。版本不符时先用本项目唯一 `scripts/local-staging.sh` 入口准备同版本服务，不跨版本下结论。
 
 Chrome使用本机安装的Google Chrome。Node依赖只安装于本目录，不改前后端依赖。缺账号/浏览器/环境时失败，不跳过。登录通过真实页面；账号初始化是API注册，不伪造登录token。禁止使用已有真实学生账号运行批量测试。
